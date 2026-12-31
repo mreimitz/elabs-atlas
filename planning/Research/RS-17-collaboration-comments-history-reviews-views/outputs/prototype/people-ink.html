@@ -1,0 +1,615 @@
+<!doctype html>
+<html lang="en" data-theme="light" data-level="all">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>People in Atlas: Ink</title>
+<style>
+@property --p{syntax:'<percentage>';inherits:false;initial-value:0%}
+*{box-sizing:border-box}
+:root{
+  /* Example values modelled on the neutral pack. In Atlas every one of these is a theme token. */
+  --bg:#f6f7f9;--card:#fff;--fg:#1c2330;--muted:#687385;--line:#dde2ea;--wash:#edf0f5;--rail:#222a39;--rail-fg:#c6cedb;
+  --accent:#cde85a;--accent-fg:#27310a;--accent-ink:#8aa91c;
+  --ink-0:#2f6fed;--ink-1:#c2338f;--ink-2:#d9661a;--ink-3:#178f58;--ink-4:#0b8f9c;--ink-5:#d9463f;--ink-6:#7446d8;--ink-7:#9a7a00;
+  --sans:system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",sans-serif;--mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace;
+  --spring:cubic-bezier(.3,1.45,.45,1);--out:cubic-bezier(.2,.8,.2,1);
+}
+html[data-theme=dark]{
+  --bg:#131821;--card:#1b222e;--fg:#eef1f6;--muted:#98a2b4;--line:#2e3747;--wash:#222a38;--rail:#0e131b;--rail-fg:#aab3c3;--accent-ink:#cde85a;
+  --ink-0:#6b9bff;--ink-1:#ee6cc0;--ink-2:#ff9550;--ink-3:#3fc98a;--ink-4:#35c3d0;--ink-5:#ff7b74;--ink-6:#a685ff;--ink-7:#e0b93a;
+}
+html,body{margin:0;background:var(--bg);color:var(--fg);font-family:var(--sans);-webkit-font-smoothing:antialiased}
+button{font:inherit;color:inherit;cursor:pointer}
+.ic{width:1em;height:1em;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
+
+/* ---------- page ---------- */
+.top{position:sticky;top:0;z-index:20;display:flex;align-items:center;gap:14px;padding:10px 22px;background:color-mix(in srgb,var(--bg) 88%,transparent);backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
+.top b{font-size:14px}.top .note{font-size:12px;color:var(--muted)}.top .sp{flex:1}
+.seg{display:inline-flex;padding:2px;border-radius:9px;background:var(--wash)}
+.seg button{border:0;background:none;padding:5px 12px;border-radius:7px;font-size:12.5px;color:var(--muted)}
+.seg button[aria-pressed=true]{background:var(--card);color:var(--fg);box-shadow:0 1px 2px rgb(0 0 0/.12)}
+main{max-width:1280px;margin:0 auto;padding:26px 22px 80px}
+.intro{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:28px;align-items:end;margin-bottom:22px}
+.intro h1{font-size:34px;line-height:1.08;letter-spacing:-.02em;margin:0 0 8px;font-weight:700}
+.intro p{margin:0;font-size:15px;line-height:1.55;color:var(--muted);max-width:60ch}
+.intro ul{margin:0;padding:0;list-style:none;display:grid;gap:7px;font-size:13.5px}
+.intro li{padding-left:16px;position:relative}.intro li::before{content:"";position:absolute;left:0;top:.62em;width:8px;height:1.5px;background:var(--fg)}
+.grid{display:grid;grid-template-columns:repeat(12,1fr);gap:22px;margin-top:22px}
+.spec{position:relative;grid-column:span 6;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:18px;--surface:var(--card);min-width:0}
+.spec.w4{grid-column:span 4}.spec.w5{grid-column:span 5}.spec.w7{grid-column:span 7}.spec.w8{grid-column:span 8}.spec.w12{grid-column:span 12}
+.spec::before,.spec::after{content:"";position:absolute;width:11px;height:11px;border:0 solid var(--muted);opacity:.45}
+.spec::before{left:-6px;top:-6px;border-left-width:1px;border-top-width:1px}.spec::after{right:-6px;bottom:-6px;border-right-width:1px;border-bottom-width:1px}
+.spec h3{font:500 11.5px/1 var(--mono);color:var(--muted);margin:0 0 4px;display:flex;gap:8px;align-items:center}
+.new{font:600 10px/1 var(--sans);color:var(--accent-fg);background:var(--accent);padding:3px 6px;border-radius:99px}
+.spec .say{font-size:13px;color:var(--muted);margin:0 0 16px;max-width:72ch;line-height:1.5}
+.rowx{display:flex;align-items:center;gap:18px;flex-wrap:wrap}
+.lab{font:11px/1.3 var(--mono);color:var(--muted);text-align:center;margin-top:10px}
+.cell{display:flex;flex-direction:column;align-items:center;min-width:66px}
+.sub{font:500 11px/1 var(--mono);color:var(--muted);margin:16px 0 12px}
+.hint{font-size:12px;color:var(--muted);margin-top:12px}
+.mini{border:1px solid var(--line);background:var(--card);border-radius:7px;padding:4px 10px;font-size:12px}
+.kit{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px 22px}
+.kit>div>small{display:block;font:11px/1 var(--mono);color:var(--muted);margin-bottom:9px}
+.line{display:flex;align-items:center;gap:10px;font-size:13px;min-width:0}.line .who{min-width:0}.line .trunc{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.line .who>span{display:block;font-size:11.5px;color:var(--muted)}
+table.cov{width:100%;border-collapse:collapse;font-size:13px}
+.cov td{padding:6px 8px 6px 0;border-bottom:1px solid var(--line);vertical-align:top}.cov td:last-child{white-space:nowrap;text-align:right;padding-right:0}
+.cov tr.h td,.cov tr.h td:last-child{font:500 11px/1 var(--mono);color:var(--muted);padding-top:14px;border-bottom:1px solid var(--fg);text-align:left}
+.st{font-size:11px;font-weight:600;padding:2px 7px;border-radius:99px;background:var(--wash);color:var(--muted)}
+.st.n{background:var(--accent);color:var(--accent-fg)}.st.d{box-shadow:inset 0 0 0 1.4px var(--fg);background:none;color:var(--fg)}.st.o{background:none;text-decoration:line-through}
+.covwrap{display:grid;grid-template-columns:1fr 1fr;gap:0 34px}
+
+/* ---------- the face ---------- */
+.face{--s:24px;position:relative;display:inline-grid;place-items:center;width:var(--s);height:var(--s);flex:none;vertical-align:middle;outline:none;font-size:calc(var(--s)*.38);
+  transition:width .34s var(--out),height .34s var(--out),font-size .34s var(--out),transform .3s var(--spring),margin .3s var(--spring),opacity .25s}
+.face[tabindex]{cursor:pointer}
+.face:focus-visible{outline:2px solid var(--fg);outline-offset:4px;border-radius:50%}
+.f-body{position:relative;width:100%;height:100%;border-radius:50%;overflow:hidden;display:grid;place-items:center;font-weight:650;line-height:1;
+  background:color-mix(in srgb,var(--ink) 20%,var(--card));color:color-mix(in srgb,var(--ink) 62%,var(--fg));transition:filter .3s,opacity .3s}
+.f-pic{position:absolute;inset:0;width:100%;height:100%;display:block}
+.f-init{position:relative}
+.f-glyph{width:56%;height:56%;fill:currentColor;position:relative}.f-body>.ic{font-size:calc(var(--s)*.5)}
+.f-ring{position:absolute;left:-14%;top:-14%;width:128%;height:128%;overflow:visible;pointer-events:none;fill:none;stroke:var(--ink);stroke-width:var(--sw,2.2);stroke-linecap:round;opacity:0;transition:opacity .3s,stroke .3s}
+.f-ring .r2{display:none;transform-origin:50% 50%}
+.is-here .f-ring,.is-editing .f-ring,.is-typing .f-ring,.is-idle .f-ring,.is-away .f-ring,.is-focus .f-ring,.is-following .f-ring,.is-followed .f-ring,.is-reconnecting .f-ring,.is-paused .f-ring,.is-waiting .f-ring,.is-pencil .f-ring{opacity:1}
+.f-badge{position:absolute;right:-16%;bottom:-16%;min-width:46%;height:46%;border-radius:99px;display:none;place-items:center;gap:8%;grid-auto-flow:column;padding:0 9%;background:var(--surface,var(--card));color:var(--ink);font:700 calc(var(--s)*.3)/1 var(--sans)}
+.f-badge i{width:calc(var(--s)*.085);height:calc(var(--s)*.085);min-width:2px;min-height:2px;border-radius:50%;background:var(--ink)}
+.f-badge .ic{width:calc(var(--s)*.3);height:calc(var(--s)*.3);stroke-width:2.8}
+.is-typing .f-badge,.is-following .f-badge,.is-paused .f-badge,.is-waiting .f-badge,.is-focus .f-badge,.is-out .f-badge{display:grid}
+.is-typing .f-badge i{animation:dot 1s infinite}.is-typing .f-badge i:nth-child(2){animation-delay:.15s}.is-typing .f-badge i:nth-child(3){animation-delay:.3s}
+@keyframes dot{0%,60%,100%{transform:none;opacity:.5}30%{transform:translateY(-70%);opacity:1}}
+/* states: the ring is the pen */
+.is-here .r1{stroke-dasharray:100;animation:once .9s var(--out) both}
+@keyframes once{from{stroke-dashoffset:100}to{stroke-dashoffset:0}}
+.is-editing .r1{stroke-dasharray:100;animation:draw 3s var(--out) infinite}
+.is-editing .r2{display:block;opacity:.3;transform:rotate(47deg) scale(1.09)}
+@keyframes draw{0%{stroke-dashoffset:100;opacity:1}42%,82%{stroke-dashoffset:0;opacity:1}100%{stroke-dashoffset:0;opacity:.15}}
+.is-idle .f-ring{opacity:.45;stroke-width:1.4}
+.is-focus .f-ring{stroke-width:2.8}
+.is-away .f-ring,.is-paused .f-ring{stroke:var(--muted);stroke-width:1.5;stroke-dasharray:3 4.5}
+.is-away .f-body,.is-paused .f-body,.is-out .f-body,.is-gone .f-body{filter:grayscale(.85);opacity:.55}
+.is-out .f-badge,.is-away .f-badge{color:var(--muted)}
+.is-following .r2{display:block;stroke:var(--fg);stroke-width:1.3;stroke-dasharray:2.5 3.5;transform:scale(1.17) rotate(-20deg)}
+.is-followed .r2{display:block;stroke:var(--accent-ink);stroke-width:2.6;transform:scale(1.2) rotate(30deg);stroke-dasharray:100;animation:once .7s var(--out) both}
+.is-reconnecting .r1{stroke-dasharray:1.5 4;animation:march .9s linear infinite}
+@keyframes march{to{stroke-dashoffset:-11}}
+.is-pencil .f-ring{stroke-width:1.3;stroke-dasharray:6 2.5;opacity:.85}.is-pencil.is-editing .r1{animation:march 1.4s linear infinite}.is-pencil .r2{display:none!important}
+.is-pencil .f-glyph{fill:none;stroke:currentColor;stroke-width:1.6}
+.is-you::after{content:"";position:absolute;left:12%;right:12%;bottom:-24%;height:max(2px,calc(var(--s)*.1));border-radius:9px;background:var(--accent);transform:rotate(-4deg)}
+.is-pending .f-body{background:none;border:1.5px dashed var(--muted);color:var(--muted)}
+.is-gone .f-body{background:repeating-linear-gradient(135deg,var(--line) 0 2px,transparent 2px 5px);color:var(--muted);text-decoration:line-through}
+.is-loading .f-body{background:linear-gradient(100deg,var(--wash) 30%,var(--card) 50%,var(--wash) 70%) 0 0/220% 100%;animation:shim 1.2s linear infinite;color:transparent}
+@keyframes shim{to{background-position:-220% 0}}
+.is-bot .f-body{border-radius:30%;color:var(--ink);background:color-mix(in srgb,var(--ink) 16%,var(--card))}
+.is-group .f-body{background:var(--card);box-shadow:inset 0 0 0 1.5px var(--ink);color:var(--ink)}
+.is-group::before{content:"";position:absolute;inset:0;border-radius:50%;box-shadow:inset 0 0 0 1.5px var(--ink);transform:translate(-18%,-12%);opacity:.45}
+.f-tag{position:absolute;right:-22%;top:-18%;font:700 calc(var(--s)*.26)/1 var(--mono);padding:8% 12%;border-radius:4px;background:var(--surface,var(--card));box-shadow:inset 0 0 0 1.2px var(--fg);color:var(--fg)}
+.face.xs .f-badge,.face.xs .f-tag{display:none!important}.face.xs .f-ring .r2{display:none!important}.face.xs::after{display:none!important}
+.duo{position:relative;display:inline-block;line-height:0}
+.duo>.face+.face{position:absolute;right:-22%;bottom:-18%;box-shadow:0 0 0 2px var(--surface,var(--card));border-radius:30%}
+
+/* ---------- stack ---------- */
+.stack{display:inline-flex;align-items:center;vertical-align:middle}
+.stack .face{margin-left:calc(var(--s)*-.26)}.stack .face:first-child,.stack .sdiv+.face{margin-left:0}
+.stack .face:hover{z-index:2}
+.stack .face:hover~.face{transform:translateX(5px)}
+.stack .face:has(~.face:hover){transform:translateX(-5px)}
+.stack .face.in{animation:join .5s var(--spring)}
+.stack .face.out{width:0!important;margin-left:0!important;opacity:0;transform:scale(.2)}
+@keyframes join{from{transform:scale(0) translateY(60%);opacity:0}}
+.sdiv{width:1px;height:16px;background:var(--line);margin:0 9px}
+.reader{opacity:.8}
+.more{margin-left:8px;border:0;background:var(--wash);color:var(--muted);border-radius:99px;font:600 11px/1 var(--sans);padding:5px 8px;display:inline-flex;gap:4px;align-items:center;white-space:nowrap}
+.jnote{font:600 11.5px/1 var(--sans);color:var(--ink);margin-left:10px;animation:jn 2s var(--out) both;white-space:nowrap}
+@keyframes jn{0%{opacity:0;transform:translateX(-6px)}15%,75%{opacity:1;transform:none}100%{opacity:0}}
+
+/* ---------- the morph: face -> name -> card ---------- */
+.pop{position:fixed;z-index:60;display:none;flex-direction:column;padding:6px;border-radius:24px;background:var(--card);color:var(--fg);overflow:hidden;--surface:var(--card);
+  box-shadow:0 12px 28px -16px rgb(0 0 0/.38);transition:width .36s var(--out),padding .36s var(--out),border-radius .36s var(--out),opacity .16s}
+.pop[data-state]{display:flex}.pop.key{outline:2px solid var(--fg);outline-offset:3px}.pop[data-state=card]{padding:14px;border-radius:16px}
+.pop[data-up]{flex-direction:column-reverse}.pop.static{position:relative;z-index:0}.pop>*{position:relative;z-index:1}
+.pop::before{content:"";position:absolute;inset:0;z-index:0;border-radius:inherit;padding:1.6px;pointer-events:none;
+  background:conic-gradient(from -80deg,var(--ink) var(--p),var(--line) 0);-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude;transition:--p .8s var(--out)}
+.pop[data-state=peek]::before{--p:34%}.pop[data-state=card]::before{--p:100%}
+.p-head{display:flex;align-items:center;gap:9px;white-space:nowrap}
+.pop[data-flip] .p-head{flex-direction:row-reverse;text-align:right}
+.p-id{display:flex;flex-direction:column;gap:1px;min-width:0;padding:0 8px 0 0}.pop[data-flip] .p-id{padding:0 0 0 8px}
+.p-name{font-size:12.5px;font-weight:650;align-self:flex-start;padding-bottom:2px;background:linear-gradient(var(--ink),var(--ink)) 0 100%/0 2px no-repeat;transition:font-size .3s var(--out),background-size .6s var(--out) .15s}
+.pop[data-flip] .p-name{align-self:flex-end}
+.pop[data-state=card] .p-name{font-size:15.5px;letter-spacing:-.01em;background-size:100% 2px}
+.p-sub{font-size:11.5px;color:var(--muted);transition:opacity .15s}.p-sub.swap{opacity:0}
+.p-body{display:grid;grid-template-rows:0fr;opacity:0;transition:grid-template-rows .38s var(--out),opacity .25s}
+.p-body>div{overflow:hidden;min-height:0}
+.pop[data-state=card] .p-body{grid-template-rows:1fr;opacity:1;transition-delay:0s,.1s}
+.p-in{padding-top:12px;display:grid;gap:9px;white-space:normal;font-size:12.5px}
+.p-now{display:flex;gap:8px;align-items:center;font-size:13px}
+.p-dot{width:8px;height:8px;border-radius:50%;background:var(--ink);flex:none;box-shadow:0 0 0 3px color-mix(in srgb,var(--ink) 22%,transparent)}
+.p-rel{color:var(--muted);display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.chip{font-size:11px;font-weight:600;padding:1px 7px;border-radius:99px;background:var(--wash);color:var(--fg)}
+.p-of{display:flex;align-items:center;gap:7px;color:var(--muted)}
+.p-trace{display:flex;align-items:flex-end;gap:3px;height:24px}
+.p-trace i{flex:none;width:1.5px;background:var(--ink);border-radius:1px;min-height:2px;transform-origin:50% 100%;transform:scaleY(0);transition:transform .5s var(--spring)}
+.pop[data-state=card] .p-trace i{transform:none;transition-delay:calc(var(--i)*12ms + .12s)}
+.p-cap{font-size:11px;color:var(--muted);margin-top:-5px}
+.p-did{display:grid;gap:2px;margin:0;padding:0;list-style:none}
+.p-did li{display:flex;align-items:center;gap:8px;padding:3px 0}.p-did li span{flex:1}.p-did time{color:var(--muted);font-size:11.5px}
+.p-acts{display:flex;align-items:center;gap:4px;margin-top:2px}
+.act{position:relative;display:inline-flex;align-items:center;gap:6px;border:0;background:none;border-radius:8px;padding:7px;font-size:15px;color:var(--muted)}
+.act:hover{background:var(--wash);color:var(--fg)}
+.act.main{font-size:13px;font-weight:650;color:var(--fg);padding:6px 11px 6px 8px;margin-right:auto;background:var(--wash)}
+.act.main .ic{font-size:15px}
+.act[data-tip]:hover::after{content:attr(data-tip);position:absolute;bottom:calc(100% + 6px);left:50%;transform:translateX(-50%);white-space:nowrap;background:var(--fg);color:var(--card);font-size:11px;font-weight:500;padding:3px 7px;border-radius:5px;z-index:5}
+.sw{display:inline-block;width:28px;height:16px;border-radius:99px;background:var(--fg);position:relative;border:0;padding:0;flex:none}.sw::after{content:"";position:absolute;right:2px;top:2px;width:12px;height:12px;border-radius:50%;background:var(--card);transition:right .2s}
+.sw[aria-checked=false]{background:var(--line)}.sw[aria-checked=false]::after{right:14px}
+.setrow{display:flex;align-items:center;justify-content:space-between;gap:10px}
+
+/* ---------- people list, profile ---------- */
+.plist{width:316px;background:var(--card);border-radius:14px;box-shadow:0 0 0 1px var(--line),0 18px 40px -18px rgb(0 0 0/.4);overflow:hidden;--surface:var(--card)}
+#plist{position:fixed;z-index:55;transform-origin:100% 0;transform:scale(.35,.15);opacity:0;visibility:hidden;pointer-events:none;transition:transform .38s var(--spring),opacity .18s,visibility 0s .2s}
+#plist.open{transform:none;opacity:1;visibility:visible;pointer-events:auto;transition-delay:0s}
+.plist header{display:flex;justify-content:space-between;padding:12px 14px 4px;font-size:13px;font-weight:650}.plist header span{color:var(--muted);font-weight:500}
+.plist h4{font:500 11px/1 var(--mono);color:var(--muted);margin:10px 14px 4px}
+.prow{display:flex;align-items:center;gap:11px;padding:7px 14px;font-size:13px}
+#plist.open .prow{animation:rowin .45s var(--out) both;animation-delay:calc(var(--i)*40ms + 60ms)}
+@keyframes rowin{from{opacity:0;transform:translateY(-8px)}}
+.prow:hover{background:var(--wash)}.prow .who{flex:1;min-width:0}.prow .who>span{display:block;font-size:11.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.prow .act{opacity:0;padding:5px}.prow:hover .act,.prow .act.on{opacity:1}
+.plist footer{border-top:1px solid var(--line);padding:10px 14px;display:flex;align-items:center;gap:10px;font-size:12px;color:var(--muted);margin-top:6px}
+#profile{position:fixed;top:0;right:0;bottom:0;width:384px;max-width:100vw;z-index:70;background:var(--card);border-left:1.6px solid var(--ink);box-shadow:-24px 0 60px -34px rgb(0 0 0/.55);transform:translateX(106%);visibility:hidden;transition:transform .46s var(--out),visibility 0s .46s;padding:24px 22px;overflow:auto;--surface:var(--card);font-size:13px}
+#profile.open{transform:none;visibility:visible;transition-delay:0s}
+#profile h2{font-size:20px;margin:14px 0 2px;letter-spacing:-.01em}#profile h5{font:500 11px/1 var(--mono);color:var(--muted);margin:22px 0 8px}
+#profile .x{position:absolute;right:14px;top:14px}
+.asset{display:flex;align-items:center;gap:9px;padding:6px 0;border-bottom:1px solid var(--line)}.asset .ic{color:var(--muted);font-size:15px}.asset span{margin-left:auto;color:var(--muted);font-size:11.5px}
+
+/* ---------- in the text ---------- */
+.cur{position:relative;display:inline-block;width:0;height:1.2em;vertical-align:text-bottom;--surface:var(--card)}
+.cur::before{content:"";position:absolute;left:-1px;top:0;bottom:0;width:2px;border-radius:1px;background:var(--ink)}
+.cur i{position:absolute;left:-1px;bottom:100%;font:600 10.5px/1.6 var(--sans);font-style:normal;white-space:nowrap;padding:0 6px;max-width:120px;overflow:hidden;text-overflow:ellipsis;transform-origin:0 100%;
+  background:var(--card);color:var(--ink);box-shadow:inset 0 0 0 1.2px var(--ink),1.5px 1.5px 0 var(--ink);border-radius:3px;transform:rotate(-3deg);transition:max-width .35s var(--out),padding .35s var(--out),opacity .2s,transform .3s var(--spring)}
+.cur.idle i{max-width:7px;padding:0 3.5px;color:transparent;background:var(--ink);transform:none}
+.cur.idle::before{animation:blink 1.1s steps(1) infinite}@keyframes blink{50%{opacity:.25}}
+.cur.pencil::before{background:repeating-linear-gradient(var(--ink) 0 3px,transparent 3px 5px)}
+.sel{background:linear-gradient(transparent 14%,color-mix(in srgb,var(--ink) 26%,transparent) 14% 90%,transparent 90%);-webkit-box-decoration-break:clone;box-decoration-break:clone}
+.mention{display:inline-flex;align-items:center;gap:4px;padding:0 2px;box-shadow:inset 0 -1.5px 0 var(--ink);color:color-mix(in srgb,var(--ink) 70%,var(--fg));font-weight:600;font-size:.93em;--surface:transparent}
+.mark{background:linear-gradient(transparent 62%,color-mix(in srgb,var(--ink) 38%,transparent) 62% 92%,transparent 92%)}
+.wrote{display:block;position:relative;padding:1px 0 1px 12px;box-shadow:inset 2.5px 0 0 var(--ink)}
+.botline{color:color-mix(in srgb,var(--fg) 75%,var(--ink))}
+
+/* ---------- the app ---------- */
+.app{display:grid;grid-template-columns:48px 1fr;height:510px;border:1px solid var(--line);border-radius:12px;overflow:hidden;background:var(--bg);box-shadow:0 30px 60px -40px rgb(0 0 0/.45)}
+.rail{background:var(--rail);display:flex;flex-direction:column;align-items:center;gap:16px;padding:12px 0;color:var(--rail-fg);--surface:var(--rail)}
+.logo{width:26px;height:26px;border-radius:7px;background:var(--accent);color:var(--accent-fg);font-weight:800;display:grid;place-items:center;font-size:13px}
+.rail .ic{font-size:17px;opacity:.7}.rail .me{margin-top:auto;display:grid;gap:8px;justify-items:center}
+.watch{font:600 10px/1 var(--sans);color:var(--rail-fg);display:flex;gap:3px;align-items:center;opacity:.9}.watch .ic{font-size:11px;opacity:1}
+.appmain{display:grid;grid-template-rows:38px 44px 1fr;min-width:0}
+.tabs{display:flex;align-items:flex-end;gap:2px;padding:0 12px 0 10px;background:var(--wash);border-bottom:1px solid var(--line);--surface:var(--wash)}
+.tab{font-size:12px;padding:7px 12px;color:var(--muted);border-radius:8px 8px 0 0;white-space:nowrap}
+.tab.on{background:var(--card);color:var(--fg);box-shadow:0 0 0 1px var(--line);clip-path:inset(-2px -2px 0 -2px)}
+.tabs .right{margin-left:auto;display:flex;align-items:center;gap:4px;align-self:center}
+.bar{display:flex;align-items:center;gap:10px;padding:0 14px;background:var(--card);border-bottom:1px solid var(--line);font-size:12.5px;white-space:nowrap}
+.pill{font-size:11px;padding:2px 8px;border-radius:99px;background:var(--wash);color:var(--muted)}
+.done{margin-left:auto;background:var(--accent);color:var(--accent-fg);border:0;border-radius:7px;padding:6px 14px;font-weight:650;font-size:12.5px}
+.work{display:grid;grid-template-columns:1fr 292px;min-height:0}
+.sheet{position:relative;overflow:hidden;padding:24px 34px 0 66px;background:var(--card);--surface:var(--card)}
+.sheet h1{font-size:22px;letter-spacing:-.015em;margin:0 0 6px}.sheet h2{font-size:15px;margin:18px 0 6px}
+.sheet p{position:relative;font-size:14px;line-height:1.75;margin:0 0 10px;max-width:64ch}
+.by{display:flex;align-items:center;gap:7px;font-size:12.5px;color:var(--muted);margin-bottom:14px}
+.gut{position:absolute;left:-36px;top:4px}
+.fframe{position:absolute;inset:15px 7px 7px;border:2px solid var(--ink);border-radius:16px 10px 14px 9px;pointer-events:none;opacity:0;transform:scale(1.015);transition:opacity .3s,transform .45s var(--spring);z-index:3}
+.following .fframe{opacity:1;transform:none}
+.fframe button{pointer-events:auto;position:absolute;top:-12px;left:50%;transform:translateX(-50%) rotate(-1deg);display:flex;gap:7px;align-items:center;border:0;font:600 11.5px/1.9 var(--sans);padding:0 9px 0 4px;background:var(--card);color:var(--ink);box-shadow:inset 0 0 0 1.4px var(--ink),2px 2px 0 var(--ink);border-radius:4px;--surface:var(--card)}
+.fframe button span{color:var(--muted);font-weight:500}
+.side{border-left:1px solid var(--line);background:var(--bg);padding:12px;--surface:var(--bg);overflow:hidden;font-size:13px}
+.side>b{display:flex;justify-content:space-between;margin:2px 2px 10px}
+.cmt{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:11px 12px;--surface:var(--card);margin-bottom:10px}
+.cmt .h{display:flex;gap:11px;align-items:center}.cmt .h b{font-size:12.5px}.cmt .h>div>span{font-size:11.5px;color:var(--muted)}
+.cmt p{margin:8px 0 8px;font-size:13px;line-height:1.5}
+.cmt .f{display:flex;align-items:center;gap:6px;color:var(--muted);font-size:12px}.cmt .f .sp{flex:1}
+.anchor{display:inline-block;font-size:11px;color:var(--muted);background:var(--wash);border-radius:4px;padding:1px 6px;margin-top:2px}
+.react{display:inline-flex;align-items:center;gap:5px;border:0;background:var(--wash);border-radius:99px;padding:2px 8px 2px 6px;font-size:11.5px;color:var(--fg);--surface:var(--wash)}
+.assign{display:inline-flex;align-items:center;gap:5px;font-size:11.5px;font-weight:600;padding:2px 8px 2px 3px;border-radius:99px;background:color-mix(in srgb,var(--ink) 14%,var(--card));color:color-mix(in srgb,var(--ink) 70%,var(--fg));white-space:nowrap;--surface:transparent}
+.replying{display:flex;align-items:center;gap:7px;font-size:11.5px;color:var(--muted);margin-top:8px;padding-top:8px;border-top:1px dashed var(--line)}
+.dots{display:inline-flex;gap:2.5px}.dots i{width:3.5px;height:3.5px;border-radius:50%;background:var(--ink);animation:dot 1s infinite}.dots i:nth-child(2){animation-delay:.15s}.dots i:nth-child(3){animation-delay:.3s}
+
+/* ---------- other specimens ---------- */
+.canvas{position:relative;height:250px;border-radius:8px;border:1px solid var(--line);overflow:hidden;--surface:var(--card);background:radial-gradient(var(--line) 1px,transparent 1.2px) 0 0/16px 16px}
+.node{position:absolute;padding:9px 14px;border-radius:9px;background:var(--card);border:1px solid var(--muted);font-size:12.5px;font-weight:600;white-space:nowrap}
+.node.held{border-color:var(--ink);border-width:1.8px;border-radius:11px 8px 10px 9px}
+.node.new{border:1.5px dashed var(--ink);color:var(--ink);animation:place 3.4s var(--out) infinite}
+@keyframes place{0%,8%{opacity:0;transform:scale(.8)}22%,88%{opacity:1;transform:none}100%{opacity:0}}
+.tag{position:absolute;left:-1px;bottom:calc(100% + 3px);display:flex;align-items:center;gap:5px;font:600 10.5px/1.6 var(--sans);white-space:nowrap;padding:0 6px 0 2px;background:var(--card);color:var(--ink);box-shadow:inset 0 0 0 1.2px var(--ink),1.5px 1.5px 0 var(--ink);border-radius:3px}
+.ptr{position:absolute;left:0;top:0;animation:roam 7s var(--out) infinite;color:var(--ink);--surface:transparent}
+.ptr svg{width:16px;height:16px;fill:var(--ink);stroke:var(--card);stroke-width:1.4;display:block}.ptr .tag{position:static;margin:-2px 0 0 12px;width:max-content}
+@keyframes roam{0%,100%{transform:translate(330px,170px)}30%{transform:translate(210px,60px)}55%{transform:translate(120px,150px)}78%{transform:translate(380px,90px)}}
+.canvas svg.wire{position:absolute;inset:0;width:100%;height:100%;fill:none;stroke:var(--muted);stroke-width:1.2}
+.ctxlist{display:grid;gap:10px}.ctxrow{display:grid;grid-template-columns:118px 1fr;align-items:center;gap:10px;font-size:12px;color:var(--muted)}.ctxrow .pop{width:max-content!important}
+.cards{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:18px;align-items:start}.cards .pop{width:auto!important}
+.cellp{display:inline-flex;align-items:center;gap:7px;font-size:13px;border:1px solid var(--line);padding:6px 10px}
+.tree{font-size:13px;display:grid;gap:2px}.tree div{display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:7px}.tree div:hover{background:var(--wash)}
+.tree .ic{color:var(--muted);font-size:15px}.tree .end{margin-left:auto;display:flex;align-items:center;gap:6px;font-size:11.5px;color:var(--muted)}
+.tile{border:1px solid var(--line);border-radius:10px;overflow:hidden;margin-top:14px}
+.tile .th{height:64px;background:linear-gradient(135deg,var(--wash),var(--card));border-bottom:1px solid var(--line);position:relative}.tile .th::after{content:"";position:absolute;inset:12px 18px;border:1px dashed var(--line);border-radius:6px}
+.tile .tb{display:flex;align-items:center;gap:10px;padding:10px 12px;font-size:13px}.tile .tb>span{margin-left:auto;display:flex;align-items:center;gap:8px;font-size:11.5px;color:var(--muted)}
+.menu{border-radius:10px;box-shadow:0 0 0 1px var(--line),0 14px 30px -16px rgb(0 0 0/.4);padding:5px;width:300px;margin-top:8px;--surface:var(--card)}
+.menu .prow{border-radius:7px;padding:6px 8px}.menu .prow.on{background:var(--wash)}.menu small{display:block;padding:6px 8px 3px;font-size:11px;color:var(--muted)}
+.field{border:1px solid var(--line);border-radius:8px;padding:8px 10px;font-size:13.5px;width:300px}
+.notif{display:grid;gap:2px;font-size:13px}.notif>div{display:flex;align-items:center;gap:11px;padding:8px 6px;border-radius:8px}.notif>div:hover{background:var(--wash)}.notif time{margin-left:auto;font-size:11.5px;color:var(--muted);white-space:nowrap}
+.unread{width:6px;height:6px;border-radius:50%;background:var(--accent-ink);flex:none}
+.ver{display:grid;gap:8px;font-size:13px}.ver .top2{display:flex;align-items:center;gap:10px}.ver .top2 span{color:var(--muted);font-size:12px}
+.share{display:flex;height:7px;border-radius:2px;overflow:hidden;gap:2px}.share i{background:var(--ink)}.share i.pc{background:repeating-linear-gradient(90deg,var(--ink) 0 4px,transparent 4px 6px)}
+.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:11.5px;color:var(--muted)}.legend span{display:flex;gap:5px;align-items:center}
+
+html[data-level=quiet] *{animation:none!important}
+html[data-level=quiet] .cur i{opacity:0}html[data-level=quiet] .cur:hover i{opacity:1}
+html[data-level=quiet] .f-ring .r2,html[data-level=quiet] .jnote{display:none!important}
+html[data-level=quiet] .f-ring .r1{stroke-dasharray:none!important;stroke-width:1.5}
+html[data-level=quiet] .ptr .tag,html[data-level=quiet] .node .tag{display:none}
+@media (max-width:980px){.spec,.spec.w4,.spec.w5,.spec.w7,.spec.w8{grid-column:span 12}.intro,.covwrap{grid-template-columns:1fr}.work{grid-template-columns:1fr}.side{display:none}.kit,.cards{grid-template-columns:1fr 1fr}}
+</style>
+</head>
+<body>
+<header class="top">
+  <b>People in Atlas · Ink</b><span class="note">second pass, with the owner decisions of 2026-12-31 · colours are examples, every value is a theme token</span>
+  <span class="sp"></span>
+  <span class="seg" id="segl"><button data-v="all">All</button><button data-v="quiet">Quiet</button></span>
+  <span class="seg" id="segt"><button data-v="light">Light</button><button data-v="dark">Dark</button></span>
+</header>
+<main>
+  <section class="intro">
+    <div><h1>Everyone is a pen</h1><p>A person’s colour is their ink and their state is a pen ring around the face. The same pen draws the outline of the name, the card and the frame when you follow someone. An assistant writes in pen when it may edit and in pencil when it may only suggest.</p></div>
+    <ul><li>Hover a face: name, then card. The profile icon in a card opens the third level.</li><li>Press Follow in a card and the page takes that person’s frame; Escape stops.</li><li>Click your own face, bottom left, to set Active or Out. “14 seen” in the bar shows who has seen the asset.</li><li>Parts marked <span class="new">new</span> were added after comparing with other platforms.</li></ul>
+  </section>
+  <div class="app" id="hero"></div>
+  <div class="grid" id="grid"></div>
+</main>
+<div class="pop" id="pop"></div><div class="plist" id="plist"></div><aside id="profile" aria-label="Profile"></aside>
+
+<script>
+const $=(s,r=document)=>r.querySelector(s),$$=(s,r=document)=>[...r.querySelectorAll(s)];
+const I={follow:'<circle cx="12" cy="12" r="3"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/>',goto:'<path d="M15 10l5 5-5 5"/><path d="M4 4v7a4 4 0 0 0 4 4h12"/>',
+ at:'<circle cx="12" cy="12" r="4"/><path d="M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-4 8"/>',eye:'<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+ eyeoff:'<path d="M3 3l18 18"/><path d="M10.6 5.1A9.8 9.8 0 0 1 12 5c6 0 10 7 10 7a17 17 0 0 1-3.2 4M6.3 6.3C3.6 8 2 12 2 12s4 7 10 7c1.6 0 3-.4 4.3-1"/>',
+ pause:'<path d="M9 5v14M15 5v14"/>',undo:'<path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/>',reply:'<path d="M9 17l-5-5 5-5"/><path d="M4 12h11a5 5 0 0 1 5 5v2"/>',
+ note:'<path d="M21 12a8 8 0 0 1-11.8 7L4 20l1.2-4.6A8 8 0 1 1 21 12z"/>',diff:'<path d="M8 3v12"/><circle cx="8" cy="18" r="2.5"/><path d="M16 21V9"/><circle cx="16" cy="6" r="2.5"/>',
+ key:'<circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M17 6l3 3"/>',files:'<path d="M4 5h6l2 2h8v12H4z"/>',home:'<path d="M4 11l8-7 8 7v9H4z"/>',search:'<circle cx="11" cy="11" r="6"/><path d="M20 20l-4-4"/>',
+ bell:'<path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4z"/><path d="M10 21h4"/>',doc:'<path d="M6 3h8l4 4v14H6z"/><path d="M9 12h6M9 16h6"/>',chev:'<path d="M6 9l6 6 6-6"/>',user:'<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
+ users:'<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.6a3.5 3.5 0 0 1 0 6.8M18 14.500a6.500 6.500 0 0 1 3.500 5.500"/>',filter:'<path d="M4 5h16l-6 8v6l-4-2v-4z"/>',hist:'<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/>',
+ minus:'<path d="M6 12h12"/>',clock:'<circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/>',mail:'<path d="M3 6h18v12H3z"/><path d="M3 7l9 6 9-6"/>',check:'<path d="M5 12l5 5 9-10"/>',x:'<path d="M6 6l12 12M18 6L6 18"/>',chart:'<path d="M4 20V6M10 20v-9M16 20V4M22 20H2"/>',diagram:'<rect x="3" y="4" width="7" height="6" rx="1"/><rect x="14" y="14" width="7" height="6" rx="1"/><path d="M10 7h4v10"/>'};
+I.assign='<circle cx="9" cy="8" r="4"/><path d="M2 21a7 7 0 0 1 14 0M16 11l2 2 4-4"/>';I.send='<path d="M21 3L10 14M21 3l-7 18-4-7-7-4z"/>';I.heart='<path d="M12 20s-7-4.6-7-10a4 4 0 0 1 7-2.4A4 4 0 0 1 19 10c0 5.4-7 10-7 10z"/>';I.plus='<path d="M12 5v14M5 12h14"/>';
+const ic=n=>`<svg class="ic" viewBox="0 0 24 24">${I[n]}</svg>`;
+const SPARK='<svg class="f-glyph" viewBox="0 0 24 24"><path d="M12 1.5l2.4 7.1 7.1 2.4-7.1 2.4-2.4 7.1-2.4-7.1L2.5 11l7.1-2.4z"/></svg>';
+/* Four hands: each person's ring is drawn their own way. */
+const HANDS=[{n:'round',a:-80,t:1.06,r0:19,r1:19.5,w:.3,e:1,tilt:0,sw:2.2},{n:'open',a:150,t:.88,r0:19,r1:19,w:.25,e:1,tilt:0,sw:1.8},{n:'heavy',a:20,t:1.04,r0:19.7,r1:19.7,w:.2,e:.95,tilt:-28,sw:2.9},{n:'double',a:-125,t:1.6,r0:17.9,r1:20.6,w:.25,e:1,tilt:0,sw:1.4}];
+function ringPath(h){const n=72,pts=[],c=Math.cos(h.tilt*Math.PI/180),sn=Math.sin(h.tilt*Math.PI/180);
+  for(let i=0;i<=n;i++){const u=i/n,th=(h.a+360*h.t*u)*Math.PI/180,r=h.r0+(h.r1-h.r0)*u+h.w*Math.sin(u*9+h.a),x=r*Math.cos(th),y=r*h.e*Math.sin(th);pts.push((22+x*c-y*sn).toFixed(1)+' '+(22+x*sn+y*c).toFixed(1))}
+  return 'M'+pts.join('L')}
+const RINGS=HANDS.map(ringPath),SW=HANDS.map(h=>h.sw);
+const RINGSQ='M12 4.2C18.5 3.6 26 3.7 32.4 4.1 37 4.4 39.6 7 39.9 11.6 40.4 18.3 40.3 26 39.8 32.5 39.5 37 36.9 39.6 32.3 39.9 25.6 40.4 18 40.3 11.5 39.8 7 39.5 4.4 36.9 4.1 32.3 3.6 25.6 3.7 18 4.2 11.5 4.5 7.2 7 4.6 11.4 4.2c1.6-.1 3.2-.2 4.8-.2';
+
+const P={
+ kim:{name:'Kim Larsen',init:'KL',ink:0,pic:1,h:7,role:'Product manager',team:'Platform',rel:'Can edit',owner:1,where:'1 · Landing zone',now:'Typing in 1 · Landing zone',state:'typing',time:'16:12'},
+ cyril:{name:'Cyril Meier',init:'CM',ink:2,role:'Solution architect',team:'Presales',rel:'Can edit',where:'1 · Landing zone',now:'Selecting in 1 · Landing zone',state:'editing',time:'16:12'},
+ dana:{name:'Dana Ruiz',init:'DR',ink:1,pic:1,h:13,role:'Security reviewer',team:'Security',rel:'Can comment',where:'2 · Scope',now:'Reading 2 · Scope',state:'here',time:'10:12'},
+ bea:{name:'Bea Novak',init:'BN',ink:3,role:'Technical writer',team:'Docs',rel:'Can edit',where:'out',now:'Out until Monday 4 January',last:'Last here yesterday, 17:40',state:'out',time:'16:12'},
+ alex:{name:'Alex Brandt',init:'AB',ink:4,pic:1,h:22,role:'Administrator',team:'IT',rel:'Owner of the folder',where:'follows you',now:'Following you',state:'following',time:'15:12'},
+ mo:{name:'Mo Tanaka',init:'MT',ink:5,role:'Designer',team:'Brand',rel:'Can edit',where:'Figure 2',now:'Moving a box in Figure 2',state:'editing',time:'00:12'},
+ sam:{name:'Sam Iyer',init:'SI',ink:7,role:'Data engineer',team:'Platform',rel:'Can edit',where:'3 · Flows',now:'Idle in 3 · Flows for 4 minutes',state:'idle',time:'20:42'},
+ noor:{name:'Noor Haddad',init:'NH',ink:6,pic:1,h:31,role:'Account lead',team:'Sales',rel:'Can read',where:'not here',now:'Not in this document',last:'Last here on Tuesday',state:'',time:'18:12'},
+ you:{name:'You',init:'ME',ink:6,role:'Solution architect',team:'Presales',rel:'Can edit',where:'1 · Landing zone',now:'Your cursor is shared',state:'',you:1},
+ kbot:{name:"Kim's assistant",init:'',ink:0,bot:1,of:'kim',role:'Assistant',team:'works for Kim Larsen',rel:'May edit here. Any editor can pause it.',where:'2 · Scope',now:'Writing in 2 · Scope',state:'editing',did:[['Rewrote 2 · Scope','now'],['Added Audit log to the diagram','4 min'],['Fixed 3 heading levels','9 min']]},
+ bbot:{name:"Bea's assistant",init:'',ink:3,bot:1,pencil:1,of:'bea',role:'Assistant',team:'works for Bea Novak',rel:'Suggest only here: it writes in pencil.',where:'waiting',now:'Waiting for Bea to answer',state:'waiting',did:[['Suggested a change in 2 · Scope','12 min']]},
+ team:{name:'Platform team',init:'',ink:4,group:1,n:8,here:3,members:['kim','sam','alex','mo'],role:'Team',team:'8 people',rel:'Can edit through “Architecture”',now:'3 of 8 are here now',state:''}};
+for(const k in P)P[k].id=k;
+const hash=s=>{let v=0x811c9dc5;for(const c of s){v^=c.charCodeAt(0);v=Math.imul(v,0x01000193)}return v>>>0};
+function portrait(p){
+  const sk=['#f1c9a5','#e0ac69','#c68642','#8d5524','#f6d7c3'][p.h%5],hair=['#2b2118','#5a3825','#b88a4a','#1c1c1c','#8a8f98'][(p.h>>2)%5];
+  const cap='M12.7 15.8c-.9-6.3 2.7-10 7.3-10s8.2 3.6 7.3 9.8c-1.6-2.6-4-4-7.3-4s-5.8 1.5-7.3 4.2z',long='M12.2 23c-1.5-9.5 1.8-17.2 7.8-17.2S29.3 13.5 27.8 23c-.3-4.8-.8-7.7-1.5-8.9-1.7-1.7-3.8-2.5-6.3-2.5s-4.6.8-6.3 2.5c-.7 1.2-1.2 4.1-1.5 8.9z';
+  const hp=[`<path d="${cap}" fill="${hair}"/>`,`<path d="${long}" fill="${hair}"/>`,`<path d="${cap}" fill="${hair}"/><circle cx="20" cy="5.2" r="3.1" fill="${hair}"/>`][p.h%3];
+  return `<svg class="f-pic" viewBox="0 0 40 40"><rect width="40" height="40" fill="color-mix(in srgb,var(--ink) 26%,var(--card))"/><path d="M5 42c0-10 6.5-15.5 15-15.5S35 32 35 42z" fill="var(--ink)"/><rect x="17" y="21" width="6" height="7" rx="2.5" fill="${sk}"/><ellipse cx="20" cy="16.5" rx="6.8" ry="7.6" fill="${sk}"/>${hp}</svg>`;
+}
+const WORDS={here:'here',editing:'editing',typing:'typing',idle:'idle',following:'following you',followed:'you follow them',away:'away',focus:'in focus, do not disturb',out:'out',reconnecting:'reconnecting',paused:'paused',waiting:'waiting',pending:'invited, not joined yet',gone:'no longer here',loading:'loading'};
+const BADGE={following:ic('eye'),paused:ic('pause'),waiting:'?',focus:ic('minus'),out:ic('clock')};
+function face(id,o={}){
+  const p=P[id]||{name:o.name||'',init:o.init||'',ink:o.ink===undefined?9:o.ink},s=o.s||24,st=o.state===undefined?'':o.state,hand=o.hand===undefined?hash(id)%4:o.hand;
+  const cls=['face',st&&'is-'+st,p.bot&&'is-bot',p.pencil&&'is-pencil',p.group&&'is-group',p.you&&'is-you',s<20&&'xs',o.cls].filter(Boolean).join(' ');
+  const body=st==='pending'?ic('mail'):p.group?ic('users'):p.bot?SPARK:p.pic&&st!=='loading'?portrait(p):`<span class="f-init">${p.init}</span>`;
+  const inter=o.card===false?'role="img"':`role="button" aria-haspopup="dialog" tabindex="0" data-p="${id}" data-ctx="${o.ctx||'here'}"`;
+  const ring=p.bot?RINGSQ:RINGS[hand];
+  return `<span class="${cls}" style="--s:${s}px;--ink:${p.ink===9?'var(--muted)':'var(--ink-'+p.ink+')'};--sw:${SW[hand]}" ${inter} ${o.live?'data-live="'+id+'"':''} aria-label="${p.name}${st?', '+WORDS[st]:''}"><span class="f-body">${body}</span><svg class="f-ring" viewBox="0 0 44 44"><path class="r1" d="${ring}" pathLength="100"/><path class="r2" d="${ring}" pathLength="100"/></svg><span class="f-badge">${BADGE[st]||'<i></i><i></i><i></i>'}</span>${o.guest?'<span class="f-tag">G</span>':''}</span>`;
+}
+const duo=(id,o={})=>`<span class="duo">${face(P[id].of,{s:o.s||32,ctx:o.ctx,state:o.pstate||'',card:o.card})}${face(id,{s:Math.round((o.s||32)*.5),ctx:o.ctx,state:o.state||'',card:o.card})}</span>`;
+const stack=(ids,o={})=>`<span class="stack">${ids.map(i=>i==='|'?'<span class="sdiv"></span>':face(i.replace('~',''),{s:i[0]==='~'?(o.s||24)-4:o.s||24,ctx:o.ctx||'here',state:i[0]==='~'?'':o.states?P[i].state:'',live:o.live,cls:i[0]==='~'?'reader':''})).join('')}</span>`;
+const mention=id=>`<span class="mention" style="--ink:var(--ink-${P[id].ink})">${face(id,{s:15,ctx:'mention'})}${P[id].name}</span>`;
+const cur=(id,o={})=>`<span class="cur ${P[id].pencil?'pencil':''}" ${o.id?'id="'+o.id+'"':''} style="--ink:var(--ink-${P[id].ink})"><i>${P[id].bot?'Assistant':P[id].name.split(' ')[0]}</i></span>`;
+
+/* What a face says depends on where it is shown. */
+function ctxOf(p,ctx){
+  const A=(i,l,m)=>({i,l,m}),prof=A('user','Profile'),msg=A('send','Message in Teams');
+  if(p.you)return{sub:'You · '+(YOU.status==='out'?'out until Monday':'active'),acts:[A('user','Profile',1)]};
+  if(p.group)return{sub:'Team · '+p.now.toLowerCase(),acts:[A('at','Mention',1),A('users','See members'),A('key','Change role')]};
+  if(p.bot)return{sub:p.now+' · for '+P[p.of].name.split(' ')[0],acts:[A('pause','Pause',1),A('follow','Follow'),A('note','Leave it a note')]};
+  const live=['typing','editing','here','idle','focus','following'].includes(p.state);
+  switch(ctx){
+    case 'comment':return{sub:'Wrote this 2 minutes ago',acts:[A('reply','Reply',1),A('assign','Assign to them'),A('at','Mention'),msg,...(live?[A('goto','Go to where they are')]:[]),prof]};
+    case 'history':return{sub:'Saved 3 versions today',acts:[A('diff','Compare',1),A('filter','Show only theirs'),prof]};
+    case 'access':return{sub:p.rel+' · through “Architecture”',acts:[A('key','Change role',1),A('at','Mention'),msg,prof]};
+    case 'owner':return{sub:'Owner · 12 assets in this folder',acts:[A('files','Assets',1),A('at','Mention'),msg,prof]};
+    case 'mention':return{sub:live?'Mentioned here · '+p.now.toLowerCase():'Mentioned here · '+p.now.toLowerCase(),acts:[A('at','Mention',1),A('goto','Go to the comment'),msg,prof]};
+    default:return{sub:p.now,acts:live&&p.state!=='focus'?[A('follow','Follow',1),A('goto','Go to '+p.where),A('at','Mention'),msg,A('eyeoff','Hide their marks'),prof]:[A('at','Mention',1),msg,A('hist','What they changed'),prof]};
+  }
+}
+const YOU={status:'here',cursor:true,views:true};
+const YOUHINT={here:'Atlas shows the rest by itself: editing, idle, away.',out:'Others see you as out until Monday 4 January.'};
+function popInner(id,ctx,size,asCard){
+  const p=P[id],c=ctxOf(p,ctx),h=hash(id),st=p.you?(YOU.status==='here'?'':YOU.status):p.state;
+  const acts=c.acts.map(a=>a.m?`<button class="act main" data-act="${a.i}" data-id="${id}">${ic(a.i)}${a.l}</button>`:`<button class="act" data-act="${a.i}" data-id="${id}" data-tip="${a.l}" aria-label="${a.l}">${ic(a.i)}</button>`).join('');
+  const bars=Array.from({length:30},(_,i)=>`<i style="--i:${i};height:${10+((h>>(i%20))&7)*11+(i%5)*3}%"></i>`).join('');
+  let body;
+  if(p.you)body=`<div class="setrow"><span>Status</span><span class="seg" data-youst>${[['here','Active'],['out','Out']].map(v=>`<button data-v="${v[0]}" aria-pressed="${YOU.status===v[0]}">${v[1]}</button>`).join('')}</span></div>
+     <div class="p-rel" data-youhint>${YOUHINT[YOU.status]}</div>
+     <div class="setrow"><span>Show my cursor</span><button class="sw" data-youcur role="switch" aria-checked="${YOU.cursor}" aria-label="Show my cursor"></button></div>
+     <div class="setrow"><span>Show my views</span><button class="sw" data-youseen role="switch" aria-checked="${YOU.views}" aria-label="Show my views"></button></div>
+     <div class="p-rel">${ic('eye')} Alex and Dana follow you</div>`;
+  else if(p.group)body=`<div class="p-now"><span class="p-dot"></span><span>${p.now}</span></div><div>${stack(p.members,{s:24,states:1})} <span style="color:var(--muted);margin-left:6px">+4</span></div><div class="p-rel">${p.rel}</div>`;
+  else if(p.bot)body=`<div class="p-now"><span class="p-dot"></span><span>${p.now}</span></div>
+     <div class="p-of">${face(p.of,{s:18,card:false})}<span>${p.rel}</span></div>
+     <ul class="p-did">${p.did.map(d=>`<li><span>${d[0]}</span><time>${d[1]}</time><button class="act" data-tip="Undo this" style="padding:3px">${ic('undo')}</button></li>`).join('')}</ul>`;
+  else body=`<div class="p-now"><span class="p-dot" ${['typing','editing','here','idle','focus','following'].includes(p.state)?'':'style="background:var(--muted);box-shadow:none"'}></span><span>${p.now}</span></div>
+     <div class="p-rel">${p.owner?'<span class="chip">Owner</span>':''}<span>${p.rel}</span>${p.last?'<span>· '+p.last+'</span>':''}</div>
+     <div class="p-rel">${ic('clock')} ${p.time} for ${p.name.split(' ')[0]}</div>
+     ${['typing','editing','here','idle','focus','following'].includes(p.state)?`<div class="p-trace">${bars}</div><div class="p-cap">Edits in the last 30 minutes</div>`:''}`;
+  return `<div class="p-head">${face(id,{s:size,state:st,card:false})}<div class="p-id"><span class="p-name">${p.you?'You':p.name}</span><span class="p-sub" data-card="${p.role} · ${p.team}">${asCard?p.role+' · '+p.team:c.sub}</span></div></div>
+  <div class="p-body"><div><div class="p-in">${body}<div class="p-acts">${acts}</div></div></div></div>`;
+}
+
+/* ---------- the morph ---------- */
+const pop=$('#pop');let cur0=null,byKey=null,skipFocus=false,tOpen,tCard,tClose;
+function openPeek(el,instant,key){
+  if(cur0===el)return;closeNow();cur0=el;byKey=key?el:null;
+  const id=el.dataset.p,r=el.getBoundingClientRect(),s=Math.max(r.width,26),flip=r.left>innerWidth-360,up=r.top>innerHeight-340;
+  pop.style.cssText=`--ink:var(--ink-${P[id].ink})`;pop.innerHTML=popInner(id,el.dataset.ctx,r.width);
+  pop.toggleAttribute('data-flip',flip);pop.toggleAttribute('data-up',up);
+  if(flip)pop.style.right=(innerWidth-r.right-6)+'px';else pop.style.left=(r.left-6)+'px';
+  if(up)pop.style.bottom=(innerHeight-r.bottom-6)+'px';else pop.style.top=(r.top-6)+'px';
+  pop.style.width=(r.width+12)+'px';pop.dataset.state='peek';el.style.transition='none';el.style.opacity='0';pop.setAttribute('role','tooltip');pop.classList.toggle('key',!!key);
+  const f=$('.face',pop),fr=f.getBoundingClientRect(),dy=r.top-fr.top,dx=r.left-fr.left;
+  if(up)pop.style.bottom=(parseFloat(pop.style.bottom)-dy)+'px';else pop.style.top=(parseFloat(pop.style.top)+dy)+'px';
+  if(flip)pop.style.right=(parseFloat(pop.style.right)-dx)+'px';else pop.style.left=(parseFloat(pop.style.left)+dx)+'px';
+  const w0=pop.style.width;pop.style.width='max-content';const w=pop.offsetWidth+(s-r.width)+2;pop.style.width=w0;void pop.offsetWidth;
+  requestAnimationFrame(()=>{f.style.setProperty('--s',s+'px');pop.style.width=w+'px'});
+  clearTimeout(tCard);if(!key)tCard=setTimeout(openCard,instant?0:650);
+}
+function openCard(){
+  if(!cur0)return;const f=$('.face',pop),sub=$('.p-sub',pop);
+  pop.dataset.state='card';pop.style.width='312px';f.style.setProperty('--s','46px');pop.setAttribute('role','dialog');pop.setAttribute('aria-label',P[cur0.dataset.p].name);
+  sub.classList.add('swap');setTimeout(()=>{sub.textContent=sub.dataset.card;sub.classList.remove('swap')},150);
+}
+function closeNow(){clearTimeout(tCard);if(cur0){const c=cur0;c.style.opacity='';requestAnimationFrame(()=>c.style.transition='');cur0=null}byKey=null;delete pop.dataset.state;pop.removeAttribute('role');pop.classList.remove('key');pop.innerHTML=''}
+function closeSoon(){clearTimeout(tClose);tClose=setTimeout(()=>{if(!pop.matches(':hover'))closeNow()},240)}
+document.addEventListener('mouseover',e=>{const f=e.target.closest('.face[data-p]');if(f&&!f.closest('.pop')){clearTimeout(tClose);clearTimeout(tOpen);tOpen=setTimeout(()=>openPeek(f),130)}});
+document.addEventListener('mouseout',e=>{const f=e.target.closest('.face[data-p]');if(f){clearTimeout(tOpen);closeSoon()}});
+pop.addEventListener('mouseleave',closeSoon);pop.addEventListener('mouseenter',()=>clearTimeout(tClose));
+document.addEventListener('focusin',e=>{const f=e.target.closest('.face[data-p]');if(skipFocus){skipFocus=false;return}if(f&&!f.closest('.pop')&&f.matches(':focus-visible')&&cur0!==f)openPeek(f,false,true)});
+document.addEventListener('focusout',e=>{const to=e.relatedTarget;if(!byKey)return;if((e.target===byKey||pop.contains(e.target))&&!(to&&(pop.contains(to)||to===byKey)))closeNow()});
+document.addEventListener('keydown',e=>{
+  if(e.key==='Escape'){const back=byKey;closeNow();$('#plist').classList.remove('open');$('#profile').classList.remove('open');stopFollow();if(back){skipFocus=true;back.focus()}}
+  if((e.key==='Enter'||e.key===' ')&&cur0&&document.activeElement===cur0){e.preventDefault();const k=byKey||cur0;openCard();setTimeout(()=>{byKey=k;const a=$('button',pop);if(a)a.focus()},90)}
+  if(e.key==='Tab'&&byKey&&pop.contains(document.activeElement)){const fs=$$('button',pop),at=document.activeElement;
+    if((!e.shiftKey&&at===fs[fs.length-1])||(e.shiftKey&&at===fs[0])){e.preventDefault();const back=byKey;closeNow();skipFocus=true;back.focus()}}});
+addEventListener('scroll',()=>{closeNow();$('#plist').classList.remove('open')},{passive:true});
+
+/* ---------- follow: the page takes the person's frame ---------- */
+function follow(id){const sh=$('#hero .sheet'),p=P[id];stopFollow();sh.classList.add('following');const fr=$('.fframe',sh);fr.style.setProperty('--ink',`var(--ink-${p.ink})`);
+  fr.innerHTML=`<button data-stop>${face(id,{s:16,card:false})}Following ${p.bot?p.name:p.name.split(' ')[0]} <span>· Esc to stop</span></button>`;
+  $$(`#hero .tabs .face[data-p="${id}"]`).forEach(f=>f.classList.add('is-followed'))}
+function stopFollow(){const sh=$('#hero .sheet');if(!sh)return;sh.classList.remove('following');$$('.is-followed').forEach(f=>f.classList.remove('is-followed'))}
+
+/* ---------- profile: the third level ---------- */
+function profile(id){const p=P[id],el=$('#profile');el.style.setProperty('--ink',`var(--ink-${p.ink})`);
+  const st=p.you?(YOU.status==='here'?'here':YOU.status):p.state;
+  el.innerHTML=`<button class="act x" data-close aria-label="Close">${ic('x')}</button>${face(id,{s:64,state:st==='you'?'':st,card:false})}
+   <h2>${p.you?'Your profile':p.name}</h2><div style="color:var(--muted)">${p.role} · ${p.team}</div>
+   <div class="p-now" style="margin-top:12px"><span class="p-dot"></span><span>${p.now}</span></div>
+   ${p.time?`<div class="p-rel" style="margin-top:6px">${ic('clock')} ${p.time} for ${p.name.split(' ')[0]}${p.last?' · '+p.last:''}</div>`:''}
+   <h5>Shared between you</h5>
+   <div class="asset">${ic('doc')}Target architecture<span>both edit</span></div><div class="asset">${ic('diagram')}Pipeline diagram<span>${p.name.split(' ')[0]} owns</span></div><div class="asset">${ic('chart')}Load by region<span>you own</span></div>
+   <h5>Lately</h5>
+   <div class="asset">${ic('hist')}Saved version 12 of Target architecture<span>14:02</span></div><div class="asset">${ic('note')}Commented on “governed store”<span>13:40</span></div><div class="asset">${ic('check')}Approved Retention policy<span>Tue</span></div>
+   ${p.bot||p.you?'':`<h5>Assistants</h5><div class="line">${id==='kim'?duo('kbot',{s:28,state:'editing',card:false}):id==='bea'?duo('bbot',{s:28,state:'waiting',card:false}):'<span style="color:var(--muted)">None in Atlas</span>'}${id==='kim'?'<div class="who">Kim’s assistant<span>May edit · writing now</span></div>':id==='bea'?'<div class="who">Bea’s assistant<span>Suggest only</span></div>':''}</div>`}
+   <div class="p-acts" style="margin-top:22px"><button class="act main">${ic('at')}Mention</button>${p.bot||p.you?'':`<button class="act" data-tip="Message in Teams">${ic('send')}</button>`}<button class="act" data-tip="See all their assets">${ic('files')}</button></div>`;
+  closeNow();el.classList.add('open')}
+
+/* ---------- people list ---------- */
+function plistHTML(){
+  const row=(id,st,i)=>{const p=P[id];return `<div class="prow" style="--i:${i}">${p.bot?duo(id,{s:28,state:st,card:false}):face(id,{s:28,state:st,card:false})}<div class="who">${p.name}<span>${p.now}</span></div>${p.bot?`<button class="act on" data-tip="Pause">${ic('pause')}</button>`:''}<button class="act" data-tip="Follow" data-act="follow" data-id="${id}">${ic('follow')}</button><button class="act" data-tip="Hide their marks">${ic('eyeoff')}</button></div>`};
+  return `<header>Here now <span>6 people · 1 assistant</span></header><h4>editing</h4>${row('kim','typing',0)}${row('cyril','editing',1)}${row('mo','editing',2)}<h4>reading</h4>${row('dana','here',3)}${row('alex','following',4)}${row('sam','idle',5)}<h4>assistants</h4>${row('kbot','editing',6)}
+   <footer><span class="seg"><button aria-pressed="true">All</button><button>Quiet</button><button>Off</button></span><span style="margin-left:auto">Show my cursor</span><span class="sw"></span></footer>`;
+}
+function seenHTML(){
+  const r=(id,t,i)=>`<div class="prow" style="--i:${i}">${face(id,{s:24,state:P[id].state==='out'?'out':'',card:false})}<div class="who">${P[id].name}</div><time style="font-size:11.5px;color:var(--muted)">${t}</time></div>`;
+  return `<header>Seen by <span>14 of 18 with access</span></header><h4>version 12</h4>${r('kim','today 14:10',0)}${r('cyril','today 13:52',1)}${r('dana','today 11:30',2)}${r('sam','yesterday',3)}<div class="prow" style="--i:4;color:var(--muted)"><span style="width:24px;text-align:center">+10</span><div class="who">10 more</div></div>
+   <h4>not yet</h4>${r('noor','',5)}${r('bea','out until Monday',6)}<footer>2 people do not show their views.</footer>`}
+function togglePlist(btn){const l=$('#plist');if(l.classList.contains('open')){l.classList.remove('open');return}const r=btn.getBoundingClientRect();l.innerHTML=btn.dataset.plist==='seen'?seenHTML():plistHTML();l.style.top=(r.bottom+8)+'px';l.style.right=Math.max(8,innerWidth-r.right)+'px';l.classList.add('open')}
+function setYou(){$$('.face.is-you').forEach(f=>{f.classList.toggle('is-out',YOU.status==='out');const b=$('.f-badge',f);if(b)b.innerHTML=YOU.status==='out'?ic('clock'):'<i></i><i></i><i></i>'})}
+document.addEventListener('click',e=>{
+  const a=e.target.closest('[data-act]');
+  if(a){const id=a.dataset.id,k=a.dataset.act;if(k==='follow'){closeNow();$('#plist').classList.remove('open');follow(id);window.scrollTo({top:0,behavior:'smooth'});return}if(k==='user'){profile(id);return}}
+  if(e.target.closest('[data-stop]')){stopFollow();return}
+  if(e.target.closest('[data-close]')){$('#profile').classList.remove('open');return}
+  const ys=e.target.closest('[data-youst] button');if(ys){YOU.status=ys.dataset.v;$$('[data-youst] button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===YOU.status));setYou();$$('[data-youhint]').forEach(h=>h.textContent=YOUHINT[YOU.status]);return}
+  const yv=e.target.closest('[data-youseen]');if(yv){YOU.views=!YOU.views;$$('[data-youseen]').forEach(b=>b.setAttribute('aria-checked',YOU.views));return}
+  const yc=e.target.closest('[data-youcur]');if(yc){YOU.cursor=!YOU.cursor;$$('[data-youcur]').forEach(b=>b.setAttribute('aria-checked',YOU.cursor));return}
+  const b=e.target.closest('[data-plist]');if(b){togglePlist(b);return}
+  if(!e.target.closest('#plist'))$('#plist').classList.remove('open');
+  if(!e.target.closest('#profile')&&!e.target.closest('.pop'))$('#profile').classList.remove('open');
+  const f=e.target.closest('.face[data-p]');if(f&&!f.closest('.pop'))openPeek(f,true)});
+
+/* ---------- content ---------- */
+function hero(){
+  return `<div class="rail"><span class="logo">A</span>${ic('home')}${ic('search')}${ic('files')}${ic('bell')}<span class="me"><span class="watch" title="Alex and Dana follow you">${ic('eye')}2</span>${face('you',{s:26,ctx:'here'})}</span></div>
+  <div class="appmain">
+   <div class="tabs"><span class="tab">Home</span><span class="tab on">Target architecture</span><span class="tab">Pipeline diagram</span>
+     <span class="right"><span id="tabstack">${stack(['kim','cyril','mo','kbot','|','~dana','~alex'],{s:24,states:1,live:1})}</span><button class="more" data-plist aria-label="People here">+1 reading ${ic('chev')}</button></span></div>
+   <div class="bar"><b>Target architecture</b><span class="pill">Draft</span><span style="color:var(--muted)">Saved 12:04</span><button class="more" data-plist="seen" style="margin-left:auto" aria-label="Seen by 14 people">${ic('eye')} 14 seen</button><button class="done" style="margin-left:6px">Done</button></div>
+   <div class="work">
+    <div class="sheet"><div class="fframe"></div>
+      <h1>Customer landscape: target architecture</h1>
+      <div class="by">${face('kim',{s:20,ctx:'owner'})}<span>Kim Larsen · updated just now</span></div>
+      <p><span class="gut">${face('kim',{s:18,state:'typing',live:1})}</span>The landing zone separates ingestion from serving.<span id="typed"></span>${cur('kim',{id:'kcur'})}</p>
+      <p><span class="gut">${face('cyril',{s:18,state:'editing'})}</span>Data moves through the <span class="sel" style="--ink:var(--ink-2)">managed pipeline every fifteen minutes</span>${cur('cyril')} and lands in the <span class="mark" style="--ink:var(--ink-1)">governed store</span>. ${mention('dana')} please confirm the retention rule.</p>
+      <h2>2 · Scope</h2>
+      <p class="botline"><span class="gut">${face('kbot',{s:18,state:'editing'})}</span><span id="bottxt"></span>${cur('kbot')}</p>
+    </div>
+    <div class="side"><b>Comments <span style="color:var(--muted);font-weight:400">2 open</span></b>
+      <div class="cmt"><div class="h">${face('dana',{s:30,ctx:'comment'})}<div><b>Dana Ruiz</b> <span>2 min</span><br><span class="anchor">governed store</span></div><span class="assign" style="--ink:var(--ink-0);margin-left:auto">${face('kim',{s:16,ctx:'comment'})}For Kim</span></div>
+        <p>${mention('kim')} seven years, or the ten we agreed for finance?</p>
+        <div class="f"><button class="react">${ic('check')}${stack(['cyril','mo'],{s:16,ctx:'comment'})}2 agree</button><span class="sp"></span>${ic('reply')} Reply</div>
+        <div class="replying" style="--ink:var(--ink-0)">${face('kim',{s:18,ctx:'comment'})}Kim is replying <span class="dots"><i></i><i></i><i></i></span></div></div>
+      <div class="cmt"><div class="h">${duo('bbot',{s:30,ctx:'comment',state:'waiting'})}<div><b>Bea’s assistant</b> <span>suggests, in pencil</span><br><span class="anchor">2 · Scope</span></div></div>
+        <p>Replace “all systems” with the four systems named in the diagram.</p>
+        <div class="f"><span class="sp"></span>Accept · Reject</div></div>
+    </div>
+   </div>
+  </div>`;
+}
+function grid(){
+  const st=(id,s,l,o={})=>`<div class="cell">${face(id,{s:44,state:s,ctx:'here',...o})}<div class="lab">${l}</div></div>`;
+  const ctxrow=(l,id,ctx)=>`<div class="ctxrow"><span>${l}</span><div class="pop static" data-state="peek" style="--ink:var(--ink-${P[id].ink})">${popInner(id,ctx,26)}</div></div>`;
+  const card=id=>`<div class="pop static" data-state="card" style="--ink:var(--ink-${P[id].ink})">${popInner(id,'here',46,true)}</div>`;
+  const C=(t,s,k)=>`<tr><td>${t}</td><td><span class="st ${k}">${s}</span></td></tr>`,H=t=>`<tr class="h"><td colspan="2">${t}</td></tr>`;
+  return `
+  <section class="spec w7"><h3>The pen and the hand <span class="new">new</span></h3><p class="say">Atlas has six inks today, too few for sixteen editors. Decided on 2026-12-31: eight inks, and a hand for each person: round, open, heavy or double. Both come from the person’s id, so they are the same everywhere. Eight inks and four hands give thirty-two looks, with or without a picture.</p>
+    <div class="rowx">${['kim','cyril','dana','mo','sam','noor','alex','bea'].map(i=>face(i,{s:44,state:'here',ctx:'owner'})).join('')}</div>
+    <div class="sub">the four hands, in one ink</div>
+    <div class="rowx">${HANDS.map((h,i)=>`<div class="cell">${face('cyril',{s:44,state:'here',hand:i,card:false})}<div class="lab">${h.n}</div></div>`).join('')}</div>
+    <div class="sub">six named sizes: 16 in a tree row, 20 in a byline, 24 in the tab strip, 32 in a list, 48 in a card, 64 in a profile</div>
+    <div class="rowx" style="align-items:flex-end">${[16,20,24,32,48,64].map(s=>face('kim',{s,ctx:'owner',state:s>=24?'here':''})).join('')}<span style="width:14px"></span>${[16,20,24,32,48,64].map(s=>face('cyril',{s,ctx:'owner',state:s>=24?'here':''})).join('')}</div></section>
+  <section class="spec w5"><h3>Assistants: pen or pencil <span class="new">new</span></h3><p class="say">A square with a spark, in its person’s ink. When the asset lets assistants edit, it writes in pen. When it may only suggest, it writes in pencil: a broken line, a hollow spark, a dashed cursor.</p>
+    <div class="rowx">${st('kbot','here','reading')}${st('kbot','editing','writing')}${st('bbot','editing','suggesting')}${st('bbot','waiting','waiting')}${st('kbot','paused','paused')}</div>
+    <div class="rowx" style="margin-top:16px"><div class="cell">${duo('kbot',{s:44,state:'editing',pstate:'here'})}<div class="lab">with its person</div></div><div class="cell">${duo('bbot',{s:44,state:'editing',pstate:'out'})}<div class="lab">person is out</div></div></div></section>
+
+  <section class="spec w12"><h3>Every state a face can be in</h3><p class="say">Today Atlas has two. The first row is what happens by itself while people work. The second is what a person sets or what the account is.</p>
+    <div class="rowx">${st('dana','here','here')}${st('cyril','editing','editing')}${st('kim','typing','typing')}${st('sam','idle','idle 4 min')}${st('noor','away','away')}${st('alex','following','follows you')}${st('cyril','followed','you follow')}${st('mo','reconnecting','reconnecting')}${st('you','','you')}</div>
+    <div class="rowx" style="margin-top:18px">${st('bea','out','out <span class="new">new</span>')}${st('sam','here','guest <span class="new">new</span>',{guest:1})}${st('inv','pending','invited <span class="new">new</span>',{name:'lena@partner.example'})}${st('gone','gone','left <span class="new">new</span>',{name:'Former member',init:'JP'})}${st('cyril','loading','loading <span class="new">new</span>')}${st('team','','a team <span class="new">new</span>')}</div></section>
+
+  <section class="spec w5"><h3>One face, many places</h3><p class="say">The first line and the first action belong to the place you met the face.</p>
+    <div class="ctxlist">${ctxrow('In the tab strip','cyril','here')}${ctxrow('On a comment','dana','comment')}${ctxrow('In history','sam','history')}${ctxrow('In the access list','team','access')}${ctxrow('On a mention','noor','mention')}${ctxrow('An assistant','kbot','here')}</div></section>
+  <section class="spec w7"><h3>The stack: who edits, who reads <span class="new">new</span></h3><p class="say">Editors carry rings. Readers stand after a hairline, smaller and without a ring. A crowd collapses to a count.</p>
+    <div class="rowx"><span id="demostack">${stack(['kim','cyril','mo','|','~dana'],{s:32,states:1})}</span><button class="more" data-plist>+2 reading ${ic('chev')}</button><span id="jslot" aria-live="polite"></span></div>
+    <div class="rowx" style="margin-top:14px;gap:8px"><button class="mini" id="join">Someone joins</button><button class="mini" id="leave">Someone leaves</button></div>
+    <div class="sub">a full room: sixteen editors, thirty-four readers</div>
+    <div class="rowx">${stack(['kim','cyril','mo','sam','alex','kbot'],{s:24,states:1})}<span class="more" style="margin-left:0">+10</span><span class="sdiv"></span><span class="more" style="margin-left:0">${ic('eye')} 34 reading</span></div>
+    <div class="sub">alone</div>
+    <div class="rowx" style="gap:10px">${face('you',{s:24})}<span style="font-size:12.5px;color:var(--muted)">Only you here</span></div></section>
+
+  <section class="spec w12"><h3>The card, for each kind of face</h3><p class="say">One labelled action, the likely next step; the rest are icons. A person shows their local time. An assistant shows what it just did, each with its own undo. A person can be messaged from the card. Your own card is where you set Active or Out and what you show.</p>
+    <div class="cards">${card('kim')}${card('bea')}${card('kbot')}${card('you')}</div></section>
+
+  <section class="spec w5"><h3>The people list</h3><p class="say">What the stack unfolds into, grouped by what people are doing.</p><div class="plist" style="box-shadow:0 0 0 1px var(--line)">${plistHTML()}</div></section>
+  <section class="spec w7"><h3>Mention a person, a team or an assistant <span class="new">new</span></h3><p class="say">The picker shows who is here now. A team of up to 50 members can be mentioned. Mentioning an assistant leaves it a note that it picks up on its next step.</p>
+    <div class="field">Ask @da<span class="cur" style="--ink:var(--fg)"></span></div>
+    <div class="menu plist" style="width:300px"><small>people</small><div class="prow on">${face('dana',{s:26,state:'here',card:false})}<div class="who">Dana Ruiz<span>Security · here now</span></div></div><div class="prow">${face('sam',{s:26,card:false})}<div class="who">Sam Iyer<span>Data engineer · idle</span></div></div>
+      <small>teams</small><div class="prow">${face('team',{s:26,card:false})}<div class="who">Data platform team<span>8 people · 3 here now</span></div></div><div class="prow" style="opacity:.5" aria-disabled="true">${face('team',{s:26,card:false})}<div class="who">Engineering<span>62 people · too large to mention</span></div></div>
+      <small>assistants in this document</small><div class="prow">${duo('kbot',{s:26,state:'editing',card:false})}<div class="who">Kim’s assistant<span>Leave it a note</span></div></div></div>
+    <div class="sub">on a canvas</div>
+    <div class="canvas" style="height:190px"><svg class="wire"><path d="M146 56H250M324 56H450M287 76v50"/></svg>
+      <div class="node" style="left:60px;top:38px">Sources</div>
+      <div class="node held" style="left:250px;top:38px;--ink:var(--ink-2)">Engine<span class="tag" style="--ink:var(--ink-2)">${face('cyril',{s:14,card:false})}Cyril</span></div>
+      <div class="node" style="left:450px;top:38px">Apps</div>
+      <div class="node new" style="left:262px;top:128px;--ink:var(--ink-0)">Audit log<span class="tag" style="--ink:var(--ink-0)">${face('kbot',{s:14,card:false})}Kim’s assistant</span></div>
+      <div class="ptr" style="--ink:var(--ink-1);animation-duration:9s"><svg viewBox="0 0 16 16"><path d="M2 1.5l11 5.7-4.7 1.3L6.3 14z"/></svg><span class="tag">${face('dana',{s:14,card:false})}Dana</span></div></div></section>
+
+  <section class="spec w5"><h3>Who has seen this <span class="new">new</span></h3><p class="say">By name, for everyone who may read the asset. A person can stop showing their views and is then counted, never named. An administrator can switch names off for the installation, and per folder once folder rules exist. Opens from “14 seen” in the bar.</p>
+    <div class="plist" style="box-shadow:0 0 0 1px var(--line)">${seenHTML()}</div></section>
+  <section class="spec w7"><h3>A comment: assigned, reacted to, being answered <span class="new">new</span></h3><p class="say">A comment can be for one person; it then shows in their “What needs you”. There are four reactions, each with the faces of who reacted. While someone writes a reply, the thread says so.</p>
+    <div class="cmt" style="max-width:540px;margin:0">
+      <div class="h">${face('dana',{s:32,ctx:'comment'})}<div><b>Dana Ruiz</b> <span>2 min</span><br><span class="anchor">governed store</span></div><span class="assign" style="--ink:var(--ink-0);margin-left:auto">${face('kim',{s:16,ctx:'comment'})}For Kim</span></div>
+      <p>${mention('kim')} seven years, or the ten we agreed for finance?</p>
+      <div class="f"><button class="react">${ic('check')}${stack(['cyril','mo'],{s:16,ctx:'comment'})}2 agree</button><button class="react" aria-label="Add a reaction">${ic('plus')}</button><span class="sp"></span>${ic('reply')} Reply</div>
+      <div class="h" style="margin-top:12px;padding-top:10px;border-top:1px solid var(--line)">${face('cyril',{s:24,ctx:'comment'})}<div><b>Cyril Meier</b> <span>1 min</span></div></div>
+      <p style="margin-bottom:0">Ten. Finance signed that off in May.</p>
+      <div class="replying" style="--ink:var(--ink-0)">${face('kim',{s:18,ctx:'comment'})}Kim is replying <span class="dots"><i></i><i></i><i></i></span></div></div>
+    <div class="sub">the four reactions; the name is in the tooltip</div>
+    <div class="rowx" style="gap:8px;font-size:12.5px;color:var(--muted)"><span class="react">${ic('check')}</span>Agree<span class="react" style="margin-left:10px">${ic('x')}</span>Disagree<span class="react" style="margin-left:10px">${ic('heart')}</span>Thanks<span class="react" style="margin-left:10px">${ic('eye')}</span>Looking into it</div>
+    <div class="sub">what Kim gets</div>
+    <div class="notif"><div><span class="unread"></span>${face('dana',{s:24,ctx:'comment'})}<span><b>Dana</b> gave you a comment to answer on Target architecture</span><time>2 min</time></div></div>
+    <div class="sub">from any person’s card</div>
+    <div class="rowx" style="gap:8px"><button class="act" style="background:var(--wash);color:var(--fg)">${ic('assign')}</button><span style="font-size:12.5px;color:var(--muted)">Assign to them, on a comment</span><span style="width:12px"></span><button class="act" style="background:var(--wash);color:var(--fg)">${ic('send')}</button><span style="font-size:12.5px;color:var(--muted)">Message in the chat product the installation uses</span></div></section>
+  <section class="spec w7"><h3>Notifications, history and who wrote what <span class="new">new</span></h3><p class="say">Faces group when several people did the same thing. A version shows who contributed and how much; an assistant’s share is drawn broken, in its person’s ink.</p>
+    <div class="notif"><div><span class="unread"></span>${stack(['kim','dana','cyril'],{s:22,ctx:'comment'})}<span><b>Kim, Dana</b> and 2 others commented on Target architecture</span><time>12 min</time></div>
+      <div><span class="unread"></span>${duo('kbot',{s:24,ctx:'history'})}<span><b>Kim’s assistant</b> finished: 3 changes to look at</span><time>20 min</time></div>
+      <div><span class="unread" style="background:none"></span>${face('alex',{s:24,ctx:'owner'})}<span><b>Alex</b> approved your request</span><time>Tue</time></div></div>
+    <div class="sub">a version in history</div>
+    <div class="ver"><div class="top2"><b>Version 12</b><span>today 14:02 · saved by Kim</span><span style="margin-left:auto">${stack(['kim','kbot','cyril'],{s:20,ctx:'history'})}</span></div>
+      <div class="share"><i style="flex:45;--ink:var(--ink-0)"></i><i class="pc" style="flex:30;--ink:var(--ink-0)"></i><i style="flex:25;--ink:var(--ink-2)"></i></div>
+      <div class="legend"><span>${face('kim',{s:14,card:false})}Kim 45%</span><span>${face('kbot',{s:14,card:false})}her assistant 30%</span><span>${face('cyril',{s:14,card:false})}Cyril 25%</span></div></div>
+    <div class="sub">who wrote this</div>
+    <div style="font-size:13.5px;line-height:1.6;display:grid;gap:4px;max-width:60ch"><span class="wrote" style="--ink:var(--ink-0)">Serving reads only from the governed store.</span><span class="wrote" style="--ink:var(--ink-2)">Data moves through the managed pipeline every fifteen minutes.</span><span class="wrote" style="--ink:var(--ink-0);box-shadow:inset 2.5px 0 0 transparent;background:repeating-linear-gradient(var(--ink) 0 4px,transparent 4px 7px) 0 0/2.5px 100% no-repeat">The landscape covers the four systems named in the diagram.</span></div></section>
+  <section class="spec w5"><h3>Everywhere else a person is named</h3><p class="say">One face in every row, chip and cell, and in the tree and on cards, where Atlas shows nobody today.</p>
+    <div class="kit" style="grid-template-columns:1fr 1fr">
+      <div><small>a row in a list</small><div class="line">${face('sam',{s:32,ctx:'access',guest:1})}<div class="who">Sam Iyer<span>Guest · can edit</span></div></div></div>
+      <div><small>a byline</small><div class="line">${face('kim',{s:20,ctx:'owner'})}<span>Kim Larsen · 2 h ago</span></div></div>
+      <div><small>a table cell</small><span class="cellp">${face('mo',{s:20,ctx:'owner'})}Mo Tanaka</span></div>
+      <div><small>you, in the sidebar</small><div class="line">${face('you',{s:32})}<div class="who">Your name<span>Atlas workspace</span></div></div></div>
+    </div>
+    <div class="sub">names that are long, single, or in another script <span class="new">new</span></div>
+    <div class="line" style="max-width:250px">${face('n1',{s:32,name:'Maria-Alexandra von Hohenberg-Lindqvist',init:'MH',ink:1,state:'here',card:false})}<div class="who trunc">Maria-Alexandra von Hohenberg-Lindqvist<span>first and last initial</span></div></div>
+    <div class="rowx" style="gap:12px;margin-top:12px">${face('n2',{s:32,name:'王芳',init:'王',ink:3,card:false})}${face('n3',{s:32,name:'Ægir Þórsson',init:'ÆÞ',ink:4,card:false})}${face('n4',{s:32,name:'Sukarno',init:'S',ink:5,card:false})}<span style="font-size:13.5px;margin-left:10px">governed store<span class="cur" style="--ink:var(--ink-1)"><i>Maria-Alexandra von Hohenberg</i></span></span></div>
+    <div class="sub">the tree and a card</div>
+    <div class="tree"><div>${ic('doc')}Target architecture<span class="end">${stack(['kim','cyril','mo'],{s:16,states:1})}</span></div><div>${ic('diagram')}Pipeline diagram<span class="end">${face('sam',{s:16,state:'here'})}</span></div><div>${ic('doc')}Retention policy</div></div>
+    <div class="tile"><div class="th"></div><div class="tb">Target architecture<span>${stack(['kim','cyril','kbot'],{s:18,states:1})}6 here</span></div></div></section>
+
+  <section class="spec w12"><h3>Against what collaboration platforms show about people</h3><p class="say">Checked against Google Docs, Microsoft Teams and Fluent, Slack, Notion, Figma, the Atlassian design system and Liveblocks. “New” was missing in the first pass and is drawn above. “Decided” is an owner decision of 2026-12-31 and is drawn above. “Left out” is on purpose.</p>
+    <div class="covwrap"><table class="cov">
+      ${H('identity')}${C('One face everywhere, in named sizes','covered','')}${C('Telling people apart without a picture: eight inks, four hands','decided','d')}${C('Name and place on hover, card with actions','covered','')}${C('A profile: what you share, what they did lately','decided','d')}${C('Teams as a face, for sharing and mentions','new','n')}${C('Guests, invited people, people who left','new','n')}${C('Assistants as their own kind, tied to a person','covered','')}${C('Anonymous viewers','left out','o')}${C('Pronouns, name audio, custom profile fields','left out','o')}
+      ${H('presence')}${C('Who is here, and readers apart from editors','new','n')}${C('Editing and typing shown on the face','covered','')}${C('Idle, away and reconnecting by themselves','new','n')}${C('A status the person sets: Active or Out','decided','d')}${C('Do not disturb','left out','o')}${C('Local time','new','n')}${C('Message someone from the card','decided','d')}${C('Presence in the tree and on cards','covered','')}
+    </table><table class="cov">
+      ${H('live marks')}${C('Cursors, selections, pointers, held objects','covered','')}${C('Follow, and seeing who follows you','new','n')}${C('“Is replying” in a comment thread','new','n')}${C('Turn others down; stop sharing your cursor','covered','')}${C('Cursor chat, bring everyone to me, calls from the card','left out','o')}
+      ${H('conversation and history')}${C('Mention people, teams of up to 50, and assistants','decided','d')}${C('Four reactions on a comment, with who reacted','decided','d')}${C('Assign a comment to a person','decided','d')}${C('Notifications that group people','new','n')}${C('Contributors of a version, who wrote what','new','n')}${C('Who has seen this, by name, with a personal off switch','decided','d')}
+      ${H('quality')}${C('Every state has a shape and a spoken name, not only a colour','covered','')}${C('Keyboard: focus a face, Enter for the card, Escape back','new','n')}${C('Long names and names in other scripts','new','n')}${C('Loading and missing pictures','new','n')}${C('Sixteen editors and a crowd of readers','new','n')}${C('Touch: a tap opens the card','not tested','')}
+    </table></div></section>`;
+}
+$('#hero').innerHTML=hero();$('#grid').innerHTML=grid();
+function seg(id,attr){const el=$(id);const sync=()=>$$('button',el).forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===document.documentElement.dataset[attr]));
+  el.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;document.documentElement.dataset[attr]=b.dataset.v;closeNow();sync()});sync()}
+seg('#segl','level');seg('#segt','theme');
+if(matchMedia('(prefers-reduced-motion: reduce)').matches){document.documentElement.dataset.level='quiet';$$('#segl button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.v==='quiet'))}
+
+/* live: Kim types, pauses, deletes; the assistant writes in chunks */
+const TXT=[' Every source lands in the raw zone first, then the pipeline validates it.',' Serving reads only from the governed store.'];
+let ti=0,ci=0;const typed=$('#typed'),kc=$('#kcur');
+const setKim=s=>$$('[data-live=kim]').forEach(f=>{f.classList.toggle('is-typing',s==='typing');f.classList.toggle('is-here',s==='here')});
+function type(){const t=TXT[ti];ci++;typed.textContent=t.slice(0,ci);kc.classList.remove('idle');setKim('typing');
+  if(ci>=t.length){setTimeout(()=>{kc.classList.add('idle');setKim('here')},1100);setTimeout(erase,4200);return}setTimeout(type,50+Math.random()*95)}
+function erase(){ci-=4;typed.textContent=TXT[ti].slice(0,Math.max(ci,0));if(ci<=0){ci=0;ti=(ti+1)%TXT.length;setTimeout(type,800);return}setTimeout(erase,22)}
+setTimeout(type,900);
+const BOT='The landscape covers the four systems named in the diagram: sources, engine, apps and the audit log. Anything outside them is out of scope for this release.'.split(' ');
+let bi=0;const bt=$('#bottxt');(function bot(){bi+=1+Math.floor(Math.random()*3);bt.textContent=BOT.slice(0,bi).join(' ');if(bi>=BOT.length){bi=0;setTimeout(bot,3800);return}setTimeout(bot,420)})();
+const pool=['sam','alex','noor','dana'];let pj=0;
+$('#join').onclick=()=>{const s=$('#demostack .stack'),id=pool[pj++%pool.length],div=$('.sdiv',s);div.insertAdjacentHTML('beforebegin',face(id,{s:32,state:'here',cls:'in'}));
+  $('#jslot').innerHTML=`<span class="jnote" style="--ink:var(--ink-${P[id].ink})">${P[id].name.split(' ')[0]} joined</span>`};
+$('#leave').onclick=()=>{const s=$('#demostack .stack'),fs=$$('.face:not(.reader)',s),f=fs[fs.length-1];if(fs.length<2)return;f.classList.add('out');setTimeout(()=>f.remove(),320);
+  $('#jslot').innerHTML=`<span class="jnote" style="--ink:var(--muted)">${f.getAttribute('aria-label').split(',')[0].split(' ')[0]} left</span>`};
+</script>
+</body>
+</html>

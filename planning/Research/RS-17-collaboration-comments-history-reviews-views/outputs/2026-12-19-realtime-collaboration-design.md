@@ -3,11 +3,17 @@ type: "Research Output"
 title: "Real-time collaboration design: inventory, shared rules and sync comparison"
 description: "Milestone 1 of DG-530: every managed asset kind and editable surface, the shared draft admission, presence, sync, conflict and publication rules built from the DG-204 lock, and a comparison of a CRDT against server-ordered operations on the YAML editor and the whiteboard, with a recommendation."
 tags: ["research", "output", "RS-17"]
-timestamp: "2026-12-19T23:48:17Z"
+timestamp: "2026-12-31T15:22:21Z"
 status: "review"
 ---
 
 # Real-time collaboration design: inventory, shared rules and sync comparison
+
+> **Superseded in part (2026-12-31).** The owner's 21 decisions of 2026-12-31 replace this document
+> where they differ: the engine for typed text, the start gate, the slices and the order of MCP.
+> Do not build from it. Read the [plan](2026-12-31-live-drafts-plan.md) and the
+> [delivery plan](/Roadmap/plans/2026-12-31-live-editing-plan.md); the new contract is written in
+> [DG-659](/Roadmap/DG-659-live-editing-contract/item.md).
 
 Written for the owner and the session that builds milestone 2 of
 [DG-530](/Roadmap/DG-530-real-time-asset-collaboration/item.md). It is a design, not a contract:

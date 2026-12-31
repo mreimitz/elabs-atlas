@@ -1,0 +1,716 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light" data-collab="all">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Atlas live drafts prototype</title>
+<style>
+/* RS-17 prototype: live drafts for people and assistants, on every asset kind.
+   It builds on what Atlas already draws: the presence faces in the tab strip (DG-204, PresenceAvatars), the document
+   bar (AssetBar) and each kind's own editor (the story page follows scripts/spikes/rs32/design/v2).
+   Colours are EXAMPLES in the look of the neutral pack. The product reads theme tokens only: surfaces from the theme,
+   a person's colour from --comment-ink-0..5, the ink their avatar and comment marks already use. */
+:root {
+  --ground: oklch(0.985 0.002 257); --canvas: oklch(0.97 0.002 257); --paper: oklch(1 0 0); --tray: oklch(0.95 0.003 257);
+  --wash: oklch(0.968 0.002 257); --hairline: oklch(0.88 0.004 257); --rule: oklch(0.93 0.003 257); --field-edge: oklch(0.63 0.008 257);
+  --ink: oklch(0.36 0.02 257); --ink-strong: oklch(0.24 0.02 257); --muted: oklch(0.5 0.012 257); --faint: oklch(0.68 0.01 257);
+  --lime: oklch(0.875 0.148 116.5); --on-lime: oklch(0.24 0.015 285); --key: oklch(0.46 0.1 125);
+  --rail: oklch(0.3 0.021 257); --on-rail: oklch(0.82 0.008 257);
+  --orange-text: oklch(0.52 0.16 45); --orange-wash: oklch(0.7 0.17 55 / 0.14);
+  --texture: oklch(0.3 0.02 257 / 0.1); --slide: oklch(0.24 0.02 270); --on-slide: oklch(0.96 0 0);
+  --ink-0: oklch(0.50 0.13 255); --ink-1: oklch(0.50 0.17 345); --ink-2: oklch(0.58 0.16 50);
+  --ink-3: oklch(0.50 0.12 160); --ink-4: oklch(0.52 0.09 205); --ink-5: oklch(0.58 0.17 25);
+  --shadow-pop: 0 8px 16px -4px oklch(0 0 0 / 0.12), 0 2px 4px oklch(0 0 0 / 0.06), 0 0 0 1px oklch(0 0 0 / 0.05);
+  --font: system-ui, -apple-system, "Segoe UI", Roboto, Inter, sans-serif;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  color-scheme: light;
+}
+:root[data-theme="dark"] {
+  --ground: oklch(0.21 0.012 257); --canvas: oklch(0.18 0.012 257); --paper: oklch(0.25 0.014 257); --tray: oklch(0.28 0.014 257);
+  --wash: oklch(0.29 0.013 257); --hairline: oklch(0.34 0.012 257); --rule: oklch(0.3 0.012 257); --field-edge: oklch(0.6 0.01 257);
+  --ink: oklch(0.9 0.004 257); --ink-strong: oklch(0.97 0.004 257); --muted: oklch(0.72 0.01 257); --faint: oklch(0.56 0.01 257);
+  --key: oklch(0.875 0.148 116.5); --rail: oklch(0.18 0.012 257); --on-rail: oklch(0.76 0.008 257);
+  --orange-text: oklch(0.8 0.15 65); --orange-wash: oklch(0.8 0.15 65 / 0.14);
+  --texture: oklch(1 0 0 / 0.08); --slide: oklch(0.14 0.012 270);
+  --ink-0: oklch(0.76 0.11 250); --ink-1: oklch(0.76 0.13 345); --ink-2: oklch(0.78 0.14 60);
+  --ink-3: oklch(0.78 0.12 160); --ink-4: oklch(0.78 0.09 205); --ink-5: oklch(0.76 0.13 25);
+  --shadow-pop: 0 8px 16px -4px oklch(0 0 0 / 0.4), 0 2px 4px oklch(0 0 0 / 0.2), 0 0 0 1px oklch(1 0 0 / 0.08);
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body { margin: 0; background: var(--ground); color: var(--ink); font: 400 14px/20px var(--font); -webkit-font-smoothing: antialiased; overflow: hidden; display: grid; grid-template-rows: 40px minmax(0, 1fr); }
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+svg.i { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+:focus-visible { outline: 2px solid var(--key); outline-offset: 0; border-radius: 4px; }
+[hidden] { display: none !important; }
+
+/* People. A person's colour is their ink, the same on every surface. An assistant wears its person's ink. */
+[data-p="cyril"] { --pi: var(--ink-0); } [data-p="mira"] { --pi: var(--ink-1); } [data-p="jonas"] { --pi: var(--ink-4); }
+[data-p="mine"] { --pi: var(--ink-3); } [data-p="miras"] { --pi: var(--ink-1); }
+.av { display: inline-grid; place-items: center; width: 24px; height: 24px; flex: none; border-radius: 50%; font: 600 10px/1 var(--font); letter-spacing: 0.02em;
+  background: color-mix(in srgb, var(--pi) 24%, var(--paper)); color: color-mix(in srgb, var(--pi) 45%, var(--ink-strong)); position: relative; }
+.av.agent { border-radius: 6px; font-size: 0; }
+.av.agent::before { content: ""; width: 14px; height: 14px; background: color-mix(in srgb, var(--pi) 60%, var(--ink-strong));
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 14'%3E%3Cpath d='M7 1.5 8.4 5.6 12.5 7 8.4 8.4 7 12.5 5.6 8.4 1.5 7 5.6 5.6z'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 14'%3E%3Cpath d='M7 1.5 8.4 5.6 12.5 7 8.4 8.4 7 12.5 5.6 8.4 1.5 7 5.6 5.6z'/%3E%3C/svg%3E") center / contain no-repeat; }
+.av.sm { width: 18px; height: 18px; font-size: 8px; } .av.sm.agent { font-size: 0; } .av.sm.agent::before { width: 10px; height: 10px; }
+
+/* Prototype strip: not part of the product. */
+.proto { display: flex; align-items: center; gap: 12px; padding: 0 12px; background: var(--tray); border-bottom: 1px dashed var(--field-edge); font-size: 12px; line-height: 16px; color: var(--muted); min-width: 0; }
+.proto b { font: 500 11px/16px var(--mono); letter-spacing: 0.06em; color: var(--ink-strong); white-space: nowrap; }
+.proto .sep { width: 1px; height: 16px; background: var(--hairline); flex: none; }
+.seg { display: inline-flex; background: var(--tray); border-radius: 6px; padding: 2px; gap: 2px; }
+.seg:empty { display: none; }
+.seg button { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 12px; border-radius: 4px; color: var(--muted); white-space: nowrap; }
+.seg button[aria-pressed="true"] { background: var(--paper); color: var(--ink-strong); font-weight: 600; box-shadow: 0 0 0 1px var(--hairline); }
+.proto .seg { background: var(--paper); box-shadow: inset 0 0 0 1px var(--hairline); } .proto .seg button { height: 22px; padding: 0 8px; }
+.proto .seg button[aria-pressed="true"] { background: var(--tray); box-shadow: none; }
+.proto select { height: 26px; border: 0; border-radius: 4px; background: var(--paper); box-shadow: inset 0 0 0 1px var(--hairline); color: var(--ink-strong); font: inherit; padding: 0 6px; }
+.proto .plate { height: 26px; padding: 0 10px; border-radius: 4px; background: var(--paper); box-shadow: inset 0 0 0 1px var(--hairline); color: var(--ink-strong); white-space: nowrap; }
+.proto .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; }
+
+/* App shell as Atlas draws it: rail, tab strip with the presence faces, document bar, the asset. */
+.app { position: relative; display: grid; grid-template-columns: 48px minmax(0, 1fr); grid-template-rows: 44px 48px minmax(0, 1fr); min-height: 0; }
+.rail { grid-row: 1 / -1; background: var(--rail); color: var(--on-rail); display: flex; flex-direction: column; align-items: center; gap: 20px; padding-top: 10px; }
+.rail .logo { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 6px; background: var(--lime); color: var(--on-lime); font-weight: 700; margin-bottom: 2px; }
+.tabs { display: flex; align-items: flex-end; gap: 2px; padding: 0 12px 0 8px; background: var(--tray); border-bottom: 1px solid var(--hairline); min-width: 0; }
+.tab { display: flex; align-items: center; gap: 8px; height: 36px; max-width: 260px; padding: 0 12px; font-size: 13px; color: var(--muted); min-width: 0; border-radius: 6px 6px 0 0; }
+.tab span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tab[aria-selected="true"] { background: var(--ground); color: var(--ink-strong); font-weight: 600; box-shadow: 0 0 0 1px var(--hairline); margin-bottom: -1px; height: 37px; }
+.tabs .fill { flex: 1; } .tabs .end { display: flex; align-items: center; gap: 4px; height: 44px; }
+.ib { display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: 4px; color: var(--muted); position: relative; }
+.ib:hover { background: var(--wash); color: var(--ink-strong); }
+
+/* The presence faces: the control Atlas already has, in the same place. New: it is a button, several people can be
+   editing, an assistant is a square, and it carries the view level. */
+.faces { display: flex; align-items: center; height: 32px; padding: 0 6px; border-radius: 16px; position: relative; }
+.faces:hover, .faces[aria-expanded="true"] { background: var(--paper); box-shadow: 0 0 0 1px var(--hairline); }
+.faces .av { margin-left: 6px; } .faces .av:first-child { margin-left: 0; }
+.faces .av.editing { box-shadow: 0 0 0 1.5px var(--tray), 0 0 0 3px var(--pi); }
+.faces[aria-expanded="true"]::after { display: none; }
+.faces .more { padding-left: 8px; font-size: 12px; color: var(--muted); }
+.faces .lvl { display: none; margin-left: 6px; color: var(--muted); }
+[data-collab="quiet"] .faces .lvl, [data-collab="off"] .faces .lvl { display: inline-flex; }
+[data-collab="off"] .faces .av { opacity: 0.55; }
+
+/* Tooltips: a control's name and shortcut live here, never on the control. */
+[data-tip] { position: relative; }
+[data-tip]:hover::after, [data-tip]:focus-visible::after { content: attr(data-tip); position: absolute; top: calc(100% + 6px); right: 0; z-index: 30; padding: 4px 8px; border-radius: 4px; background: var(--ink-strong); color: var(--paper); font: 400 12px/16px var(--font); white-space: nowrap; pointer-events: none; }
+[data-tip][data-tip-side="up"]:hover::after { top: auto; bottom: calc(100% + 6px); }
+
+/* Document bar (AssetBar): place and state left, view switches middle, bare icons then the accent right.
+   The saved state lives here and nowhere else. */
+.bar { display: flex; align-items: center; gap: 10px; padding: 0 12px 0 16px; background: var(--ground); border-bottom: 1px solid var(--hairline); min-width: 0; }
+.bar .place { color: var(--ink); white-space: nowrap; }
+.badge { display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: 4px; background: var(--tray); font-size: 13px; font-weight: 600; color: var(--ink-strong); white-space: nowrap; }
+.state { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); white-space: nowrap; }
+.state.held { color: var(--orange-text); }
+.bar .mid { margin-left: auto; }
+.bar .right { display: flex; align-items: center; gap: 2px; margin-left: auto; }
+.done { height: 32px; margin: 0 4px 0 8px; padding: 0 14px; border-radius: 6px; background: var(--lime); color: var(--on-lime); font-weight: 600; }
+
+.stage { position: relative; min-height: 0; overflow: hidden; background: var(--ground); }
+.scene { position: absolute; inset: 0; overflow: auto; }
+
+/* ---- What other people's work looks like, by level ---- */
+.rc { position: relative; display: inline-block; width: 0; height: 1.15em; vertical-align: text-bottom; border-left: 2px solid var(--pi); margin: 0 -1px; }
+.rc .flag { position: absolute; left: -2px; bottom: 100%; padding: 0 5px; border-radius: 3px 3px 3px 0; background: var(--pi); color: var(--paper); font: 600 9px/12px var(--font); font-style: normal; white-space: nowrap; letter-spacing: 0.02em; }
+.rsel { background: color-mix(in srgb, var(--pi) 22%, transparent); border-radius: 2px; }
+.mycaret { display: inline-block; width: 0; height: 1.15em; vertical-align: text-bottom; border-left: 2px solid var(--ink-strong); margin: 0 -1px; animation: blink 1.1s steps(1) infinite; }
+@keyframes blink { 50% { opacity: 0; } }
+.tint { animation: tint 1.6s ease-out; border-radius: 2px; }
+@keyframes tint { from { background: color-mix(in srgb, var(--pi) 30%, transparent); } to { background: transparent; } }
+.picked { outline: 2px solid var(--pi); outline-offset: 3px; }
+.chip { position: absolute; left: -5px; top: -24px; z-index: 2; padding: 0 6px; border-radius: 3px; background: var(--pi); color: var(--paper); font: 600 10px/16px var(--font); white-space: nowrap; }
+.at { position: absolute; right: -8px; top: -8px; z-index: 2; box-shadow: 0 0 0 2px var(--ground); }
+.pointer { position: absolute; display: flex; align-items: flex-start; gap: 2px; pointer-events: none; z-index: 3; }
+.pointer svg { width: 16px; height: 16px; fill: var(--pi); stroke: var(--paper); stroke-width: 1; }
+.pointer span { margin-top: 12px; padding: 0 5px; border-radius: 3px; background: var(--pi); color: var(--paper); font: 600 10px/14px var(--font); }
+.drift-a { animation: driftA 9s ease-in-out infinite; } .drift-b { animation: driftB 11s ease-in-out infinite; } .drag { animation: drag 9s ease-in-out infinite; }
+.nudge { animation: nudge 9s ease-in-out infinite; }
+@keyframes driftA { 0%, 100% { transform: translate(0, 0); } 40% { transform: translate(120px, 40px); } 70% { transform: translate(60px, 110px); } }
+@keyframes driftB { 0%, 100% { transform: translate(0, 0); } 35% { transform: translate(-90px, 60px); } 75% { transform: translate(-30px, -40px); } }
+@keyframes drag { 0%, 20%, 100% { transform: translate(0, 0); } 45%, 80% { transform: translate(60px, 34px); } }
+@keyframes nudge { 0%, 30%, 100% { transform: translate(0, 0); } 50%, 85% { transform: translate(0, -14px); } }
+[data-collab="quiet"] .rc { border-left-width: 1px; opacity: 0.7; }
+[data-collab="quiet"] .rc .flag { display: none; } [data-collab="quiet"] .rc:hover .flag { display: block; }
+[data-collab="quiet"] .rsel { background: none; box-shadow: inset 0 -1px 0 var(--pi); }
+[data-collab="quiet"] .tint, [data-collab="off"] .tint { animation: none; }
+[data-collab="quiet"] .picked { outline-width: 1px; } [data-collab="quiet"] .chip, [data-collab="off"] .chip { display: none; }
+[data-collab="quiet"] .at { width: 8px; height: 8px; right: -3px; top: -3px; font-size: 0; background: var(--pi); border-radius: 50%; } [data-collab="quiet"] .at::before { display: none; }
+[data-collab="quiet"] .drag, [data-collab="off"] .drag, [data-collab="quiet"] .nudge, [data-collab="off"] .nudge { animation-timing-function: steps(1, end); }
+[data-collab="quiet"] .only-all { display: none !important; }
+[data-collab="off"] .rc, [data-collab="off"] .only-live { display: none !important; }
+[data-collab="off"] .rsel { background: none; } [data-collab="off"] .picked:not(.own) { outline: none; }
+.picked.own { --pi: var(--ink-strong); }
+.hide-cyril [data-p="cyril"].mark, .hide-mira [data-p="mira"].mark, .hide-jonas [data-p="jonas"].mark, .hide-mine [data-p="mine"].mark, .hide-miras [data-p="miras"].mark { display: none !important; }
+.hide-cyril .picked[data-p="cyril"], .hide-mira .picked[data-p="mira"], .hide-mine .picked[data-p="mine"] { outline: none; }
+.hide-cyril .picked[data-p="cyril"] .chip, .hide-mira .picked[data-p="mira"] .chip, .hide-mine .picked[data-p="mine"] .chip { display: none; }
+.hide-cyril .rsel[data-p="cyril"], .hide-mira .rsel[data-p="mira"] { background: none; box-shadow: none; }
+
+/* Source */
+.code { margin: 0; padding: 14px 0 40px; background: var(--paper); min-height: 100%; font: 400 13px/22px var(--mono); counter-reset: ln; color: var(--ink); }
+.code .ln { display: block; min-height: 22px; padding: 0 24px 0 64px; position: relative; white-space: pre; }
+.code .ln::before { counter-increment: ln; content: counter(ln); position: absolute; left: 0; width: 44px; text-align: right; color: var(--faint); }
+.code .k { color: var(--key); } .code .s { color: var(--ink-strong); } .code .c { color: var(--faint); }
+.code .ln.bad { background: var(--orange-wash); }
+.code .ln.bad::after { content: "a value is missing here"; margin-left: 24px; color: var(--orange-text); font-family: var(--font); font-size: 12px; }
+
+/* Document, visual */
+.sheet { width: min(760px, calc(100% - 160px)); margin: 28px auto 80px; padding: 44px 64px 56px; background: var(--paper); box-shadow: 0 0 0 1px var(--hairline); border-radius: 2px; position: relative; }
+.sheet h1 { margin: 0 0 6px; font: 600 26px/34px var(--font); color: var(--ink-strong); }
+.sheet .by { margin: 0 0 22px; font-size: 13px; color: var(--muted); }
+.sheet h2 { margin: 22px 0 6px; font: 600 17px/24px var(--font); color: var(--ink-strong); }
+.sheet p { margin: 0 0 10px; }
+.blk { position: relative; }
+.who { position: absolute; left: -44px; top: 1px; }
+.blk.held-by::before { content: ""; position: absolute; left: -14px; top: 2px; bottom: 2px; width: 2px; border-radius: 1px; background: var(--pi); opacity: 0.7; }
+[data-collab="quiet"] .who .av { width: 8px; height: 8px; font-size: 0; margin: 6px 8px; background: var(--pi); border-radius: 50%; } [data-collab="quiet"] .who .av::before { display: none; }
+[data-collab="quiet"] .blk.held-by::before, [data-collab="off"] .blk.held-by::before { display: none; }
+
+/* Dotted ground shared by diagram and board */
+.dots { background: var(--canvas) radial-gradient(var(--texture) 1px, transparent 1px) 0 0 / 16px 16px; }
+svg.wire { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+svg.wire path { fill: none; stroke: var(--field-edge); stroke-width: 1.4; }
+
+/* Diagram */
+.dia { position: absolute; inset: 0; }
+.zone { position: absolute; border: 1px dashed var(--field-edge); border-radius: 8px; }
+.zone > b { position: absolute; left: 12px; top: 8px; font-size: 12px; font-weight: 600; color: var(--muted); letter-spacing: 0.02em; }
+.node { position: absolute; display: flex; align-items: center; gap: 8px; height: 44px; padding: 0 12px; border-radius: 6px; background: var(--paper); box-shadow: 0 0 0 1px var(--hairline); font-weight: 600; color: var(--ink-strong); white-space: nowrap; }
+.node .i { color: var(--muted); }
+
+/* Whiteboard */
+.sticky { position: absolute; width: 150px; min-height: 92px; padding: 10px 12px; border-radius: 2px; font-size: 13px; line-height: 18px; color: oklch(0.27 0 0); box-shadow: 0 1px 2px oklch(0 0 0 / 0.12); }
+.sticky.y { background: oklch(0.95 0.11 100); } .sticky.b { background: oklch(0.9 0.05 240); } .sticky.g { background: oklch(0.92 0.07 150); } .sticky.p { background: oklch(0.91 0.05 340); }
+.shape { position: absolute; display: grid; place-items: center; padding: 0 14px; height: 54px; border-radius: 4px; background: var(--paper); box-shadow: 0 0 0 1px var(--field-edge); font-weight: 600; color: var(--ink-strong); }
+
+/* Story page: routes as rows of scenes (the agreed storyboard), with the inspector beside it */
+.story { position: absolute; inset: 0; display: grid; grid-template-columns: minmax(0, 1fr) 316px; }
+.story .main { overflow: auto; padding: 28px 0 60px 56px; }
+.story h1 { margin: 0 0 4px; font: 700 26px/34px var(--font); color: var(--ink-strong); }
+.story .lede { margin: 0 0 18px; color: var(--muted); max-width: 60ch; }
+.stabs { display: flex; gap: 22px; border-bottom: 1px solid var(--hairline); margin-right: 40px; }
+.stabs span { padding: 6px 0 8px; color: var(--muted); } .stabs span i { font-style: normal; color: var(--faint); margin-left: 6px; }
+.stabs span.on { color: var(--ink-strong); font-weight: 600; box-shadow: inset 0 -2px 0 var(--ink-strong); }
+.route { margin-top: 20px; }
+.route .head { display: flex; align-items: center; gap: 10px; margin-bottom: 30px; color: var(--muted); white-space: nowrap; }
+.route .head .play { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 4px; background: var(--tray); color: var(--ink-strong); }
+.route .head b { font-size: 17px; color: var(--ink-strong); }
+.line { display: flex; gap: 18px; position: relative; padding-bottom: 78px; }
+.line::after { content: ""; position: absolute; left: -24px; right: 0; top: 140px; height: 2px; background: var(--field-edge); }
+.stop { position: relative; flex: none; width: 186px; }
+.stop .n { position: absolute; left: 0; top: 132px; z-index: 1; display: grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; background: var(--muted); color: var(--paper); font: 600 10px/1 var(--font); }
+.stop .cap { position: absolute; left: 26px; top: 156px; right: 0; } .stop .cap b { display: block; color: var(--ink-strong); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .stop .cap span { font-size: 12px; color: var(--muted); }
+.card { position: relative; height: 118px; border-radius: 4px; }
+.thumb { position: absolute; inset: 0; border-radius: 4px; overflow: hidden; box-shadow: 0 0 0 1px var(--hairline); }
+.thumb.dark { background: var(--slide); color: var(--on-slide); padding: 16px 14px; }
+.thumb.dark b { display: block; font-size: 11px; line-height: 14px; margin-bottom: 10px; } .thumb.dark i { display: block; height: 3px; width: 70%; margin: 9px 0 0 12px; border-radius: 2px; background: oklch(1 0 0 / 0.35); box-shadow: -10px 0 0 -0.5px var(--lime); }
+.thumb.dark i:nth-child(3) { width: 82%; } .thumb.dark i:nth-child(4) { width: 58%; }
+.thumb.pic { background: var(--canvas) radial-gradient(var(--texture) 1px, transparent 1px) 0 0 / 10px 10px; }
+.thumb.pic u { position: absolute; height: 16px; border-radius: 3px; background: var(--paper); box-shadow: 0 0 0 1px var(--field-edge); }
+.thumb.pic u.hot { background: var(--lime); box-shadow: none; }
+.card.new .thumb { background: none; box-shadow: none; border: 1.5px dashed var(--field-edge); display: grid; place-items: center; color: var(--muted); font-size: 12px; line-height: 16px; padding: 0 16px; text-align: center; }
+.insp { border-left: 1px solid var(--hairline); background: var(--ground); padding: 0 16px 24px; overflow: auto; }
+.insp h3 { display: flex; align-items: center; gap: 8px; height: 48px; margin: 0 -16px 14px; padding: 0 16px; border-bottom: 1px solid var(--hairline); font: 600 14px/20px var(--font); color: var(--ink-strong); }
+.insp h3 span { font-weight: 400; color: var(--muted); }
+.insp label { display: block; margin: 14px 0 6px; font-size: 13px; color: var(--muted); }
+.box { position: relative; min-height: 34px; padding: 7px 10px; border-radius: 4px; background: var(--paper); box-shadow: inset 0 0 0 1px var(--field-edge); color: var(--ink-strong); }
+.box.live { box-shadow: inset 0 0 0 1.5px var(--pi); }
+.box .at { right: -9px; top: -9px; }
+[data-collab="quiet"] .box.live { box-shadow: inset 0 0 0 1px var(--field-edge), inset 2px 0 0 var(--pi); }
+[data-collab="off"] .box.live { box-shadow: inset 0 0 0 1px var(--field-edge); }
+.hide-cyril .box.live[data-p="cyril"], .hide-mira .box.live[data-p="mira"], .hide-mine .box.live[data-p="mine"] { box-shadow: inset 0 0 0 1px var(--field-edge); }
+.insp .seg { display: flex; margin-top: 2px; } .insp .seg button { flex: 1; justify-content: center; }
+.insp p { margin: 14px 0 0; font-size: 13px; color: var(--muted); }
+
+/* Story slides: the film strip and one slide with its boxes */
+.slides { position: absolute; inset: 0; display: grid; grid-template-columns: 196px minmax(0, 1fr); }
+.film { border-right: 1px solid var(--hairline); padding: 18px 18px 40px 30px; overflow: auto; display: grid; gap: 16px; align-content: start; }
+.film .f { position: relative; height: 84px; border-radius: 4px; } .film .f .thumb.dark { padding: 12px 10px; } .film .f .thumb.dark b { font-size: 9px; line-height: 12px; margin-bottom: 6px; } .film .f .thumb.dark i { margin-top: 6px; height: 2px; }
+.film .f.cur { outline: 2px solid var(--ink-strong); outline-offset: 2px; }
+.film .f em { position: absolute; left: -18px; top: 0; font: 400 11px/16px var(--font); color: var(--faint); font-style: normal; }
+.deck { display: grid; place-items: center; padding: 28px; background: var(--canvas); overflow: auto; }
+.slide { position: relative; width: min(880px, 100%); aspect-ratio: 16 / 9; background: var(--slide); color: var(--on-slide); border-radius: 4px; box-shadow: 0 6px 24px -8px oklch(0 0 0 / 0.35); }
+.slide .sb { position: absolute; padding: 6px 10px; border-radius: 3px; }
+.slide .sb.t { left: 7%; top: 12%; font: 700 30px/38px var(--font); }
+.slide .sb.l { left: 7%; top: 34%; width: 50%; font-size: 17px; line-height: 38px; }
+.slide .sb.l div::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 12px; background: var(--lime); }
+.slide .sb.pic { right: 6%; top: 32%; width: 30%; height: 42%; background: oklch(1 0 0 / 0.06); box-shadow: inset 0 0 0 1px oklch(1 0 0 / 0.18); display: grid; place-items: center; color: oklch(1 0 0 / 0.55); font-size: 13px; }
+.slide .mycaret { border-left-color: var(--on-slide); }
+
+/* Chart: the drawing, its data and the inspector */
+.chart { position: absolute; inset: 0; display: grid; grid-template-columns: minmax(0, 1fr) 316px; }
+.chart .main { overflow: auto; padding: 24px 32px 60px; }
+.plot { position: relative; background: var(--paper); box-shadow: 0 0 0 1px var(--hairline); border-radius: 4px; padding: 18px 22px 40px; }
+.plot h2 { margin: 0 0 2px; font: 600 17px/24px var(--font); color: var(--ink-strong); min-height: 24px; } .plot .sub { color: var(--muted); font-size: 13px; }
+.bars { display: flex; align-items: flex-end; gap: 28px; height: 210px; margin-top: 30px; padding: 0 12px; border-bottom: 1px solid var(--field-edge); }
+.bars div { position: relative; flex: 1; background: var(--ink-4); border-radius: 2px 2px 0 0; transition: height 0.5s; } .bars div.hot { background: var(--lime); }
+.bars div span { position: absolute; left: 0; right: 0; bottom: -24px; text-align: center; font-size: 12px; color: var(--muted); } .bars div em { position: absolute; left: 0; right: 0; top: -20px; text-align: center; font: 600 12px/16px var(--font); font-style: normal; color: var(--ink-strong); }
+.grid { margin-top: 20px; background: var(--paper); box-shadow: 0 0 0 1px var(--hairline); border-radius: 4px; overflow: hidden; }
+.grid table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.grid th { text-align: left; font-weight: 600; color: var(--muted); background: var(--tray); }
+.grid th, .grid td { height: 34px; padding: 0 12px; border-bottom: 1px solid var(--rule); border-right: 1px solid var(--rule); white-space: nowrap; position: relative; }
+.grid tr:last-child td { border-bottom: 0; } .grid td:last-child, .grid th:last-child { border-right: 0; }
+.grid td.num { text-align: right; font-variant-numeric: tabular-nums; }
+.rowsonly { margin: 24px 32px 80px; }
+
+/* Pages made of fields */
+.form { width: min(720px, calc(100% - 96px)); margin: 28px auto 80px; }
+.form h1 { margin: 0 0 18px; font: 600 22px/30px var(--font); color: var(--ink-strong); }
+.fld { display: grid; grid-template-columns: 168px minmax(0, 1fr); align-items: start; gap: 12px; padding: 10px 0; border-top: 1px solid var(--rule); }
+.fld label { color: var(--muted); padding-top: 7px; }
+.fld .box { box-shadow: inset 0 0 0 1px var(--hairline); } .fld .box.live { box-shadow: inset 0 0 0 1.5px var(--pi); }
+[data-collab="quiet"] .fld .box.live { box-shadow: inset 0 0 0 1px var(--hairline), inset 2px 0 0 var(--pi); } [data-collab="off"] .fld .box.live { box-shadow: inset 0 0 0 1px var(--hairline); }
+
+/* All kinds */
+.all { padding: 28px 40px 80px; max-width: 1160px; margin: 0 auto; }
+.all h1 { margin: 0 0 4px; font: 600 22px/30px var(--font); color: var(--ink-strong); }
+.all p.lede { margin: 0 0 18px; color: var(--muted); max-width: 80ch; }
+.all table { width: 100%; border-collapse: collapse; background: var(--paper); box-shadow: 0 0 0 1px var(--hairline); border-radius: 4px; overflow: hidden; font-size: 13px; }
+.all th { text-align: left; font-weight: 600; color: var(--muted); background: var(--tray); vertical-align: top; }
+.all th, .all td { padding: 7px 12px; border-bottom: 1px solid var(--rule); vertical-align: top; }
+.all tr:last-child td { border-bottom: 0; }
+.all td:first-child { font-weight: 600; color: var(--ink-strong); white-space: nowrap; }
+.all td.views { color: var(--muted); font-weight: 400; white-space: nowrap; }
+.all th.sc { width: 13%; } .all th.sc .i { display: block; margin-bottom: 4px; color: var(--ink-strong); } .all th.sc b { display: block; color: var(--ink-strong); } .all th.sc span { font-weight: 400; font-size: 12px; }
+.all tr.see td { font-size: 12px; line-height: 16px; color: var(--muted); font-weight: 400; background: var(--wash); white-space: normal; }
+.all td.dot i { display: block; width: 8px; height: 8px; border-radius: 50%; background: var(--ink); margin: 6px 0 0 4px; } .all td.dot i.now { background: var(--key); }
+.rules { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 28px; margin: 14px 0 0; padding: 0; list-style: none; counter-reset: r; }
+.rules li { padding: 10px 0 10px 30px; border-top: 1px solid var(--hairline); position: relative; color: var(--muted); }
+.rules li::before { counter-increment: r; content: counter(r); position: absolute; left: 0; top: 10px; font: 500 12px/20px var(--mono); color: var(--faint); }
+.rules b { display: block; color: var(--ink-strong); font-weight: 600; }
+.all h2 { margin: 28px 0 2px; font: 600 17px/24px var(--font); color: var(--ink-strong); }
+
+/* People list: the one new surface. It opens from the faces. */
+.pop { position: absolute; top: 42px; right: 108px; z-index: 20; width: 348px; background: var(--paper); border-radius: 8px; box-shadow: var(--shadow-pop); overflow: hidden; }
+.pop h3 { margin: 0; padding: 12px 14px 6px; font: 600 13px/18px var(--font); color: var(--ink-strong); display: flex; justify-content: space-between; }
+.pop h3 span { font-weight: 400; color: var(--muted); }
+.row { display: grid; grid-template-columns: 24px minmax(0, 1fr) auto; align-items: center; gap: 10px; width: 100%; padding: 6px 8px 6px 14px; text-align: left; }
+.row:hover { background: var(--wash); }
+.row .n { display: block; color: var(--ink-strong); font-weight: 600; line-height: 18px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row .w { display: block; font-size: 12px; line-height: 16px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row .acts { display: flex; } .row .acts .ib { opacity: 0; } .row:hover .acts .ib, .row.off .acts .ib, .row .acts .ib:focus-visible { opacity: 1; }
+.row.off .av, .row.off .n { opacity: 0.5; } .row.wait { background: var(--orange-wash); }
+.pop .view { padding: 10px 14px 12px; border-top: 1px dashed var(--hairline); margin-top: 6px; }
+.pop .view .cap { margin-bottom: 8px; font-size: 12px; color: var(--muted); }
+.pop .view .seg { display: flex; } .pop .view .seg button { flex: 1; justify-content: center; height: 28px; }
+.pop .view p { margin: 8px 0 0; font-size: 12px; line-height: 16px; color: var(--muted); }
+
+/* A notice that needs you. It shows at every level, in one place. */
+.notice { position: absolute; left: 50%; bottom: 20px; transform: translateX(-50%); z-index: 15; display: flex; align-items: center; gap: 10px; padding: 8px 8px 8px 12px; background: var(--paper); border-radius: 8px; box-shadow: var(--shadow-pop); white-space: nowrap; }
+.plate2 { height: 28px; padding: 0 10px; border-radius: 4px; background: var(--tray); color: var(--ink-strong); font-weight: 600; }
+.lockmode .scene { top: 68px; } .lockmode .faces .lvl { display: none !important; } .lockmode .faces .av { opacity: 1 !important; }
+.lockbar { position: relative; z-index: 5; margin: 12px 16px 0; display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-radius: 6px; background: var(--tray); }
+.lockbar .t { flex: 1; min-width: 0; } .lockbar .t b { display: block; color: var(--ink-strong); font-weight: 600; } .lockbar .t span { font-size: 12px; color: var(--muted); }
+.lockbar .plate2 { background: var(--paper); }
+@media (prefers-reduced-motion: reduce) { .drift-a, .drift-b, .drag, .nudge, .mycaret, .tint { animation: none !important; } }
+</style>
+</head>
+<body>
+
+<div class="proto" aria-label="Prototype controls, not part of Atlas">
+  <b>PROTOTYPE · RS-17</b>
+  <span class="sep"></span>
+  <label for="kind">Asset kind</label>
+  <select id="kind"></select>
+  <span class="sep"></span>
+  <button class="plate" id="moment">Show a moment</button>
+  <button class="plate" id="today">Today (lock)</button>
+  <span class="grow">Colours are examples; the product reads theme tokens and each person's ink.</span>
+  <div class="seg" role="group" aria-label="Theme"><button id="light" aria-pressed="true">Light</button><button id="dark" aria-pressed="false">Dark</button></div>
+</div>
+
+<div class="app" id="app">
+  <nav class="rail" aria-hidden="true"><div class="logo">A</div><span data-i="home"></span><span data-i="search"></span><span data-i="folder"></span><span data-i="people"></span><span data-i="layers"></span></nav>
+
+  <div class="tabs">
+    <div class="tab"><span data-i="home"></span><span>Home</span></div>
+    <div class="tab" aria-selected="true"><span id="tabIcon"></span><span id="tabTitle"></span><span data-i="x"></span></div>
+    <div class="tab"><span data-i="doc"></span><span>Reference architecture</span></div>
+    <span class="fill"></span>
+    <div class="end">
+      <button class="faces" id="faces" aria-haspopup="dialog" aria-expanded="false"></button>
+      <button class="ib" data-tip="Inbox"><span data-i="bell"></span></button>
+      <button class="ib" data-tip="Theme"><span data-i="sun"></span></button>
+      <span class="av" data-p="mine" style="margin-left:6px" title="You">SK</span>
+    </div>
+  </div>
+
+  <div class="bar">
+    <span class="place">Shared</span><span class="badge">Draft</span>
+    <span class="state" id="state"></span>
+    <div class="seg mid" id="views" role="group" aria-label="View"></div>
+    <div class="right">
+      <button class="ib" data-tip="Undo my last change  ⌘Z"><span data-i="undo"></span></button>
+      <button class="ib" data-tip="Redo  ⇧⌘Z"><span data-i="redo"></span></button>
+      <button class="done" id="done">Done</button>
+      <button class="ib" data-tip="More"><span data-i="morev"></span></button>
+    </div>
+  </div>
+
+  <div class="stage" id="stage">
+    <section class="scene" data-scene="source" hidden><pre class="code" id="code"></pre></section>
+
+    <section class="scene" data-scene="visual" hidden>
+      <article class="sheet">
+        <h1>Solution design: Order platform</h1>
+        <p class="by">Sam Keller, Cyril Frei, Mira Okafor</p>
+        <h2>Scope</h2>
+        <div class="blk"><p>The order platform replaces three regional shops with one service. It takes orders from web and partner channels, checks stock and hands each order to fulfilment<span class="mycaret"></span></p></div>
+        <div class="blk"><p>Out of scope: returns, invoicing and the partner portal itself.</p></div>
+        <h2>Architecture</h2>
+        <div class="blk held-by" data-p="cyril"><span class="who mark only-live" data-p="cyril"><span class="av" data-p="cyril">CF</span></span>
+          <p>Orders arrive at the API gateway and are written to the order store before anything else happens. <span id="cyrilEdit" data-p="cyril">A queue decouples stock checks from order intake.</span></p></div>
+        <div class="blk"><p>Each region runs its own fulfilment adapter. Adapters are stateless and can be replaced one at a time.</p></div>
+        <h2>Pricing</h2>
+        <div class="blk held-by" data-p="mine"><span class="who mark only-live" data-p="mine"><span class="av agent" data-p="mine"></span></span><p id="agentPara" data-p="mine"></p></div>
+        <h2>Risks</h2>
+        <div class="blk held-by" data-p="mira"><span class="who mark only-live" data-p="mira"><span class="av" data-p="mira">MO</span></span>
+          <p>Stock data from the northern warehouse is refreshed only once an hour, so an order can be accepted for goods that are gone.</p></div>
+        <div class="blk"><p>The partner channel has no rate limit today.</p></div>
+      </article>
+    </section>
+
+    <section class="scene" data-scene="diagram" hidden>
+      <div class="dia dots">
+        <svg class="wire"><path d="M238 208 H 396"/><path d="M284 300 H 340 V 226 H 396"/><path d="M556 208 H 676"/><path d="M556 226 H 610 V 318 H 676"/></svg>
+        <div class="zone" style="left:72px;top:110px;width:250px;height:260px"><b>Channels</b></div>
+        <div class="zone" style="left:372px;top:110px;width:500px;height:260px"><b>Order core</b></div>
+        <div class="node" style="left:120px;top:186px"><span data-i="globe"></span>Web shop</div>
+        <div class="node picked mark" data-p="cyril" style="left:120px;top:278px"><span class="chip">Cyril</span><span data-i="globe"></span>Partner channel</div>
+        <div class="node" style="left:396px;top:186px;width:160px"><span data-i="gate"></span><span id="gwLabel">API gateway</span></div>
+        <div class="node picked mark nudge" data-p="mira" style="left:676px;top:186px"><span class="chip">Mira</span><span data-i="box"></span>Order service</div>
+        <div class="node picked mark" data-p="mine" style="left:676px;top:296px;min-width:150px"><span class="chip">Your assistant</span><span data-i="box"></span><span id="agentNode"></span></div>
+        <div class="pointer mark only-all drift-a" data-p="cyril" style="left:230px;top:330px"><svg viewBox="0 0 16 16"><path d="M2 1l11 6-5 1.5L6.5 14z"/></svg><span>Cyril</span></div>
+      </div>
+    </section>
+
+    <section class="scene" data-scene="board" hidden>
+      <div class="dia dots">
+        <svg class="wire"><path d="M352 168 C 420 168, 420 250, 492 250"/><path d="M642 250 C 700 250, 700 168, 760 168"/></svg>
+        <div class="sticky y" style="left:96px;top:72px">Which channels launch first?</div>
+        <div class="sticky b picked mark" data-p="cyril" style="left:96px;top:196px"><span class="chip">Cyril</span>Partner orders need a rate limit</div>
+        <div class="shape" style="left:232px;top:141px;width:120px">Channels</div>
+        <div class="shape picked mark drag" data-p="mira" style="left:492px;top:223px;width:150px"><span class="chip">Mira</span>Order service</div>
+        <div class="shape" style="left:760px;top:141px;width:130px">Fulfilment</div>
+        <div class="sticky g" id="risk" style="left:770px;top:250px">Risks: hourly stock refresh</div>
+        <div class="sticky p picked mark" data-p="mine" style="left:520px;top:356px"><span class="chip">Your assistant</span><span id="agentSticky"></span></div>
+        <div class="pointer mark only-all drift-a" data-p="cyril" style="left:250px;top:250px"><svg viewBox="0 0 16 16"><path d="M2 1l11 6-5 1.5L6.5 14z"/></svg><span>Cyril</span></div>
+        <div class="pointer mark only-all drift-b" data-p="mira" style="left:700px;top:310px"><svg viewBox="0 0 16 16"><path d="M2 1l11 6-5 1.5L6.5 14z"/></svg><span>Mira</span></div>
+      </div>
+    </section>
+
+    <section class="scene" data-scene="story" hidden>
+      <div class="story">
+        <div class="main">
+          <h1>From nightly batch to streaming</h1>
+          <p class="lede">How the order pipeline moves from a nightly load to one event backbone, and what changes for each team.</p>
+          <div class="stabs"><span class="on">Routes<i>2</i></span><span>Scenes<i>7</i></span><span>Flow</span></div>
+          <div class="route">
+            <div class="head"><span class="play"><span data-i="play"></span></span><b>Full walkthrough</b><span class="badge">Main</span><span>For architecture review board · 5 scenes</span></div>
+            <div class="line">
+              <div class="stop"><div class="card"><div class="thumb dark"><b>Where the nightly load hurts</b><i></i><i></i><i></i></div></div><span class="n">1</span><div class="cap"><b>Where the nightly load hurts</b><span>Slide · 3 steps</span></div></div>
+              <div class="stop"><div class="card picked mark" data-p="cyril"><span class="chip">Cyril</span><div class="thumb pic"><u style="left:11px;top:48px;width:34px"></u><u style="left:58px;top:48px;width:39px"></u><u style="left:109px;top:48px;width:45px"></u><u style="left:137px;top:80px;width:34px"></u></div></div><span class="n">2</span><div class="cap"><b>Today: the batch pipeline</b><span>Diagram</span></div></div>
+              <div class="stop"><div class="card picked own"><div class="thumb pic"><u style="left:11px;top:29px;width:34px"></u><u class="hot" style="left:72px;top:50px;width:48px"></u><u style="left:140px;top:24px;width:36px"></u><u style="left:140px;top:50px;width:36px"></u><u style="left:140px;top:75px;width:36px"></u></div></div><span class="n">3</span><div class="cap"><b>Target: one event backbone</b><span>Diagram · 4 steps</span></div></div>
+              <div class="stop"><div class="card picked mark nudge" data-p="mira"><span class="chip">Mira</span><div class="thumb dark"><b>What moves first</b><i></i><i></i></div></div><span class="n">4</span><div class="cap"><b>What moves first</b><span>Slide</span></div></div>
+              <div class="stop"><div class="card new picked mark" data-p="mine"><span class="chip">Your assistant</span><div class="thumb"><span id="agentScene"></span></div></div><span class="n">5</span><div class="cap"><b>New scene</b><span>Slide</span></div></div>
+            </div>
+          </div>
+          <div class="route">
+            <div class="head"><span class="play"><span data-i="play"></span></span><b>Executive brief</b><span>For steering committee · 3 scenes</span></div>
+            <div class="line">
+              <div class="stop"><div class="card"><div class="thumb dark"><b>Where the nightly load hurts</b><i></i><i></i><i></i></div></div><span class="n">1</span><div class="cap"><b>Where the nightly load hurts</b><span>Slide</span></div></div>
+              <div class="stop"><div class="card"><div class="thumb pic"><u style="left:11px;top:29px;width:34px"></u><u class="hot" style="left:72px;top:50px;width:48px"></u><u style="left:140px;top:50px;width:36px"></u></div></div><span class="n">2</span><div class="cap"><b>Target: one event backbone</b><span>Diagram</span></div></div>
+              <div class="stop"><div class="card"><div class="thumb dark"><b>Cost and capacity</b><i></i><i></i></div></div><span class="n">3</span><div class="cap"><b>Cost and capacity</b><span>Slide</span></div></div>
+            </div>
+          </div>
+        </div>
+        <aside class="insp">
+          <h3>Scene 3 <span>· Diagram</span></h3>
+          <label>Title</label>
+          <div class="box live" data-p="mira"><span class="av sm at mark only-live" data-p="mira">MO</span><span id="miraTitle"></span><span class="rc mark" data-p="mira"><i class="flag">Mira</i></span></div>
+          <label>What readers are told first</label>
+          <div class="box">This is the one picture to remember: every team reads the same events.</div>
+          <p>One scene, used by 2 routes. A change to its content shows in both.</p>
+          <label>On Full walkthrough</label>
+          <div class="seg"><button aria-pressed="true" id="stopSeg">Stop</button><button aria-pressed="false">Optional</button><button aria-pressed="false">Off</button></div>
+          <label>Transition into this scene</label>
+          <div class="box">Story default (gentle fade)</div>
+        </aside>
+      </div>
+    </section>
+
+    <section class="scene" data-scene="slides" hidden>
+      <div class="slides">
+        <div class="film">
+          <div class="f cur"><em>1</em><div class="thumb dark"><b>Where the nightly load hurts</b><i></i><i></i><i></i></div><span class="av sm at mark only-live" data-p="cyril">CF</span></div>
+          <div class="f"><em>2</em><div class="thumb pic"><u style="left:10px;top:34px;width:30px;height:14px"></u><u style="left:52px;top:34px;width:34px;height:14px"></u><u style="left:98px;top:34px;width:40px;height:14px"></u></div></div>
+          <div class="f"><em>3</em><div class="thumb pic"><u style="left:10px;top:22px;width:30px;height:14px"></u><u class="hot" style="left:58px;top:36px;width:40px;height:14px"></u><u style="left:112px;top:36px;width:30px;height:14px"></u></div><span class="av sm at mark only-live" data-p="mira">MO</span></div>
+          <div class="f"><em>4</em><div class="thumb dark"><b>What moves first</b><i></i><i></i></div><span class="av sm agent at mark only-live" data-p="mine"></span></div>
+          <div class="f"><em>5</em><div class="thumb dark"><b>Cost and capacity</b><i></i><i></i></div></div>
+        </div>
+        <div class="deck">
+          <div class="slide">
+            <div class="sb t">Where the nightly load hurts</div>
+            <div class="sb l"><div>Orders reach reporting up to a day late</div><div><span id="cyrilBullet" data-p="cyril"></span><span class="rc mark" data-p="cyril"><i class="flag">Cyril</i></span></div><div>Peak-season reloads take the warehouse offline<span class="mycaret"></span></div></div>
+            <div class="sb pic picked mark nudge" data-p="mira"><span class="chip">Mira</span>Picture: the nightly export</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="scene" data-scene="chart" hidden>
+      <div class="chart">
+        <div class="main">
+          <div class="plot"><h2 id="chartTitle" data-p="mira"></h2><div class="sub">Orders per month, in thousands</div>
+            <div class="bars"><div style="height:46%"><em>9.2</em><span>North</span></div><div class="hot" id="barS" style="height:78%"><em id="barSv">15.6</em><span>South</span></div><div style="height:58%"><em>11.6</em><span>East</span></div><div style="height:34%"><em>6.8</em><span>West</span></div></div></div>
+          <div class="grid"><table id="chartData"></table></div>
+        </div>
+        <aside class="insp">
+          <h3>Chart <span>· Bars</span></h3>
+          <label>Title</label><div class="box live" data-p="mira"><span class="av sm at mark only-live" data-p="mira">MO</span><span id="chartTitleField"></span><span class="rc mark" data-p="mira"><i class="flag">Mira</i></span></div>
+          <label>Subtitle</label><div class="box">Orders per month, in thousands</div>
+          <label>Highlight</label><div class="box live" data-p="mine"><span class="av sm agent at mark only-live" data-p="mine"></span><span id="agentHi"></span></div>
+          <label>Values on bars</label><div class="seg"><button aria-pressed="true">On</button><button aria-pressed="false">Off</button></div>
+        </aside>
+      </div>
+    </section>
+
+    <section class="scene" data-scene="fields" hidden>
+      <div class="form">
+        <h1 id="formTitle"></h1>
+        <div class="fld"><label>Name</label><div class="box" id="nameBox"></div></div>
+        <div class="fld"><label>Summary</label><div class="box live" data-p="cyril"><span class="av sm at mark only-live" data-p="cyril">CF</span><span id="cyrilSummary"></span><span class="rc mark" data-p="cyril"><i class="flag">Cyril</i></span></div></div>
+        <div class="fld"><label>Owner</label><div class="box" style="display:flex;align-items:center;gap:8px"><span class="av sm" data-p="mira">MO</span>Mira Okafor</div></div>
+        <div class="fld"><label>Tags</label><div class="box live" data-p="mine"><span class="av sm agent at mark only-live" data-p="mine"></span><span id="agentTags"></span></div></div>
+        <div class="fld"><label>Default icon</label><div class="box">order-platform.svg</div></div>
+        <div class="fld"><label>Status</label><div class="box" id="statusBox">Building</div></div>
+      </div>
+    </section>
+
+    <section class="scene" data-scene="rows" hidden><div class="grid rowsonly"><table id="rows"></table></div></section>
+
+    <section class="scene" data-scene="all" hidden>
+      <div class="all">
+        <h1>Every asset kind, one way to work together</h1>
+        <p class="lede">Each kind keeps its own editor and views. What those views are built from is five kinds of editing surface. A surface is made live once and every kind that uses it follows. The faces in the tab strip, the people list and the view level are the same everywhere.</p>
+        <table id="matrix"></table>
+        <h2>What a new asset kind must bring</h2>
+        <p class="lede">A kind that does not meet these does not ship. The kind registry and one shared test hold the line.</p>
+        <ol class="rules">
+          <li><b>Declared surfaces</b>Every view of its editor names the surfaces it is built from. None is left on the single-editor lock.</li>
+          <li><b>The same faces</b>People and assistants show in the tab strip and the people list. No second presence design.</li>
+          <li><b>All, Quiet and Off</b>Every mark it draws for other people obeys the view level and the per-person switch.</li>
+          <li><b>Assistants too</b>Whatever a person can edit live, an assistant can edit over MCP in the same draft.</li>
+          <li><b>Notices in one place</b>What needs the person (a replaced change, lost access) uses the shared notice.</li>
+          <li><b>The shared proof</b>Two people, a reader, a removed person and an assistant pass the same walk on the kind.</li>
+        </ol>
+      </div>
+    </section>
+
+    <div class="lockbar" id="lockbar" hidden>
+      <span data-i="lock"></span><span class="av" data-p="cyril">CF</span>
+      <div class="t"><b>Cyril Frei is editing</b><span>You can read, switch views and comment meanwhile.</span></div>
+      <button class="plate2">Ask to take over</button>
+    </div>
+    <div class="notice" id="notice" hidden></div>
+  </div>
+
+  <div class="pop" id="pop" role="dialog" aria-label="People in this draft" hidden>
+    <h3>In this draft <span id="count"></span></h3>
+    <div id="people"></div>
+    <div class="view">
+      <div class="cap">Show other people's work</div>
+      <div class="seg" id="levels" role="group" aria-label="Show other people's work">
+        <button data-level="all" aria-pressed="true"><span data-i="eye"></span>All</button>
+        <button data-level="quiet" aria-pressed="false"><span data-i="quiet"></span>Quiet</button>
+        <button data-level="off" aria-pressed="false"><span data-i="eyeoff"></span>Off</button>
+      </div>
+      <p id="levelNote"></p>
+    </div>
+  </div>
+</div>
+
+<script>
+const I = {
+  home: '<path d="M2.5 7.5 8 3l5.5 4.5V13h-11z"/><path d="M6.5 13V9.5h3V13"/>', folder: '<path d="M2 4.5h4l1.5 1.5H14v6.5H2z"/>',
+  search: '<circle cx="7" cy="7" r="4"/><path d="m10 10 3.5 3.5"/>', layers: '<path d="m8 2.5 5.5 3L8 8.5 2.5 5.5z"/><path d="m2.5 8.5 5.5 3 5.5-3"/>',
+  people: '<circle cx="6" cy="6" r="2.2"/><path d="M2 13c.4-2.2 2-3.4 4-3.4s3.6 1.2 4 3.4"/><path d="M10.5 4a2.2 2.2 0 0 1 0 4.3M12 9.900c1.200.500 1.800 1.600 2 3.100"/>',
+  doc: '<path d="M4 2h5.500L12 4.500V14H4z"/><path d="M6 7h4M6 9.500h4"/>', code: '<path d="m5.500 5-3 3 3 3M10.500 5l3 3-3 3"/>',
+  board: '<rect x="2.500" y="3" width="11" height="10" rx="1"/><path d="M5 6h3v2.500H5z"/>', form: '<rect x="2.500" y="3" width="11" height="4" rx="1"/><rect x="2.500" y="9" width="11" height="4" rx="1"/>',
+  table: '<rect x="2.500" y="3" width="11" height="10" rx="1"/><path d="M2.500 6.500h11M6.500 6.500V13"/>', grid: '<rect x="2.500" y="2.500" width="4.500" height="4.500"/><rect x="9" y="2.500" width="4.500" height="4.500"/><rect x="2.500" y="9" width="4.500" height="4.500"/><rect x="9" y="9" width="4.500" height="4.500"/>',
+  story: '<rect x="2" y="3" width="12" height="8" rx="1"/><path d="M6 13.500h4M8 11v2.500"/>', chart: '<path d="M3 13V8M7 13V4M11 13V9.500M2 13.500h12"/>', flow: '<rect x="2" y="3" width="4.500" height="3.500" rx=".6"/><rect x="9.500" y="9.500" width="4.500" height="3.500" rx=".6"/><path d="M6.500 4.800h3a1.500 1.500 0 0 1 1.500 1.500v3.200"/>',
+  text: '<path d="M3 4h10M3 7.500h10M3 11h7"/>', obj: '<rect x="2.500" y="2.500" width="6" height="6" rx="1"/><circle cx="10.500" cy="10.500" r="3"/>',
+  bell: '<path d="M4 11V7.500a4 4 0 0 1 8 0V11l1 1.500H3z"/><path d="M6.500 14h3"/>', sun: '<circle cx="8" cy="8" r="2.600"/><path d="M8 1.800v1.400M8 12.800v1.400M1.800 8h1.400M12.800 8h1.400M3.600 3.600l1 1M11.400 11.400l1 1M3.600 12.400l1-1M11.400 4.600l1-1"/>',
+  x: '<path d="m4.500 4.500 7 7M11.500 4.500l-7 7"/>', morev: '<circle cx="8" cy="3.500" r=".6"/><circle cx="8" cy="8" r=".6"/><circle cx="8" cy="12.500" r=".6"/>',
+  eye: '<path d="M1.500 8S4 3.500 8 3.500 14.500 8 14.500 8 12 12.500 8 12.500 1.500 8 1.500 8z"/><circle cx="8" cy="8" r="2"/>',
+  eyeoff: '<path d="M6.300 3.800A6 6 0 0 1 8 3.500c4 0 6.500 4.500 6.500 4.500a11 11 0 0 1-1.900 2.400M10.500 11.900A6 6 0 0 1 8 12.500C4 12.500 1.500 8 1.500 8a11 11 0 0 1 2.700-3"/><path d="m2.500 2.500 11 11"/>',
+  quiet: '<path d="M1.500 6.500s2.500 4 6.500 4 6.500-4 6.500-4"/><path d="m3.200 9.300-1.200 1.700M6 10.300l-.5 2M10 10.300l.5 2M12.800 9.300l1.200 1.700"/>',
+  lock: '<rect x="3.500" y="7" width="9" height="6.500" rx="1"/><path d="M5.500 7V5a2.500 2.500 0 0 1 5 0v2"/>',
+  undo: '<path d="M5 3.500 2.500 6 5 8.500"/><path d="M2.500 6h7a3.500 3.500 0 0 1 0 7H6"/>', redo: '<path d="M11 3.500 13.500 6 11 8.500"/><path d="M13.500 6h-7a3.500 3.500 0 0 0 0 7H10"/>',
+  check: '<path d="m3.500 8.500 3 3 6-7"/>', warn: '<path d="M8 2.500 14 13H2z"/><path d="M8 6.500v3M8 11.200v.1"/>', play: '<path d="M5 3.500v9l7-4.500z"/>',
+  globe: '<circle cx="8" cy="8" r="5.500"/><path d="M2.500 8h11M8 2.500c2 2 2 9 0 11M8 2.500c-2 2-2 9 0 11"/>', gate: '<path d="M2.500 13V5.500L8 2.500l5.500 3V13M6 13V8h4v5"/>', box: '<path d="m8 2.500 5 2.800v5.400l-5 2.800-5-2.800V5.300z"/><path d="m3 5.300 5 2.800 5-2.800M8 8.100v5.400"/>',
+};
+const icon = n => `<svg class="i" viewBox="0 0 16 16" aria-hidden="true">${I[n] || ''}</svg>`;
+document.querySelectorAll('[data-i]').forEach(e => e.innerHTML = icon(e.dataset.i));
+const $ = id => document.getElementById(id), root = document.documentElement, app = $('app');
+
+/* The five kinds of editing surface, and the phase in which each becomes live (0: live today). */
+const SURF = { source: ['Source text', 'code', 1, 'Cursors and selections with names'], rich: ['Rich text', 'text', 2, 'Who is in which paragraph; exact cursors later'],
+  objects: ['Objects', 'obj', 3, 'Who holds or moves which object; pointers'], fields: ['Fields', 'form', 4, 'Who is in which field'], rows: ['Rows', 'table', 0, 'A short tint on changed cells'] };
+const ORDER = ['source', 'rich', 'objects', 'fields', 'rows'];
+/* Sixteen kinds. Each view: [name in the bar, scene of this prototype, the surfaces that view is built from]. */
+const KINDS = [
+  ['doc', 'Document', 'Solution design: Order platform', 'doc', [['Document', 'visual', ['rich']], ['Source', 'source', ['source']]]],
+  ['diagram', 'Diagram', 'Order platform architecture', 'flow', [['Diagram', 'diagram', ['objects']], ['Source', 'source', ['source']]]],
+  ['component', 'Component', 'Order service', 'flow', [['Component', 'diagram', ['objects']], ['Source', 'source', ['source']]]],
+  ['catalog-entry', 'Catalog entry', 'API gateway', 'box', [['Source', 'source', ['source']], ['Details', 'fields', ['fields']]]],
+  ['whiteboard', 'Whiteboard', 'Launch workshop', 'board', [['Board', 'board', ['objects']]]],
+  ['chart', 'Chart', 'Orders per region', 'chart', [['Chart', 'chart', ['objects', 'fields', 'rows']], ['Source', 'source', ['source']]]],
+  ['story', 'Story', 'From nightly batch to streaming', 'story', [['Story', 'story', ['objects', 'fields']], ['Slides', 'slides', ['objects', 'rich']], ['Source', 'source', ['source']]]],
+  ['table', 'Table', 'Launch checklist', 'table', [['Rows', 'rows', ['rows']], ['Columns', 'fields', ['fields']]]],
+  ['workbook', 'Workbook', 'Launch planning', 'table', [['Tables', 'rows', ['rows']], ['Settings', 'fields', ['fields']]]],
+  ['product', 'Product', 'Order platform', 'box', [['Page', 'fields', ['fields']]]],
+  ['project', 'Project', 'Order platform rollout', 'grid', [['Page', 'fields', ['fields']]]],
+  ['image', 'Image', 'Warehouse photo', 'board', [['Details', 'fields', ['fields']]]],
+  ['theme', 'Theme', 'Corporate theme', 'form', [['Settings', 'fields', ['fields']]]],
+  ['document-design', 'Document design', 'Whitepaper', 'form', [['Settings', 'fields', ['fields']]]],
+  ['story-template', 'Story template', 'Pitch template', 'story', [['Source', 'source', ['source']], ['Settings', 'fields', ['fields']]]],
+  ['design-package', 'Design package', 'Brand package', 'form', [['Settings', 'fields', ['fields']]]],
+];
+const PEOPLE = { cyril: { n: 'Cyril Frei', i: 'CF', edit: true }, mira: { n: 'Mira Okafor', i: 'MO', edit: true },
+  mine: { n: 'Your assistant', i: '', agent: true, edit: true }, miras: { n: "Mira's assistant", i: '', agent: true, edit: false }, jonas: { n: 'Jonas Weber', i: 'JW', edit: false } };
+const READ = 'Reading the last saved version';
+const WHERE = {
+  source: { cyril: 'Line 9', mira: 'Line 15, typing', mine: 'Writing: nodes', miras: 'Reading', jonas: READ },
+  visual: { cyril: 'Architecture', mira: 'Risks', mine: 'Writing: Pricing', miras: 'Waiting for Scope: you are typing there', jonas: READ },
+  diagram: { cyril: 'Node "Partner channel"', mira: 'Moving "Order service"', mine: 'Adding a node', miras: 'Reading', jonas: READ },
+  board: { cyril: 'Sticky "Partner orders"', mira: 'Moving "Order service"', mine: 'Writing a sticky', miras: 'Reading', jonas: READ },
+  story: { cyril: 'Scene 2 on Full walkthrough', mira: 'Scene 3: title', mine: 'Adding scene 5', miras: 'Reading', jonas: READ },
+  slides: { cyril: 'Slide 1, typing', mira: 'Slide 1: picture', mine: 'Slide 4', miras: 'Reading', jonas: READ },
+  chart: { cyril: 'Data: South', mira: 'Title, typing', mine: 'Setting: Highlight', miras: 'Reading', jonas: READ },
+  fields: { cyril: 'Summary, typing', mira: 'Reading', mine: 'Filling: Tags', miras: 'Reading', jonas: READ },
+  rows: { cyril: 'Here', mira: 'Here', mine: 'Adding rows', miras: 'Here', jonas: 'Here' },
+};
+let kind = KINDS[0], view = 0, all = false, level = 'all', hidden = new Set(), lockMode = false;
+const scene = () => all ? 'all' : kind[4][view][1];
+
+const sel = $('kind');
+sel.innerHTML = KINDS.map(k => `<option value="${k[0]}">${k[1]}</option>`).join('') + '<option value="__all">All kinds and the rule for new ones</option>';
+sel.onchange = () => { all = sel.value === '__all'; if (!all) { kind = KINDS.find(k => k[0] === sel.value); view = 0; } draw(); };
+
+function draw() {
+  const sc = scene();
+  document.querySelectorAll('.scene').forEach(s => s.hidden = s.dataset.scene !== sc);
+  $('views').innerHTML = all || kind[4].length < 2 ? '' : kind[4].map((v, i) => `<button data-v="${i}" aria-pressed="${i === view}">${v[0]}</button>`).join('');
+  $('views').querySelectorAll('button').forEach(b => b.onclick = () => { view = +b.dataset.v; draw(); });
+  $('tabIcon').innerHTML = icon(all ? 'grid' : kind[3]);
+  $('tabTitle').textContent = all ? 'Live drafts: every kind' : kind[2];
+  $('formTitle').textContent = $('nameBox').textContent = kind[2];
+  $('lockbar').hidden = !(lockMode && !all); app.classList.toggle('lockmode', lockMode && !all);
+  $('done').hidden = all || lockMode; setState(all ? null : 'saved');
+  drawFaces(); drawPeople(); $('notice').hidden = true;
+  $('today').textContent = lockMode ? 'Live draft' : 'Today (lock)';
+  root.dataset.collab = lockMode ? 'off' : level;
+}
+function setState(s) {
+  const el = $('state'); if (!s) { el.hidden = true; return; }
+  el.hidden = false; el.className = 'state' + (s === 'held' ? ' held' : '');
+  el.innerHTML = s === 'held' ? icon('warn') + 'Not saved as a version yet' : icon('check') + (lockMode ? 'Saved' : 'Saved 12:04');
+}
+const faceList = () => lockMode ? ['cyril', 'jonas'] : ['cyril', 'mira', 'mine', 'miras', 'jonas'];
+function drawFaces() {
+  const f = $('faces'); f.hidden = all; if (all) { $('pop').hidden = true; return; }
+  const ids = faceList(), shown = ids.slice(0, 4);
+  f.innerHTML = shown.map(id => { const p = PEOPLE[id], ed = lockMode ? id === 'cyril' : p.edit;
+    return `<span class="av${p.agent ? ' agent' : ''}${ed ? ' editing' : ''}" data-p="${id}">${p.i}</span>`; }).join('') +
+    (ids.length > 4 ? `<span class="more">+${ids.length - 4}</span>` : '') + `<span class="lvl">${icon(level === 'off' ? 'eyeoff' : 'quiet')}</span>`;
+  f.dataset.tip = lockMode ? 'Cyril Frei is editing · Jonas Weber' : `People in this draft · showing: ${level[0].toUpperCase() + level.slice(1)}  ⌥⇧C`;
+}
+function drawPeople() {
+  const ids = faceList(), w = WHERE[scene()] || {};
+  $('count').textContent = lockMode ? '2 people' : '3 people, 2 assistants';
+  $('people').innerHTML = ids.map(id => { const p = PEOPLE[id], off = hidden.has(id), who = p.agent ? (id === 'mine' ? 'your assistant' : "Mira's assistant") : p.n.split(' ')[0];
+    return `<div class="row${off ? ' off' : ''}" data-id="${id}"><span class="av${p.agent ? ' agent' : ''}" data-p="${id}">${p.i}</span>
+      <span><span class="n">${p.n}</span><span class="w">${lockMode ? (id === 'cyril' ? 'Editing' : 'Reading') : w[id] || ''}</span></span>
+      <span class="acts">${id === 'mine' && !lockMode ? `<button class="ib" data-tip="Undo its last change">${icon('undo')}</button>` : ''}${lockMode ? '' : `<button class="ib" data-act="hide" data-tip="${off ? 'Show' : 'Hide'} ${who}">${icon(off ? 'eyeoff' : 'eye')}</button>`}</span></div>`; }).join('');
+  $('people').querySelectorAll('[data-act="hide"]').forEach(b => b.onclick = () => { const id = b.closest('.row').dataset.id;
+    hidden.has(id) ? hidden.delete(id) : hidden.add(id); app.classList.toggle('hide-' + id, hidden.has(id)); drawPeople(); });
+  document.querySelector('.pop .view').hidden = lockMode;
+  $('levelNote').textContent = { all: 'Cursors with names, selections, pointers and a short tint on changes.', quiet: 'Thin cursors without names, no pointers, no tints, no motion. Names show on hover.', off: 'Nothing is drawn for other people. Their edits still arrive, and a notice that needs you still shows.' }[level];
+  $('levels').querySelectorAll('button').forEach(b => { b.setAttribute('aria-pressed', b.dataset.level === level); b.onclick = () => setLevel(b.dataset.level); });
+}
+function setLevel(l) { level = l; root.dataset.collab = level; drawFaces(); drawPeople(); }
+$('faces').onclick = () => { const p = $('pop'); p.hidden = !p.hidden; $('faces').setAttribute('aria-expanded', !p.hidden); };
+document.addEventListener('keydown', e => { if (e.altKey && e.shiftKey && e.code === 'KeyC') setLevel({ all: 'quiet', quiet: 'off', off: 'all' }[level]); if (e.key === 'Escape') { $('pop').hidden = true; $('faces').setAttribute('aria-expanded', false); } });
+$('light').onclick = () => theme('light'); $('dark').onclick = () => theme('dark');
+function theme(t) { root.dataset.theme = t; $('light').setAttribute('aria-pressed', t === 'light'); $('dark').setAttribute('aria-pressed', t === 'dark'); }
+$('today').onclick = () => { lockMode = !lockMode; $('pop').hidden = true; $('faces').setAttribute('aria-expanded', false); draw(); };
+
+/* Moments: the few things that interrupt. Each uses the one notice slot, the one saved state, or the people list. */
+$('moment').onclick = () => {
+  const sc = scene(); if (all || lockMode) return; const n = $('notice');
+  if (sc === 'source') { const held = !$('state').classList.contains('held'); setState(held ? 'held' : 'saved'); document.querySelector('#code .ln:nth-child(15)').classList.toggle('bad', held); return; }
+  if (sc === 'visual') { $('pop').hidden = false; $('faces').setAttribute('aria-expanded', true); drawPeople(); document.querySelector('.row[data-id="miras"]').classList.add('wait'); return; }
+  const what = { board: 'the colour of "Risks"', diagram: 'the title of "API gateway"', story: 'scene 3 from Stop to Optional', slides: 'the picture on slide 1', chart: 'South to 14.1', fields: 'Status', rows: 'Owner in row 3' }[sc];
+  n.innerHTML = `<span class="av" data-p="cyril">CF</span><span>Cyril changed ${what} after you did.</span><button class="plate2" data-tip="Put my change back" data-tip-side="up">Put back</button><button class="ib" data-tip="Dismiss" data-tip-side="up">${icon('x')}</button>`;
+  n.hidden = !n.hidden; apply(sc, !n.hidden);
+  n.querySelectorAll('button').forEach(b => b.onclick = () => { n.hidden = true; apply(sc, false); });
+};
+function apply(sc, on) {
+  if (sc === 'board') $('risk').className = 'sticky ' + (on ? 'b' : 'g');
+  if (sc === 'diagram') $('gwLabel').textContent = on ? 'Public gateway' : 'API gateway';
+  if (sc === 'fields') $('statusBox').textContent = on ? 'Testing' : 'Building';
+  if (sc === 'chart') { $('barS').style.height = on ? '70%' : '78%'; $('barSv').textContent = on ? '14.1' : '15.6'; }
+  if (sc === 'story') { $('stopSeg').setAttribute('aria-pressed', !on); $('stopSeg').nextElementSibling.setAttribute('aria-pressed', on); }
+}
+
+/* Source text with two people and an assistant in it. */
+const YAML = [
+  ['c', '# Order platform architecture'], ['', '<span class="k">kind</span>: architecture'], ['', '<span class="k">title</span>: <span class="s">Order platform</span>'], ['', ''],
+  ['', '<span class="k">zones</span>:'], ['', '  - <span class="k">id</span>: channels'], ['', '    <span class="k">title</span>: <span class="s">Channels</span>'], ['', '  - <span class="k">id</span>: core'],
+  ['', '    <span class="k">title</span>: <span class="rsel" data-p="cyril"><span class="s">Order core</span></span><span class="rc mark" data-p="cyril"><i class="flag">Cyril</i></span>'], ['', ''],
+  ['', '<span class="k">nodes</span>:'], ['', '  - <span class="k">id</span>: gateway'], ['', '    <span class="k">zone</span>: channels'], ['', '    <span class="k">type</span>: api-gateway'],
+  ['', '    <span class="k">title</span>: <span class="s" id="miraText"></span><span class="rc mark" data-p="mira"><i class="flag">Mira</i></span>'], ['', '  - <span class="k">id</span>: orders'], ['', '    <span class="k">zone</span>: core'], ['', '    <span class="k">type</span>: service'],
+];
+$('code').innerHTML = YAML.map(l => `<span class="ln${l[0] ? ' ' + l[0] : ''}">${l[1]}</span>`).join('') + '<span id="agentLines"></span><span class="ln"><span class="mycaret"></span></span>';
+const AGENT_LINES = ['  - <span class="k">id</span>: stock', '    <span class="k">zone</span>: core', '    <span class="k">type</span>: service', '    <span class="k">title</span>: <span class="s">Stock check</span>'];
+
+const ROWS = [['Rate limit for partner orders', 'Cyril Frei', 'Open', '12'], ['Hourly stock refresh', 'Mira Okafor', 'In work', '8'], ['Fulfilment adapter north', 'Sam Keller', 'Open', '20'], ['Order store backup', 'Jonas Weber', 'Done', '5'], ['Load test', 'Mira Okafor', 'Open', '13'], ['Go-live checklist', 'Sam Keller', 'In work', '3']];
+$('rows').innerHTML = '<tr><th>Task</th><th>Owner</th><th>Status</th><th>Days</th></tr>' + ROWS.map(r => `<tr><td>${r[0]}</td><td>${r[1]}</td><td>${r[2]}</td><td class="num">${r[3]}</td></tr>`).join('');
+$('chartData').innerHTML = '<tr><th>Region</th><th>Orders (thousands)</th><th>Change</th></tr>' + [['North', '9.2', '+4%'], ['South', '15.6', '+11%'], ['East', '11.6', '+2%'], ['West', '6.8', '-3%']].map((r, i) => `<tr><td>${r[0]}</td><td class="num"${i === 1 ? ' id="southCell" data-p="cyril"' : ''}>${r[1]}</td><td class="num">${r[2]}</td></tr>`).join('');
+
+/* All kinds */
+$('matrix').innerHTML = '<tr><th>Asset kind</th><th>Its views</th>' + ORDER.map(s => `<th class="sc">${icon(SURF[s][1])}<b>${SURF[s][0]}</b><span>${SURF[s][2] === 0 ? 'live today' : 'phase ' + SURF[s][2]}</span></th>`).join('') + '</tr>' +
+  '<tr class="see"><td>What you see of others</td><td></td>' + ORDER.map(s => `<td>${SURF[s][3]}</td>`).join('') + '</tr>' +
+  KINDS.map(k => { const used = new Set(k[4].flatMap(v => v[2]));
+    return `<tr><td>${k[1]}</td><td class="views">${k[4].map(v => v[0]).join(' · ')}</td>${ORDER.map(s => `<td class="dot">${used.has(s) ? '<i' + (SURF[s][2] === 0 ? ' class="now"' : '') + '></i>' : ''}</td>`).join('')}</tr>`; }).join('');
+
+/* A little life, paced like people and like a throttled assistant. */
+const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+function typer(els, text, ms, pause) { els = [].concat(els); let i = 0; const set = t => els.forEach(e => e.textContent = t);
+  const step = () => { i = i > text.length ? 0 : i + 1; set(text.slice(0, i)); setTimeout(step, i > text.length ? pause : i === 0 ? 600 : ms + Math.random() * ms); }; set(still ? text : ''); if (!still) step(); }
+typer($('miraText'), 'API gateway (public)', 170, 2600);
+typer($('cyrilSummary'), 'One order service for every region and channel.', 120, 3000);
+typer($('agentPara'), 'Pricing follows order volume in three tiers. The first tier covers up to ten thousand orders a month, which fits the two smaller regions. Above that, each further block of orders is billed at a lower rate.', 28, 4200);
+typer($('agentSticky'), 'Open point: who owns the partner channel after launch?', 45, 3600);
+typer($('agentTags'), 'orders, fulfilment, regions, partner channel', 60, 3400);
+typer($('agentNode'), 'Stock check', 90, 3600);
+typer($('agentScene'), 'Cost and capacity: what the backbone needs in year one', 45, 3800);
+typer($('miraTitle'), 'One event backbone for all', 130, 3000);
+typer($('cyrilBullet'), 'One failed job blocks every team downstream', 110, 2800);
+typer([$('chartTitle'), $('chartTitleField')], 'Orders per region and month', 130, 4000);
+typer($('agentHi'), 'South: the largest region', 70, 3600);
+if (!still) {
+  let a = 0; setInterval(() => { a = (a + 1) % (AGENT_LINES.length + 3); $('agentLines').innerHTML = AGENT_LINES.slice(0, Math.min(a, AGENT_LINES.length)).map((l, i, arr) => `<span class="ln">${l}${i === arr.length - 1 ? '<span class="rc mark" data-p="mine"><i class="flag">Your assistant</i></span>' : ''}</span>`).join(''); }, 1300);
+  const ALT = ['A queue decouples stock checks from order intake.', 'A queue decouples stock checks from order intake, so a slow warehouse never blocks an order.'];
+  let c = 0; const flash = e => { e.classList.remove('tint'); void e.offsetWidth; e.classList.add('tint'); };
+  setInterval(() => { c = 1 - c; const e = $('cyrilEdit'); e.textContent = ALT[c]; flash(e); flash($('southCell')); }, 5200);
+  setInterval(() => { const cells = document.querySelectorAll('#rows td'); const td = cells[Math.floor(Math.random() * cells.length)]; td.dataset.p = Math.random() > 0.5 ? 'cyril' : 'mira'; flash(td); }, 2400);
+} else { $('agentLines').innerHTML = AGENT_LINES.map(l => `<span class="ln">${l}</span>`).join(''); level = 'quiet'; }
+draw();
+</script>
+</body>
+</html>

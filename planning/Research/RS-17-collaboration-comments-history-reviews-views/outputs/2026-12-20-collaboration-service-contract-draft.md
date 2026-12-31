@@ -3,11 +3,17 @@ type: "Research Output"
 title: "Collaboration service API and MCP contract draft"
 description: "A draft of the API and MCP contract for DG-530 milestone 2: joining and leaving a shared draft, submitting operations with a base revision and an idempotency key, the server's acknowledgement and rebase result, presence, checkpoints, revocation, reconnect with a resume token, reused error codes, how MCP writes enter the same ordering, the displaced-edit payload and the limits."
 tags: ["research", "output", "RS-17"]
-timestamp: "2026-12-19T23:50:53Z"
+timestamp: "2026-12-31T15:22:21Z"
 status: "review"
 ---
 
 # Collaboration service API and MCP contract draft
+
+> **Superseded in part (2026-12-31).** The owner's 21 decisions of 2026-12-31 replace this document
+> where they differ: the engine for typed text, the start gate, the slices and the order of MCP.
+> Do not build from it. Read the [plan](2026-12-31-live-drafts-plan.md) and the
+> [delivery plan](/Roadmap/plans/2026-12-31-live-editing-plan.md); the new contract is written in
+> [DG-659](/Roadmap/DG-659-live-editing-contract/item.md).
 
 Written for the session that builds milestone 2 of
 [DG-530](/Roadmap/DG-530-real-time-asset-collaboration/item.md) and for its reviewer. It turns the

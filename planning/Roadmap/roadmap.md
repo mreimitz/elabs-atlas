@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-12-31T13:45:07Z"
+timestamp: "2026-12-31T17:03:01Z"
 status: "active"
 ---
 
@@ -36,6 +36,8 @@ This concept is the live project-level index of roadmap items and research topic
 * [2026-12-05-whiteboards-plan](plans/2026-12-05-whiteboards-plan.md) — Whiteboards: delivery order, dependencies and launch gates · `planned`
 * [2026-12-18-user-tables-plan](plans/2026-12-18-user-tables-plan.md) — User tables: delivery order, dependencies, mockups and the prototype · `planned`
 * [2026-12-22-projects-with-templates-plan](plans/2026-12-22-projects-with-templates-plan.md) — Projects with templates: delivery order, dependencies and release points · `planned`
+* [2026-12-31-live-editing-plan](plans/2026-12-31-live-editing-plan.md) — Live editing: delivery order, dependencies and proof before build · `planned`
+* [2026-12-31-people-parts-plan](plans/2026-12-31-people-parts-plan.md) — People in the interface: delivery order and dependencies · `planned`
 * [current](plans/current.md) — Current roadmap · `active`
 * [execution-guidance](plans/execution-guidance.md) — Roadmap execution guidance · `active`
 * [item-index](plans/item-index.md) — Atlas roadmap — organization internal platform first · `active`
@@ -99,6 +101,26 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-648-atlas-sites](DG-648-atlas-sites/item.md) — Atlas Sites: websites composed from owned assets and approved blocks · `planned`
 * [DG-651-design-import-large-files](DG-651-design-import-large-files/item.md) — Design system import of files over 5 MiB · `planned`
 * [DG-652-design-import-slide-layouts](DG-652-design-import-slide-layouts/item.md) — Slide layouts from an imported PowerPoint master · `active`
+* [DG-653-draft-lock-counters](DG-653-draft-lock-counters/item.md) — Count how often the draft lock gets in the way · `planned`
+* [DG-654-redis-and-shared-limits](DG-654-redis-and-shared-limits/item.md) — More than one app replica: Redis and limits counted once · `planned`
+* [DG-655-live-spike-text-relay](DG-655-live-spike-text-relay/item.md) — Live editing spike A: live text between replicas · `planned`
+* [DG-656-live-spike-visual-editor](DG-656-live-spike-visual-editor/item.md) — Live editing spike B: the visual editor bridge · `planned`
+* [DG-657-live-spike-assistant](DG-657-live-spike-assistant/item.md) — Live editing spike C: an assistant in a live draft · `planned`
+* [DG-658-live-spike-load](DG-658-live-spike-load/item.md) — Live editing spike D: load · `planned`
+* [DG-659-live-editing-contract](DG-659-live-editing-contract/item.md) — Live editing contract, mockups and work packages · `planned`
+* [DG-660-live-documents](DG-660-live-documents/item.md) — Live documents: people and assistants in one draft · `planned`
+* [DG-661-live-object-kinds](DG-661-live-object-kinds/item.md) — Live editing for diagrams, charts, stories and whiteboards · `planned`
+* [DG-662-live-fields-remaining-kinds](DG-662-live-fields-remaining-kinds/item.md) — Live editing for field pages and the remaining kinds · `planned`
+* [DG-663-people-parts-contract](DG-663-people-parts-contract/item.md) — People parts: contract and design target · `planned`
+* [DG-664-one-face-for-every-person](DG-664-one-face-for-every-person/item.md) — One face for every person · `planned`
+* [DG-665-person-name-card-people-list](DG-665-person-name-card-people-list/item.md) — Name, card and people list · `planned`
+* [DG-666-person-facts-and-reach](DG-666-person-facts-and-reach/item.md) — Person facts: role, team, local time, account state · `planned`
+* [DG-667-status-active-or-out](DG-667-status-active-or-out/item.md) — Status: Active or Out · `planned`
+* [DG-668-who-has-seen-an-asset](DG-668-who-has-seen-an-asset/item.md) — Who has seen an asset · `planned`
+* [DG-669-comment-reactions-and-assignment](DG-669-comment-reactions-and-assignment/item.md) — Comments: reactions and assignment · `planned`
+* [DG-670-team-mentions-grouped-notifications](DG-670-team-mentions-grouped-notifications/item.md) — Team mentions and grouped notifications · `planned`
+* [DG-671-profile-panel](DG-671-profile-panel/item.md) — Profile panel · `planned`
+* [DG-672-presence-beyond-the-open-asset](DG-672-presence-beyond-the-open-asset/item.md) — Presence beyond the open asset · `planned`
 
 ## Completed Roadmap Items
 

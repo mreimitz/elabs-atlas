@@ -1,0 +1,582 @@
+<!doctype html>
+<html lang="en" data-concept="ink" data-theme="light" data-level="all">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>People in Atlas: three concepts</title>
+<style>
+@property --p{syntax:'<percentage>';inherits:false;initial-value:0%}
+*{box-sizing:border-box}
+:root{
+  /* Example values modelled on the neutral pack. In Atlas every one of these is a theme token. */
+  --bg:#f6f7f9;--card:#fff;--fg:#1c2330;--muted:#687385;--line:#dde2ea;--wash:#edf0f5;--rail:#222a39;--rail-fg:#c6cedb;
+  --accent:#cde85a;--accent-fg:#27310a;
+  --ink-0:#2f6fed;--ink-1:#c2338f;--ink-2:#d9661a;--ink-3:#178f58;--ink-4:#0b8f9c;--ink-5:#d9463f;--ink-6:#7446d8;--ink-7:#9a7a00;
+  --sans:system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",sans-serif;
+  --mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace;
+  --spring:cubic-bezier(.3,1.45,.45,1);--out:cubic-bezier(.2,.8,.2,1);
+}
+html[data-theme=dark]{
+  --bg:#131821;--card:#1b222e;--fg:#eef1f6;--muted:#98a2b4;--line:#2e3747;--wash:#222a38;--rail:#0e131b;--rail-fg:#aab3c3;
+  --ink-0:#6b9bff;--ink-1:#ee6cc0;--ink-2:#ff9550;--ink-3:#3fc98a;--ink-4:#35c3d0;--ink-5:#ff7b74;--ink-6:#a685ff;--ink-7:#e0b93a;
+}
+html,body{margin:0;background:var(--bg);color:var(--fg);font-family:var(--sans);-webkit-font-smoothing:antialiased}
+button{font:inherit;color:inherit;cursor:pointer}
+.ic{width:1em;height:1em;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
+
+/* ---------- page chrome ---------- */
+.top{position:sticky;top:0;z-index:20;display:flex;align-items:center;gap:14px;padding:10px 22px;background:color-mix(in srgb,var(--bg) 88%,transparent);backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
+.top b{font-size:14px}.top .note{font-size:12px;color:var(--muted)}.top .sp{flex:1}
+.seg{display:inline-flex;padding:2px;border-radius:9px;background:var(--wash)}
+.seg button{border:0;background:none;padding:5px 12px;border-radius:7px;font-size:12.5px;color:var(--muted)}
+.seg button[aria-pressed=true]{background:var(--card);color:var(--fg);box-shadow:0 1px 2px rgb(0 0 0/.12)}
+main{max-width:1280px;margin:0 auto;padding:26px 22px 80px}
+.intro{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:28px;align-items:end;margin-bottom:22px}
+.intro h1{font-size:34px;line-height:1.08;letter-spacing:-.02em;margin:0 0 8px;font-weight:700}
+.intro p{margin:0;font-size:15px;line-height:1.55;color:var(--muted);max-width:60ch}
+.intro ul{margin:0;padding:0;list-style:none;display:grid;gap:7px;font-size:13.5px}
+.intro li{padding-left:16px;position:relative}.intro li::before{content:"";position:absolute;left:0;top:.62em;width:8px;height:1.5px;background:var(--fg)}
+.grid{display:grid;grid-template-columns:repeat(12,1fr);gap:22px;margin-top:22px}
+.spec{position:relative;grid-column:span 6;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:18px;--surface:var(--card);min-width:0}
+.spec.w4{grid-column:span 4}.spec.w5{grid-column:span 5}.spec.w7{grid-column:span 7}.spec.w8{grid-column:span 8}.spec.w12{grid-column:span 12}
+.spec::before,.spec::after{content:"";position:absolute;width:11px;height:11px;border:0 solid var(--muted);opacity:.45}
+.spec::before{left:-6px;top:-6px;border-left-width:1px;border-top-width:1px}
+.spec::after{right:-6px;bottom:-6px;border-right-width:1px;border-bottom-width:1px}
+.spec h3{font:500 11.5px/1 var(--mono);color:var(--muted);margin:0 0 4px}
+.spec .say{font-size:13px;color:var(--muted);margin:0 0 16px;max-width:70ch;line-height:1.5}
+.rowx{display:flex;align-items:center;gap:18px;flex-wrap:wrap}
+.lab{font:11px/1.3 var(--mono);color:var(--muted);text-align:center;margin-top:9px}
+.cell{display:flex;flex-direction:column;align-items:center;min-width:64px}
+.rules{margin-top:26px;display:grid;grid-template-columns:repeat(4,1fr);gap:18px;font-size:13px;line-height:1.5}
+.rules b{display:block;margin-bottom:3px}.rules span{color:var(--muted)}
+.hint{font-size:12px;color:var(--muted);margin-top:12px}
+.mini{border:1px solid var(--line);background:var(--card);border-radius:7px;padding:4px 10px;font-size:12px}
+
+/* ---------- the face: shared skeleton ---------- */
+.face{--s:24px;position:relative;display:inline-grid;place-items:center;width:var(--s);height:var(--s);flex:none;vertical-align:middle;outline:none;font-size:calc(var(--s)*.38);
+  transition:width .34s var(--out),height .34s var(--out),font-size .34s var(--out),transform .3s var(--spring),margin .3s var(--spring),opacity .25s}
+.face[tabindex]{cursor:pointer}
+.face:focus-visible{outline:2px solid var(--fg);outline-offset:3px;border-radius:50%}
+.f-body{position:relative;width:100%;height:100%;border-radius:50%;overflow:hidden;display:grid;place-items:center;font-weight:650;line-height:1;
+  background:color-mix(in srgb,var(--ink) 20%,var(--card));color:color-mix(in srgb,var(--ink) 62%,var(--fg));transition:border-radius .3s,filter .3s,opacity .3s}
+.f-pic{position:absolute;inset:0;width:100%;height:100%;display:block}
+.f-init{position:relative}
+.f-sigil{position:absolute;inset:0;display:none}.f-sigil svg{width:100%;height:100%;display:block}
+.f-glyph{width:56%;height:56%;fill:currentColor;position:relative}
+.f-ring{position:absolute;left:-14%;top:-14%;width:128%;height:128%;overflow:visible;pointer-events:none;display:none;fill:none;stroke:var(--ink);stroke-width:2.2;stroke-linecap:round}
+.f-ring .r2{display:none}
+.f-halo{position:absolute;inset:-13%;border-radius:50%;pointer-events:none;display:none}
+.f-badge{position:absolute;right:-16%;bottom:-16%;min-width:46%;height:46%;border-radius:99px;display:none;place-items:center;gap:8%;grid-auto-flow:column;padding:0 9%;
+  background:var(--surface,var(--card));color:var(--ink);font:700 calc(var(--s)*.3)/1 var(--sans)}
+.f-badge i{width:calc(var(--s)*.085);height:calc(var(--s)*.085);min-width:2px;min-height:2px;border-radius:50%;background:var(--ink)}
+.f-badge .ic{width:calc(var(--s)*.3);height:calc(var(--s)*.3);stroke-width:2.6}
+.is-typing .f-badge,.is-following .f-badge,.is-paused .f-badge,.is-waiting .f-badge{display:grid}
+.is-typing .f-badge i{animation:dot 1s infinite}.is-typing .f-badge i:nth-child(2){animation-delay:.15s}.is-typing .f-badge i:nth-child(3){animation-delay:.3s}
+@keyframes dot{0%,60%,100%{transform:none;opacity:.5}30%{transform:translateY(-70%);opacity:1}}
+.is-away .f-body,.is-paused .f-body{filter:grayscale(.85);opacity:.55}
+.is-bot .f-body{border-radius:30%;color:var(--ink);background:color-mix(in srgb,var(--ink) 16%,var(--card))}
+.face.xs .f-badge{display:none!important}.face.xs .f-ring .r2{display:none!important}.face.xs::after{display:none!important}
+.duo{position:relative;display:inline-block;line-height:0}
+.duo>.face+.face{position:absolute;right:-22%;bottom:-18%;box-shadow:0 0 0 2px var(--surface,var(--card));border-radius:30%}
+
+/* ---------- concept: Ink — the state is a pen ring ---------- */
+[data-concept=ink] .f-ring{display:block;opacity:0;transition:opacity .3s}
+[data-concept=ink] [class*=is-] .f-ring{opacity:1}
+[data-concept=ink] .is-bot .f-ring,[data-concept=ink] .is-you .f-ring{opacity:0}
+[data-concept=ink] .is-bot[class*=is-e] .f-ring,[data-concept=ink] .is-bot.is-here .f-ring,[data-concept=ink] .is-bot.is-waiting .f-ring,[data-concept=ink] .is-bot.is-paused .f-ring{opacity:1}
+[data-concept=ink] .is-here .f-ring{stroke-width:1.7}
+[data-concept=ink] .is-editing .f-ring .r1{stroke-dasharray:100;animation:draw 3s var(--out) infinite}
+[data-concept=ink] .is-editing .f-ring .r2{display:block;opacity:.32;transform-origin:50% 50%;transform:rotate(47deg) scale(1.09)}
+@keyframes draw{0%{stroke-dashoffset:100;opacity:1}42%,82%{stroke-dashoffset:0;opacity:1}100%{stroke-dashoffset:0;opacity:.15}}
+[data-concept=ink] .is-following .f-ring .r2{display:block;stroke:var(--fg);stroke-width:1.3;stroke-dasharray:2.5 3.5;transform-origin:50% 50%;transform:scale(1.17) rotate(-20deg)}
+[data-concept=ink] .is-away .f-ring,[data-concept=ink] .is-paused .f-ring{stroke:var(--muted);stroke-width:1.5;stroke-dasharray:3 4.5}
+[data-concept=ink] .is-you::after{content:"";position:absolute;left:12%;right:12%;bottom:-24%;height:max(2px,calc(var(--s)*.1));border-radius:9px;background:var(--accent);transform:rotate(-4deg)}
+
+/* ---------- concept: Signal — the state is light ---------- */
+[data-concept=signal] .f-body{background:linear-gradient(140deg,color-mix(in srgb,var(--ink) 72%,#fff),var(--ink) 55%,color-mix(in srgb,var(--ink) 74%,#000));color:#fff;box-shadow:inset 0 1px 0 rgb(255 255 255/.4)}
+[data-concept=signal] .is-bot .f-body{border-radius:50%;background:#000;color:#fff}
+[data-concept=signal] .is-bot .f-body::before{content:"";position:absolute;inset:-40%;background:conic-gradient(var(--ink),var(--accent),color-mix(in srgb,var(--ink) 60%,#fff),#7446d8,var(--ink));filter:blur(calc(var(--s)*.12));animation:spin 7s linear infinite}
+[data-concept=signal] .f-halo{display:block;opacity:0;transition:opacity .3s;background:var(--ink);
+  -webkit-mask:radial-gradient(farthest-side,transparent calc(100% - max(2px,7%)),#000 calc(100% - max(1.5px,6%)));mask:radial-gradient(farthest-side,transparent calc(100% - max(2px,7%)),#000 calc(100% - max(1.5px,6%)))}
+[data-concept=signal] .is-here .f-halo,[data-concept=signal] .is-typing .f-halo,[data-concept=signal] .is-waiting .f-halo{opacity:.9}
+[data-concept=signal] .is-editing .f-halo{opacity:1;background:conic-gradient(var(--ink),transparent 38%,var(--accent) 62%,var(--ink));animation:spin 2.6s linear infinite}
+[data-concept=signal] .is-editing{filter:drop-shadow(0 0 calc(var(--s)*.28) color-mix(in srgb,var(--ink) 60%,transparent))}
+[data-concept=signal] .is-typing::after{content:"";position:absolute;inset:-13%;border-radius:50%;border:2px solid var(--ink);animation:ping 1.5s var(--out) infinite}
+[data-concept=signal] .is-following .f-halo{opacity:1;background:var(--accent)}
+[data-concept=signal] .is-following::after{content:"";position:absolute;inset:-28%;border-radius:50%;border:1.5px dashed var(--accent);animation:spin 9s linear infinite}
+[data-concept=signal] .is-you .f-halo{opacity:1;background:var(--accent)}
+[data-concept=signal] .f-badge{box-shadow:0 0 0 1.5px color-mix(in srgb,var(--ink) 40%,transparent)}
+@keyframes spin{to{transform:rotate(1turn)}}
+@keyframes ping{0%{transform:scale(.95);opacity:.75}100%{transform:scale(1.55);opacity:0}}
+
+/* ---------- concept: Sigil — nobody looks like anybody else ---------- */
+[data-concept=sigil] .f-body{border-radius:30%;background:var(--ink);color:#fff;font-weight:750;letter-spacing:.02em}
+[data-concept=sigil] .f-sigil{display:block;fill:#fff;opacity:.2}
+[data-concept=sigil] .f-pic+.f-corner{display:block}
+.f-corner{display:none;position:absolute;left:0;bottom:0;width:34%;height:34%;background:var(--ink);clip-path:polygon(0 0,0 100%,100% 100%)}
+[data-concept=sigil] .is-bot .f-body{clip-path:polygon(0 0,70% 0,100% 30%,100% 100%,0 100%);border-radius:18%;background:var(--fg);color:var(--card)}
+[data-concept=sigil] .is-bot .f-body::after{content:"";position:absolute;left:0;right:0;bottom:0;height:16%;background:var(--ink)}
+[data-concept=sigil] .face:focus-visible{border-radius:30%}
+[data-concept=sigil] .face::before{content:"";position:absolute;left:8%;right:8%;bottom:calc(var(--s)*-.2);height:max(2px,calc(var(--s)*.09));border-radius:9px;background:var(--ink);opacity:0;transform-origin:0 50%}
+[data-concept=sigil] .is-here::before{opacity:1}
+[data-concept=sigil] .is-editing::before{opacity:1;background:repeating-linear-gradient(90deg,var(--ink) 0 22%,transparent 22% 34%);background-size:300% 100%;animation:march 1s linear infinite}
+[data-concept=sigil] .is-typing::before{opacity:1;animation:eq .7s var(--out) infinite alternate}
+[data-concept=sigil] .is-you::before{opacity:1;background:var(--accent)}
+[data-concept=sigil] .is-following{outline:1.5px dashed var(--fg);outline-offset:calc(var(--s)*.1);border-radius:34%}
+[data-concept=sigil] .is-away .f-body,[data-concept=sigil] .is-paused .f-body{background:repeating-linear-gradient(135deg,var(--muted) 0 2px,color-mix(in srgb,var(--muted) 35%,var(--card)) 2px 5px);filter:none;opacity:.8}
+[data-concept=sigil] .f-badge{border-radius:28%;right:-20%;bottom:auto;top:-20%;background:var(--fg);color:var(--card)}
+[data-concept=sigil] .f-badge i{background:var(--card)}
+[data-concept=sigil] .duo>.face+.face{border-radius:18%}
+@keyframes march{to{background-position:-100% 0}}
+@keyframes eq{from{transform:scaleX(.25)}to{transform:scaleX(1)}}
+
+/* ---------- stack ---------- */
+.stack{display:inline-flex;align-items:center;vertical-align:middle}
+.stack .face{margin-left:calc(var(--s)*-.26);box-shadow:0 0 0 2px var(--surface,var(--card));border-radius:50%}
+.stack .face:first-child{margin-left:0}
+.stack:hover .face,.stack:focus-within .face{margin-left:calc(var(--s)*.22)}
+.stack:hover .face:first-child,.stack:focus-within .face:first-child{margin-left:0}
+.stack .face.in{animation:join .5s var(--spring)}
+.stack .face.out{width:0!important;margin-left:0!important;opacity:0;transform:scale(.2)}
+@keyframes join{from{transform:scale(0) translateY(60%);opacity:0}}
+.more{margin-left:8px;border:0;background:var(--wash);color:var(--muted);border-radius:99px;font:600 11px/1 var(--sans);padding:5px 8px;display:inline-flex;gap:4px;align-items:center}
+[data-concept=ink] .stack .face{box-shadow:none}
+[data-concept=sigil] .stack .face{border-radius:30%}
+[data-concept=sigil] .stack .face:nth-child(odd){transform:rotate(-5deg)}[data-concept=sigil] .stack .face:nth-child(even){transform:rotate(4deg) translateY(-6%)}
+[data-concept=sigil] .stack:hover .face{transform:none}
+[data-concept=sigil] .more{border-radius:5px;font-family:var(--mono)}
+
+/* ---------- the morph: face -> name pill -> card ---------- */
+.pop{position:fixed;z-index:60;display:none;flex-direction:column;padding:6px;border-radius:24px;background:var(--card);color:var(--fg);overflow:hidden;--surface:var(--card);
+  box-shadow:0 10px 30px -12px rgb(0 0 0/.35),0 0 0 1px var(--line);
+  transition:width .36s var(--out),padding .36s var(--out),border-radius .36s var(--out),box-shadow .3s,opacity .16s}
+.pop[data-state]{display:flex}
+.pop[data-state=card]{padding:14px;border-radius:16px}
+.pop[data-up]{flex-direction:column-reverse}
+.pop.static{position:relative;z-index:0}
+.pop>*{position:relative;z-index:1}
+.p-head{display:flex;align-items:center;gap:9px;white-space:nowrap}
+.pop[data-flip] .p-head{flex-direction:row-reverse;text-align:right}
+.p-id{display:flex;flex-direction:column;gap:1px;min-width:0;padding:0 8px 0 0}
+.pop[data-flip] .p-id{padding:0 0 0 8px}
+.p-name{font-size:12.5px;font-weight:650;transition:font-size .3s var(--out)}
+.pop[data-state=card] .p-name{font-size:15.5px;letter-spacing:-.01em}
+.p-sub{font-size:11.5px;color:var(--muted);transition:opacity .15s}.p-sub.swap{opacity:0}
+.p-body{display:grid;grid-template-rows:0fr;opacity:0;transition:grid-template-rows .38s var(--out),opacity .25s}
+.p-body>div{overflow:hidden;min-height:0}
+.pop[data-state=card] .p-body{grid-template-rows:1fr;opacity:1;transition-delay:0s,.1s}
+.p-in{padding-top:12px;display:grid;gap:10px;white-space:normal}
+.p-now{display:flex;gap:8px;align-items:center;font-size:13px}
+.p-dot{width:8px;height:8px;border-radius:50%;background:var(--ink);flex:none;box-shadow:0 0 0 3px color-mix(in srgb,var(--ink) 22%,transparent)}
+.p-rel{font-size:12.5px;color:var(--muted)}
+.p-of{display:flex;align-items:center;gap:7px;font-size:12.5px;color:var(--muted)}
+.p-trace{display:flex;align-items:flex-end;gap:2px;height:26px}
+.p-trace i{flex:1;background:var(--ink);border-radius:1px;min-height:2px;transform-origin:50% 100%;transform:scaleY(0);transition:transform .5s var(--spring)}
+.pop[data-state=card] .p-trace i{transform:none;transition-delay:calc(var(--i)*12ms + .12s)}
+.p-cap{font-size:11px;color:var(--muted);margin-top:-6px}
+.p-block{display:none;margin:0;font:11.5px/1.3 var(--mono);border-top:1px solid var(--fg)}
+.p-block div{display:grid;grid-template-columns:64px 1fr;border-bottom:1px solid var(--line)}
+.p-block dt{color:var(--muted);padding:5px 0}.p-block dd{margin:0;padding:5px 0 5px 8px;border-left:1px solid var(--line);font-family:var(--sans);font-size:12.5px}
+.p-acts{display:flex;align-items:center;gap:4px;margin-top:2px}
+.act{position:relative;display:inline-flex;align-items:center;gap:6px;border:0;background:none;border-radius:8px;padding:7px;font-size:15px;color:var(--muted)}
+.act:hover{background:var(--wash);color:var(--fg)}
+.act.main{font-size:13px;font-weight:650;color:var(--fg);padding:7px 11px 7px 9px;margin-right:auto}
+.act.main .ic{font-size:15px}
+.act[data-tip]:hover::after{content:attr(data-tip);position:absolute;bottom:calc(100% + 6px);left:50%;transform:translateX(-50%);white-space:nowrap;background:var(--fg);color:var(--card);font-size:11px;font-weight:500;padding:3px 7px;border-radius:5px}
+/* Ink: the pen draws the outline as it opens; the name gets underlined */
+[data-concept=ink] .pop{box-shadow:0 12px 28px -16px rgb(0 0 0/.35)}
+[data-concept=ink] .pop::before{content:"";position:absolute;inset:0;z-index:0;border-radius:inherit;padding:1.6px;pointer-events:none;
+  background:conic-gradient(from -80deg,var(--ink) var(--p),var(--line) 0);-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude;transition:--p .8s var(--out)}
+[data-concept=ink] .pop[data-state=peek]::before{--p:34%}[data-concept=ink] .pop[data-state=card]::before{--p:100%}
+[data-concept=ink] .p-name{background:linear-gradient(var(--ink),var(--ink)) 0 100%/0 2px no-repeat;padding-bottom:2px;transition:font-size .3s var(--out),background-size .6s var(--out) .15s;align-self:flex-start}
+[data-concept=ink] .pop[data-flip] .p-name{align-self:flex-end}
+[data-concept=ink] .pop[data-state=card] .p-name{background-size:100% 2px}
+[data-concept=ink] .p-trace{gap:3px}[data-concept=ink] .p-trace i{flex:none;width:1.5px}
+[data-concept=ink] .act.main{box-shadow:inset 0 -2px 0 var(--ink);border-radius:0;padding-left:2px}
+/* Signal: glass, a glow in the person's colour, spring */
+[data-concept=signal] .pop{background:color-mix(in srgb,var(--card) 72%,transparent);-webkit-backdrop-filter:blur(18px) saturate(1.6);backdrop-filter:blur(18px) saturate(1.6);transition-timing-function:var(--spring);
+  box-shadow:0 18px 46px -16px color-mix(in srgb,var(--ink) 75%,transparent),0 0 0 1px color-mix(in srgb,var(--ink) 32%,var(--line)),inset 0 1px 0 rgb(255 255 255/.4)}
+[data-concept=signal] .pop::after{content:"";position:absolute;z-index:0;left:-25%;top:-70px;width:150%;height:150px;pointer-events:none;opacity:0;transition:opacity .45s;
+  background:radial-gradient(closest-side,color-mix(in srgb,var(--ink) 62%,transparent),transparent)}
+[data-concept=signal] .pop[data-state=card]::after{opacity:.6}
+[data-concept=signal] .p-trace i{border-radius:3px;box-shadow:0 0 6px color-mix(in srgb,var(--ink) 55%,transparent)}
+[data-concept=signal] .p-dot{animation:ping2 1.6s infinite}
+@keyframes ping2{50%{box-shadow:0 0 0 6px color-mix(in srgb,var(--ink) 0%,transparent)}}
+[data-concept=signal] .act.main{background:linear-gradient(120deg,var(--ink),color-mix(in srgb,var(--ink) 65%,#000));color:#fff;border-radius:99px;box-shadow:0 6px 16px -6px var(--ink)}
+/* Sigil: a drawing's title block */
+[data-concept=sigil] .pop{border-radius:9px;box-shadow:4px 4px 0 var(--ink),0 0 0 1.5px var(--fg)}
+[data-concept=sigil] .pop[data-state=card]{border-radius:6px}
+[data-concept=sigil] .p-sub{font-family:var(--mono);font-size:11px}
+[data-concept=sigil] .p-block{display:block}[data-concept=sigil] .p-now,[data-concept=sigil] .p-rel,[data-concept=sigil] .p-of,[data-concept=sigil] .p-cap{display:none}
+[data-concept=sigil] .p-trace{gap:1px;height:18px}[data-concept=sigil] .p-trace i{border-radius:0}
+[data-concept=sigil] .act{border-radius:4px}[data-concept=sigil] .act.main{background:var(--fg);color:var(--card);font-family:var(--mono);font-size:12px}
+
+/* ---------- people list ---------- */
+.plist{width:300px;background:var(--card);border-radius:14px;box-shadow:0 0 0 1px var(--line),0 18px 40px -18px rgb(0 0 0/.4);overflow:hidden;--surface:var(--card)}
+#plist{position:fixed;z-index:55;transform-origin:100% 0;transform:scale(.35,.15);opacity:0;pointer-events:none;transition:transform .38s var(--spring),opacity .18s}
+#plist.open{transform:none;opacity:1;pointer-events:auto}
+.plist header{display:flex;justify-content:space-between;padding:12px 14px 6px;font-size:13px;font-weight:650}.plist header span{color:var(--muted);font-weight:500}
+.prow{display:flex;align-items:center;gap:11px;padding:8px 14px;font-size:13px}
+#plist.open .prow{animation:rowin .45s var(--out) both;animation-delay:calc(var(--i)*45ms + 60ms)}
+@keyframes rowin{from{opacity:0;transform:translateY(-8px)}}
+.prow:hover{background:var(--wash)}.prow .who{flex:1;min-width:0}.prow .who>span{display:block;font-size:11.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.prow .act{opacity:0;padding:5px}.prow:hover .act,.prow .act.on{opacity:1}
+.plist footer{border-top:1px solid var(--line);padding:10px 14px;display:flex;align-items:center;gap:10px;font-size:12px;color:var(--muted)}
+.sw{margin-left:auto;width:28px;height:16px;border-radius:99px;background:var(--fg);position:relative}.sw::after{content:"";position:absolute;right:2px;top:2px;width:12px;height:12px;border-radius:50%;background:var(--card)}
+[data-concept=sigil] .plist{border-radius:6px;box-shadow:0 0 0 1.5px var(--fg),4px 4px 0 var(--line)}
+[data-concept=signal] .plist{background:color-mix(in srgb,var(--card) 80%,transparent);backdrop-filter:blur(16px)}
+
+/* ---------- in the text ---------- */
+.cur{position:relative;display:inline-block;width:0;height:1.2em;vertical-align:text-bottom;--surface:var(--card)}
+.cur::before{content:"";position:absolute;left:-1px;top:0;bottom:0;width:2px;border-radius:1px;background:var(--ink)}
+.cur i{position:absolute;left:-1px;bottom:100%;font:600 10.5px/1.6 var(--sans);font-style:normal;white-space:nowrap;padding:0 6px;background:var(--ink);color:#fff;border-radius:5px 5px 5px 0;
+  max-width:120px;overflow:hidden;transition:max-width .35s var(--out),padding .35s var(--out),opacity .2s,transform .3s var(--spring);transform-origin:0 100%}
+.cur.idle i{max-width:7px;padding:0 3.5px;color:transparent}
+.cur.idle::before{animation:blink 1.1s steps(1) infinite}@keyframes blink{50%{opacity:.25}}
+.sel{background:color-mix(in srgb,var(--ink) 22%,transparent);border-radius:2px;-webkit-box-decoration-break:clone;box-decoration-break:clone}
+.mention{display:inline-flex;align-items:center;gap:4px;padding:0 6px 0 2px;border-radius:99px;background:color-mix(in srgb,var(--ink) 12%,var(--card));color:color-mix(in srgb,var(--ink) 70%,var(--fg));font-weight:600;font-size:.93em;vertical-align:baseline;--surface:transparent}
+.mark{background:linear-gradient(transparent 62%,color-mix(in srgb,var(--ink) 38%,transparent) 62% 92%,transparent 92%)}
+.botline{color:color-mix(in srgb,var(--fg) 75%,var(--ink))}
+[data-concept=ink] .cur i{background:var(--card);color:var(--ink);box-shadow:inset 0 0 0 1.2px var(--ink),1.5px 1.5px 0 var(--ink);border-radius:3px;transform:rotate(-3deg)}
+[data-concept=ink] .cur.idle i{color:transparent;background:var(--ink);transform:none}
+[data-concept=ink] .sel{background:linear-gradient(transparent 14%,color-mix(in srgb,var(--ink) 26%,transparent) 14% 90%,transparent 90%);border-radius:0}
+[data-concept=ink] .mention{background:none;padding:0 2px;border-radius:0;box-shadow:inset 0 -1.5px 0 var(--ink)}
+[data-concept=signal] .cur::before{box-shadow:0 0 8px var(--ink)}
+[data-concept=signal] .cur i{border-radius:99px 99px 99px 3px;background:linear-gradient(100deg,var(--ink),color-mix(in srgb,var(--ink) 55%,var(--accent)));box-shadow:0 4px 12px -3px var(--ink)}
+[data-concept=signal] .sel{background:linear-gradient(90deg,color-mix(in srgb,var(--ink) 30%,transparent),color-mix(in srgb,var(--accent) 34%,transparent))}
+[data-concept=signal] .mention{background:linear-gradient(100deg,color-mix(in srgb,var(--ink) 20%,var(--card)),color-mix(in srgb,var(--accent) 22%,var(--card)))}
+[data-concept=sigil] .cur::before{width:2.5px;border-radius:0}
+[data-concept=sigil] .cur i{font:600 9.5px/1.7 var(--mono);letter-spacing:.04em;border-radius:0;background:var(--fg);color:var(--card);box-shadow:inset 3px 0 0 var(--ink);padding-left:8px}
+[data-concept=sigil] .cur.idle i{background:var(--ink);box-shadow:none}
+[data-concept=sigil] .sel{background:color-mix(in srgb,var(--ink) 14%,transparent);box-shadow:inset 0 -2px 0 var(--ink);border-radius:0}
+[data-concept=sigil] .mention{border-radius:4px;font-family:var(--mono);font-size:.86em}
+
+/* ---------- the app in the hero ---------- */
+.app{display:grid;grid-template-columns:48px 1fr;height:500px;border:1px solid var(--line);border-radius:12px;overflow:hidden;background:var(--bg);box-shadow:0 30px 60px -40px rgb(0 0 0/.45)}
+.rail{background:var(--rail);display:flex;flex-direction:column;align-items:center;gap:16px;padding:12px 0;color:var(--rail-fg);--surface:var(--rail)}
+.logo{width:26px;height:26px;border-radius:7px;background:var(--accent);color:var(--accent-fg);font-weight:800;display:grid;place-items:center;font-size:13px}
+.rail .ic{font-size:17px;opacity:.7}.rail .me{margin-top:auto}
+.appmain{display:grid;grid-template-rows:38px 44px 1fr;min-width:0}
+.tabs{display:flex;align-items:flex-end;gap:2px;padding:0 12px 0 10px;background:var(--wash);border-bottom:1px solid var(--line);--surface:var(--wash)}
+.tab{font-size:12px;padding:7px 12px;color:var(--muted);border-radius:8px 8px 0 0;white-space:nowrap}
+.tab.on{background:var(--card);color:var(--fg);box-shadow:0 0 0 1px var(--line);clip-path:inset(-2px -2px 0 -2px)}
+.tabs .right{margin-left:auto;display:flex;align-items:center;gap:6px;align-self:center}
+.bar{display:flex;align-items:center;gap:10px;padding:0 14px;background:var(--card);border-bottom:1px solid var(--line);font-size:12.5px;white-space:nowrap}
+.pill{font-size:11px;padding:2px 8px;border-radius:99px;background:var(--wash);color:var(--muted)}
+.done{margin-left:auto;background:var(--accent);color:var(--accent-fg);border:0;border-radius:7px;padding:6px 14px;font-weight:650;font-size:12.5px}
+.work{display:grid;grid-template-columns:1fr 286px;min-height:0}
+.sheet{overflow:hidden;padding:24px 34px 0 66px;background:var(--card);--surface:var(--card)}
+.sheet h1{font-size:22px;letter-spacing:-.015em;margin:0 0 6px}.sheet h2{font-size:15px;margin:18px 0 6px}
+.sheet p{position:relative;font-size:14px;line-height:1.75;margin:0 0 10px;max-width:64ch}
+.by{display:flex;align-items:center;gap:7px;font-size:12.5px;color:var(--muted);margin-bottom:14px}
+.gut{position:absolute;left:-36px;top:4px}
+.side{border-left:1px solid var(--line);background:var(--bg);padding:12px;--surface:var(--bg);overflow:hidden;font-size:13px}
+.side>b{display:flex;justify-content:space-between;margin:2px 2px 10px}
+.cmt{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:11px 12px;--surface:var(--card);margin-bottom:10px}
+.cmt .h{display:flex;gap:11px;align-items:center}.cmt .h b{font-size:12.5px}.cmt .h>div>span{font-size:11.5px;color:var(--muted)}
+.cmt p{margin:8px 0 8px;font-size:13px;line-height:1.5}
+.cmt .f{display:flex;align-items:center;justify-content:space-between;color:var(--muted);font-size:12px}
+.anchor{display:inline-block;font-size:11px;color:var(--muted);background:var(--wash);border-radius:4px;padding:1px 6px;margin-top:2px}
+
+/* ---------- other specimens ---------- */
+.canvas{position:relative;height:250px;border-radius:8px;border:1px solid var(--line);overflow:hidden;--surface:var(--card);
+  background:radial-gradient(var(--line) 1px,transparent 1.2px) 0 0/16px 16px}
+.node{position:absolute;padding:9px 14px;border-radius:9px;background:var(--card);border:1px solid var(--muted);font-size:12.5px;font-weight:600;white-space:nowrap}
+.node.held{border-color:var(--ink);box-shadow:0 0 0 3px color-mix(in srgb,var(--ink) 20%,transparent)}
+.node.new{border:1.5px dashed var(--ink);color:var(--ink);animation:place 3.4s var(--out) infinite}
+@keyframes place{0%,8%{opacity:0;transform:scale(.8)}22%,88%{opacity:1;transform:none}100%{opacity:0}}
+.tag{position:absolute;left:-1px;bottom:calc(100% + 3px);display:flex;align-items:center;gap:5px;font:600 10.5px/1.6 var(--sans);color:#fff;background:var(--ink);border-radius:5px;padding:0 6px 0 2px;white-space:nowrap}
+.ptr{position:absolute;left:0;top:0;animation:roam 7s var(--out) infinite;color:var(--ink);--surface:transparent}
+.ptr svg{width:16px;height:16px;fill:var(--ink);stroke:var(--card);stroke-width:1.4;display:block}
+.ptr .tag{position:static;margin:-2px 0 0 12px;width:max-content}
+@keyframes roam{0%,100%{transform:translate(330px,170px)}30%{transform:translate(210px,60px)}55%{transform:translate(120px,150px)}78%{transform:translate(380px,90px)}}
+.canvas svg.wire{position:absolute;inset:0;width:100%;height:100%;fill:none;stroke:var(--muted);stroke-width:1.2}
+[data-concept=ink] .tag{background:var(--card);color:var(--ink);box-shadow:inset 0 0 0 1.2px var(--ink),1.5px 1.5px 0 var(--ink);border-radius:3px}
+[data-concept=ink] .node.held{box-shadow:none;border-width:1.8px;border-radius:11px 8px 10px 9px}
+[data-concept=signal] .tag{border-radius:99px;background:linear-gradient(100deg,var(--ink),color-mix(in srgb,var(--ink) 55%,var(--accent)));box-shadow:0 4px 12px -3px var(--ink)}
+[data-concept=signal] .node.held{box-shadow:0 0 0 2px color-mix(in srgb,var(--ink) 35%,transparent),0 0 22px color-mix(in srgb,var(--ink) 45%,transparent)}
+[data-concept=sigil] .tag{border-radius:0;font:600 9.5px/1.7 var(--mono);background:var(--fg);color:var(--card);box-shadow:inset 3px 0 0 var(--ink);padding-left:6px}
+[data-concept=sigil] .node{border-radius:3px}[data-concept=sigil] .node.held{box-shadow:3px 3px 0 var(--ink)}
+.ctxlist{display:grid;gap:10px}
+.ctxrow{display:grid;grid-template-columns:118px 1fr;align-items:center;gap:10px;font-size:12px;color:var(--muted)}
+.ctxrow .pop{width:max-content!important}
+.kit{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px 22px}
+.kit>div>small{display:block;font:11px/1 var(--mono);color:var(--muted);margin-bottom:9px}
+.line{display:flex;align-items:center;gap:10px;font-size:13px;min-width:0}.line .who{min-width:0}.line .who>span{display:block;font-size:11.5px;color:var(--muted)}
+.cellp{display:inline-flex;align-items:center;gap:7px;font-size:13px;border:1px solid var(--line);padding:6px 10px;border-radius:0}
+.tree{font-size:13px;display:grid;gap:2px}.tree div{display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:7px}.tree div:hover{background:var(--wash)}
+.tree .ic{color:var(--muted);font-size:15px}.tree .end{margin-left:auto;display:flex;align-items:center;gap:6px;font-size:11.5px;color:var(--muted)}
+.tile{border:1px solid var(--line);border-radius:10px;overflow:hidden;margin-top:14px}
+.tile .th{height:74px;background:linear-gradient(135deg,var(--wash),var(--card));border-bottom:1px solid var(--line);position:relative}
+.tile .th::after{content:"";position:absolute;inset:14px 18px;border:1px dashed var(--line);border-radius:6px}
+.tile .tb{display:flex;align-items:center;gap:10px;padding:10px 12px;font-size:13px}.tile .tb>span{margin-left:auto;display:flex;align-items:center;gap:8px;font-size:11.5px;color:var(--muted)}
+
+/* ---------- Quiet: the same parts with the effects turned down ---------- */
+html[data-level=quiet] *{animation:none!important}
+html[data-level=quiet] .cur i{opacity:0}html[data-level=quiet] .cur:hover i{opacity:1}
+html[data-level=quiet] .f-ring .r2,html[data-level=quiet] .is-typing::after,html[data-level=quiet] .is-following::after{display:none!important}
+html[data-level=quiet] .face{filter:none!important}
+html[data-level=quiet] .f-ring .r1{stroke-dasharray:none!important;stroke-width:1.5}
+html[data-level=quiet] .ptr .tag,html[data-level=quiet] .node .tag{display:none}
+@media (max-width:980px){.spec,.spec.w4,.spec.w5,.spec.w7,.spec.w8{grid-column:span 12}.intro,.rules{grid-template-columns:1fr}.work{grid-template-columns:1fr}.side{display:none}.kit{grid-template-columns:1fr 1fr}}
+</style>
+</head>
+<body>
+<header class="top">
+  <b>People in Atlas</b><span class="note">three concepts for one set of parts · colours are examples, every value is a theme token</span>
+  <span class="sp"></span>
+  <span class="seg" id="segc"><button data-v="ink">Ink</button><button data-v="signal">Signal</button><button data-v="sigil">Sigil</button></span>
+  <span class="seg" id="segl"><button data-v="all">All</button><button data-v="quiet">Quiet</button></span>
+  <span class="seg" id="segt"><button data-v="light">Light</button><button data-v="dark">Dark</button></span>
+</header>
+<main>
+  <section class="intro">
+    <div><h1 id="c-name"></h1><p id="c-say"></p></div>
+    <ul id="c-points"></ul>
+  </section>
+  <div class="app" id="hero"></div>
+  <p class="hint">Hover any face, anywhere on this page. It first unrolls into a name with one line about <em>this place</em>, then opens into a card. Keyboard: Tab to a face, Enter opens the card, Escape closes. Click “+2” in the tab strip for the people list.</p>
+  <div class="grid" id="grid"></div>
+  <section class="rules" id="rules"></section>
+</main>
+<div class="pop" id="pop"></div>
+<div class="plist" id="plist"></div>
+
+<script>
+const $=(s,r=document)=>r.querySelector(s),$$=(s,r=document)=>[...r.querySelectorAll(s)];
+const I={follow:'<circle cx="12" cy="12" r="3"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/>',goto:'<path d="M15 10l5 5-5 5"/><path d="M4 4v7a4 4 0 0 0 4 4h12"/>',
+ at:'<circle cx="12" cy="12" r="4"/><path d="M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-4 8"/>',eye:'<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+ eyeoff:'<path d="M3 3l18 18"/><path d="M10.6 5.1A9.8 9.8 0 0 1 12 5c6 0 10 7 10 7a17 17 0 0 1-3.2 4M6.3 6.3C3.6 8 2 12 2 12s4 7 10 7c1.6 0 3-.4 4.3-1"/>',
+ pause:'<path d="M9 5v14M15 5v14"/>',undo:'<path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/>',reply:'<path d="M9 17l-5-5 5-5"/><path d="M4 12h11a5 5 0 0 1 5 5v2"/>',
+ note:'<path d="M21 12a8 8 0 0 1-11.8 7L4 20l1.2-4.6A8 8 0 1 1 21 12z"/>',diff:'<path d="M8 3v12"/><circle cx="8" cy="18" r="2.5"/><path d="M16 21V9"/><circle cx="16" cy="6" r="2.5"/>',
+ key:'<circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M17 6l3 3"/>',files:'<path d="M4 5h6l2 2h8v12H4z"/>',home:'<path d="M4 11l8-7 8 7v9H4z"/>',search:'<circle cx="11" cy="11" r="6"/><path d="M20 20l-4-4"/>',
+ bell:'<path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4z"/><path d="M10 21h4"/>',doc:'<path d="M6 3h8l4 4v14H6z"/><path d="M9 12h6M9 16h6"/>',chev:'<path d="M6 9l6 6 6-6"/>',user:'<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
+ filter:'<path d="M4 5h16l-6 8v6l-4-2v-4z"/>',hist:'<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/>'};
+const ic=n=>`<svg class="ic" viewBox="0 0 24 24">${I[n]}</svg>`;
+const SPARK='<svg class="f-glyph" viewBox="0 0 24 24"><path d="M12 1.5l2.4 7.1 7.1 2.4-7.1 2.4-2.4 7.1-2.4-7.1L2.5 11l7.1-2.4z"/></svg>';
+const RING='M22.6 3.1C33 2.9 41.2 11.3 40.9 21.9 40.6 32.6 32.3 41 21.7 40.8 11.2 40.6 2.9 32.2 3.1 21.6 3.3 11.9 10.4 4.2 19.9 3.3c2.2-.2 4.6 0 6.8.7';
+const RINGSQ='M12 4.2C18.5 3.6 26 3.7 32.4 4.1 37 4.4 39.6 7 39.9 11.6 40.4 18.3 40.3 26 39.8 32.5 39.5 37 36.9 39.6 32.3 39.9 25.6 40.4 18 40.3 11.5 39.8 7 39.5 4.4 36.9 4.1 32.3 3.6 25.6 3.7 18 4.2 11.5 4.5 7.2 7 4.6 11.4 4.2c1.6-.1 3.2-.2 4.8-.2';
+
+const P={
+ kim:{name:'Kim Larsen',init:'KL',ink:0,pic:1,h:7,role:'Product manager',team:'Platform',rel:'Owner of this document',where:'1 · Landing zone',now:'Typing in 1 · Landing zone',state:'typing'},
+ cyril:{name:'Cyril Meier',init:'CM',ink:2,role:'Solution architect',team:'Presales',rel:'Can edit',where:'1 · Landing zone',now:'Selecting in 1 · Landing zone',state:'editing'},
+ dana:{name:'Dana Ruiz',init:'DR',ink:1,pic:1,h:13,role:'Security reviewer',team:'Security',rel:'Can comment',where:'2 · Scope',now:'Reading 2 · Scope',state:'here'},
+ bea:{name:'Bea Novak',init:'BN',ink:3,role:'Technical writer',team:'Docs',rel:'Can edit',where:'left 6 min ago',now:'Away for 6 minutes',state:'away'},
+ alex:{name:'Alex Brandt',init:'AB',ink:4,pic:1,h:22,role:'Administrator',team:'IT',rel:'Owner of the folder',where:'follows you',now:'Following you',state:'following'},
+ mo:{name:'Mo Tanaka',init:'MT',ink:5,role:'Designer',team:'Brand',rel:'Can edit',where:'Figure 2',now:'Editing Figure 2',state:'editing'},
+ sam:{name:'Sam Iyer',init:'SI',ink:7,role:'Data engineer',team:'Platform',rel:'Can edit',where:'3 · Flows',now:'Reading 3 · Flows',state:'here'},
+ noor:{name:'Noor Haddad',init:'NH',ink:4,pic:1,h:31,role:'Account lead',team:'Sales',rel:'Can read',where:'not here',now:'Not here now',state:''},
+ you:{name:'You',init:'ME',ink:6,role:'Solution architect',team:'Presales',rel:'Can edit',where:'1 · Landing zone',now:'Your cursor is shared',state:'you',you:1},
+ kbot:{name:"Kim's assistant",init:'',ink:0,bot:1,of:'kim',role:'Assistant',team:'works for Kim Larsen',rel:'May edit here. Any editor can pause it.',where:'2 · Scope',now:'Writing in 2 · Scope',state:'editing'},
+ bbot:{name:"Bea's assistant",init:'',ink:3,bot:1,of:'bea',role:'Assistant',team:'works for Bea Novak',rel:'Suggest only on this document',where:'waiting',now:'Waiting for Bea to answer',state:'waiting'}};
+for(const k in P)P[k].id=k;
+const hash=s=>{let v=0x811c9dc5;for(const c of s){v^=c.charCodeAt(0);v=Math.imul(v,0x01000193)}return v>>>0};
+function portrait(p){
+  const sk=['#f1c9a5','#e0ac69','#c68642','#8d5524','#f6d7c3'][p.h%5],hair=['#2b2118','#5a3825','#b88a4a','#1c1c1c','#8a8f98'][(p.h>>2)%5];
+  const cap='M12.7 15.8c-.9-6.3 2.7-10 7.3-10s8.2 3.6 7.3 9.8c-1.6-2.6-4-4-7.3-4s-5.8 1.500-7.3 4.2z',long='M12.2 23c-1.500-9.500 1.800-17.200 7.800-17.200S29.300 13.500 27.800 23c-.3-4.800-.8-7.700-1.500-8.900-1.700-1.700-3.800-2.500-6.300-2.500s-4.600.8-6.300 2.500c-.7 1.200-1.200 4.100-1.500 8.900z';
+  const hp=[`<path d="${cap}" fill="${hair}"/>`,`<path d="${long}" fill="${hair}"/>`,`<path d="${cap}" fill="${hair}"/><circle cx="20" cy="5.200" r="3.100" fill="${hair}"/>`][p.h%3];
+  return `<svg class="f-pic" viewBox="0 0 40 40"><rect width="40" height="40" fill="color-mix(in srgb,var(--ink) 26%,var(--card))"/><path d="M5 42c0-10 6.500-15.500 15-15.500S35 32 35 42z" fill="var(--ink)"/><rect x="17" y="21" width="6" height="7" rx="2.500" fill="${sk}"/><ellipse cx="20" cy="16.500" rx="6.800" ry="7.600" fill="${sk}"/>${hp}</svg><span class="f-corner"></span>`;
+}
+function sigil(p){let h=hash(p.id+p.name),c='';for(let y=0;y<5;y++)for(let x=0;x<3;x++)if((h>>(y*3+x))&1){c+=`<rect x="${x*8}" y="${y*8}" width="8.200" height="8.200"/>`;if(x<2)c+=`<rect x="${(4-x)*8}" y="${y*8}" width="8.200" height="8.200"/>`}return `<svg viewBox="0 0 40 40">${c}</svg>`}
+const WORDS={here:'here',editing:'editing',typing:'typing',following:'following you',away:'away',paused:'paused',waiting:'waiting',you:'you'};
+function face(id,o={}){
+  const p=P[id],s=o.s||24,st=o.state===undefined?'':o.state;
+  const cls=['face',st&&'is-'+st,p.bot&&'is-bot',s<20&&'xs',o.cls].filter(Boolean).join(' ');
+  const badge=st==='following'?ic('eye'):st==='paused'?ic('pause'):st==='waiting'?'?':'<i></i><i></i><i></i>';
+  const body=p.bot?SPARK:p.pic?portrait(p):`<span class="f-sigil">${sigil(p)}</span><span class="f-init">${p.init}</span>`;
+  const inter=o.card===false?'':`tabindex="0" data-p="${id}" data-ctx="${o.ctx||'here'}"`;
+  return `<span class="${cls}" style="--s:${s}px;--ink:var(--ink-${p.ink})" ${inter} ${o.live?'data-live="'+id+'"':''} role="img" aria-label="${p.name}${st?', '+WORDS[st]:''}"><span class="f-halo"></span><span class="f-body">${body}</span><svg class="f-ring" viewBox="0 0 44 44"><path class="r1" d="${p.bot?RINGSQ:RING}" pathLength="100"/><path class="r2" d="${p.bot?RINGSQ:RING}" pathLength="100"/></svg><span class="f-badge">${badge}</span></span>`;
+}
+const duo=(id,o={})=>`<span class="duo">${face(P[id].of,{s:o.s||32,ctx:o.ctx,state:o.pstate||''})}${face(id,{s:Math.round((o.s||32)*.5),ctx:o.ctx,state:o.state||''})}</span>`;
+const stack=(ids,o={})=>`<span class="stack">${ids.map(i=>face(i,{s:o.s||24,ctx:o.ctx||'here',state:o.states?P[i].state:'',live:o.live})).join('')}</span>`;
+const mention=id=>`<span class="mention" style="--ink:var(--ink-${P[id].ink})">${face(id,{s:15,ctx:'mention'})}${P[id].name}</span>`;
+const cur=(id,o={})=>`<span class="cur ${o.cls||''}" ${o.id?'id="'+o.id+'"':''} style="--ink:var(--ink-${P[id].ink})"><i>${P[id].bot?'Assistant':P[id].name.split(' ')[0]}</i></span>`;
+
+/* What a face says depends on where it is shown. */
+function ctxOf(p,ctx){
+  const A=(i,l,m)=>({i,l,m});
+  if(p.you)return{sub:'You · your cursor is shared',acts:[A('eyeoff','Stop sharing my cursor',1),A('user','Profile')]};
+  if(p.bot)return{sub:p.now+' · for '+P[p.of].name.split(' ')[0],acts:[A('pause','Pause',1),A('follow','Follow'),A('undo','Undo its last change'),A('note','Leave it a note')]};
+  switch(ctx){
+    case 'comment':return{sub:'Wrote this 2 minutes ago',acts:[A('reply','Reply',1),A('at','Mention'),A('goto','Go to where they are')]};
+    case 'history':return{sub:'Saved 3 versions today',acts:[A('diff','Compare their changes',1),A('filter','Show only theirs')]};
+    case 'access':return{sub:p.rel+' · through “Architecture”',acts:[A('key','Change role',1),A('at','Mention')]};
+    case 'owner':return{sub:'Owner · 12 assets in this folder',acts:[A('files','See their assets',1),A('at','Mention')]};
+    case 'mention':return{sub:p.state&&p.state!=='away'?'Mentioned here · '+p.now.toLowerCase():'Mentioned here · not in this document now',acts:[A('at','Mention again',1),A('goto','Go to the comment')]};
+    default:return{sub:p.now,acts:p.state==='away'||!p.state?[A('at','Mention',1),A('hist','What they changed')]:[A('follow','Follow',1),A('goto','Go to '+p.where),A('at','Mention'),A('eyeoff','Hide their marks')]};
+  }
+}
+function popInner(id,ctx,size,asCard){
+  const p=P[id],c=ctxOf(p,ctx),h=hash(id);
+  const bars=Array.from({length:30},(_,i)=>`<i style="--i:${i};height:${p.state==='away'&&i>22?6:10+((h>>(i%20))&7)*11+(i%5)*3}%"></i>`).join('');
+  const acts=c.acts.map(a=>a.m?`<button class="act main">${ic(a.i)}${a.l}</button>`:`<button class="act" data-tip="${a.l}" aria-label="${a.l}">${ic(a.i)}</button>`).join('');
+  return `<div class="p-head">${face(id,{s:size,state:p.state,card:false})}<div class="p-id"><span class="p-name">${p.name}</span><span class="p-sub" data-peek="${c.sub}" data-card="${p.role} · ${p.team}">${asCard?p.role+" · "+p.team:c.sub}</span></div></div>
+  <div class="p-body"><div><div class="p-in">
+    <div class="p-now"><span class="p-dot"></span><span>${p.now}</span></div>
+    ${p.bot?`<div class="p-of">${face(p.of,{s:18,card:false})}<span>${p.rel}</span></div>`:`<div class="p-rel">${p.rel}</div>`}
+    <dl class="p-block"><div><dt>Role</dt><dd>${p.role}</dd></div><div><dt>${p.bot?'For':'Team'}</dt><dd>${p.bot?P[p.of].name:p.team}</dd></div><div><dt>Here</dt><dd>${p.now}</dd></div><div><dt>Access</dt><dd>${p.rel}</dd></div></dl>
+    ${p.state&&p.state!=='you'?`<div class="p-trace">${bars}</div><div class="p-cap">Edits in the last 30 minutes</div>`:''}
+    <div class="p-acts">${acts}</div>
+  </div></div></div>`;
+}
+
+/* ---------- the morph ---------- */
+const pop=$('#pop');let cur0=null,tOpen,tCard,tClose;
+function openPeek(el,instant){
+  if(cur0===el)return;closeNow();cur0=el;
+  const id=el.dataset.p,r=el.getBoundingClientRect(),s=Math.max(r.width,26),flip=r.left>innerWidth-360,up=r.top>innerHeight-330;
+  pop.style.cssText=`--ink:var(--ink-${P[id].ink})`;pop.innerHTML=popInner(id,el.dataset.ctx,r.width);
+  pop.toggleAttribute('data-flip',flip);pop.toggleAttribute('data-up',up);
+  if(flip)pop.style.right=(innerWidth-r.right-6)+'px';else pop.style.left=(r.left-6)+'px';
+  if(up)pop.style.bottom=(innerHeight-r.bottom-6)+'px';else pop.style.top=(r.top-6)+'px';
+  pop.style.width=(r.width+12)+'px';pop.dataset.state='peek';el.style.visibility='hidden';
+  const f=$('.face',pop),fr=f.getBoundingClientRect(),dy=r.top-fr.top,dx=r.left-fr.left;
+  if(up)pop.style.bottom=(parseFloat(pop.style.bottom)-dy)+'px';else pop.style.top=(parseFloat(pop.style.top)+dy)+'px';
+  if(flip)pop.style.right=(parseFloat(pop.style.right)-dx)+'px';else pop.style.left=(parseFloat(pop.style.left)+dx)+'px';
+  const w0=pop.style.width;pop.style.width='max-content';const w=pop.offsetWidth+(s-r.width)+2;pop.style.width=w0;void pop.offsetWidth;
+  requestAnimationFrame(()=>{f.style.setProperty('--s',s+'px');pop.style.width=w+'px'});
+  clearTimeout(tCard);tCard=setTimeout(openCard,instant?0:650);
+}
+function openCard(){
+  if(!cur0)return;const f=$('.face',pop),sub=$('.p-sub',pop);
+  pop.dataset.state='card';pop.style.width='304px';f.style.setProperty('--s','46px');
+  sub.classList.add('swap');setTimeout(()=>{sub.textContent=sub.dataset.card;sub.classList.remove('swap')},150);
+}
+function closeNow(){clearTimeout(tCard);if(cur0){cur0.style.visibility='';cur0=null}delete pop.dataset.state;pop.innerHTML=''}
+function closeSoon(){clearTimeout(tClose);tClose=setTimeout(()=>{if(!pop.matches(':hover'))closeNow()},220)}
+document.addEventListener('mouseover',e=>{const f=e.target.closest('.face[data-p]');if(f&&!f.closest('.pop')){clearTimeout(tClose);clearTimeout(tOpen);tOpen=setTimeout(()=>openPeek(f),130)}});
+document.addEventListener('mouseout',e=>{const f=e.target.closest('.face[data-p]');if(f){clearTimeout(tOpen);closeSoon()}});
+pop.addEventListener('mouseleave',closeSoon);pop.addEventListener('mouseenter',()=>clearTimeout(tClose));
+document.addEventListener('focusin',e=>{const f=e.target.closest('.face[data-p]');if(f&&!f.closest('.pop')&&f.matches(':focus-visible'))openPeek(f)});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'){closeNow();$('#plist').classList.remove('open')}if(e.key==='Enter'&&cur0)openCard()});
+addEventListener('scroll',()=>{closeNow();$('#plist').classList.remove('open')},{passive:true});
+
+/* ---------- people list ---------- */
+function plistHTML(){
+  const rows=[['kim','typing'],['cyril','editing'],['dana','here'],['kbot','editing'],['alex','following'],['bea','away']];
+  return `<header>Here now <span>5 people · 1 assistant</span></header>`+rows.map(([id,st],i)=>{const p=P[id];
+    return `<div class="prow" style="--i:${i}">${p.bot?duo(id,{s:28,state:st,ctx:'list'}):face(id,{s:28,state:st,card:false})}<div class="who">${p.name}<span>${p.now}</span></div>${p.bot?`<button class="act on" data-tip="Pause">${ic('pause')}</button>`:''}<button class="act" data-tip="Follow">${ic('follow')}</button><button class="act" data-tip="Hide their marks">${ic('eyeoff')}</button></div>`}).join('')
+   +`<footer><span class="seg"><button aria-pressed="true">All</button><button>Quiet</button><button>Off</button></span><span style="margin-left:auto">Show my cursor</span><span class="sw" style="margin-left:0"></span></footer>`;
+}
+function togglePlist(btn){const l=$('#plist');if(l.classList.contains('open')){l.classList.remove('open');return}const r=btn.getBoundingClientRect();l.innerHTML=plistHTML();l.style.top=(r.bottom+8)+'px';l.style.right=Math.max(8,innerWidth-r.right)+'px';l.classList.add('open')}
+document.addEventListener('click',e=>{const b=e.target.closest('[data-plist]');if(b){togglePlist(b);return}if(!e.target.closest('#plist'))$('#plist').classList.remove('open');
+  const f=e.target.closest('.face[data-p]');if(f&&!f.closest('.pop'))openPeek(f,true)});
+
+/* ---------- content ---------- */
+const C={
+ ink:{name:'Ink: everyone is a pen',say:'Atlas already draws comments by hand. A person’s state is drawn the same way: a pen ring around the face that draws itself while they work. Hover, and the same pen draws the outline of the name and then of the card.',
+   points:['State is the ring: solid here, drawing itself while editing, dashed when away, doubled when following.','The quietest of the three; it sits inside the hairline look Atlas has.','Cursors are paper tags, selections are highlighter strokes.']},
+ signal:{name:'Signal: presence is light',say:'A ring of light around each face. It turns while someone edits and pulses while they type. Cards are glass lit in the person’s colour, and they open with a spring.',
+   points:['State is light: a steady ring here, a turning one while editing, a pulse while typing.','The loudest of the three; Quiet turns it into thin steady rings.','An assistant is a moving orb, never mistaken for a person.']},
+ sigil:{name:'Sigil: nobody looks like anybody else',say:'Every person without a picture gets a tile with a pattern made from their id, so sixteen editors stay apart without sixteen colours. Cards read like the title block of a drawing.',
+   points:['Identity is shape and colour together; state is a bar under the tile.','Solves “all the faces look alike” for people without a picture.','An assistant is a tile with a cut corner, docked to its person.']}};
+function hero(){
+  return `<div class="rail"><span class="logo">A</span>${ic('home')}${ic('search')}${ic('files')}${ic('bell')}<span class="me">${face('you',{s:26,state:'you',ctx:'here'})}</span></div>
+  <div class="appmain">
+   <div class="tabs"><span class="tab">Home</span><span class="tab on">Target architecture</span><span class="tab">Pipeline diagram</span>
+     <span class="right"><span id="tabstack">${stack(['kim','cyril','dana','kbot'],{s:24,states:1,live:1})}</span><button class="more" data-plist aria-label="People here">+2 ${ic('chev')}</button></span></div>
+   <div class="bar"><b>Target architecture</b><span class="pill">Draft</span><span style="color:var(--muted)">Saved 12:04</span><button class="done">Done</button></div>
+   <div class="work">
+    <div class="sheet">
+      <h1>Customer landscape: target architecture</h1>
+      <div class="by">${face('kim',{s:20,ctx:'owner'})}<span>Kim Larsen · updated just now</span></div>
+      <p><span class="gut">${face('kim',{s:18,state:'typing',live:1})}</span>The landing zone separates ingestion from serving.<span id="typed"></span>${cur('kim',{id:'kcur'})}</p>
+      <p><span class="gut">${face('cyril',{s:18,state:'editing'})}</span>Data moves through the <span class="sel" style="--ink:var(--ink-2)">managed pipeline every fifteen minutes</span>${cur('cyril')} and lands in the <span class="mark" style="--ink:var(--ink-1)">governed store</span>. ${mention('dana')} please confirm the retention rule.</p>
+      <h2>2 · Scope</h2>
+      <p class="botline"><span class="gut">${face('kbot',{s:18,state:'editing'})}</span><span id="bottxt"></span>${cur('kbot')}</p>
+    </div>
+    <div class="side"><b>Comments <span style="color:var(--muted);font-weight:400">2 open</span></b>
+      <div class="cmt"><div class="h">${face('dana',{s:30,ctx:'comment'})}<div><b>Dana Ruiz</b> <span>2 min</span><br><span class="anchor">governed store</span></div></div>
+        <p>${mention('kim')} seven years, or the ten we agreed for finance?</p>
+        <div class="f">${stack(['dana','kim','bea'],{s:20,ctx:'comment'})}<span style="display:flex;gap:6px;align-items:center">${ic('reply')} Reply</span></div></div>
+      <div class="cmt"><div class="h">${duo('bbot',{s:30,ctx:'comment'})}<div><b>Bea’s assistant</b> <span>suggests</span><br><span class="anchor">2 · Scope</span></div></div>
+        <p>Replace “all systems” with the four systems named in the diagram.</p>
+        <div class="f"><span></span><span style="display:flex;gap:6px;align-items:center">Accept · Reject</span></div></div>
+    </div>
+   </div>
+  </div>`;
+}
+function grid(){
+  const sizes=[[16,'16'],[20,'20'],[24,'24'],[32,'32'],[48,'48'],[64,'64']];
+  const ramp=id=>`<div class="rowx" style="margin-bottom:16px;align-items:flex-end">${sizes.map(([s])=>face(id,{s,ctx:'owner'})).join('')}</div>`;
+  const st=(id,s,l)=>`<div class="cell">${face(id,{s:44,state:s,ctx:'here'})}<div class="lab">${l}</div></div>`;
+  const ctxrow=(l,id,ctx)=>`<div class="ctxrow"><span>${l}</span><div class="pop static" data-state="peek" style="--ink:var(--ink-${P[id].ink})">${popInner(id,ctx,26)}</div></div>`;
+  return `
+  <section class="spec w5"><h3>The face, six sizes</h3><p class="say">One part, named sizes instead of eight hand-set ones. A picture, initials, or an assistant.</p>${ramp('kim')}${ramp('cyril')}${ramp('kbot')}</section>
+  <section class="spec w7"><h3>States</h3><p class="say">Today there are two. These are the ones live editing needs, for people and for assistants.</p>
+    <div class="rowx">${st('dana','here','here')}${st('cyril','editing','editing')}${st('kim','typing','typing')}${st('alex','following','follows you')}${st('bea','away','away')}${st('you','you','you')}</div>
+    <div class="rowx" style="margin-top:18px">${st('kbot','here','reading')}${st('kbot','editing','writing')}${st('bbot','waiting','waiting')}${st('kbot','paused','paused')}<div class="cell">${duo('kbot',{s:44,state:'editing',pstate:'here'})}<div class="lab">with its person</div></div></div></section>
+
+  <section class="spec w7"><h3>One face, many places</h3><p class="say">The first thing a face tells you is about the place you met it. Then it opens into the same card everywhere.</p>
+    <div class="ctxlist">${ctxrow('In the tab strip','cyril','here')}${ctxrow('On a comment','dana','comment')}${ctxrow('In history','bea','history')}${ctxrow('In the access list','sam','access')}${ctxrow('On a mention','noor','mention')}${ctxrow('An assistant','kbot','here')}</div></section>
+  <section class="spec w5"><h3>The card</h3><p class="say">What the name unrolls into. One labelled action, the most likely next step here; the rest are icons.</p>
+    <div class="pop static" data-state="card" style="--ink:var(--ink-0);width:304px">${popInner('kim','here',46,true)}</div></section>
+
+  <section class="spec w5"><h3>The stack</h3><p class="say">One way to stack faces instead of four. It spreads on hover; a new face springs in, a leaving one folds away.</p>
+    <div class="rowx"><span id="demostack">${stack(['kim','cyril','dana'],{s:32,states:1})}</span><button class="more" data-plist>+2 ${ic('chev')}</button></div>
+    <div class="rowx" style="margin-top:16px;gap:8px"><button class="mini" id="join">Someone joins</button><button class="mini" id="leave">Someone leaves</button></div>
+    <div class="rowx" style="margin-top:18px">${stack(['kim','cyril','dana','mo','sam'],{s:20})}<span style="font-size:12px;color:var(--muted)">20 px, in a comment or on a card</span></div></section>
+  <section class="spec w7"><h3>On a canvas</h3><p class="say">A held object carries its holder; a pointer carries a name; an assistant’s new object arrives dashed.</p>
+    <div class="canvas"><svg class="wire"><path d="M146 76H250M324 76H450M287 96v64"/></svg>
+      <div class="node" style="left:60px;top:58px">Sources</div>
+      <div class="node held" style="left:250px;top:58px;--ink:var(--ink-2)">Engine<span class="tag" style="--ink:var(--ink-2)">${face('cyril',{s:14,card:false})}Cyril</span></div>
+      <div class="node" style="left:450px;top:58px">Apps</div>
+      <div class="node new" style="left:262px;top:160px;--ink:var(--ink-0)">Audit log<span class="tag" style="--ink:var(--ink-0)">${face('kbot',{s:14,card:false})}Kim’s assistant</span></div>
+      <div class="ptr" style="--ink:var(--ink-1)"><svg viewBox="0 0 16 16"><path d="M2 1.500l11 5.700-4.700 1.300L6.300 14z"/></svg><span class="tag">${face('dana',{s:14,card:false})}Dana</span></div></div></section>
+
+  <section class="spec w8"><h3>Everywhere a person is named</h3><p class="say">The same face in every row, chip and cell, including the three places that draw their own today.</p>
+    <div class="kit">
+      <div><small>a row in a list</small><div class="line">${face('sam',{s:32,ctx:'access'})}<div class="who">Sam Iyer<span>Can edit · through “Architecture”</span></div></div></div>
+      <div><small>a byline</small><div class="line">${face('kim',{s:20,ctx:'owner'})}<span>Kim Larsen · 2 h ago</span></div></div>
+      <div><small>a mention</small><div class="line" style="display:block">Ask ${mention('dana')} first.</div></div>
+      <div><small>a table cell</small><span class="cellp">${face('mo',{s:20,ctx:'owner'})}Mo Tanaka</span></div>
+      <div><small>history</small><div class="line">${face('bea',{s:20,ctx:'history'})}<div class="who">Edited in Atlas<span>Bea Novak · 11:37</span></div></div></div>
+      <div><small>you, in the sidebar</small><div class="line">${face('you',{s:32,state:'you'})}<div class="who">Your name<span>Atlas workspace</span></div></div></div>
+      <div><small>an assistant’s change</small><div class="line">${duo('kbot',{s:28,ctx:'history'})}<div class="who">Rewrote 2 · Scope<span>Kim’s assistant · 11:52</span></div></div></div>
+      <div><small>an inbox entry</small><div class="line">${face('alex',{s:24,ctx:'owner'})}<span>Alex approved your request</span></div></div>
+      <div><small>who wrote this</small><div class="line" style="display:block;line-height:1.9"><span class="sel" style="--ink:var(--ink-0)">Serving reads only</span> <span class="sel" style="--ink:var(--ink-2)">from the governed store.</span></div></div>
+    </div></section>
+  <section class="spec w4"><h3>Not only in the open asset</h3><p class="say">Today presence lives in one spot. The tree and the cards can say who is in there now.</p>
+    <div class="tree"><div>${ic('doc')}Target architecture<span class="end">${stack(['kim','cyril','dana'],{s:16,states:1})}</span></div><div>${ic('doc')}Pipeline diagram<span class="end">${face('mo',{s:16,state:'editing'})}</span></div><div>${ic('doc')}Retention policy</div></div>
+    <div class="tile"><div class="th"></div><div class="tb">Target architecture<span>${stack(['kim','cyril','kbot'],{s:18,states:1})}4 here</span></div></div></section>
+
+  <section class="spec w5"><h3>The people list</h3><p class="say">What the stack unfolds into. Each row is a place, with Follow, Hide and, for an assistant, Pause.</p><div class="plist" style="box-shadow:0 0 0 1px var(--line)">${plistHTML()}</div></section>
+  <section class="spec w7"><h3>How it behaves</h3><p class="say">The details that make it feel alive without getting in the way.</p>
+    <div class="kit" style="grid-template-columns:1fr 1fr;font-size:13px;line-height:1.5">
+      <div><small>hover</small>After 130 ms the face unrolls into a name and one line about this place. Stay 650 ms, or click, and it opens into the card. The face you hovered is the face in the card: it grows and moves, it is not replaced.</div>
+      <div><small>cursor labels</small>A name shows while its person types. After a pause it folds to a dot and comes back on the next keystroke or on hover.</div>
+      <div><small>edges</small>Near the right edge the name unrolls to the left; near the bottom the card opens upward.</div>
+      <div><small>joining and leaving</small>A face springs into the stack and the others make room. Leaving folds it away; nothing jumps.</div>
+      <div><small>quiet</small>The same parts with motion off, thin rings and labels only on hover. Switch it at the top.</div>
+      <div><small>keyboard and screen reader</small>Every face can be reached by Tab, says the name and the state, and opens with Enter. Colour is never the only cue.</div>
+    </div></section>`;
+}
+function rules(){return [['One part','A single face with six named sizes, used by every surface, including the sidebar, tables and the story board.'],['One card','Every face opens the same card, on hover, focus or tap. Its first line and first action depend on the place.'],['State on the face','Here, editing, typing, following, away, you; and for assistants reading, writing, waiting, paused.'],['Turned down by the view level','All, Quiet and Off scale the effects of every concept. Reduced motion starts on Quiet.']].map(([b,t])=>`<div><b>${b}</b><span>${t}</span></div>`).join('')}
+
+function render(){
+  const c=document.documentElement.dataset.concept;
+  $('#c-name').textContent=C[c].name;$('#c-say').textContent=C[c].say;$('#c-points').innerHTML=C[c].points.map(x=>`<li>${x}</li>`).join('');
+}
+$('#hero').innerHTML=hero();$('#grid').innerHTML=grid();$('#rules').innerHTML=rules();render();
+function seg(id,attr){const el=$(id);const sync=()=>$$('button',el).forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===document.documentElement.dataset[attr]));
+  el.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;document.documentElement.dataset[attr]=b.dataset.v;closeNow();sync();render()});sync()}
+seg('#segc','concept');seg('#segl','level');seg('#segt','theme');
+if(matchMedia('(prefers-reduced-motion: reduce)').matches){document.documentElement.dataset.level='quiet';$$('#segl button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.v==='quiet'))}
+
+/* live: Kim types, pauses, deletes; the assistant writes in chunks */
+const TXT=[' Every source lands in the raw zone first, then the pipeline validates it.',' Serving reads only from the governed store.'];
+let ti=0,ci=0;const typed=$('#typed'),kc=$('#kcur');
+const setKim=s=>$$('[data-live=kim]').forEach(f=>{f.classList.toggle('is-typing',s==='typing');f.classList.toggle('is-here',s==='here')});
+function type(){const t=TXT[ti];ci++;typed.textContent=t.slice(0,ci);kc.classList.remove('idle');setKim('typing');
+  if(ci>=t.length){setTimeout(()=>{kc.classList.add('idle');setKim('here')},1100);setTimeout(erase,4200);return}setTimeout(type,50+Math.random()*95)}
+function erase(){ci-=4;typed.textContent=TXT[ti].slice(0,Math.max(ci,0));if(ci<=0){ci=0;ti=(ti+1)%TXT.length;setTimeout(type,800);return}setTimeout(erase,22)}
+setTimeout(type,900);
+const BOT='The landscape covers the four systems named in the diagram: sources, engine, apps and the audit log. Anything outside them is out of scope for this release.'.split(' ');
+let bi=0;const bt=$('#bottxt');(function bot(){bi+=1+Math.floor(Math.random()*3);bt.textContent=BOT.slice(0,bi).join(' ');if(bi>=BOT.length){bi=0;setTimeout(bot,3800);return}setTimeout(bot,420)})();
+/* join and leave */
+const pool=['mo','sam','alex','noor'];
+$('#join').onclick=()=>{const s=$('#demostack .stack'),id=pool[s.children.length%pool.length];s.insertAdjacentHTML('beforeend',face(id,{s:32,state:'here',cls:'in'}))};
+$('#leave').onclick=()=>{const s=$('#demostack .stack'),f=s.lastElementChild;if(s.children.length<2)return;f.classList.add('out');setTimeout(()=>f.remove(),320)};
+</script>
+</body>
+</html>

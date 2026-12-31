@@ -3,11 +3,17 @@ type: "Research Output"
 title: "Collaboration service build plan (DG-530 milestone 2)"
 description: "The build plan for DG-530 milestone 2, the governed collaboration service: a start gate (the change stream on in production), the pilot kinds, eight slices in landing order (S1 to S7 with the whiteboard's S5b) with their files, measurable acceptance and checks, how existing write paths behave while a session is open, the proof, the lead's decisions and the items kept for later."
 tags: ["research", "output", "RS-17"]
-timestamp: "2026-12-19T23:58:57Z"
+timestamp: "2026-12-31T15:22:21Z"
 status: "review"
 ---
 
 # Collaboration service build plan (DG-530 milestone 2)
+
+> **Superseded in part (2026-12-31).** The owner's 21 decisions of 2026-12-31 replace this document
+> where they differ: the engine for typed text, the start gate, the slices and the order of MCP.
+> Do not build from it. Read the [plan](2026-12-31-live-drafts-plan.md) and the
+> [delivery plan](/Roadmap/plans/2026-12-31-live-editing-plan.md); the new contract is written in
+> [DG-659](/Roadmap/DG-659-live-editing-contract/item.md).
 
 Written for the session that builds milestone 2 of
 [Real-time collaboration across Atlas assets](/Roadmap/DG-530-real-time-asset-collaboration/item.md).

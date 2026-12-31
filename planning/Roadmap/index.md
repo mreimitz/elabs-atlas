@@ -63,4 +63,24 @@
 * [Atlas Sites: websites composed from owned assets and approved blocks](DG-648-atlas-sites/) - Browse atlas sites: websites composed from owned assets and approved blocks.
 * [Design system import of files over 5 MiB](DG-651-design-import-large-files/) - Browse design system import of files over 5 mib.
 * [Slide layouts from an imported PowerPoint master](DG-652-design-import-slide-layouts/) - Browse slide layouts from an imported powerpoint master.
+* [Count how often the draft lock gets in the way](DG-653-draft-lock-counters/) - Browse count how often the draft lock gets in the way.
+* [More than one app replica: Redis and limits counted once](DG-654-redis-and-shared-limits/) - Browse more than one app replica: redis and limits counted once.
+* [Live editing spike A: live text between replicas](DG-655-live-spike-text-relay/) - Browse live editing spike a: live text between replicas.
+* [Live editing spike B: the visual editor bridge](DG-656-live-spike-visual-editor/) - Browse live editing spike b: the visual editor bridge.
+* [Live editing spike C: an assistant in a live draft](DG-657-live-spike-assistant/) - Browse live editing spike c: an assistant in a live draft.
+* [Live editing spike D: load](DG-658-live-spike-load/) - Browse live editing spike d: load.
+* [Live editing contract, mockups and work packages](DG-659-live-editing-contract/) - Browse live editing contract, mockups and work packages.
+* [Live documents: people and assistants in one draft](DG-660-live-documents/) - Browse live documents: people and assistants in one draft.
+* [Live editing for diagrams, charts, stories and whiteboards](DG-661-live-object-kinds/) - Browse live editing for diagrams, charts, stories and whiteboards.
+* [Live editing for field pages and the remaining kinds](DG-662-live-fields-remaining-kinds/) - Browse live editing for field pages and the remaining kinds.
+* [People parts: contract and design target](DG-663-people-parts-contract/) - Browse people parts: contract and design target.
+* [One face for every person](DG-664-one-face-for-every-person/) - Browse one face for every person.
+* [Name, card and people list](DG-665-person-name-card-people-list/) - Browse name, card and people list.
+* [Person facts: role, team, local time, account state](DG-666-person-facts-and-reach/) - Browse person facts: role, team, local time, account state.
+* [Status: Active or Out](DG-667-status-active-or-out/) - Browse status: active or out.
+* [Who has seen an asset](DG-668-who-has-seen-an-asset/) - Browse who has seen an asset.
+* [Comments: reactions and assignment](DG-669-comment-reactions-and-assignment/) - Browse comments: reactions and assignment.
+* [Team mentions and grouped notifications](DG-670-team-mentions-grouped-notifications/) - Browse team mentions and grouped notifications.
+* [Profile panel](DG-671-profile-panel/) - Browse profile panel.
+* [Presence beyond the open asset](DG-672-presence-beyond-the-open-asset/) - Browse presence beyond the open asset.
 * [Plans and Delivery Order](plans/) - Browse plans and delivery order.

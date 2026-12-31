@@ -36,6 +36,25 @@ export const XLSX_TYPE =
 
 /** The most characters Excel takes in one cell. */
 const CELL_LIMIT = 32_767;
+
+/**
+ * The columns holding a text Excel cannot take whole (`CELL_LIMIT`), as "Table: Column": the
+ * writer cuts it there, and the window says which.
+ */
+export function cutColumns(plan: DownloadPlan, rows: DownloadRows): string[] {
+  return plan.tables.flatMap((table) => {
+    const own = Object.hasOwn(rows, table.id) ? rows[table.id]! : [];
+    return table.columns
+      .filter((column) =>
+        own.some(
+          (row) =>
+            Object.hasOwn(row.cells, column.key) &&
+            cellText(row.cells[column.key]).length > CELL_LIMIT,
+        ),
+      )
+      .map((column) => `${table.title}: ${column.label}`);
+  });
+}
 const ABOUT = "About";
 
 // ---------------------------------------------------------------- names and text

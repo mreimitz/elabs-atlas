@@ -11,7 +11,7 @@ const script = fileURLToPath(
 );
 /**
  * The files one build writes, by the path each is served at (DG-474: the live figure code;
- * DG-560: the page of a chart).
+ * DG-560: the page of a chart; DG-591: of a table).
  */
 const outputs = new Map([
   [
@@ -20,6 +20,7 @@ const outputs = new Map([
   ],
   ["/viewer.live.json", new URL("../.viewer/live.json", import.meta.url)],
   ["/viewer.chart.json", new URL("../.viewer/chart.json", import.meta.url)],
+  ["/viewer.table.json", new URL("../.viewer/table.json", import.meta.url)],
 ]);
 export function atlasViewer() {
   let cached;

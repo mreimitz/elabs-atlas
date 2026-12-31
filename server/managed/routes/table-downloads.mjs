@@ -106,6 +106,25 @@ export function downloadRefusal(error) {
   return null;
 }
 
+/**
+ * Answers a `view-uses-internal` refusal itself and says so: its body names
+ * the column (`key`, `table`, `column`), which the app's answer to a thrown
+ * error drops. Only that refusal: every other one, `hidden-source` among
+ * them, stays without details.
+ */
+export function answeredViewRefusal(req, res, error, requestId) {
+  if (!(error instanceof DetailedError) || error.code !== "view-uses-internal")
+    return false;
+  res.setHeader("Cache-Control", "no-store");
+  json(req, res, error.status, {
+    error: error.message,
+    code: error.code,
+    requestId,
+    ...error.details,
+  });
+  return true;
+}
+
 /** The downloads' failure mapping (see the module comment). */
 export function tableDownloadError(error) {
   const refusal = downloadRefusal(error);
@@ -193,6 +212,7 @@ function handler(
       // Clear only after a definitive denial of the cookie.
       if (publicError(mapped).status === 401)
         res.setHeader("Set-Cookie", clearedSessionCookies());
+      if (answeredViewRefusal(req, res, mapped, requestId)) return;
       throw mapped;
     }
   };

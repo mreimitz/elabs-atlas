@@ -49,6 +49,14 @@ export const CHART_VIEWER_ADAPTERS = Object.freeze({
 export const CHART_VIEWER_FORBIDDEN =
   /^(?:src\/(?:managed|workspace|routes|links|panes|catalog|illustration)\/|src\/state\/diagram-store|server\/|\.managed\/)|node_modules\/(?:\.pnpm\/[^/]+\/node_modules\/)?(?:three|@xyflow|monaco-editor)\//;
 
+/**
+ * DG-591: the same for the offline page of a table (`src/viewer/table.tsx`). Of the hosted app it
+ * carries only one file, the download model (`src/managed/table-download/download-model.ts`), which
+ * the page shares with it.
+ */
+export const TABLE_VIEWER_FORBIDDEN =
+  /^(?:src\/(?:managed\/(?!table-download\/download-model\.ts$)|(?:workspace|routes|links|panes|catalog|illustration)\/)|src\/state\/diagram-store|server\/|\.managed\/)|node_modules\/(?:\.pnpm\/[^/]+\/node_modules\/)?(?:three|@xyflow|monaco-editor)\//;
+
 /** DG-474: the global the page's live figure code defines (`src/viewer/adapters/live-figures.ts`). */
 export const LIVE_GLOBAL = "AtlasLiveFigures";
 /** DG-474: modules that are only ever in the page's live figure code, never in the viewer's own. */
@@ -195,6 +203,23 @@ async function buildChartViewer() {
   return template;
 }
 
+/** DG-591: the offline page of a table or workbook, `viewer.table.json`. */
+async function buildTableViewer() {
+  const { outputs, template } = await buildPage({
+    entry: "src/viewer/table.tsx",
+    name: "AtlasTable",
+    adapters: {},
+  });
+  const forbidden = modulesMatching(outputs, /./)
+    .map((id) => relative(root, id).split("\\").join("/"))
+    .filter((id) => TABLE_VIEWER_FORBIDDEN.test(id));
+  if (forbidden.length)
+    throw Error(
+      `The table page carries more than a table: ${forbidden.join(", ")}`,
+    );
+  return template;
+}
+
 export async function buildViewer({ writePublic = false } = {}) {
   const { outputs, template } = await buildPage({
     entry: "src/viewer/main.tsx",
@@ -227,6 +252,8 @@ export async function buildViewer({ writePublic = false } = {}) {
   const live = await buildLiveFigures();
   // DG-560: a chart's page is a file of its own too, so a diagram's page does not grow by it.
   const chart = await buildChartViewer();
+  // DG-591: and a table's.
+  const table = await buildTableViewer();
   await mkdir(resolve(root, ".viewer"), { recursive: true });
   await writeFile(
     resolve(root, ".viewer/template.json"),
@@ -234,6 +261,7 @@ export async function buildViewer({ writePublic = false } = {}) {
   );
   await writeFile(resolve(root, ".viewer/live.json"), liveFile(live));
   await writeFile(resolve(root, ".viewer/chart.json"), JSON.stringify(chart));
+  await writeFile(resolve(root, ".viewer/table.json"), JSON.stringify(table));
   if (writePublic) {
     await writeFile(
       resolve(root, "public/viewer.template.json"),
@@ -244,8 +272,12 @@ export async function buildViewer({ writePublic = false } = {}) {
       resolve(root, "public/viewer.chart.json"),
       JSON.stringify(chart),
     );
+    await writeFile(
+      resolve(root, "public/viewer.table.json"),
+      JSON.stringify(table),
+    );
   }
-  return { ...template, live, chart };
+  return { ...template, live, chart, table };
 }
 
 /** DG-474: `viewer.live.json`, the live figure code a figure page's publish adds to its script. */

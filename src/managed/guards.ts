@@ -38,6 +38,13 @@ import type { StageBackground, StageRole } from "../spec/story-stage.mjs";
  * itself (ajv) with the same fixtures, so a contract change that the guards miss fails there.
  */
 
+import type {
+  DownloadCell,
+  DownloadColumn,
+  DownloadPlan,
+  DownloadRow,
+  DownloadTable,
+} from "./table-download/download-model";
 import { CANONICAL_UUID } from "./uuid";
 
 export type DocumentKind =
@@ -536,6 +543,10 @@ export interface ErrorBody {
   rule?: string;
   /** DG-610: with the two brand rules only. */
   brandRefusal?: BrandRefusal;
+  /** DG-591 `view-uses-internal` (and the row refusals): the column's key, table and label. */
+  key?: string | null;
+  table?: string | null;
+  column?: string | null;
 }
 
 /** Thrown when a body does not match the contract; carries the failing location only. */
@@ -2282,9 +2293,20 @@ export function parseErrorBody(value: unknown): ErrorBody | null {
       value,
       "Error",
       ["error", "code", "requestId"],
-      ["problems", "rule", "brandRefusal"],
+      ["problems", "rule", "brandRefusal", "key", "table", "column"],
     );
+    const named = (name: "key" | "table" | "column") =>
+      name in v
+        ? {
+            [name]: nullable(v[name], `Error.${name}`, (value, where) =>
+              string(value, where, { max: 4096 }),
+            ),
+          }
+        : {};
     return {
+      ...named("key"),
+      ...named("table"),
+      ...named("column"),
       error: string(v.error, "Error.error", { min: 1 }),
       code: string(v.code, "Error.code", { min: 1 }),
       requestId: string(v.requestId, "Error.requestId", { min: 1 }),
@@ -6401,8 +6423,8 @@ export interface ExportRecordPart {
 export interface ExportRecord {
   id: string;
   documentId: string;
-  /** `png`, `svg`, `html`: a diagram download (DG-58). */
-  format: "pdf" | "markdown" | "png" | "svg" | "html";
+  /** `png`, `svg`, `html`: a diagram download (DG-58); `xlsx`, `csv`: a table's (DG-591). */
+  format: "pdf" | "markdown" | "png" | "svg" | "html" | "xlsx" | "csv";
   audience: "internal" | "customer";
   view: "revision" | "publication";
   partsView: "live" | "pinned" | "approved";
@@ -6497,6 +6519,8 @@ export function parseExportRecord(value: unknown): ExportRecord {
       "png",
       "svg",
       "html",
+      "xlsx",
+      "csv",
     ] as const),
     audience: oneOf(v.audience, "ExportRecord.audience", [
       "internal",
@@ -9310,5 +9334,252 @@ export function parseStoryConsumers(
     }),
     unreadable: integer(v.unreadable, `${where}.unreadable`, 0, 500),
     capped: boolean(v.capped, `${where}.capped`),
+  };
+}
+
+// ---------------------------------------------------------------- DG-591 downloads
+
+const DOWNLOAD_KEY = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;
+const DOWNLOAD_SHOWS = [
+  "text",
+  "number",
+  "date",
+  "check",
+  "choice",
+  "person",
+  "link",
+] as const;
+const DOWNLOAD_OPS = [
+  "is",
+  "isNot",
+  "has",
+  "above",
+  "below",
+  "before",
+  "after",
+  "empty",
+] as const;
+const DOWNLOAD_TONES = [
+  "attention",
+  "watch",
+  "good",
+  "note",
+  "chart-1",
+  "chart-2",
+  "chart-3",
+  "chart-4",
+  "chart-5",
+  "chart-6",
+  "chart-7",
+  "chart-8",
+] as const;
+
+/** `DownloadSetting`: the owner's switch, and what this person may do. */
+export interface DownloadSetting {
+  documentId: string;
+  downloadAllowed: boolean;
+  mayDownload: boolean;
+  mayChange: boolean;
+}
+
+const words = (value: unknown, where: string): string =>
+  string(value, where, { max: 100_000 });
+const wordList = (value: unknown, where: string): string[] =>
+  array(value, where, 10_000, words);
+
+function downloadColumn(value: unknown, where: string): DownloadColumn {
+  const v = shape(
+    value,
+    where,
+    ["key", "label", "type", "shows"],
+    ["unit", "total", "formula", "source", "asOf"],
+  );
+  const s = shape(
+    v.shows,
+    `${where}.shows`,
+    ["type", "many"],
+    ["options", "tableId"],
+  );
+  return {
+    key: string(v.key, `${where}.key`, { pattern: DOWNLOAD_KEY }),
+    label: words(v.label, `${where}.label`),
+    type: words(v.type, `${where}.type`),
+    shows: {
+      type: oneOf(s.type, `${where}.shows.type`, DOWNLOAD_SHOWS),
+      many: boolean(s.many, `${where}.shows.many`),
+      ...("options" in s
+        ? { options: wordList(s.options, `${where}.shows.options`) }
+        : {}),
+      ...("tableId" in s
+        ? { tableId: uuid(s.tableId, `${where}.shows.tableId`) }
+        : {}),
+    },
+    ...("unit" in v ? { unit: words(v.unit, `${where}.unit`) } : {}),
+    ...("total" in v
+      ? { total: oneOf(v.total, `${where}.total`, ["sum", "average"] as const) }
+      : {}),
+    ...("formula" in v
+      ? { formula: words(v.formula, `${where}.formula`) }
+      : {}),
+    ...("source" in v ? { source: words(v.source, `${where}.source`) } : {}),
+    ...("asOf" in v ? { asOf: words(v.asOf, `${where}.asOf`) } : {}),
+  };
+}
+
+function downloadTable(value: unknown, where: string): DownloadTable {
+  const v = shape(
+    value,
+    where,
+    [
+      "id",
+      "title",
+      "columns",
+      "rowCount",
+      "colours",
+      "omitted",
+      "hidden",
+      "privateAnswers",
+      "namesOnly",
+    ],
+    ["one"],
+  );
+  const count = (name: "rowCount" | "privateAnswers") =>
+    integer(v[name], `${where}.${name}`, 0, Number.MAX_SAFE_INTEGER);
+  return {
+    id: uuid(v.id, `${where}.id`),
+    title: words(v.title, `${where}.title`),
+    ...("one" in v ? { one: words(v.one, `${where}.one`) } : {}),
+    columns: array(v.columns, `${where}.columns`, 1000, downloadColumn),
+    rowCount: count("rowCount"),
+    colours: array(v.colours, `${where}.colours`, 1000, (item, at) => {
+      const c = shape(item, at, ["key", "op", "tone", "scope"], ["value"]);
+      return {
+        key: string(c.key, `${at}.key`, { pattern: DOWNLOAD_KEY }),
+        op: oneOf(c.op, `${at}.op`, DOWNLOAD_OPS),
+        ...("value" in c ? { value: words(c.value, `${at}.value`) } : {}),
+        tone: oneOf(c.tone, `${at}.tone`, DOWNLOAD_TONES),
+        scope: oneOf(c.scope, `${at}.scope`, ["row", "cell"] as const),
+      };
+    }),
+    omitted: array(v.omitted, `${where}.omitted`, 400, (item, at) => {
+      const o = shape(item, at, ["label", "reason"], ["from"]);
+      return {
+        label: words(o.label, `${at}.label`),
+        reason: oneOf(o.reason, `${at}.reason`, [
+          "owner-only",
+          "internal",
+          "worked-out",
+          "unreadable",
+        ] as const),
+        ...("from" in o ? { from: wordList(o.from, `${at}.from`) } : {}),
+      };
+    }),
+    hidden: wordList(v.hidden, `${where}.hidden`),
+    privateAnswers: count("privateAnswers"),
+    namesOnly: wordList(v.namesOnly, `${where}.namesOnly`),
+  };
+}
+
+export function parseDownloadPlan(value: unknown): DownloadPlan {
+  const v = shape(value, "DownloadPlan", [
+    "kind",
+    "id",
+    "title",
+    "format",
+    "audience",
+    "columns",
+    "asOf",
+    "fileName",
+    "tables",
+  ]);
+  return {
+    kind: oneOf(v.kind, "DownloadPlan.kind", ["table", "workbook"] as const),
+    id: uuid(v.id, "DownloadPlan.id"),
+    title: words(v.title, "DownloadPlan.title"),
+    format: oneOf(v.format, "DownloadPlan.format", [
+      "html",
+      "xlsx",
+      "csv",
+      "pdf",
+    ] as const),
+    audience: oneOf(v.audience, "DownloadPlan.audience", [
+      "internal",
+      "customer",
+    ] as const),
+    columns: oneOf(v.columns, "DownloadPlan.columns", ["view", "all"] as const),
+    asOf: dateTime(v.asOf, "DownloadPlan.asOf"),
+    fileName: string(v.fileName, "DownloadPlan.fileName", {
+      min: 1,
+      max: 1024,
+    }),
+    tables: array(v.tables, "DownloadPlan.tables", 200, downloadTable),
+  };
+}
+
+function downloadCell(value: unknown, where: string): DownloadCell {
+  if (
+    value === null ||
+    typeof value === "string" ||
+    typeof value === "boolean" ||
+    (typeof value === "number" && Number.isFinite(value))
+  )
+    return value;
+  const v = shape(value, where, ["text"], ["rowId"]);
+  return {
+    text: string(v.text, `${where}.text`, {}),
+    ...("rowId" in v
+      ? { rowId: string(v.rowId, `${where}.rowId`, { max: 256 }) }
+      : {}),
+  };
+}
+
+export function parseDownloadRowsPage(value: unknown): {
+  rows: DownloadRow[];
+  nextCursor: string | null;
+} {
+  const v = shape(value, "DownloadRowsPage", ["rows", "nextCursor"]);
+  return {
+    rows: array(v.rows, "DownloadRowsPage.rows", 200, (item, where) => {
+      const row = shape(item, where, ["id", "cells"]);
+      const cells = row.cells;
+      if (cells === null || typeof cells !== "object" || Array.isArray(cells))
+        fail(`${where}.cells`);
+      return {
+        id: uuid(row.id, `${where}.id`),
+        cells: Object.fromEntries(
+          Object.entries(cells as Record<string, unknown>).map(
+            ([key, cell]) => [
+              key,
+              Array.isArray(cell)
+                ? array(cell, `${where}.cells`, 1000, downloadCell)
+                : downloadCell(cell, `${where}.cells`),
+            ],
+          ),
+        ),
+      };
+    }),
+    nextCursor: nullable(
+      v.nextCursor,
+      "DownloadRowsPage.nextCursor",
+      (cursor, where) => string(cursor, where, { min: 1, max: 8192 }),
+    ),
+  };
+}
+
+export function parseDownloadSetting(value: unknown): DownloadSetting {
+  const v = shape(value, "DownloadSetting", [
+    "documentId",
+    "downloadAllowed",
+    "mayDownload",
+    "mayChange",
+  ]);
+  return {
+    documentId: uuid(v.documentId, "DownloadSetting.documentId"),
+    downloadAllowed: boolean(
+      v.downloadAllowed,
+      "DownloadSetting.downloadAllowed",
+    ),
+    mayDownload: boolean(v.mayDownload, "DownloadSetting.mayDownload"),
+    mayChange: boolean(v.mayChange, "DownloadSetting.mayChange"),
   };
 }

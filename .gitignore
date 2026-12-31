@@ -23,6 +23,7 @@ workspace/_trash/
 public/viewer.template.json
 public/viewer.live.json
 public/viewer.chart.json
+public/viewer.table.json
 
 # Private compiled server engine; built from source for the managed image.
 .managed/

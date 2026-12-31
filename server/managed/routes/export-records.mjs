@@ -11,7 +11,7 @@ import {
 import { UUID, invalid, parseQuery, writeError } from "./domain.mjs";
 import { readJsonBody, requireJsonContentType } from "./body.mjs";
 import { TableRowsError } from "../table-rows.mjs";
-import { tableDownloadError } from "./table-downloads.mjs";
+import { answeredViewRefusal, tableDownloadError } from "./table-downloads.mjs";
 
 /**
  * DG-141 step 1 export records (server/managed/export-records.mjs):
@@ -175,6 +175,7 @@ async function createExportRecord({
     // As everywhere: clear cookies only after a definitive 401.
     if (publicError(mapped).status === 401)
       res.setHeader("Set-Cookie", clearedSessionCookies());
+    if (answeredViewRefusal(req, res, mapped, requestId)) return;
     throw mapped;
   }
 }

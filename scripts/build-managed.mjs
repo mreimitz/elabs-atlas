@@ -148,8 +148,8 @@ export async function buildManaged({
   await writeReleaseIcons({ from: root, outDir: output });
   await stageMapBoundaries(root, output);
   // DG-474: the live figure code is a file of its own, fetched only by a figure page's publish.
-  // DG-560: so is the page of a chart.
-  const { live, chart, ...template } = viewer;
+  // DG-560: so is the page of a chart. DG-591: and of a table.
+  const { live, chart, table, ...template } = viewer;
   await writeFile(
     resolve(output, "viewer.template.json"),
     JSON.stringify(template),
@@ -160,6 +160,11 @@ export async function buildManaged({
     await writeFile(
       resolve(output, "viewer.chart.json"),
       JSON.stringify(chart),
+    );
+  if (table)
+    await writeFile(
+      resolve(output, "viewer.table.json"),
+      JSON.stringify(table),
     );
   // Only complete managed artifacts may be accepted by the managed runtime.
   await writeFile(

@@ -36,7 +36,7 @@ export interface DownloadTable {
   colours: ColourRule[];
   omitted: {
     label: string;
-    reason: "owner-only" | "internal" | "worked-out";
+    reason: "owner-only" | "internal" | "worked-out" | "unreadable";
     from?: string[];
   }[];
   /** Labels hidden in the view, when columns = "view". */
@@ -184,7 +184,10 @@ export function totalsOf(
     let sum = 0;
     let count = 0;
     for (const row of rows) {
-      const value = row.cells[column.key];
+      // Own keys only: a column may be keyed "constructor".
+      const value = Object.hasOwn(row.cells, column.key)
+        ? row.cells[column.key]
+        : undefined;
       for (const one of Array.isArray(value) ? value : [value])
         if (typeof one === "number" && Number.isFinite(one)) {
           sum += one;
@@ -251,11 +254,13 @@ export function leftOutSentence(plan: DownloadPlan): string | null {
       const why =
         o.reason === "owner-only"
           ? "only its owner sees it"
-          : o.reason === "internal"
-            ? "marked “Only for us”"
-            : o.from?.length
-              ? `worked out from ${list(o.from)}`
-              : "worked out from a column left out";
+          : o.reason === "unreadable"
+            ? "its table could not be read"
+            : o.reason === "internal"
+              ? "marked “Only for us”"
+              : o.from?.length
+                ? `worked out from ${list(o.from)}`
+                : "worked out from a column left out";
       return `${o.label} (${why})`;
     }),
   );

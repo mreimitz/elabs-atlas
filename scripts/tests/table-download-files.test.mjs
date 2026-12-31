@@ -499,3 +499,22 @@ test("a column keyed as an object's own word is an empty cell in CSV and Excel",
     );
   }
 });
+
+test("an unreadable column is said, and totals read a row's own cells only", () => {
+  const { plan, rows } = internalPlan();
+  plan.tables[0].omitted = [{ label: "Rate", reason: "unreadable" }];
+  assert.match(model.leftOutSentence(plan), /its table could not be read/);
+  const [table] = plan.tables;
+  const columns = [{ ...table.columns[1], key: "constructor" }];
+  assert.deepEqual(
+    [...model.totalsOf({ ...table, columns }, rows.projects)],
+    [["constructor", 0]],
+  );
+  // No server row can show the difference (nothing inherited by a JSON object is a number), so the
+  // row here inherits one on purpose.
+  const inherited = { id: "r", cells: Object.create({ constructor: 5 }) };
+  assert.equal(
+    model.totalsOf({ ...table, columns }, [inherited]).get("constructor"),
+    0,
+  );
+});

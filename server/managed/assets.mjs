@@ -64,6 +64,8 @@ function permitted(path) {
       "/viewer.live.json",
       // DG-560: the offline page of a chart, fetched only by its export.
       "/viewer.chart.json",
+      // DG-591: the offline page of a table, fetched only by its download.
+      "/viewer.table.json",
       "/icons/index.json",
     ].includes(path)
   )

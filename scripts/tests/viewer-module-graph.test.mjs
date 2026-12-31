@@ -12,6 +12,7 @@ import { fileURLToPath } from "node:url";
 import {
   CHART_VIEWER_ADAPTERS,
   CHART_VIEWER_FORBIDDEN,
+  TABLE_VIEWER_FORBIDDEN,
   VIEWER_ADAPTERS,
 } from "../build-viewer.mjs";
 
@@ -101,6 +102,8 @@ test("DG-560: a diagram's page carries no chart page, and a chart's page nothing
     "src/viewer/chart.tsx",
     "src/viewer/chart-view.tsx",
     "src/chart/chart-walkthrough.tsx",
+    "src/viewer/table.tsx", // DG-591
+    "src/viewer/table-view.tsx",
   ])
     assert.ok(!diagram.has(absent), `${absent} is not in a diagram's page`);
   const chart = await viewerModules(
@@ -118,4 +121,35 @@ test("DG-560: a diagram's page carries no chart page, and a chart's page nothing
     [...chart].filter((module) => CHART_VIEWER_FORBIDDEN.test(module)),
     [],
   );
+});
+
+test("DG-591: a table's page carries the download model and nothing else of the hosted app", async () => {
+  const table = await viewerModules("src/viewer/table.tsx", {});
+  for (const present of [
+    "src/viewer/table-view.tsx",
+    "src/viewer/table-rows.ts",
+    "src/managed/table-download/download-model.ts",
+  ])
+    assert.ok(table.has(present), `${present} is in a table's page`);
+  assert.deepEqual(
+    [...table].filter((module) => TABLE_VIEWER_FORBIDDEN.test(module)),
+    [],
+  );
+  // The list itself: the one file of the hosted app it lets through, and what it stops.
+  assert.ok(
+    !TABLE_VIEWER_FORBIDDEN.test(
+      "src/managed/table-download/download-model.ts",
+    ),
+  );
+  for (const stopped of [
+    "src/managed/store.ts",
+    "src/managed/tables/labels.ts",
+    "src/managed/table-download-client.ts",
+    "src/managed/table-download/download-client.ts",
+    "src/managed/table-download/xlsx-file.ts",
+    "src/workspace/client.ts",
+    "server/managed/assets.mjs",
+    "node_modules/.pnpm/monaco-editor@1/node_modules/monaco-editor/x.js",
+  ])
+    assert.ok(TABLE_VIEWER_FORBIDDEN.test(stopped), stopped);
 });

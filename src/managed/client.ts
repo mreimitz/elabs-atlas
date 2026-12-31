@@ -88,6 +88,10 @@ import {
   parseInboxUnread,
   parseDocumentVisit,
   type DocumentVisit,
+  parseDownloadPlan,
+  parseDownloadRowsPage,
+  parseDownloadSetting,
+  type DownloadSetting,
   parseExportRecord,
   type ExportRecord,
   type ExportRecordPart,
@@ -181,6 +185,10 @@ import {
   type ItemTags,
   type TagSuggestion,
 } from "./guards";
+import type {
+  DownloadPlan,
+  DownloadRow,
+} from "./table-download/download-model";
 import {
   parseApiKeyList,
   parseCreatedApiKey,
@@ -348,6 +356,8 @@ export class ManagedApiError extends Error {
     readonly problems: readonly RefusedProblem[] = [],
     /** DG-525: the named refusal rule the server answered (`rule`), else null. */
     readonly rule: string | null = null,
+    /** DG-591: the column a `view-uses-internal` refusal names, else null. */
+    readonly column: string | null = null,
   ) {
     super(message);
     this.name = "ManagedApiError";
@@ -695,6 +705,26 @@ export type CreateExportRecordInput = {
   | { revisionId: string; partsView?: "live" | "pinned" }
   | { publicationId: string; partsView?: "live" | "approved" }
 );
+
+/** DG-591: what a table's or a workbook's download asks for; `view` for a table only. */
+export interface DownloadRequest {
+  format: "html" | "xlsx" | "csv" | "pdf";
+  columns: "view" | "all";
+  audience: "internal" | "customer";
+  view?: string;
+}
+
+/** DG-591: one page of rows; `workbook` names the workbook the file is of. */
+export type DownloadRowsRequest = DownloadRequest & {
+  workbook?: string;
+  cursor?: string;
+};
+
+/** DG-591: the switch and its tag; no tag where a document holding this one decides. */
+export interface DownloadSettingRead {
+  value: DownloadSetting;
+  etag: string | null;
+}
 
 /** DG-226: what `createStoryPdf` prints; both optional (owner decision 2026-11-20). */
 export interface CreateStoryPdfInput {
@@ -1165,6 +1195,35 @@ export interface ManagedClient {
     documentId: string,
     input: CreateExportRecordInput,
   ): Promise<ExportRecord>;
+  /** `POST /tables/{id}/download-plan` or `/workbooks/{id}/download-plan` (DG-591). Reads only. */
+  downloadPlan(
+    kind: "table" | "workbook",
+    documentId: string,
+    input: DownloadRequest,
+    signal?: AbortSignal,
+  ): Promise<DownloadPlan>;
+  /** `POST /tables/{id}/download-rows` (DG-591): at most 200 rows and the next cursor. */
+  downloadRows(
+    tableId: string,
+    input: DownloadRowsRequest,
+    signal?: AbortSignal,
+  ): Promise<{ rows: DownloadRow[]; nextCursor: string | null }>;
+  /** `POST /documents/{id}/export-records` for a download (DG-591). Never retried. */
+  createTableDownloadRecord(
+    documentId: string,
+    input: DownloadRequest,
+  ): Promise<ExportRecord>;
+  /** `GET /documents/{id}/download-setting` (DG-591). */
+  downloadSetting(
+    documentId: string,
+    signal?: AbortSignal,
+  ): Promise<DownloadSettingRead>;
+  /** `PUT /documents/{id}/download-setting` under `If-Match`; owners only. */
+  setDownloadSetting(
+    documentId: string,
+    downloadAllowed: boolean,
+    etag: string,
+  ): Promise<DownloadSettingRead>;
   /**
    * `POST /stories/{id}/pdf` (DG-226): the story's handout PDF, drawn by the render service.
    * `route` names the route to print (the default route without it) and `revisionId` the head
@@ -2476,6 +2535,7 @@ function refusal(
     body?.requestId ?? null,
     body?.problems ?? [],
     body?.rule ?? null,
+    body?.column ?? null,
   );
   // DG-278: a session that ended goes to the sign-in screen, once per page (`session-end.ts`).
   noteAuthRefusal(error.status, error.code);
@@ -3099,6 +3159,61 @@ export function createManagedClient(
         }),
         parseDocumentVisit,
       ),
+    downloadPlan: async (kind, documentId, input, signal) =>
+      json(
+        await command(
+          "POST",
+          `${V1}/${kind === "workbook" ? "workbooks" : "tables"}/${id(documentId)}/download-plan`,
+          { body: input, signal },
+        ),
+        parseDownloadPlan,
+      ),
+    downloadRows: async (tableId, input, signal) =>
+      json(
+        await command("POST", `${V1}/tables/${id(tableId)}/download-rows`, {
+          body: input,
+          signal,
+        }),
+        parseDownloadRowsPage,
+      ),
+    createTableDownloadRecord: async (documentId, input) =>
+      json(
+        await command(
+          "POST",
+          `${V1}/documents/${id(documentId)}/export-records`,
+          {
+            body: {
+              acknowledgeUngoverned: true,
+              format: input.format,
+              audience: input.audience,
+              columns: input.columns,
+              ...(input.view ? { view: input.view } : {}),
+            },
+          },
+        ),
+        parseExportRecord,
+      ),
+    downloadSetting: async (documentId, signal) => {
+      const response = await send(
+        `${V1}/documents/${id(documentId)}/download-setting`,
+        { signal },
+      );
+      return {
+        etag: parseResponseEtag(response.headers.get("ETag")) ?? null,
+        value: await json(response, parseDownloadSetting),
+      };
+    },
+    setDownloadSetting: async (documentId, downloadAllowed, etag) => {
+      const response = await command(
+        "PUT",
+        `${V1}/documents/${id(documentId)}/download-setting`,
+        { body: { downloadAllowed }, etag },
+      );
+      return {
+        etag: parseResponseEtag(response.headers.get("ETag")) ?? null,
+        value: await json(response, parseDownloadSetting),
+      };
+    },
     createExportRecord: async (documentId, input) =>
       json(
         await command(

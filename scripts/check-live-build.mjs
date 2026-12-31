@@ -172,6 +172,19 @@ export function checkLiveBuild(dist) {
         errors.push(`the chart page's code carries ${what}`);
     sizes.push(`viewer chart page file: ${sizeOf(read(chartFile))}`);
   }
+  // DG-591: the page of a table.
+  const tableFile = join(dist, "viewer.table.json");
+  if (!existsSync(tableFile)) errors.push("viewer.table.json is missing");
+  else {
+    const table = JSON.parse(read(tableFile));
+    const keys = Object.keys(table).sort().join(",");
+    if (keys !== "code,css")
+      errors.push(`viewer.table.json has ${keys}, not just code,css`);
+    for (const [what, marker] of MARKERS)
+      if (String(table.code).includes(marker))
+        errors.push(`the table page's code carries ${what}`);
+    sizes.push(`viewer table page file: ${sizeOf(read(tableFile))}`);
+  }
   return { errors, sizes };
 }
 

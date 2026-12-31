@@ -1476,7 +1476,7 @@ Migration `176-table-downloads.sql` (DG-591, add-only) stores the download switc
 - `exports.format` also takes `xlsx` and `csv`.
 - `exports.download_plan` (jsonb, at most 4 MiB) is the server's plan of a table's or a workbook's download: its tables and columns, what stayed out and why, and the row counts. It holds labels, keys and counts, never a cell. It is null for every other export and for every row before 176. The check `export_download_plan` requires it for `xlsx` and `csv`, and allows it only for `html`, `xlsx`, `csv` and `pdf`.
 
-Grants: the runtime gains `UPDATE (download_allowed)` on `asset_access` (`infra/azure/sql/20-runtime-grants.sql`); its `SELECT, INSERT` on `exports` is for the whole table and covers the new column. The backup role reads neither table. `node scripts/test-managed-db.mjs --suite managed-table-downloads` runs the PostgreSQL suite (`scripts/integration/managed-table-downloads.test.mjs`; written, not yet run).
+Grants: the runtime gains `UPDATE (download_allowed)` on `asset_access` (`infra/azure/sql/20-runtime-grants.sql`); its `SELECT, INSERT` on `exports` is for the whole table and covers the new column. The backup role reads neither table. `node scripts/test-managed-db.mjs --suite managed-table-downloads` runs the PostgreSQL suite (`scripts/integration/managed-table-downloads.test.mjs`).
 
 ## Redraw for Public (schema 178)
 

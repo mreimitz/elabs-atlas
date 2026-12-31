@@ -754,8 +754,6 @@ test("DG-591 the table of a chart in a document", async (t) => {
     c.ok(await c.planOf(eva, table));
   });
 
-  // Unproven until the slot: without `if (leaves) await carrySwitch(id, id);`
-  // (`restoreDeleted`, repositories/content.mjs) the "off" is lost here.
   for (const topInTrash of [false, true])
     await t.test(
       `a table back from the Trash alone stays off, its document ${topInTrash ? "in the Trash too" : "still there"}`,
@@ -782,8 +780,6 @@ test("DG-591 the table of a chart in a document", async (t) => {
       },
     );
 
-  // Unproven until the slot: without `await carrySwitch(id, id);`
-  // (`leaveParent`, repositories/content.mjs) the "off" is lost here.
   await t.test("a chart leaving its document stays off", async () => {
     const { top, chart, table } = await trio("Left");
     await c.turn(top, false);
@@ -937,8 +933,6 @@ test("DG-591 downloads of what is in Public", async (t) => {
     }
   });
 
-  // Unproven until the slot: with `mayOwnDocuments(submitted.kind)` for
-  // `mayBelong(submitted.kind, "table")` (review-services.mjs) it is lost.
   await t.test("a new chart in Public starts as its draft was", async () => {
     const { id } = c.ok(
       await c.send(author, "POST", "/documents", {

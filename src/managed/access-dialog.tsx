@@ -160,6 +160,11 @@ import {
 import { noteDocumentGrants } from "./folder-audience";
 import { DialogShell } from "../shell/dialog-shell";
 import {
+  DOWNLOAD_SWITCH_LABELS,
+  DownloadSwitchSection,
+  useDownloadSwitch,
+} from "./table-download/download-switch";
+import {
   ASSET_ACCESS_LABELS,
   PART_KIND_LABELS,
   addedPrincipals,
@@ -886,6 +891,12 @@ export function AccessDialog({
   const visibility =
     target?.kind === "document" ? target.document.visibility : null;
   const ownerId = target?.kind === "document" ? target.document.ownerId : null;
+  // DG-591: the owner's download switch, staged like every other change here.
+  const downloads = useDownloadSwitch(
+    target?.kind === "document" ? target.document : null,
+    undefined,
+    attempt,
+  );
   // Any further edit asks for the confirmation again.
   useEffect(() => {
     setConfirming(false);
@@ -1176,10 +1187,59 @@ export function AccessDialog({
     );
   };
 
+  /**
+   * DG-591: writes a changed download switch, always before every other write: a later write may
+   * take away the right to set it (a new owner). `false`: refused, so nothing else is written.
+   */
+  const saveSwitch = async () => {
+    const result = await downloads.save();
+    if (result && "refused" in result) {
+      setSaving(false);
+      setStale(false);
+      setError(result.refused);
+      return false;
+    }
+    if (!result) return null;
+    toast.success(
+      result.allowed ? DOWNLOAD_SWITCH_LABELS.on : DOWNLOAD_SWITCH_LABELS.off,
+    );
+    // The switch and the item's own people share one version: our own write moves their tag on.
+    // A tag that already differed is someone else's change and must still clash.
+    const { from, etag } = result;
+    if (etag)
+      setLoad((current) =>
+        current.kind === "ready" && current.asset?.etag === from
+          ? { ...current, asset: { ...current.asset, etag } }
+          : current,
+      );
+    return result;
+  };
+
+  /** A save of the people list that the server refused: say why and stay. */
+  const sharingRefused = (caught: unknown) => {
+    setSaving(false);
+    setError(shareErrorMessage(caught));
+    setSignIn(needsDirectorySignIn(caught));
+    setStale(
+      isManagedApiError(caught) &&
+        ["conflict", "precondition-failed", "precondition-required"].includes(
+          caught.code,
+        ),
+    );
+  };
+
   const done = async () => {
     if (!ready || saving) return;
-    // Nothing changed: Done just closes.
-    if (summary === null) return close();
+    // Nothing else changed: the switch is saved, or Done just closes.
+    if (summary === null) {
+      if (downloads.dirty) {
+        setSaving(true);
+        setError(null);
+        if ((await saveSwitch()) === false) return;
+        setSaving(false);
+      }
+      return close();
+    }
     if (ready.asset && target?.kind === "document" && grantsSummary !== null)
       return void doneAsset(target.document.id, ready.asset.etag);
     const sharing = grantsSummary !== null ? (ready.sharing ?? null) : null;
@@ -1198,9 +1258,27 @@ export function AccessDialog({
     setError(null);
     setOwnerError(null);
     const client = managedClient();
-    if (sharing) {
-      // The access mode read with this ETag (changed only by the toggle), never the sidebar's.
-      const accessMode = ready.inPublic ? sharing.accessMode : chosenMode;
+    // The access mode read with this ETag (changed only by the toggle), never the sidebar's.
+    const accessMode =
+      ready.inPublic || !sharing ? sharing?.accessMode : chosenMode;
+    // DG-132: ask once per edit whether this save locks people out of diagrams.
+    if (sharing && accessMode && !lockout) {
+      try {
+        const preview = await client.previewGrants(
+          ready.folder.id,
+          grantsInput(accessMode, kept),
+        );
+        if (preview.locksOutDiagramUsers) {
+          setSaving(false);
+          setLockoutAcknowledged(false);
+          return setLockout(true);
+        }
+      } catch (caught) {
+        return sharingRefused(caught);
+      }
+    }
+    if ((await saveSwitch()) === false) return;
+    if (sharing && accessMode) {
       // DG-506: a server that reported General access takes the choice in its place.
       const generalAccess =
         choice !== null && ready.choice?.kind === "folder"
@@ -1211,18 +1289,6 @@ export function AccessDialog({
             })
           : undefined;
       try {
-        // DG-132: ask once per edit whether this save locks people out of diagrams.
-        if (!lockout) {
-          const preview = await client.previewGrants(
-            ready.folder.id,
-            grantsInput(accessMode, kept),
-          );
-          if (preview.locksOutDiagramUsers) {
-            setSaving(false);
-            setLockoutAcknowledged(false);
-            return setLockout(true);
-          }
-        }
         await saveSharing(
           client,
           ready.folder.id,
@@ -1231,18 +1297,7 @@ export function AccessDialog({
           { acknowledgeLockout: lockout && lockoutAcknowledged, generalAccess },
         );
       } catch (caught) {
-        setSaving(false);
-        setError(shareErrorMessage(caught));
-        setSignIn(needsDirectorySignIn(caught));
-        setStale(
-          isManagedApiError(caught) &&
-            [
-              "conflict",
-              "precondition-failed",
-              "precondition-required",
-            ].includes(caught.code),
-        );
-        return;
+        return sharingRefused(caught);
       }
       // Owner decision 2026-10-11 (DG-133): every person this save added gets an email.
       const people = addedPeople(ready.grants ?? [], kept, self);
@@ -1327,21 +1382,19 @@ export function AccessDialog({
         return;
       }
     }
+    const switched = await saveSwitch();
+    if (switched === false) return;
     try {
-      const saved = await client.setAccess(documentId, kept, etag);
+      const saved = await client.setAccess(
+        documentId,
+        kept,
+        // Our own switch write moved the version on, unless it had already moved.
+        switched?.from === etag ? (switched.etag ?? etag) : etag,
+      );
       // DG-315: the item's menus offer Publish… once someone else reads it.
       noteDocumentGrants(documentId, saved.grants, saved.etag);
     } catch (caught) {
-      setSaving(false);
-      setError(shareErrorMessage(caught));
-      setSignIn(needsDirectorySignIn(caught));
-      setStale(
-        isManagedApiError(caught) &&
-          ["conflict", "precondition-failed", "precondition-required"].includes(
-            caught.code,
-          ),
-      );
-      return;
+      return sharingRefused(caught);
     }
     // Owner decision 2026-10-11 (DG-133), DG-301: every person added gets the email, naming it.
     const people = addedPeople(ready.grants ?? [], kept, self);
@@ -1748,6 +1801,7 @@ export function AccessDialog({
             />
           ) : null}
           {general}
+          <DownloadSwitchSection state={downloads} disabled={saving} />
         </div>
         {alerts}
       </>

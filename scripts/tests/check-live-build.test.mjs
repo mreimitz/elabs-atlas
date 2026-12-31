@@ -36,6 +36,7 @@ async function build({
   template = { code: "viewer()", css: "body{}" },
   live = { code: VIEWER_LIVE },
   chart = { code: "chart()", css: "body{}" },
+  table = { code: "table()", css: "body{}" },
 } = {}) {
   const dist = await mkdtemp(join(tmpdir(), "atlas-live-build-"));
   await mkdir(join(dist, "assets"));
@@ -54,6 +55,8 @@ async function build({
     await writeFile(join(dist, "viewer.live.json"), JSON.stringify(live));
   if (chart)
     await writeFile(join(dist, "viewer.chart.json"), JSON.stringify(chart));
+  if (table)
+    await writeFile(join(dist, "viewer.table.json"), JSON.stringify(table));
   return dist;
 }
 
@@ -128,6 +131,18 @@ test("DG-560: the page of a chart is there, with its own code only", async () =>
     ),
   );
   assert.ok(carried.errors.includes("the chart page's code carries three"));
+});
+
+test("DG-591: the page of a table is there, with its own code only", async () => {
+  const missing = await check({ table: null });
+  assert.deepEqual(missing.errors, ["viewer.table.json is missing"]);
+  const carried = await check({ table: { code: LIVE, css: "", live: LIVE } });
+  assert.ok(
+    carried.errors.includes(
+      "viewer.table.json has code,css,live, not just code,css",
+    ),
+  );
+  assert.ok(carried.errors.includes("the table page's code carries three"));
 });
 
 test("DG-476: a shader style in the entry closure, in the engine's chunk or missing fails", async () => {

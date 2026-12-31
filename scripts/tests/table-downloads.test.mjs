@@ -15,6 +15,7 @@
  */
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { Readable } from "node:stream";
 import test from "node:test";
 import { fixture, NOW } from "./managed-policy-fixtures.mjs";
 import { evaluatePolicy } from "../../server/managed/policy.mjs";
@@ -37,7 +38,12 @@ import {
   tableDownloadRoutes,
   tableDownloadsAdapter,
 } from "../../server/managed/routes/table-downloads.mjs";
-import { exportRecordError } from "../../server/managed/routes/export-records.mjs";
+import {
+  exportRecordError,
+  exportRecordRoutes,
+  exportRecordsAdapter,
+} from "../../server/managed/routes/export-records.mjs";
+import { COOKIE_NAMES } from "../../server/managed/routes/transport.mjs";
 
 const TENANT = "11111111-1111-4111-8111-111111111111";
 /** An internal rate; never in a customer's plan or rows. */
@@ -1336,4 +1342,124 @@ test("the routes: session only, no key, no If-Match but on the switch", async ()
       route.handler({ req: { headers: {}, headersDistinct: {} }, res: {} }),
       (error) => error.status === 401,
     );
+});
+
+/**
+ * A request through a route's real handler over the real services: `{status,
+ * headers, body}` for an answer it wrote, `{thrown}` for one it left to the app.
+ */
+async function send(w, name, param, documentId, body) {
+  const records = createExportRecords({
+    context: w.context,
+    sources: {},
+    resolution: {},
+    tableDownloads: w.services,
+  });
+  const route = [...tableDownloadRoutes, ...exportRecordRoutes].find(
+    (one) => one.name === name,
+  );
+  const req = Readable.from([Buffer.from(JSON.stringify(body))]);
+  req.method = "POST";
+  req.url = route.path.replace(`{${param}}`, documentId);
+  req.headers = { "content-type": "application/json" };
+  req.headersDistinct = {
+    "content-type": ["application/json"],
+    cookie: [`${COOKIE_NAMES.session}=token`],
+    origin: ["https://atlas.test"],
+    "x-csrf-token": ["csrf"],
+  };
+  const answer = { headers: {} };
+  const res = {
+    setHeader: (header, value) => (answer.headers[header] = value),
+    writeHead: (status) => (answer.status = status),
+    end: (text) => (answer.body = JSON.parse(text)),
+  };
+  try {
+    await route.handler({
+      req,
+      res,
+      params: { [param]: documentId },
+      requestId: "request-1",
+      bodyLimit: 16 * 1024,
+      dependencies: {
+        identity: {
+          authenticate: async () => w.as("bob"),
+          authenticateUnsafe: async () => w.as("bob"),
+        },
+        tableDownloads: tableDownloadsAdapter({ tableDownloads: w.services }),
+        exportRecords: exportRecordsAdapter({ records }),
+      },
+    });
+  } catch (error) {
+    assert.equal(answer.body, undefined);
+    return { thrown: error };
+  }
+  return answer;
+}
+
+const REFUSING_ROUTES = [
+  ["table-download-plan", "tableId", BODY],
+  ["table-download-rows", "tableId", BODY],
+  [
+    "documents-export-records",
+    "documentId",
+    { acknowledgeUngoverned: true, ...BODY },
+  ],
+];
+
+test("the routes name the column a customer view filters by: plan, rows and record", async () => {
+  const w = supplied({
+    options: {
+      views: [
+        "id: dear, name: Dear, kind: grid, filters: [{ key: cost, op: above, value: '1' }]",
+      ],
+    },
+  });
+  for (const [name, param, body] of REFUSING_ROUTES) {
+    const answer = await send(w, name, param, w.ids.work, {
+      ...body,
+      view: "dear",
+    });
+    assert.equal(answer.thrown, undefined, name);
+    assert.equal(answer.status, 422, name);
+    assert.equal(answer.headers["Cache-Control"], "no-store", name);
+    assert.deepEqual(
+      answer.body,
+      {
+        error:
+          "This view keeps its rows by a column that may not go to a customer. Choose another view.",
+        code: "view-uses-internal",
+        requestId: "request-1",
+        key: "cost",
+        table: "Work",
+        column: "Cost",
+      },
+      name,
+    );
+  }
+  assert.deepEqual([w.writes, w.audits], [[], []]);
+});
+
+test("a filter by a column of a table the person cannot open is never named", async () => {
+  const w = supplied({
+    suppliersFolder: "restricted",
+    options: {
+      views: [
+        "id: far, name: Far, kind: grid, filters: [{ key: srate, op: above, value: '1' }]",
+      ],
+    },
+  });
+  for (const [name, param, body] of REFUSING_ROUTES) {
+    const answer = await send(w, name, param, w.ids.work, {
+      ...body,
+      view: "far",
+    });
+    // Left to the app, whose body holds the code and the sentence alone.
+    assert.equal(answer.body, undefined, name);
+    assert.deepEqual(
+      [answer.thrown.status, answer.thrown.code, answer.thrown.message],
+      [403, "hidden-source", "This comes from a table you cannot open."],
+      name,
+    );
+  }
 });

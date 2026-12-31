@@ -70174,6 +70174,13 @@
       "actions": ["export.create"],
       "target": "static script and styles of a chart's offline page (DG-560), fetched only by that export; carries no managed data; resolved export remains authorized",
       "status": "target-only"
+    },
+    {
+      "transport": "rest",
+      "operation": "GET /viewer.table.json",
+      "actions": ["table.download", "export.create"],
+      "target": "static script and styles of a table's or workbook's offline page (DG-591), fetched only by that download; carries no managed data; resolved export remains authorized",
+      "status": "target-only"
     }
   ],
   "x-decision-gates": [

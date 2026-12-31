@@ -54,6 +54,7 @@ async function fixture(t) {
       "dist/viewer.template.json": '{"code":"public viewer","css":""}',
       "dist/viewer.live.json": '{"code":"public live figure code"}',
       "dist/viewer.chart.json": '{"code":"public chart page","css":""}',
+      "dist/viewer.table.json": '{"code":"public table page","css":""}',
       "dist/.env": "private-secret",
       "dist/assets/app.js.map": "private-source-map",
       "dist/assets/private.yaml": "private-document",
@@ -434,6 +435,7 @@ test("GET/HEAD assets, worker scripts, MIME, navigation fallback, and security h
     ["/viewer.template.json", "application/json"],
     ["/viewer.live.json", "application/json"],
     ["/viewer.chart.json", "application/json"],
+    ["/viewer.table.json", "application/json"],
     ["/favicon.svg", "image/svg+xml"],
   ]) {
     const response = await call(port, path);

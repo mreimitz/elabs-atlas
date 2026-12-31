@@ -68,6 +68,7 @@ import { withLinked } from "./table-links";
 import { sayShownFrom, useRowVisit } from "./table-row-visit";
 import { TableFooter, type SavingState } from "./table-footer";
 import { useManagedSession } from "../session";
+import { noteShownView } from "../table-download/download-store";
 import { TableBoard } from "./table-board";
 import { countedLaneValues } from "./table-board-lanes";
 import { heldFamily } from "./table-family";
@@ -227,6 +228,10 @@ function TableReady({
   );
   // A view that is gone (the definition changed under the page) falls back to the first one.
   const view = resolveView(definition.views, picked);
+  // DG-591: a download takes the columns of the view shown here.
+  useEffect(() => {
+    if (view) noteShownView(tableId, view);
+  }, [tableId, view]);
   const [rows, setRows] = useState<readonly TableRow[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
   const [total, setTotal] = useState<number | null>(null);

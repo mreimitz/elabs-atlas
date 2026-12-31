@@ -1,4 +1,5 @@
 import { ShellToolbarLocation, ShellToolbarActions } from "./shell-toolbar";
+import type { TableDownloadTarget } from "../managed/table-download/download-button";
 import { isSavePending } from "./save-pending";
 import { AssetBar } from "./asset-bar";
 import { AssetBarSlot } from "./asset-bar-slot";
@@ -594,6 +595,17 @@ export function TopBar() {
   // mode that changes nothing. Its page puts its views and its tools in the bar's slots.
   // DG-587: a workbook's page too.
   const tableBar = documentKind === "table" || documentKind === "workbook";
+  // DG-591: a table's and a workbook's Download, where every asset has it.
+  const tableTarget =
+    onDoc && tableBar && managedPath !== null
+      ? {
+          kind:
+            documentKind === "workbook"
+              ? ("workbook" as const)
+              : ("table" as const),
+          path: managedPath,
+        }
+      : undefined;
   // DG-327: a theme or story design draft's page draws the Design area's editor as its Form.
   const designDraft = useDesignDraftPage(managedPath);
   // DG-327 (critic round 1): a phone reads a design draft only (its editors draw no control and
@@ -1173,6 +1185,12 @@ export function TopBar() {
                 chart={managedPath}
               />
             ) : null}
+            {tableTarget ? (
+              <ExportMenu
+                compact={compact || exportInMore}
+                table={tableTarget}
+              />
+            ) : null}
             {boardReader && managedPath !== null ? (
               <ExportMenu
                 compact={compact || exportInMore}
@@ -1199,6 +1217,8 @@ export function TopBar() {
                         <ExportMenuItems document={managedPath} />
                       ) : exportInMore && chartReaderOpen ? (
                         <ExportMenuItems chart={managedPath} />
+                      ) : exportInMore && tableTarget ? (
+                        <ExportMenuItems table={tableTarget} />
                       ) : exportInMore && boardReader ? (
                         <ExportMenuItems whiteboard={managedPath} />
                       ) : null}
@@ -1249,6 +1269,7 @@ export function TopBar() {
                     chartEditor={edit && chartEditorOpen}
                     chartReader={chartReaderOpen}
                     whiteboard={documentKind === "whiteboard"}
+                    table={tableTarget}
                   />
                 ) : null}
               </>
@@ -2551,6 +2572,7 @@ function DocumentOptionsMenu({
   chartEditor = false,
   chartReader = false,
   whiteboard = false,
+  table,
 }: {
   path: string;
   edit: boolean;
@@ -2572,6 +2594,8 @@ function DocumentOptionsMenu({
   chartReader?: boolean;
   /** DG-542: a whiteboard: its export dialog while it is read, none in Edit. */
   whiteboard?: boolean;
+  /** DG-591: a table or workbook: its download window. */
+  table?: TableDownloadTarget | undefined;
 }) {
   return (
     <DropdownMenu>
@@ -2620,7 +2644,9 @@ function DocumentOptionsMenu({
           </>
         ) : null}
         <ManagedFileItems path={path} />
-        {whiteboard ? (
+        {table ? (
+          <ExportMenuItems table={table} />
+        ) : whiteboard ? (
           edit ? null : (
             <ExportMenuItems whiteboard={path} />
           )

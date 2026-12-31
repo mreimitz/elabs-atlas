@@ -24,6 +24,11 @@
  * source, revision, version and export time in the file's metadata, and each is recorded on the
  * server without waiting (`src/managed/diagram-download.ts`).
  */
+import {
+  TableDownloadButton,
+  TableDownloadMenuItem,
+  type TableDownloadTarget,
+} from "../managed/table-download/download-button";
 import { useEffect, useMemo, useSyncExternalStore } from "react";
 import {
   Copy,
@@ -737,6 +742,8 @@ export interface ExportMenuProps {
   chart?: string;
   /** DG-542: a hosted whiteboard's path, while it is read: its export dialog instead. */
   whiteboard?: string;
+  /** DG-591: a hosted table or workbook: its download window instead. */
+  table?: TableDownloadTarget;
 }
 
 export function ExportMenu({
@@ -745,7 +752,10 @@ export function ExportMenu({
   story,
   chart,
   whiteboard,
+  table,
 }: ExportMenuProps) {
+  if (table !== undefined)
+    return <TableDownloadButton target={table} compact={compact} />;
   if (whiteboard !== undefined)
     return compact ? null : <BoardExportButton path={whiteboard} />;
   if (chart !== undefined)
@@ -811,12 +821,15 @@ export function ExportMenuItems({
   story,
   chart,
   whiteboard,
+  table,
 }: {
   document?: string;
   story?: string;
   chart?: string;
   whiteboard?: string;
+  table?: TableDownloadTarget;
 } = {}) {
+  if (table !== undefined) return <TableDownloadMenuItem target={table} />;
   if (whiteboard !== undefined)
     return <BoardExportMenuItem path={whiteboard} />;
   if (chart !== undefined) return <ChartExportMenuItems path={chart} />;

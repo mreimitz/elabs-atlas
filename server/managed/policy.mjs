@@ -548,6 +548,36 @@ function readsDrafts(ctx, value) {
 function readsPersonalDrafts(ctx, value) {
   return value.role === "reader" && personalBoundary(ctx, value.boundaryId);
 }
+/**
+ * The principals who read other people's shared drafts in a folder: contributors and co-owners,
+ * and in a Personal area its readers too. Unlike a single read, which then keeps the
+ * published-only rule, a missing fact about the area denies here.
+ */
+function draftReaders(ctx, folderId) {
+  const { principals, boundaryId } = folderPrincipals(ctx, folderId);
+  if (record(ctx, "folders", boundaryId).parentId !== null)
+    personalArea(ctx, boundaryId);
+  return new Set(
+    [...principals]
+      .filter(
+        ([, { role }]) =>
+          roles.indexOf(role) >= roles.indexOf("contributor") ||
+          readsPersonalDrafts(ctx, { role, boundaryId }),
+      )
+      .map(([key]) => key),
+  );
+}
+/** Whether the walk from a folder to its access boundary is longer than the depth limit. */
+function tooDeep(ctx, folderId) {
+  let id = folderId;
+  for (let depth = 0; depth < ctx.limits.maxFolderDepth; depth++) {
+    const folder = record(ctx, "folders", id);
+    if (folder.accessMode === "restricted" || folder.parentId === null)
+      return false;
+    id = folder.parentId;
+  }
+  return true;
+}
 export function effectiveFolderAccess({ actor, folderId, facts, now } = {}) {
   let authority, personal;
   const decision = guarded(facts, () => {
@@ -3388,8 +3418,14 @@ export function evaluatePolicy({
         // The shared files in the Trash that move along: those of a moved folder (DG-673), or the
         // tables of a moved document that are there on their own (DG-593).
         const trashed = [];
+        // Those in a subfolder that is itself in the Trash: nothing living can use them.
+        const trashedBelow = [];
         const changedFolders = [];
         let predicted = ctx;
+        // The tree now and after the move, for who reads drafts: with the subfolders in the Trash
+        // counted as restored, since a restored file is read by whoever reads its own folder.
+        let restoredNow = ctx,
+          restoredThen = ctx;
         if (resource.kind === "folder") {
           // A fixed area folder keeps its place.
           requireFact(slotOf(moved) === null, "fixed-folder");
@@ -3451,6 +3487,55 @@ export function evaluatePolicy({
             );
             trashed.push(doc);
           }
+          // The subfolders in the Trash travel along, and a co-owner of the new place may restore
+          // them there. Both lists are the loader's; without them nothing is known, so deny.
+          const goneFolders = subtree.trashedFolderIds,
+            goneDocuments = subtree.trashedFolderDocumentIds;
+          requireFact(
+            Array.isArray(goneFolders) &&
+              Array.isArray(goneDocuments) &&
+              new Set([...subtree.folderIds, ...goneFolders]).size ===
+                subtree.folderIds.length + goneFolders.length &&
+              subtree.folderIds.length + goneFolders.length <=
+                ctx.limits.maxClosureNodes &&
+              subtree.documentIds.length +
+                trashedIds.length +
+                goneDocuments.length <=
+                ctx.limits.maxClosureNodes,
+          );
+          const restored = {};
+          for (const id of goneFolders) {
+            const f = record(ctx, "folders", id);
+            requireFact(
+              goneFolders.includes(f.parentId) ||
+                (subtree.folderIds.includes(f.parentId) &&
+                  time(Date.parse(f.deletedAt))),
+            );
+            restored[id] = { ...f, deletedAt: null };
+          }
+          for (const id of goneDocuments) {
+            const doc = record(ctx, "documents", id);
+            requireFact(
+              doc.visibility === "shared" && goneFolders.includes(doc.folderId),
+            );
+            trashedBelow.push(doc);
+          }
+          const withRestored = (at, personalAreas) => ({
+            ...at,
+            facts: {
+              ...at.facts,
+              folders: { ...at.facts.folders, ...restored },
+              personalAreas,
+            },
+          });
+          restoredNow = withRestored(ctx, facts.personalAreas);
+          // A restricted one keeps its own boundary, which then lies in the area of the new place.
+          restoredThen = withRestored(predicted, {
+            ...facts.personalAreas,
+            ...Object.fromEntries(
+              goneFolders.map((id) => [id, destinationArea]),
+            ),
+          });
         } else {
           docs.push(moved);
           // DG-574: its charts move with it (and a chart's table, DG-593), so
@@ -3524,17 +3609,12 @@ export function evaluatePolicy({
         let blockedRestrictedHistory = false;
         // Whether somebody who reads no drafts of `doc` today would after the move.
         const gainsDraftReader = (doc) => {
-          const before = folderPrincipals(ctx, doc.folderId).principals;
-          const after = folderPrincipals(
-            predicted,
+          const before = draftReaders(restoredNow, doc.folderId);
+          const after = draftReaders(
+            restoredThen,
             resource.kind === "document" ? destination.id : doc.folderId,
-          ).principals;
-          const draftReader = (principal) =>
-            rank(principal) >= roles.indexOf("contributor");
-          return [...after.entries()].some(
-            ([key, principal]) =>
-              draftReader(principal) && !draftReader(before.get(key)),
           );
+          return [...after].some((key) => !before.has(key));
         };
         const retainedHistory = (doc) => {
           const history = collection(ctx, "history")[doc.id];
@@ -3549,7 +3629,7 @@ export function evaluatePolicy({
         // A restored file is read by whoever reads its folder then, so another person's draft
         // in the Trash is held to the same rule. What it uses is not followed: nobody reads it
         // now, and `document.restore` proves its sources and audience in the new place.
-        for (const doc of trashed) {
+        for (const doc of [...trashed, ...trashedBelow]) {
           const published = new Set(
             Object.values(collection(ctx, "publications"))
               .filter(
@@ -3564,7 +3644,12 @@ export function evaluatePolicy({
             requireFact(rev.documentId === doc.id && string(rev.actorId));
             return !published.has(id) && rev.actorId !== actor.id;
           });
-          if (othersDraft && gainsDraftReader(doc))
+          // Below the depth limit of the new place nobody's access can be told (a living tree is
+          // not decided there at all): the draft stops the move, an empty Trash does not.
+          if (
+            othersDraft &&
+            (tooDeep(restoredThen, doc.folderId) || gainsDraftReader(doc))
+          )
             blockedRestrictedHistory = true;
         }
         // A living file may use one that is in the Trash and moves with it: the access to it

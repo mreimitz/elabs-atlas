@@ -175,6 +175,9 @@ function moveWorld(fill, { own = {}, ...options } = {}) {
                 d.visibility === "shared",
             )
             .map((d) => d.id),
+          // What lies in a folder in the Trash is read by the brand rules themselves.
+          trashedFolderIds: [],
+          trashedFolderDocumentIds: [],
         },
       };
       options.edit?.(f);

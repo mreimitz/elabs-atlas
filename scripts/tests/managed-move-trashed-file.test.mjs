@@ -1,5 +1,6 @@
 /**
- * DG-673: a folder moves while a file in it is in the Trash, and the file travels along. The real
+ * DG-673: a folder moves while a file in it is in the Trash, and the file travels along; so does a
+ * subfolder in the Trash with all that lies in it. Who counts as a reader of drafts by a move. The real
  * move services, facts loader, policy and subtree statement over rows in memory; the store double
  * maps errors as the real store does (brand-public-fixtures.mjs). The database cases are in
  * scripts/integration/managed-move-routes.test.mjs.
@@ -38,12 +39,20 @@ const LIMITS = {
   maxClosureBytes: 1000000,
 };
 
+/** The statements of what lies in subfolders in the Trash, exactly as the read models send them. */
+const TRASHED_FOLDERS =
+    "WITH RECURSIVE gone AS (SELECT f.id,1 AS depth FROM folders f WHERE f.parent_id=ANY($1::uuid[]) AND f.deleted_at IS NOT NULL UNION ALL SELECT f.id,g.depth+1 FROM folders f JOIN gone g ON f.parent_id=g.id WHERE g.depth<=$2) SELECT id,depth FROM gone ORDER BY depth,id LIMIT $3",
+  TRASHED_FOLDER_FILES =
+    "SELECT id FROM documents WHERE folder_id=ANY($1::uuid[]) AND visibility='shared' ORDER BY id LIMIT $2";
+
 /**
  * Dana owns Team, Box in it, Inner in Box, and two more roots: Same (the people of Team) and Wide
  * (Erin as well, a contributor, so a reader of drafts). `files` maps a name to its document:
  * `{ folder, by, deletedAt, visibility, kind, pins }`, by default Dana's own shared draft in Box.
+ * `folders` adds or replaces folders: `{ parent, restricted, personal, grants, deletedAt }`, with
+ * `grants` a map of person to role and `personal` for the root of Dana's Personal area.
  */
-function world(files, { limits = LIMITS } = {}) {
+function world(files, { limits = LIMITS, folders = {} } = {}) {
   const rows = { folders: {}, documents: {}, revisions: {} };
   const person = (id) => ({
     id: uid(id),
@@ -58,11 +67,15 @@ function world(files, { limits = LIMITS } = {}) {
     principalType: "user",
     objectId: uid(`entra-${who}`),
   });
-  const folder = (name, parent, grants) => {
+  const folder = (name, parent, grants, how = {}) => {
     rows.folders[uid(name)] = {
       id: uid(name),
       parentId: parent && uid(parent),
-      accessMode: parent ? "inherited" : "restricted",
+      accessMode: parent && !how.restricted ? "inherited" : "restricted",
+      personalOwnerId: how.personal ? uid("dana") : null,
+      deletedAt: how.deletedAt ?? null,
+      deletedRootId: how.deletedAt ? uid(name) : null,
+      deletedBy: how.deletedAt ? uid("dana") : null,
       ownerIds: [uid("dana")],
       owners: [person("dana")],
       name,
@@ -80,6 +93,13 @@ function world(files, { limits = LIMITS } = {}) {
   folder("Wide", null, [...team, grant("erin", "contributor")]);
   folder("Box", "Team", []);
   folder("Inner", "Box", []);
+  for (const [name, how] of Object.entries(folders))
+    folder(
+      name,
+      how.parent ?? null,
+      Object.entries(how.grants ?? {}).map(([who, role]) => grant(who, role)),
+      how,
+    );
   for (const [name, file] of Object.entries(files)) {
     const { folder: at = "Box", by = "dana", pins = [] } = file,
       id = uid(name),
@@ -139,7 +159,7 @@ function world(files, { limits = LIMITS } = {}) {
   const below = (id) => [
     id,
     ...Object.values(rows.folders)
-      .filter((f) => f.parentId === id)
+      .filter((f) => f.parentId === id && f.deletedAt === null)
       .flatMap((f) => below(f.id)),
   ];
   const chain = (id) => {
@@ -148,6 +168,11 @@ function world(files, { limits = LIMITS } = {}) {
     return f.parentId === null || f.accessMode === "restricted"
       ? [f]
       : [f, ...chain(f.parentId)];
+  };
+  /** The Personal owner of the tree a folder lies in. */
+  const area = (id) => {
+    const f = rows.folders[id];
+    return f.parentId === null ? f.personalOwnerId : area(f.parentId);
   };
   const record = (id, deleted) => {
     const d = rows.documents[id];
@@ -158,7 +183,31 @@ function world(files, { limits = LIMITS } = {}) {
   // The real statements of the subtree listing, over the rows: a condition this double does not
   // know is not answered.
   const subtree = readModelRepositories({
-    query: async (sql, [folderIds, limit]) => {
+    query: async (sql, params) => {
+      const [folderIds, limit] = params;
+      if (sql === TRASHED_FOLDERS) {
+        const [, most, count] = params,
+          all = Object.values(rows.folders),
+          found = [];
+        let level = all.filter(
+          (f) => folderIds.includes(f.parentId) && f.deletedAt !== null,
+        );
+        for (let depth = 1; level.length && depth <= most + 1; depth++) {
+          found.push(...level.map(({ id }) => ({ id, depth })));
+          level = all.filter((f) => level.some((up) => up.id === f.parentId));
+        }
+        return { rows: found.slice(0, count) };
+      }
+      if (sql === TRASHED_FOLDER_FILES)
+        return {
+          rows: Object.values(rows.documents)
+            .filter(
+              (d) =>
+                folderIds.includes(d.folderId) && d.visibility === "shared",
+            )
+            .map(({ id }) => ({ id }))
+            .slice(0, limit),
+        };
       const where =
         /^SELECT (?:count\(\*\)::bigint AS n|id) FROM documents WHERE folder_id=ANY\(\$1::uuid\[\]\)( AND \(deleted_at IS NULL OR visibility='shared'\))?(?: ORDER BY id LIMIT \$2)?$/.exec(
           sql,
@@ -177,7 +226,7 @@ function world(files, { limits = LIMITS } = {}) {
           : found.slice(0, limit),
       };
     },
-  }).readModels.documents;
+  }).readModels;
   const reads = {
     metadataConsumption: () => ({ headers: "0", total: "0" }),
     subjects: {
@@ -196,14 +245,23 @@ function world(files, { limits = LIMITS } = {}) {
         complete: true,
         items: below(id).map((each) => ({ id: each })),
       }),
-      areaRoot: async ({ id }) => ({ id, slot: null, personalOwnerId: null }),
-      personalArea: async () => null,
+      listTrashedSubfolderIds: (v) =>
+        subtree.folders.listTrashedSubfolderIds(v),
+      areaRoot: async ({ id }) => ({
+        id,
+        slot: null,
+        personalOwnerId: area(id),
+      }),
+      personalArea: async ({ id }) => area(id),
       areaSlots: async () => [null],
     },
     documents: {
       getProjectionRecord: async ({ id }) => record(id, false),
       getDeletedProjectionRecord: async ({ id }) => record(id, true),
-      listSubtreeDocumentIds: (v) => subtree.listSubtreeDocumentIds(v),
+      listSubtreeDocumentIds: (v) =>
+        subtree.documents.listSubtreeDocumentIds(v),
+      listTrashedFolderDocumentIds: (v) =>
+        subtree.documents.listTrashedFolderDocumentIds(v),
     },
     revisions: {
       listCompleteHistoryIds: async ({ documentId }) =>
@@ -296,10 +354,10 @@ function world(files, { limits = LIMITS } = {}) {
       id: uid(name),
       version: "1",
     });
-  const request = () => ({
+  const request = (resource = { kind: "folder", id: uid("Box") }) => ({
     actor,
-    kind: "folder",
-    resourceId: uid("Box"),
+    kind: resource.kind,
+    resourceId: resource.id,
     requestId: randomUUID(),
   });
   return {
@@ -322,9 +380,9 @@ function world(files, { limits = LIMITS } = {}) {
         operation: { movePhase: "preview", destinationFolderId: uid(to) },
         now: NOW,
       }),
-    preview: (to = "Same") =>
+    preview: (to = "Same", resource) =>
       outcome(() =>
-        moves.preview({ ...request(), destinationFolderId: uid(to) }),
+        moves.preview({ ...request(resource), destinationFolderId: uid(to) }),
       ),
     commit: (preview, to = "Same") =>
       outcome(() =>
@@ -460,4 +518,240 @@ test("the decision holds the files named as trashed to being so, shared, in the 
     (f) => (f.limits.maxClosureNodes = 1),
   ])
     assert.equal(w.decide(tampered(change)).allowed, false, String(change));
+});
+
+const TRASHED = { parent: "Box", deletedAt: DELETED };
+/** The preview reports the block, and the commit, though acknowledged, is refused without a name. */
+async function assertBlocked(w, to, message) {
+  const { value, error } = await w.preview(to);
+  assert.ok(value, told(error));
+  assert.equal(value.blockedRestrictedHistory, true, message);
+  const refused = await w.commit(value, to);
+  assert.equal(refused.error?.code, "conflict", told(refused.error));
+  assert.equal(refused.error.rule, undefined);
+  assert.deepEqual(w.moved, [], message);
+}
+
+test("another person's draft in a subfolder in the Trash is not opened to new draft readers, at any depth", async () => {
+  const nested = {
+    Old: TRASHED,
+    Older: { parent: "Old", deletedAt: DELETED },
+    // Below a folder in the Trash everything counts as being there, whatever its own mark says.
+    Unmarked: { parent: "Older" },
+    Low: { parent: "Inner", deletedAt: DELETED },
+  };
+  for (const at of Object.keys(nested))
+    for (const deletedAt of [null, DELETED]) {
+      const make = (by) =>
+        world(
+          { Plan: {}, Draft: { folder: at, by, deletedAt } },
+          { folders: nested },
+        );
+      await assertBlocked(make("bob"), "Wide", `${at} ${deletedAt}`);
+      // Nobody new reads it in the same circle, and the mover's own is theirs to open.
+      const same = await assertMoves(make("bob"), "Same");
+      assert.equal(same.blockedRestrictedHistory, false);
+      const own = await assertMoves(make("dana"), "Wide");
+      assert.equal(own.broadensAccess, true);
+      assert.equal(own.blockedRestrictedHistory, false);
+    }
+});
+
+test("a published version in a subfolder in the Trash does not stop the move", async () => {
+  const w = world(
+      { Draft: { folder: "Old", by: "bob" } },
+      { folders: { Old: TRASHED } },
+    ),
+    facts = await w.facts("Wide"),
+    blocked = () => w.decide(facts, "Wide").exposure.blockedRestrictedHistory;
+  assert.equal(blocked(), true);
+  facts.publications[uid("publication")] = {
+    id: uid("publication"),
+    documentId: uid("Draft"),
+    revisionDocumentId: uid("Draft"),
+    revisionId: uid("Draft revision"),
+  };
+  assert.equal(blocked(), false);
+});
+
+test("a restricted subfolder in the Trash keeps its own readers when its folder moves", async () => {
+  const closed = {
+    Old: {
+      ...TRASHED,
+      restricted: true,
+      grants: { bob: "contributor", erin: "reader" },
+    },
+  };
+  const files = { Plan: {}, Draft: { folder: "Old", by: "bob" } };
+  const answer = await assertMoves(world(files, { folders: closed }), "Wide");
+  assert.equal(answer.blockedRestrictedHistory, false);
+  // In a Personal area its readers read drafts, so there Erin would be a new one.
+  await assertBlocked(
+    world(files, { folders: { ...closed, Home: { personal: true } } }),
+    "Home",
+  );
+});
+
+test("someone else's private file in a subfolder in the Trash neither stops the move nor shows in it", async () => {
+  const folders = { Old: TRASHED };
+  for (const deletedAt of [null, DELETED]) {
+    const without = world({ Plan: {} }, { folders });
+    const Secret = {
+      folder: "Old",
+      by: "bob",
+      visibility: "private",
+      deletedAt,
+    };
+    const withIt = world({ Plan: {}, Secret }, { folders });
+    assert.deepEqual(await withIt.facts(), await without.facts());
+    const answer = await assertMoves(withIt, "Wide");
+    assert.equal(answer.blockedRestrictedHistory, false);
+  }
+});
+
+test("a subfolder trashed, restored or changed after the preview makes the preview stale", async () => {
+  for (const [before, change] of [
+    [null, (f) => (f.deletedAt = DELETED)],
+    [DELETED, (f) => (f.deletedAt = null)],
+    [DELETED, (f) => (f.accessMode = "restricted")],
+  ]) {
+    const w = world(
+      { Plan: {}, Draft: { folder: "Old" } },
+      { folders: { Old: { ...TRASHED, deletedAt: before } } },
+    );
+    const { value, error } = await w.preview();
+    assert.ok(value, told(error));
+    change(w.rows.folders[uid("Old")]);
+    const refused = await w.commit(value);
+    assert.equal(refused.error?.code, "stale-base", told(refused.error));
+    assert.deepEqual(w.moved, []);
+  }
+});
+
+test("what lies in a subfolder in the Trash counts against the limits of the living tree", async () => {
+  const at = (maxClosureNodes) => ({
+    folders: { Old: TRASHED },
+    limits: { ...LIMITS, maxClosureNodes },
+  });
+  // Three folders: Box, Inner and Old.
+  await assertMoves(world({ Plan: {} }, at(3)));
+  await assertRefused(world({ Plan: {} }, at(2)), "read-budget-exceeded");
+  const old = { folder: "Old" };
+  await assertMoves(world({ Plan: {}, A: old, B: old }, at(3)));
+  await assertRefused(
+    world({ Plan: {}, A: old, B: old, C: old }, at(3)),
+    "read-budget-exceeded",
+  );
+});
+
+test("a subfolder in the Trash too deep for the new place stops the move only for another person's draft", async () => {
+  // Box, Inner and Old below Team are four deep; below Shelf they are five.
+  const how = {
+    limits: { ...LIMITS, maxFolderDepth: 4 },
+    folders: {
+      Shelf: { parent: "Same" },
+      Old: { parent: "Inner", deletedAt: DELETED },
+    },
+  };
+  await assertMoves(world({ Plan: {} }, how), "Shelf");
+  await assertMoves(world({ Draft: { folder: "Old" } }, how), "Shelf");
+  await assertBlocked(
+    world({ Draft: { folder: "Old", by: "bob" } }, how),
+    "Shelf",
+  );
+});
+
+test("the decision denies without the complete lists of the subfolders in the Trash", async () => {
+  const w = world(
+      { Plan: {}, Gone: { folder: "Old" } },
+      { folders: { Old: TRASHED, Older: { parent: "Old" } } },
+    ),
+    facts = await w.facts(),
+    [box, old, older] = ["Box", "Old", "Older"].map(uid);
+  const lists = facts.subtrees[box];
+  assert.deepEqual(new Set(lists.folderIds), new Set([box, uid("Inner")]));
+  assert.deepEqual(lists.documentIds, [uid("Plan")]);
+  assert.deepEqual(lists.trashedIds, []);
+  assert.deepEqual(lists.trashedFolderIds, [old, older]);
+  assert.deepEqual(lists.trashedFolderDocumentIds, [uid("Gone")]);
+  assert.equal(w.decide(facts).allowed, true);
+  for (const change of [
+    (_f, tree) => delete tree.trashedFolderIds,
+    (_f, tree) => delete tree.trashedFolderDocumentIds,
+    (_f, tree) => tree.trashedFolderIds.shift(),
+    (_f, tree) => tree.trashedFolderIds.push(old),
+    (_f, tree) => tree.trashedFolderIds.push(uid("Team")),
+    (f) => (f.folders[old].deletedAt = null),
+    (f) => delete f.folders[old],
+    (f) => (f.documents[uid("Gone")].visibility = "private"),
+    (f) => (f.documents[uid("Gone")].folderId = uid("Team")),
+    (f) => delete f.history[uid("Gone")],
+  ]) {
+    const copy = structuredClone(facts);
+    change(copy, copy.subtrees[box]);
+    assert.equal(w.decide(copy).allowed, false, String(change));
+  }
+});
+
+test("a reader of a Personal area counts as a reader of drafts, before and after a move", async () => {
+  const read = { bob: "contributor", erin: "reader" };
+  const folders = {
+    // Erin reads the published versions here, and every shared draft in Home.
+    Team: { grants: read },
+    Library: { grants: read },
+    Home: { personal: true, grants: read },
+    Desk: { parent: "Home" },
+  };
+  const personal = { ...folders, Team: { personal: true, grants: read } };
+  for (const file of [{ by: "bob" }, { by: "bob", ...gone }]) {
+    const make = (where) => world({ Draft: file }, { folders: where });
+    await assertBlocked(make(folders), "Home");
+    await assertBlocked(make(folders), "Desk");
+    for (const [where, to] of [
+      [folders, "Library"], // a team reader stays one
+      [personal, "Desk"], // she read the drafts already
+      [personal, "Library"], // and reads fewer now
+    ]) {
+      const answer = await assertMoves(make(where), to);
+      assert.equal(answer.blockedRestrictedHistory, false, to);
+    }
+  }
+  // The mover's own draft, and a move of the file alone.
+  await assertMoves(world({ Draft: {} }, { folders }), "Home");
+  for (const [by, blocked] of [
+    ["bob", true],
+    ["dana", false],
+  ]) {
+    const { value, error } = await world(
+      { Draft: { by } },
+      { folders },
+    ).preview("Home", { kind: "document", id: uid("Draft") });
+    assert.ok(value, told(error));
+    assert.equal(value.blockedRestrictedHistory, blocked, by);
+  }
+});
+
+test("a move that needs to know the area of a restricted folder is denied without that fact", async () => {
+  const w = world(
+    { Draft: { by: "bob" } },
+    {
+      folders: {
+        Home: { personal: true },
+        // The access boundary of Shelf, in Dana's Personal area.
+        Closed: {
+          parent: "Home",
+          restricted: true,
+          grants: { bob: "contributor", erin: "reader" },
+        },
+        Shelf: { parent: "Closed" },
+      },
+    },
+  );
+  const facts = await w.facts("Shelf");
+  assert.equal(
+    w.decide(facts, "Shelf").exposure.blockedRestrictedHistory,
+    true,
+  );
+  delete facts.personalAreas[uid("Closed")];
+  assert.equal(w.decide(facts, "Shelf").allowed, false);
 });

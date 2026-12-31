@@ -898,7 +898,13 @@ test("move authority: owner of the moved content, may add to the destination", (
   const f = fixture();
   f.facts.complete.subtrees = true;
   f.facts.subtrees = {
-    broadened: { complete: true, folderIds: ["broadened"], documentIds: [] },
+    broadened: {
+      complete: true,
+      folderIds: ["broadened"],
+      documentIds: [],
+      trashedFolderIds: [],
+      trashedFolderDocumentIds: [],
+    },
   };
   // Bob contributes to Team but owns nothing: he may not move from it.
   for (const actor of ["alice", "bob", "carol"])
@@ -950,7 +956,13 @@ test("folder moves require a complete inherited subtree, all descendant authorit
   const f = fixture();
   f.facts.complete.subtrees = true;
   f.facts.subtrees = {
-    broadened: { complete: true, folderIds: ["broadened"], documentIds: [] },
+    broadened: {
+      complete: true,
+      folderIds: ["broadened"],
+      documentIds: [],
+      trashedFolderIds: [],
+      trashedFolderDocumentIds: [],
+    },
   };
   allowed(
     run(f, "resource.move", { kind: "folder", id: "broadened" }, "dana", {
@@ -1435,6 +1447,8 @@ function folderMoveFixture() {
       complete: true,
       folderIds: ["broadened", "leaf"],
       documentIds: ["shared"],
+      trashedFolderIds: [],
+      trashedFolderDocumentIds: [],
     },
   };
   return f;

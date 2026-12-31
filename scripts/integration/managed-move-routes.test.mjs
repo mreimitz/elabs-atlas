@@ -1620,6 +1620,141 @@ test("move routes on PostgreSQL: previews, binding, exposure, history, parity, g
   );
 
   await t.test(
+    "a draft in a subfolder in the Trash is not opened to new draft readers, and travels along otherwise",
+    async () => {
+      const box = await folder("Outer box", [], { parentId: team.id });
+      const inner = await folder("Gone box", [], { parentId: box.id });
+      const deeper = await folder("Deeper box", [], { parentId: inner.id });
+      const draft = await createDocument("Deep draft", deeper.id);
+      const deleted = await call(port, `/api/v1/folders/${inner.id}`, {
+        method: "DELETE",
+        headers: headers(owner, {
+          "If-Match": (await etagOf(`/api/v1/folders/${inner.id}`)).etag,
+        }),
+      });
+      assert.equal(deleted.status, 204, deleted.body);
+
+      const previewed = await preview(owner, "folder", box.id, promote.id);
+      assert.equal(previewed.status, 200, previewed.body);
+      const p = previewed.json;
+      assert.equal(p.blockedRestrictedHistory, true);
+      // The answer names nothing of what lies in the Trash.
+      for (const hidden of [inner.id, deeper.id, draft, author.actor.id])
+        assert.equal(previewed.body.includes(hidden), false);
+      const before = await snapshot();
+      assertError(
+        await commit(
+          owner,
+          "folder",
+          box.id,
+          p.sourceEtag,
+          moveBody(p, { acknowledgeExposure: true }),
+        ),
+        409,
+        "conflict",
+      );
+      assert.deepEqual(await snapshot(), before);
+
+      // Nobody new reads drafts in Narrow: it moves, and the subfolder comes back there.
+      await moveFolder(box.id, narrow);
+      const { etag } = await etagOf(`/api/v1/deleted-folders/${inner.id}`);
+      const restored = await send(
+        `/api/v1/folders/${inner.id}/restore-deleted`,
+        owner,
+        {},
+        { "If-Match": etag },
+      );
+      assert.equal(restored.status, 200, restored.body);
+      assert.equal(restored.json.parentId, box.id);
+      await etagOf(`/api/v1/documents/${draft}`, author);
+      assertError(
+        await get(`/api/v1/documents/${draft}`, reader),
+        404,
+        "not-found",
+      );
+    },
+  );
+
+  await t.test(
+    "Personal area: its readers count as readers of drafts for what moves into it",
+    async () => {
+      const personal = await store.transaction(
+        async (tx) =>
+          (
+            await tx.folders.createPersonalRoot({
+              ownerId: coowner.actor.id,
+              grants: [
+                {
+                  id: randomUUID(),
+                  role: "folder-owner",
+                  principal: {
+                    tenantId,
+                    type: "user",
+                    objectId: coowner.actor.objectId,
+                  },
+                },
+              ],
+              tenantId,
+              audit: fixtureAudit(),
+            })
+          ).value,
+        { policyMutation: true },
+      );
+      const shared = await folder("Shown to a reader", [[reader, "reader"]], {
+        parentId: personal.id,
+        owners: [coowner],
+      });
+      const living = await createDocument("Living draft");
+      const box = await folder("Box with a gone draft", [], {
+        parentId: team.id,
+        owners: [coowner],
+      });
+      await trashDocument(await createDocument("Gone draft", box.id));
+      for (const [kind, id] of [
+        ["document", living],
+        ["folder", box.id],
+      ]) {
+        const previewed = await preview(coowner, kind, id, shared.id);
+        assert.equal(previewed.status, 200, previewed.body);
+        const p = previewed.json;
+        assert.equal(p.blockedRestrictedHistory, true);
+        const before = await snapshot();
+        assertError(
+          await commit(
+            coowner,
+            kind,
+            id,
+            p.sourceEtag,
+            moveBody(p, { acknowledgeExposure: true }),
+          ),
+          409,
+          "conflict",
+        );
+        assert.deepEqual(await snapshot(), before);
+      }
+      assertError(
+        await get(`/api/v1/documents/${living}`, reader),
+        404,
+        "not-found",
+      );
+
+      // The mover's own draft moves, and the reader reads it there.
+      const own = await createDocument("Own draft", team.id, coowner);
+      const p = (await preview(coowner, "document", own, shared.id)).json;
+      assert.equal(p.blockedRestrictedHistory, false);
+      const moved = await commit(
+        coowner,
+        "document",
+        own,
+        p.sourceEtag,
+        moveBody(p, { acknowledgeExposure: true }),
+      );
+      assert.equal(moved.status, 200, moved.body);
+      await etagOf(`/api/v1/documents/${own}`, reader);
+    },
+  );
+
+  await t.test(
     "G-REVOCATION grace: previews and moves are 503 session-read-only",
     async () => {
       const id = await createDocument("During outage");

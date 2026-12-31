@@ -1497,14 +1497,45 @@ export function createFactsLoader(config) {
           // DG-673: a file in the Trash moves with its folder, named apart from the living ones.
           for (const id of documentIds) await doc(id);
           const inTrash = (id) => facts.documents[id].deletedAt !== null;
+          // The subfolders in the Trash keep their place, so they and their files move along too.
+          // Named apart: the command moves nothing in them, and no other reader of the lists
+          // above takes them for living ones.
+          const { maxClosureNodes, maxFolderDepth } = settings.limits,
+            roomFor = (used) => Math.max(maxClosureNodes - used, 1);
+          const trashedFolderIds = await reads.folders.listTrashedSubfolderIds({
+            tenantId: facts.tenantId,
+            folderIds,
+            maxDepth: maxFolderDepth,
+            maxNodes: roomFor(folderIds.length),
+          });
+          chargeHeaders();
+          if (folderIds.length + trashedFolderIds.length > maxClosureNodes)
+            factFailure("read-budget-exceeded");
+          for (const id of trashedFolderIds) await folders(id);
+          const trashedFolderDocumentIds = trashedFolderIds.length
+            ? await reads.documents.listTrashedFolderDocumentIds({
+                tenantId: facts.tenantId,
+                folderIds: trashedFolderIds,
+                maxNodes: roomFor(documentIds.length),
+              })
+            : [];
+          chargeHeaders();
+          if (
+            documentIds.length + trashedFolderDocumentIds.length >
+            maxClosureNodes
+          )
+            factFailure("read-budget-exceeded");
           facts.subtrees = {
             [resource.id]: {
               complete: true,
               folderIds,
               documentIds: documentIds.filter((id) => !inTrash(id)),
               trashedIds: documentIds.filter(inTrash),
+              trashedFolderIds,
+              trashedFolderDocumentIds,
             },
           };
+          documentIds = [...documentIds, ...trashedFolderDocumentIds];
         } else if (mayBelong(facts.documents[resource.id].kind, "table")) {
           // DG-574: the charts of the moved document move with it, and a
           // chart's table with the chart (DG-593).

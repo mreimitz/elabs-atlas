@@ -3555,6 +3555,25 @@ export function readModelRepositories(
           )
         ).rows.map((r) => r.id);
       },
+      /**
+       * The shared documents of folders in the Trash (`listTrashedSubfolderIds`), whether a document
+       * is marked as deleted itself or not. A private one is left out, as above.
+       */
+      async listTrashedFolderDocumentIds({ tenantId, folderIds, maxNodes }) {
+        integer(maxNodes, 10000);
+        if (!Array.isArray(folderIds) || folderIds.length > 10000) bad();
+        folderIds.forEach(uuid);
+        uuid(tenantId);
+        const ids = (
+          await tx.query(
+            "SELECT id FROM documents WHERE folder_id=ANY($1::uuid[]) AND visibility='shared' ORDER BY id LIMIT $2",
+            [folderIds, maxNodes + 1],
+          )
+        ).rows.map((r) => r.id);
+        if (ids.length > maxNodes) throw new StoreError("read-budget-exceeded");
+        reserveMetadata(BigInt(ids.length) * 36n);
+        return ids;
+      },
       /** DG-574, DG-587: the IDs of the charts and tables that belong to a document. */
       listOwnedIds: (v) => belongingIds(OWNED_IDS_SQL, v),
       /** DG-593: those of its tables, and of its charts' tables, in the Trash on their own. */
@@ -4370,6 +4389,33 @@ export function readModelRepositories(
       },
       readSubtree(v) {
         return walk(v, true);
+      },
+      /**
+       * The folders in the Trash at any depth below living folders (`readSubtree`), which leaves
+       * them out: they keep their place, so they move with the folder above them. A folder below
+       * one in the Trash counts whatever its own mark says.
+       */
+      async listTrashedSubfolderIds({
+        tenantId,
+        folderIds,
+        maxDepth,
+        maxNodes,
+      }) {
+        integer(maxDepth, 256);
+        integer(maxNodes, 10000);
+        if (!Array.isArray(folderIds) || folderIds.length > 10000) bad();
+        folderIds.forEach(uuid);
+        uuid(tenantId);
+        const rows = (
+          await tx.query(
+            "WITH RECURSIVE gone AS (SELECT f.id,1 AS depth FROM folders f WHERE f.parent_id=ANY($1::uuid[]) AND f.deleted_at IS NOT NULL UNION ALL SELECT f.id,g.depth+1 FROM folders f JOIN gone g ON f.parent_id=g.id WHERE g.depth<=$2) SELECT id,depth FROM gone ORDER BY depth,id LIMIT $3",
+            [folderIds, maxDepth, maxNodes + 1],
+          )
+        ).rows;
+        if (rows.length > maxNodes || rows.some((r) => r.depth > maxDepth))
+          throw new StoreError("read-budget-exceeded");
+        reserveMetadata(BigInt(rows.length) * 36n);
+        return rows.map((r) => r.id);
       },
     },
     revisions: {

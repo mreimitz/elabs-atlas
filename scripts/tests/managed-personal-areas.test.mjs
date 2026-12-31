@@ -614,7 +614,13 @@ function moveFixture() {
   f.facts.subtrees = Object.fromEntries(
     ["alice-shared", "alice-projects", "broadened"].map((id) => [
       id,
-      { complete: true, folderIds: [id], documentIds: [] },
+      {
+        complete: true,
+        folderIds: [id],
+        documentIds: [],
+        trashedFolderIds: [],
+        trashedFolderDocumentIds: [],
+      },
     ]),
   );
   return f;

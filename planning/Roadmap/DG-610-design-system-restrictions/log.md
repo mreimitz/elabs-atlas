@@ -7,6 +7,8 @@
 * **Decision (orchestrator, 2026-12-31)**: a Public folder cannot name a design system from outside the Design area while `folderSystemsPublic` is off; removing a setting always works and earlier settings stay. A move into Public is refused as a whole, at the preview and again at the move; what the mover may not read is refused without saying what it is (`public-move-refused`).
 * **Decision (orchestrator, 2026-12-31)**: what lies in the Trash of a moved folder is checked too, because it comes back published where it lies (`public-move-trashed`). A restore itself asks nothing.
 * **Limits, as built**: what was in Public already stays there; an operator restore and the one-time starter adoption ask nothing; a save in Public that the rules refuse stays a draft and its author is not told why. One document deleted on its own inside a live folder still stops that folder's move with `not-found`; the fault is older than this item and is DG-673.
+* **Decision (owner, 2026-12-31)**: the owner said yes to a new administrators' tab called "Public" in Settings, which holds the two Public brand settings.
+* **Built (slice C, first part)**: Settings → Administration → Public. Administrators turn on or off whether off-brand assets, and folders with a design system of their own, may be in Public. A save made over a newer one is refused and shows the stored values; other people have no such tab. The walk step `brandSettingsWalk` is written and has not run yet.
 
 ## 2026-12-20 (slice A, stopped at wind-down)
 

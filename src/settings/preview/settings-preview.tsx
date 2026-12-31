@@ -43,6 +43,7 @@ import {
   createAnnouncementsClient,
   replaceAnnouncementsClient,
 } from "../announcements-client";
+import { createBrandSettingsClient } from "../brand-settings-client";
 import { apiKeysActions } from "../../managed/api-keys/store";
 import { configureManaged, managedClient } from "../../managed/store";
 import { toHash } from "../../routes/use-hash";
@@ -134,6 +135,7 @@ function Preview() {
       () => server.offered && server.role === "platform-administrator",
     ),
   );
+  const [brand] = useState(() => createBrandSettingsClient(server.fetch));
   const [signInShown, setSignInShown] = useState<SignInPreviewState>("stored");
   // A new sample deployment is a new client, so the Sign-in tab reads it again.
   const signIn = useMemo(
@@ -184,12 +186,13 @@ function Preview() {
       operationsClient: operations,
       signInClient: signIn,
       provisioningClient: provisioning,
+      brandClient: brand,
       release: PREVIEW_RELEASE,
       signOut: async () => {
         toast.info(PREVIEW_LABELS.signOut);
       },
     }),
-    [role, operations, signIn, provisioning],
+    [role, operations, signIn, provisioning, brand],
   );
 
   const chooseRole = (next: PreviewRole) => {

@@ -337,7 +337,7 @@ async function sessionlessPreview(browser) {
     check(
       `${label}: the sample administrator sees every section`,
       names.join("|") ===
-        "Personal|Activity|MCP connection|Access|Shortcuts|About Atlas|Users|Statistics|Feedback|Announcements|Sign-in|Audit|Updates|GitHub backup",
+        "Personal|Activity|MCP connection|Access|Shortcuts|About Atlas|Users|Statistics|Feedback|Announcements|Sign-in|Audit|Provisioning|Public|Updates|GitHub backup",
       names.join("|"),
     );
     if (size === "phone") {
@@ -2068,7 +2068,7 @@ async function managedAdministrator(browser) {
   check(
     `${label}: Administration sections for an administrator`,
     names.join("|") ===
-      "Personal|Activity|MCP connection|Access|Shortcuts|About Atlas|Users|Statistics|Feedback|Announcements|Sign-in|Audit",
+      "Personal|Activity|MCP connection|Access|Shortcuts|About Atlas|Users|Statistics|Feedback|Announcements|Sign-in|Audit|Provisioning|Public",
     names.join("|"),
   );
   check(
@@ -4114,7 +4114,7 @@ async function managedLayout(browser) {
     check(
       `${label}: every section, Administration included`,
       names.join("|") ===
-        "Personal|Activity|MCP connection|Access|Shortcuts|About Atlas|Users|Statistics|Feedback|Announcements|Sign-in|Audit",
+        "Personal|Activity|MCP connection|Access|Shortcuts|About Atlas|Users|Statistics|Feedback|Announcements|Sign-in|Audit|Provisioning|Public",
       names.join("|"),
     );
     check(

@@ -292,6 +292,9 @@ export function createPreviewServer(
   }[] = [];
   let emailInvitationCount = 0;
   let keys = sampleKeys(now());
+  // Administration › Public (DG-610): both settings off, as before the first save.
+  let brand = { offBrandPublic: false, folderSystemsPublic: false };
+  let brandVersion = 1;
   let requests = 0;
   let createdKeys = 0;
 
@@ -498,6 +501,17 @@ export function createPreviewServer(
         people.filter((user) => status === "all" || user.status === status),
         url.searchParams,
       );
+    }
+    if (path === "/api/v1/admin/brand-settings") {
+      const etag = () => `"preview-brand-v${brandVersion}"`;
+      if (method === "GET") return answer(200, brand, etag());
+      if (method === "PUT") {
+        const refused = precondition(headers, etag());
+        if (refused) return refused;
+        brand = body as typeof brand;
+        brandVersion += 1;
+        return answer(200, brand, etag());
+      }
     }
     if (path === "/api/v1/admin/directory" && method === "GET")
       return directory(url.searchParams);

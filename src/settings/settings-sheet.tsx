@@ -25,6 +25,7 @@ import {
   Download,
   Archive,
   FileClock,
+  Globe,
   Info,
   Keyboard,
   Lightbulb,
@@ -54,6 +55,8 @@ import { displayKeys, SHORTCUTS } from "../shell/keymap";
 import { AdminFeedbackTab } from "../feedback/feedback-lists";
 import { AdminAnnouncementsTab } from "./announcements-tab";
 import { AdminSignInSettingsTab } from "./sign-in-settings-tab";
+import { AdminBrandSettingsTab } from "./brand-settings-tab";
+import type { BrandSettingsClient } from "./brand-settings-client";
 import type { SignInSettingsClient } from "./sign-in-settings-client";
 import { AdminProvisioningTab } from "./provisioning-tab";
 import type { ProvisioningClient } from "./provisioning-client";
@@ -126,6 +129,7 @@ const TAB_ICONS: Record<
   feedback: Lightbulb,
   announcements: Megaphone,
   "sign-in": LogIn,
+  public: Globe,
   audit: FileClock,
   provisioning: UserCog,
   updates: Download,
@@ -270,6 +274,8 @@ export interface SettingsPreviewOptions {
   signInClient?: SignInSettingsClient;
   /** Administration → Provisioning's sample tokens (DG-400 S4). */
   provisioningClient?: ProvisioningClient;
+  /** Administration → Public's sample settings (DG-610). */
+  brandClient?: BrandSettingsClient;
 }
 
 export interface SettingsSheetProps {
@@ -530,6 +536,12 @@ export function SettingsSheet({
                 paused={paused}
                 client={preview?.provisioningClient}
                 publicOrigin={preview?.mcpOrigin}
+              />
+            </SettingsPanel>
+            <SettingsPanel value="public" onShown={reveal}>
+              <AdminBrandSettingsTab
+                paused={paused}
+                client={preview?.brandClient}
               />
             </SettingsPanel>
             {operations === "offered" ? (

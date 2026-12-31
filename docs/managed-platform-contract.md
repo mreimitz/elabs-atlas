@@ -595,7 +595,7 @@ Owner decision of 2026-10-10 ([areas plan](../planning/Roadmap/plans/2026-10-10-
 
 ## Brand mode and Public (DG-610)
 
-Status: slice A (contract and settings) built; the browser controls, the validation that lets an off-brand asset hold colour values (slice B) and the MCP `brand-set` verb with `brand` in reads (slice E) are later slices.
+Status: slice A (contract and settings) built, and administrators change the two workspace settings in Settings → Administration → Public; the other browser controls, the validation that lets an off-brand asset hold colour values (slice B) and the MCP `brand-set` verb with `brand` in reads (slice E) are later slices.
 
 - **Brand mode.** A story, document or diagram is on brand unless its front matter (a diagram: its top-level mapping) holds `brand: off`, next to its design choice (`template:`, `design:`, `theme:`). No key, or any other value, is on brand. There is no document column: the mode is part of the exact YAML, so anyone who may edit the asset may switch it, and a switch is an ordinary revision (`server/managed/brand-mode.mjs`).
 - **Kinds.** Brand mode covers the kinds that resolve a design system: stories, documents and diagrams. Whiteboards and charts draw no per-asset design system, so they have no brand mode. If whiteboards or charts gain a design-system choice later, brand mode must cover them in that item.

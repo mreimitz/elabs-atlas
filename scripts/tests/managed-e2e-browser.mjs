@@ -4093,9 +4093,9 @@ async function adminWalk(browser, origin, bea) {
   // DG-190: Updates and GitHub backup need the deployment's operations service, which this one
   // does not have (the server answers its route 404): neither tab is offered.
   check(
-    "Alex: Settings adds Users (Roles and Folder handover are its table), Statistics, Feedback (DG-308), Announcements (DG-312), Sign-in (the single sign-on settings, DG-399), Audit (DG-499) and Provisioning (the SCIM tokens, DG-400), and no Updates or GitHub backup tab",
+    "Alex: Settings adds Users (Roles and Folder handover are its table), Statistics, Feedback (DG-308), Announcements (DG-312), Sign-in (the single sign-on settings, DG-399), Audit (DG-499), Provisioning (the SCIM tokens, DG-400) and Public (the brand settings, DG-610), and no Updates or GitHub backup tab",
     names.join("|") ===
-      "Personal|Activity|MCP connection|Access|Shortcuts|About Atlas|Users|Statistics|Feedback|Announcements|Sign-in|Audit|Provisioning",
+      "Personal|Activity|MCP connection|Access|Shortcuts|About Atlas|Users|Statistics|Feedback|Announcements|Sign-in|Audit|Provisioning|Public",
     names.join("|"),
   );
   await verify("Alex: Settings shows no red error text", async () => {
@@ -23297,6 +23297,191 @@ async function lockoutWarningWalk(origin, { admin, adminName }) {
     saved.status() === 200 && !keepsDana(await binGrants()),
     String(saved.status()),
   );
+}
+
+/**
+ * DG-610: Settings → Administration → Public. The administrator reads both settings off, turns
+ * one on by keyboard and saves, finds it after a reload, and a save from a second page that is
+ * behind is refused and shows the stored values. At 390 px in both themes nothing scrolls
+ * sideways. Chris, no administrator, has no such tab, asks for nothing, and GET answers 404.
+ * Starts and ends with both settings off.
+ */
+async function brandSettingsWalk(
+  browser,
+  origin,
+  { admin, adminName, reader, readerName },
+) {
+  const who = `${adminName}: the Public settings`;
+  const path = "/api/v1/admin/brand-settings";
+  const address = `${origin}/#settings&tab=public`;
+  const stored = async () => {
+    const { body } = await api(admin, "GET", path);
+    return [body?.offBrandPublic, body?.folderSystemsPublic].join(",");
+  };
+  const bothOff = async () => {
+    const now = await api(admin, "GET", path);
+    return api(
+      admin,
+      "PUT",
+      path,
+      { offBrandPublic: false, folderSystemsPublic: false },
+      { "If-Match": now.etag },
+    );
+  };
+  const controls = (page) => {
+    const dialog = page.getByRole("dialog", { name: "Settings" });
+    const section = dialog.locator('[data-settings-section="brand-settings"]');
+    return {
+      dialog,
+      section,
+      offBrand: section.getByRole("switch", {
+        name: "Allow off-brand assets in Public",
+      }),
+      folders: section.getByRole("switch", {
+        name: "Allow folder design systems in Public",
+      }),
+      save: section.locator('[data-action="save-brand-settings"]'),
+      status: section.getByRole("status"),
+    };
+  };
+  const open = async (page) => {
+    await page.goto(address, { waitUntil: "domcontentloaded" });
+    await page.reload({ waitUntil: "domcontentloaded" });
+    const found = controls(page);
+    await expect(found.section).toHaveAttribute("data-state", "ready", {
+      timeout: 120000,
+    });
+    return found;
+  };
+  const shows = async (page, offBrand, folders) => {
+    const found = controls(page);
+    await expect(found.offBrand).toHaveAttribute(
+      "aria-checked",
+      String(offBrand),
+    );
+    await expect(found.folders).toHaveAttribute(
+      "aria-checked",
+      String(folders),
+    );
+  };
+
+  await admin.setViewportSize(VIEWPORT);
+  const theme = await keepTheme(admin);
+  let second = null;
+  try {
+    check(`Setup: ${who} start off`, (await bothOff()).status === 200);
+    await preferTheme(admin, LIGHT);
+    const here = await open(admin);
+    await verify(`${who}: both switches are off and Save waits`, async () => {
+      await shows(admin, false, false);
+      await expect(here.save).toBeDisabled();
+    });
+    await here.offBrand.focus();
+    await admin.keyboard.press("Space");
+    await verify(`${who}: Space turns the first switch on`, async () => {
+      await shows(admin, true, false);
+      await expect(here.save).toBeEnabled();
+    });
+    await here.save.press("Enter");
+    await verify(
+      `${who}: Save says Saved and focus goes to the first switch`,
+      async () => {
+        await expect(here.status).toHaveText("Saved.", { timeout: 30000 });
+        await expect(here.save).toBeDisabled();
+        await expect(here.offBrand).toBeFocused();
+      },
+    );
+    await shot(admin, "settings-public-saved");
+    await open(admin);
+    await verify(`${who}: a reload keeps the saved values`, () =>
+      shows(admin, true, false),
+    );
+
+    second = (await person(browser, "public-settings-second")).page;
+    await signIn(second, origin, adminName);
+    const behind = await open(second);
+    await shows(second, true, false);
+    await here.folders.click();
+    await here.save.click();
+    await expect(here.status).toHaveText("Saved.", { timeout: 30000 });
+    await behind.offBrand.click();
+    await behind.save.click();
+    await verify(
+      `${who}: a save from a page that is behind saves nothing and shows the stored values`,
+      async () => {
+        await expect(behind.section.getByRole("alert")).toHaveText(
+          "Someone else changed these settings, so yours were not saved. The current settings are shown.",
+          { timeout: 30000 },
+        );
+        await shows(second, true, true);
+        await expect(behind.save).toBeDisabled();
+        await expect(behind.offBrand).toBeFocused();
+        expect(await stored()).toBe("true,true");
+      },
+    );
+
+    await admin.setViewportSize({ width: 390, height: 844 });
+    for (const scheme of [LIGHT, DARK]) {
+      await preferTheme(admin, scheme);
+      const phone = await open(admin);
+      await verify(
+        `${who}: at 390 px in ${scheme} the switches and Save fit`,
+        async () => {
+          await expect(admin.locator("html")).toHaveAttribute(
+            "data-theme",
+            scheme,
+          );
+          await expect(phone.offBrand).toBeInViewport();
+          await expect(phone.folders).toBeInViewport();
+          await expect(phone.save).toBeInViewport();
+          const overflow = await phone.dialog.evaluate((dialog) => [
+            document.documentElement.scrollWidth - innerWidth,
+            dialog.scrollWidth - dialog.clientWidth,
+          ]);
+          expect(Math.max(...overflow)).toBeLessThanOrEqual(0);
+        },
+      );
+      await shot(admin, `settings-public-phone-${scheme}`);
+    }
+
+    const asked = [];
+    const listen = (request) => {
+      if (new URL(request.url()).pathname === path) asked.push(request.url());
+    };
+    reader.on("request", listen);
+    await reader.goto(address, { waitUntil: "domcontentloaded" });
+    await reader.reload({ waitUntil: "domcontentloaded" });
+    const theirs = controls(reader);
+    await verify(
+      `${readerName}: the same address opens Settings without a Public tab`,
+      async () => {
+        await expect(
+          theirs.dialog.getByRole("tab", { name: "Personal", exact: true }),
+        ).toHaveAttribute("aria-selected", "true", { timeout: 120000 });
+        await expect(
+          theirs.dialog.getByRole("tab", { name: "Public", exact: true }),
+        ).toHaveCount(0);
+        await expect(theirs.section).toHaveCount(0);
+        expect(asked).toEqual([]);
+      },
+    );
+    reader.off("request", listen);
+    check(
+      `${readerName}: GET of the Public settings answers 404`,
+      (await api(reader, "GET", path)).status === 404,
+    );
+  } finally {
+    await second?.context().close();
+    await admin.setViewportSize(VIEWPORT);
+    // The settings first: a theme that does not come back must not leave them on.
+    const reset = await bothOff();
+    await restoreTheme(admin, theme);
+    check(
+      `Cleanup: ${who} are both off again`,
+      reset.status === 200 && (await stored()) === "false,false",
+      String(reset.status),
+    );
+  }
 }
 
 /**
@@ -110102,6 +110287,13 @@ function walkSteps(origin) {
     adminAndReader(changeStreamWalk),
     // Step 21e2 (DG-132): a move or narrower access that locks people out of diagrams warns first.
     admin(lockoutWarningWalk),
+    // DG-610: Settings → Administration → Public: the two brand settings, and no tab for Chris.
+    step(brandSettingsWalk, async (w) =>
+      brandSettingsWalk(browser, origin, {
+        ...(await w.admin()),
+        ...(await chris(w)),
+      }),
+    ),
     // Step 21f (DG-131): a folder import reviews a broken reference and links its two files.
     admin(folderImportWalk),
     // Step 21f2 (DG-201): a Markdown folder is imported, its links open, a re-import updates one;

@@ -14,7 +14,8 @@
  *   after setup, DG-399; the page itself says when they cannot be changed here), Audit (the
  *   audit record by range and action, a table page and an NDJSON download, DG-499),
  *   Provisioning (the SCIM base address and provisioning tokens, DG-400; the page itself says
- *   when the deployment does not offer provisioning), Updates,
+ *   when the deployment does not offer provisioning), Public (what may be published to Public
+ *   although it leaves the design system, DG-610), Updates,
  *   GitHub backup.
  *   Hiding them is presentation; the server answers a non-administrator 404 on every
  *   administrator route.
@@ -40,6 +41,7 @@ export const ADMIN_TABS = [
   "sign-in",
   "audit",
   "provisioning",
+  "public",
   "updates",
   "backup",
 ] as const;
@@ -59,6 +61,7 @@ export const SETTINGS_TAB_LABELS: Record<SettingsTabId, string> = {
   feedback: "Feedback",
   announcements: "Announcements",
   "sign-in": "Sign-in",
+  public: "Public",
   audit: "Audit",
   provisioning: "Provisioning",
   updates: "Updates",

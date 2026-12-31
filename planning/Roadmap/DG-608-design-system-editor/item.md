@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Design system editor with live preview"
 description: "Edit a design system draft in the shared editor frame: changed values marked with what they were, a colour picker that shows contrast while picking and suggests the system's colours, a live preview of the owner's own slides, documents and diagrams in light, dark or side by side, and the impact line before Propose for review."
 tags: ["roadmap", "DG-608"]
-timestamp: "2026-12-19T11:37:58Z"
+timestamp: "2026-12-31T12:15:00Z"
 status: "planned"
 depends_on: ["DG-604"]
 mcp: "in-item"
@@ -21,10 +21,10 @@ U-133 and U-139: no visual editor, dark preview shows nothing, two thin creation
 
 ## Milestones
 
-- [ ] Editor per the RS-50 prototype on the package draft, one New design system action (empty or copy)
-- [ ] Contrast-aware colour picker and changed marks
+- [x] Editor per the RS-50 prototype on the package draft, one New design system action (empty or copy)
+- [x] Contrast-aware colour picker and changed marks
 - [ ] Live preview of real content in light, dark and side by side; impact before proposing
-- [ ] MCP draft accepts edits by role name
+- [x] MCP draft accepts edits by role name
 
 ## Linked research
 

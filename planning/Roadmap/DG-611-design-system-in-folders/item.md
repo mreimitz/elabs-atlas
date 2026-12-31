@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Design system as an asset kind in folders; the nearest design system"
 description: "A design system lives in any folder like other assets and a folder names a design system for everything below it: an asset uses its own choice, else the nearest folder's design system, else the workspace default; folder design systems can be based on an official one and follow its updates, and their owners publish versions without review."
 tags: ["roadmap", "DG-611"]
-timestamp: "2026-12-19T12:25:32Z"
+timestamp: "2026-12-31T12:15:00Z"
 status: "planned"
 depends_on: ["DG-603"]
 mcp: "in-item"
@@ -22,11 +22,12 @@ Owner 2026-12-19 (13:15, 13:16 and decisions after): customer folders with their
 ## Milestones
 
 - [ ] Contract: design-package documents in any folder (cards, share, move, copy, trash, history, comments), folder setting naming any readable design system, front matter design: follow, version rules for folder design systems (owner publishes, no review), based-on following the official system
-- [ ] Resolution step 'nearest folder' between own choice and workspace default in src/spec/theme-resolution.mjs and server/managed/design-resolution.mjs; package chain entry names the supplying folder; as-approved records unchanged
-- [ ] Readers of an asset can read the resolved values of its design system; official system impact reports count assets drawn through systems based on it
+- [x] Resolution step 'nearest folder' between own choice and workspace default in src/spec/theme-resolution.mjs and server/managed/design-resolution.mjs; package chain entry names the supplying folder; as-approved records unchanged
+- [x] Readers of an asset can read the resolved values of its design system; official system impact reports count assets drawn through systems based on it
 - [ ] UI per RS-50 prototypes: folder banner and design badges, header badge, Properties › Design (follow folder, official, another), New design system in a folder with 'Use it for this folder' and counts, Design home sections Official and In folders
-- [ ] Move, copy and trash behaviour with counts, toast and Undo; Health item when a chosen design system is trashed
+- [x] Move, copy and trash behaviour with counts, toast and Undo; Health item when a chosen design system is trashed
 - [ ] MCP: design create with folderId, folder design system get and set, asset design follow or choose, resolution source in reads; docs/managed-mcp.md rows and contract bump
+- [ ] The owner confirms that folder editors may create folder design systems: moved to DG-456
 
 ## Linked research
 

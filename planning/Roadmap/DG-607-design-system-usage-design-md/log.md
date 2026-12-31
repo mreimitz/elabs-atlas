@@ -1,5 +1,13 @@
 # Design system: usage, health and DESIGN.md export Update Log
 
+## 2026-12-31
+
+* **Retirement check** on ccf6e810b (commit of the work: 8a79e683c). Evidence for milestone 1: unit tests in `scripts/tests/design-system-usage-page.test.mjs` (kind rows, badge, health rows, "the page draws four cards, four export rows and the MCP lines"; three of the rows come from DG-628), run one file at a time on ccf6e810b, 2026-12-31, all passed. That the numbers come from the package read: "usage counts only content the caller may read" and the MCP read of part usage in `scripts/integration/hosted-design-systems.test.mjs` (green in the recorded `--db all` at 497cf479b).
+* **Milestone 2**: `scripts/tests/design-md.test.mjs` compares the writer with its fixture byte for byte, checks brand, both colour modes, type, logos, artwork and rules, and reads the file back with `parseDesignMd`, the parser the DG-609 import uses; unit, run one file at a time on ccf6e810b, 2026-12-31, all passed.
+* **Milestone 3**: database test "DG-607 the DESIGN.md export: the read's file, a download, one format" in `scripts/integration/hosted-design-systems.test.mjs` (green in the recorded `--db all` at 497cf479b, 2026-12-21; not run again here) and unit test "read part design-md writes exactly what the export module writes for the same read" in `scripts/tests/managed-mcp-design-area.test.mjs`, run one file at a time on ccf6e810b, 2026-12-31, all passed.
+* **Milestone 4**: DG-628 is the record of the later formats, and DG-628 has since built them (712888c67). Each test and product file named above is unchanged since 497cf479b (`git log 497cf479b..HEAD`).
+* **Moved** to DG-456: whether Claude Design and Open Design read the exported file; only a person with those tools can check it.
+
 ## 2026-12-19
 
 * **Initialization**: Created roadmap item [item.md](item.md).

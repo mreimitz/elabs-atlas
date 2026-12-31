@@ -1,5 +1,13 @@
 # Design system editor with live preview Update Log
 
+## 2026-12-31
+
+* **Fail-without-fix proofs run** on ccf6e810b, 2026-12-31, one unit file each, by a temporary edit of the non-test side, red then green, `git status` clean after each. (1) old `advance` fake clock: 7/1 red, 8/0 green (test helper, not a product proof). (2) no `copyOf`: 0/3, 3/0. (3) no `from` guard: 0/3, 3/0. (4) no `setRefusal`: 2/1, 3/0. (5) floored contrast ratio: 7/1, 8/0. (6) "both" draws light only: 7/1, 8/0. (7) no scheme name in the "was" mark: 7/1, 8/0. (8a) no published-draft conflict in `colourDraft`: 69/1, 70/0. (8b) no published-head conflict: 69/1, 70/0.
+* **Correction to the lead calls C1, C2** (checked at ccf6e810b): the dialog that "New design system" opens, on Design home and on a system's own pages, is titled "New design system" (`NewSystemDialog`), not "New theme". The theme on its own starts from "New theme" (`NewThemeDialog`) on the Themes list of designs in no system. The bullet of 2026-12-20 saying the dialog keeps its title "New theme" describes the build before 60a816e2a.
+* **C4 ruling superseded**: DG-629 records the source of a copy and draws the "was" marks on a copy, so the reworded C4 and the open follow-up of 2026-12-20 no longer hold.
+* **Milestones 1, 2 and 4** (b8c656cc2, 60a816e2a): unit `scripts/tests/new-system-dialog.test.mjs`, `theme-editor-view.test.mjs`, `managed-mcp-design-area.test.mjs` (role colours, conflicts), run one file at a time on ccf6e810b, 2026-12-31, all passed; walk step `designSystemEditorWalk` (not among the six red steps of the recorded full walk at 497cf479b). Each test and product file named above is unchanged since 497cf479b (`git log 497cf479b..HEAD`).
+* **Milestone 3 stays open**: the preview pictures are tested (`theme-editor-view.test.mjs`), the impact line's text (`draft-impact-line.test.mjs`) and counts (database test "DG-608 C7" in `hosted-design-review.test.mjs`) too, and the page draws the line with "See impact" (`src/managed/profile/design-draft-page.tsx`), but no mounted test or walk check shows the line on the draft page before Propose.
+
 ## 2026-12-20
 
 * **Lead call** (supervisor, 2026-12-20): option B, one theme editor on the draft page, reshaped, no second editor. Criteria v2 accepted, including the MCP impact verb taking `documentId` in this item. Built stacked on the unretired DG-604/DG-606 with placeholder contract numbers (API 1.999.0, MCP 5.999.0), renumbered at landing.

@@ -1,5 +1,9 @@
 # Brand restrictions per design system Update Log
 
+## 2026-12-31
+
+* **Settings access, as built**: a non-administrator gets 404 from the brand settings routes, as the administration convention says. The 403 in the 2026-12-20 plan is superseded.
+
 ## 2026-12-20 (slice A, stopped at wind-down)
 
 * **Progress (slice A, contract and settings)**: built on `wp/DG-610-A`, stacked on batch 3 (f5f8bb76a); nothing has been run but Prettier. Built:

@@ -1,5 +1,17 @@
 # Start a design system from DESIGN.md, PowerPoint or PDF Update Log
 
+## 2026-12-31
+
+* **Retirement check** on ccf6e810b. Milestone 1: round-trip tests in `scripts/tests/design-md.test.mjs` and the mapper test in `managed-design-import.test.mjs` (unit, run one file at a time on ccf6e810b, 2026-12-31, all passed); database test "DG-609 a DESIGN.md import into a folder keeps colours, type and scale" in `hosted-folder-design-systems.test.mjs` (test on main, green in the recorded `--db all` at 497cf479b).
+* **Milestone 2**: colours, fonts and logos from the master are imported (`scripts/tests/design-import-pptx.test.mjs`, and "a PowerPoint import reaches the real deck reader of the format table" in `managed-design-import.test.mjs`; unit, run one file at a time on ccf6e810b, 2026-12-31, all passed). Layouts are not: `server/managed/design-import-pptx.mjs` lists their names as "Check this" marks only and the draft keeps no layout data.
+* **Slide layouts moved** to [DG-652](/Roadmap/DG-652-design-import-slide-layouts/item.md) and milestone 2 reworded (a move by the supervisor session, 2026-12-31, not a drop by the owner; the owner asked the same day for slide layouts to be built). Where a design system keeps layouts is an open design question, and the same file can already be imported as a story template over HTTP and MCP (`importStoryTemplate`; no browser screen calls it).
+* **Stays active** until DG-608, its dependency, is retired.
+* **Milestone 3**: `scripts/tests/design-import-pdf.test.mjs` (every value carries one check) and `managed-design-import.test.mjs`, unit, run one file at a time on ccf6e810b, 2026-12-31, all passed; database test "DG-609 open marks block publishing until a person confirms them; a save keeps them" (test on main, recorded green at 497cf479b).
+* **Milestone 4**: "import calls the import service with the file as the route takes it" and the refusals in `scripts/tests/managed-mcp-design-area.test.mjs`, unit, run one file at a time on ccf6e810b, 2026-12-31, all passed. Each test and product file named above is unchanged since 497cf479b (`git log 497cf479b..HEAD`).
+* **Moved** to DG-456: a real PDF guide with the convert service, and a real customer PowerPoint master.
+* **Design imports over 5 MiB** are [DG-651](/Roadmap/DG-651-design-import-large-files/item.md); its first milestone confirms the need on a real customer master.
+* **Gaps**: the refused row's "Confirm reading again" has no test, and no walk step covers the PDF import.
+
 ## 2026-12-20 — Decision (owner, colours equal to the start)
 
 - Owner decision 2026-12-20: colours in an imported file that already equal the starting design are left as written, so an export followed by an import changes nothing; a file that sets a new accent still moves the highlight with it. The round-trip database case now also expects the new system's slide steps as started: the built-in base has no story design, so its file names no slide step, while every new design system starts with one (DG-548).

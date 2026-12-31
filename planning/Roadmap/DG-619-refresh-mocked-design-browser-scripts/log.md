@@ -1,5 +1,9 @@
 # Refresh the mocked design browser scripts Update Log
 
+## 2026-12-31
+
+* **Retirement check** on ccf6e810b: all three milestones stay open. The scripts are updated on main (daafcb133, e27065627, 08c6e098c); each milestone needs a run of the mocked design-area and theme-editor browser scripts, which was not done here.
+
 ## 2026-12-20
 
 * **Scope addition (relayed by the orchestrator)**: the mocked design-review browser script (`scripts/tests/design-review-browser.mjs`) joins the design-area and theme-editor scripts, since it drives Set as default and New draft as page buttons; from DG-604 they sit in the More menu (`[data-colours-more]` on Colours, `[data-page-more]` on Slides and Documents). If DG-606 lands first, the design-area script's story-design and document-design marks are keyed on the new Slides and Documents pages. Selectors key to data marks, not layout or position.

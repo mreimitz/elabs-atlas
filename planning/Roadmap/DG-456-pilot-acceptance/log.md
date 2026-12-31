@@ -2,6 +2,9 @@
 
 ## 2026-12-31
 
+* **Added from DG-607**: Claude Design and Open Design read an exported DESIGN.md.
+* **Added from DG-609**: a real PDF brand guide with the convert service, and a real customer PowerPoint master.
+* **Added from DG-611**: the owner's confirmation that folder editors may create folder design systems.
 * **Added from DG-649**: the database roles phase on a live Neon project, with a password rotation and the grants phase; the owner's report of 2026-12-17 covers part of it.
 
 ## 2026-12-22

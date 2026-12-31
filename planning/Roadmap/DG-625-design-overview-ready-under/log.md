@@ -1,5 +1,12 @@
 # Design overview: ready under 1 s from fewer reads in fewer stages Update Log
 
+## 2026-12-31
+
+* **Retirement check** on ccf6e810b (275499aea, 24161afe6, 3e5062dd9). Milestone 2: `scripts/tests/design-overview-requests.test.mjs` "the overview asks the area read for its designs and waits on that one request, for one design or many", unit, run one file at a time on ccf6e810b, 2026-12-31, all passed (4/0).
+* **Milestone 3**: database test "Design overview (DG-625): one read answers the designs, in bounded statements..." in `scripts/integration/hosted-design-overview.test.mjs` (statement budget 100, same count after three times the designs; it counts on the starter designs, not on the walk's own data); test on main, green in the recorded `--db all` at 497cf479b, unchanged since.
+* **Milestone 5**: the same suite compares what each reader gets with the old read chain; `hosted-design-area.test.mjs` and `hosted-design-systems.test.mjs` were green in the recorded `--db all` at 497cf479b; `scripts/tests/managed-policy.test.mjs` 96/0 here. `server/managed/policy.mjs` changed since 497cf479b for table work only.
+* **Milestones 1 and 4 stay open**: they need the timing script's run and the night walk's time with the machine's load.
+
 ## 2026-12-20
 
 * **Initialization**: Created roadmap item [item.md](item.md).

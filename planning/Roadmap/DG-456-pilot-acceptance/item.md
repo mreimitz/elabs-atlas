@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Pilot acceptance: the steps only the owner or a live system can do"
 description: "One list of every acceptance step that no local check can prove (owner judgement, corporate approval, a live Azure server, real Entra groups, production readings), each named with the item it came from, so finished items can retire and nothing the owner must do is lost."
 tags: ["roadmap", "DG-456"]
-timestamp: "2026-12-31T10:30:00Z"
+timestamp: "2026-12-31T12:15:00Z"
 status: "active"
 mcp: "n/a: an acceptance checklist, no hosted capability"
 ---
@@ -69,6 +69,7 @@ Each line is one step that an item moved to pilot acceptance (formerly named DG-
 - [ ] The owner confirms the SCIM provisioning-token limits: at most 5 active tokens, valid 1 to 730 days, 365 by default; an answer changes two constants, the server's (`server/managed/provisioning-tokens.mjs`) and the screen's (`PROVISIONING_TOKEN_RULES`, `src/settings/provisioning-client.ts`), and the contract's numbers (from DG-400)
 - [ ] The owner confirms the SCIM failed-authentication limit: 20 failed token checks per TCP peer in any sliding minute, then 429 with Retry-After, at most 10000 peers remembered per replica (lead recommendation; `SCIM_FAILED_AUTH_LIMIT` in `server/managed/identity-port/scim.mjs`). Behind a proxy every client shares the proxy's bucket until the trusted-proxy decision above is made (from DG-621)
 - [ ] The owner confirms that SCIM stays in use once the identity provider has written: revoking or expiring every provisioning token does not switch admission back to single sign-on alone (lead recommendation; `createScimUse` in `server/managed/provisioning-tokens.mjs` reads any token's `first_write_at`, revoked and expired ones included) (from DG-617)
+- [ ] The owner confirms that folder editors may create folder design systems (from DG-611)
 
 ### G-IDENTITY (real Entra, groups, sign-in)
 
@@ -206,6 +207,9 @@ Each line is one step that an item moved to pilot acceptance (formerly named DG-
 - [ ] A fresh assistant session with only the hosted MCP and the served skill publishes a table that shows a private source, answers "leave out", and is refused when it omits an answer; the MCP suites prove each operation (from DG-588)
 - [ ] On a live Neon project, `node scripts/db-roles-managed.mjs --phase roles` with `ATLAS_DB_PASSWORD_FORMAT` unset reports `passwordFormat` `plaintext`, creates the three login roles and the password-less `NOLOGIN` audit reader with no hand-made roles, a password rotation re-runs clean, and the `grants` phase then passes (from DG-649)
   - 2026-12-17: the owner reported that the roles phase of the pull request branch worked on their Neon deploy. Not yet recorded: the report's `passwordFormat`, whether the audit reader was created without a password, the rotation re-run and the `grants` phase. The box stays open until those are confirmed.
+- [ ] Claude Design and Open Design each read a DESIGN.md exported from a design system (from DG-607)
+- [ ] A real PDF brand guide imports into a design system on an installation with the convert service (from DG-609)
+- [ ] A real customer PowerPoint master imports into a design system (from DG-609)
 
 ## Linked research
 

@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Design overview: ready under 1 s from fewer reads in fewer stages"
 description: "The Design overview is ready under its 1 s budget at night load, because the reads it waits on take fewer statements in fewer waiting stages and no longer grow with the number of published designs."
 tags: ["roadmap", "DG-625"]
-timestamp: "2026-12-20T07:24:58Z"
+timestamp: "2026-12-31T12:15:00Z"
 status: "planned"
 mcp: "n/a: makes the Design overview's existing reads faster; adds no capability"
 ---
@@ -36,10 +36,10 @@ Where the statement target comes from: the area read alone takes 47 of the about
 ## Milestones
 
 - [ ] The overview's read chain is measured on the walk's fixture: each request, its statements and its time, and the stages the page waits through, recorded in this item's log
-- [ ] The overview is ready after at most two waiting stages, and the number of requests it waits on stays the same when a section holds more published designs (a test adds designs and counts the requests)
-- [ ] The reads the overview waits on take at most 100 statements together on the walk's fixture, down from about 230, and their statement count does not grow per published design (a test counts statements for one and for several designs)
+- [x] The overview is ready after at most two waiting stages, and the number of requests it waits on stays the same when a section holds more published designs (a test adds designs and counts the requests)
+- [x] The reads the overview waits on take at most 100 statements together on the walk's fixture, down from about 230, and their statement count does not grow per published design (a test counts statements for one and for several designs)
 - [ ] The walk check 'the Design overview is ready under 1 s' passes in the night walk, with its time and the machine's load recorded here; the 1 s budget is not raised
-- [ ] Who may see which design is unchanged: the existing design area, design system and policy tests pass, and no denial test is weakened
+- [x] Who may see which design is unchanged: the existing design area, design system and policy tests pass, and no denial test is weakened
 
 ## Linked research
 

@@ -624,6 +624,16 @@ test("Invite as administrator: each follow-up PUT carries the invite's ETag; a r
     await until(() => byLabel("Add Eve Newcomer"), "the results");
     await click(byLabel("Add Eve Newcomer"));
     await click(byLabel("Add Fay Newcomer"));
+    // DG-664: each chip's face is the 16 px one, beside the written name.
+    const chips = [
+      ...document.querySelectorAll('[data-slot="admin-invite-chip"]'),
+    ];
+    assert.equal(chips.length, 2);
+    for (const chip of chips) {
+      const face = chip.querySelector('[data-slot="person-avatar"]');
+      assert.equal(face?.dataset.faceSize, "2xs");
+      assert.equal(face.getAttribute("aria-hidden"), "true");
+    }
     const trigger = document.querySelector("button[role=combobox]");
     assert.ok(trigger, "the role select");
     // jsdom lacks the pointer-capture and scroll calls Radix Select makes.
@@ -920,4 +930,105 @@ test("formatDay: month and day, the year only when it is not this year", () => {
   assert.equal(settings.formatDay("2026-10-03T10:15:00Z", now), "Oct 3");
   assert.equal(settings.formatDay("2025-12-31T12:00:00Z", now), "Dec 31, 2025");
   assert.equal(settings.formatDay("nonsense", now), "nonsense");
+});
+
+test("DG-664: the bulk dialog draws an invited person as invited", async () => {
+  const people = [
+    adminUser({ displayName: "Ann" }),
+    adminUser({ displayName: "Invited Ivo", invitation, lastSignInAt: null }),
+  ];
+  const scripted = scriptedFetch({
+    "GET /api/auth/csrf": csrf,
+    "GET /api/v1/admin/users?limit=50&status=all": () =>
+      respond(200, page(people)),
+    "GET /api/v1/admin/orphaned-folders?limit=50": noOrphans,
+  });
+  settings.configureManaged({
+    client: settings.createManagedClient(scripted.fetcher),
+  });
+  const view = await mount(
+    h(settings.AdminUsersTab, { selfId: null, paused: false }),
+  );
+  try {
+    await until(() => rows().length === 2, "two rows");
+    await click(document.querySelector('[data-slot="admin-select-mode"]'));
+    for (const name of ["Ann", "Invited Ivo"])
+      await click(byLabel(`Select ${name}`));
+    await click(
+      [
+        ...document.querySelectorAll('[data-slot="admin-bulk-bar"] button'),
+      ].find((button) => button.textContent.trim() === "Suspend…"),
+    );
+    await until(
+      () => document.querySelector('[data-slot="admin-bulk-suspend"]'),
+      "the bulk dialog",
+    );
+    assert.deepEqual(
+      [
+        ...document.querySelectorAll(
+          '[data-slot="admin-bulk-people"] [data-slot="person-avatar"]',
+        ),
+      ].map((face) => [face.dataset.kind, face.dataset.faceSize]),
+      [
+        ["person", "xs"],
+        ["invited", "xs"],
+      ],
+    );
+  } finally {
+    await view.unmount();
+  }
+});
+
+test("DG-664: a folder's former owners stand in one stack, the fifth and more counted", async () => {
+  const gone = adminUser({
+    displayName: "Gone Gus",
+    status: "suspended",
+    suspendedAt: "2026-10-04T10:00:00Z",
+  });
+  const names = ["Gone Gus", "Ann A", "Bo B", "Cy C", "Di D", "Ed E"];
+  const scripted = scriptedFetch({
+    "GET /api/auth/csrf": csrf,
+    "GET /api/v1/admin/users?limit=50&status=all": () =>
+      respond(200, page([gone])),
+    "GET /api/v1/admin/orphaned-folders?limit=50": () =>
+      respond(
+        200,
+        page([
+          orphanedFolder({
+            name: "Architecture",
+            formerOwners: names.map((displayName) => ({ displayName })),
+          }),
+        ]),
+      ),
+  });
+  settings.configureManaged({
+    client: settings.createManagedClient(scripted.fetcher),
+  });
+  const view = await mount(
+    h(settings.AdminUsersTab, { selfId: null, paused: false }),
+  );
+  try {
+    await until(() => rows().length === 1, "the row");
+    await openPanel("Gone Gus");
+    await click(panelAction("hand-over"));
+    await until(
+      () => document.querySelector('[data-slot="admin-orphaned-folder"]'),
+      "the folder",
+    );
+    const stack = document.querySelector(
+      '[data-slot="admin-orphaned-folder"] [data-slot="face-stack"]',
+    );
+    assert.deepEqual(
+      [...stack.querySelectorAll('[data-slot="person-avatar"]')].map(
+        (face) => face.dataset.faceSize,
+      ),
+      ["xs", "xs", "xs", "xs"],
+    );
+    assert.equal(
+      stack.querySelector('[data-slot="face-stack-more"]').textContent,
+      "+2 more",
+    );
+  } finally {
+    await view.unmount();
+  }
 });

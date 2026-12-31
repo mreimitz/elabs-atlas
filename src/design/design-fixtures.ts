@@ -25,7 +25,7 @@ import ART_LOGO_INVERSE from "./fixture-art/placeholder-logo-inverse.svg?no-inli
 const DEV_ART = import.meta.env.DEV;
 
 export interface Person {
-  /** A subject id; fixtures use ids no avatar exists for, so PersonAvatar shows initials. */
+  /** A subject id; fixtures use ids no avatar exists for, so PersonFace shows initials. */
   id: string;
   name: string;
 }

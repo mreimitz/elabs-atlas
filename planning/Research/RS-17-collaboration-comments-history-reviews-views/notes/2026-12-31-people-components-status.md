@@ -136,7 +136,7 @@ From [DG-660](/Roadmap/DG-660-live-documents/item.md) and the
 
 # Citations
 
-- [Shared avatar](../../../../src/managed/person-avatar.tsx), [hover card](../../../../src/managed/person-card.tsx), [people picker](../../../../src/managed/people-picker.tsx), [inks](../../../../src/comments/marks/ink.ts).
+- [Shared avatar, replaced by the one face with DG-664](../../../../src/managed/person-face.tsx), [hover card](../../../../src/managed/person-card.tsx), [people picker](../../../../src/managed/people-picker.tsx), [inks](../../../../src/comments/marks/ink.ts).
 - [Comment cards and participants](../../../../src/comments/thread-card.tsx), [mark chip](../../../../src/comments/marks/comment-chip.tsx), [composer](../../../../src/comments/comment-composer.tsx).
 - [Tab-strip faces](../../../../src/presence/presence-avatars.tsx), [editing banner](../../../../src/presence/editing-banner.tsx), [tab strip](../../../../src/shell/doc-tabs.tsx).
 - [Sidebar footer](../../../../src/shell/access-section.tsx), [profile settings](../../../../src/settings/profile-section.tsx), [story board](../../../../src/story-player/explore/story-board.tsx), [table cells](../../../../src/managed/tables/table-cell-editors.tsx).

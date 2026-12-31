@@ -12,6 +12,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { JSDOM } from "jsdom";
+import ts from "typescript";
 
 const dom = new JSDOM("<!doctype html><html><body></body></html>", {
   pretendToBeVisual: true,
@@ -523,42 +524,110 @@ test("DG-664: a cluster of one thread is its chip's face alone, no stack", async
   }
 });
 
-// DG-664: no size by class name. The moved files take `PersonFace` / `FaceStack` only; files of
-// other surfaces may still use the former component until they move.
+// DG-664: one face for every person, at six named sizes. The guard reads all of src.
 const source = (path) =>
   readFileSync(new URL(`../../${path}`, import.meta.url), "utf8");
 
-test("DG-664: no face is sized by a class name or a stylesheet", () => {
+/** The face itself: the one place that draws a person on the library's avatar. */
+const FACE = "src/managed/person-face.tsx";
+/** Named exception: Settings' profile preview is the editor of the picture, not a face of it (it
+ * previews a file that is not saved yet, beside the upload and remove actions). */
+const PICTURE_EDITOR = "src/settings/profile-section.tsx";
+const LIBRARY = "@elabs-ai/components-ui";
+const RAW_AVATAR = /^Avatar(?:Group|Image|Fallback)?$/;
+
+/** What one source file does that only the face may do. */
+function faceBreaks(file, text) {
+  const breaks = [];
+  if (/PersonAvatar|LegacyPersonFace/.test(text))
+    breaks.push("names the former component");
+  // A stylesheet, a selector in a class name or an import of the former module.
+  if (
+    text.includes("person-avatar") &&
+    file !== FACE &&
+    file !== "src/index.css"
+  )
+    breaks.push("reaches for person-avatar");
+  if (!/\.tsx?$/.test(file)) return breaks;
+
+  const tree = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
+  const faces = new Set(["PersonFace", "FaceStack"]);
+  const library = [];
+  for (const node of tree.statements) {
+    if (
+      !(ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) ||
+      !node.moduleSpecifier
+    )
+      continue;
+    const bindings = node.importClause?.namedBindings ?? node.exportClause;
+    const fromLibrary = node.moduleSpecifier.text.startsWith("@elabs-ai/");
+    // A barrel would hand the avatar on under a local path.
+    if (
+      node.moduleSpecifier.text === LIBRARY &&
+      ts.isExportDeclaration(node) &&
+      !node.exportClause
+    )
+      breaks.push("passes the whole library on");
+    for (const { name, propertyName } of bindings?.elements ?? []) {
+      const imported = (propertyName ?? name).text;
+      if (imported === "PersonFace" || imported === "FaceStack")
+        faces.add(name.text);
+      if (fromLibrary && RAW_AVATAR.test(imported)) library.push(imported);
+    }
+    // `import * as ui`: the members it reaches.
+    if (fromLibrary && bindings?.name)
+      for (const [, member] of text.matchAll(
+        new RegExp(`\\b${bindings.name.text}\\.(Avatar\\w*)`, "g"),
+      ))
+        library.push(member);
+  }
+  for (const name of new Set(library))
+    if (name === "AvatarGroup" || (file !== FACE && file !== PICTURE_EDITOR))
+      breaks.push(`takes the library's ${name}`);
+
+  const visit = (node) => {
+    if (
+      (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) &&
+      faces.has(node.tagName.getText().split(".").at(-1))
+    )
+      for (const attribute of node.attributes.properties) {
+        const name = attribute.name?.getText();
+        if (name === "className" || name === "style")
+          breaks.push(`sizes a face with ${name}`);
+      }
+    if (
+      ts.isCallExpression(node) &&
+      node.expression.kind === ts.SyntaxKind.ImportKeyword &&
+      node.arguments[0]?.text === LIBRARY &&
+      /\bAvatar(?:Group|Image|Fallback)?\b/.test(text)
+    )
+      breaks.push("loads the library's avatar late");
+    ts.forEachChild(node, visit);
+  };
+  visit(tree);
+  return breaks;
+}
+
+test("DG-664: no person is drawn but by the face, at its own sizes", () => {
   const files = readdirSync(new URL("../../src/", import.meta.url), {
     recursive: true,
-  }).filter((file) => file.endsWith(".tsx"));
-  const sized = files.flatMap((file) =>
-    [
-      ...source(`src/${file}`).matchAll(
-        /<(?:PersonFace|FaceStack)\b(?:(?!\/>)[\s\S])*?\bclassName=/g,
-      ),
-    ].map(() => file),
-  );
-  assert.deepEqual(sized, []);
-  for (const file of [
-    "src/comments/comment-composer.tsx",
-    "src/comments/comments-panel.tsx",
-    "src/comments/thread-card.tsx",
-    "src/comments/marks/comment-chip.tsx",
-    "src/history/timeline-entry.tsx",
-    "src/history/compare/compare-header.tsx",
-    "src/feedback/feedback-lists.tsx",
-    "src/feedback/feedback-overlay.tsx",
-    "src/managed/proposals.tsx",
+  })
+    .filter((file) => /\.(?:tsx?|m?js|css)$/.test(file))
+    .map((file) => `src/${file}`);
+  // The two ways round the import check are caught.
+  for (const text of [
+    'export * from "@elabs-ai/components-ui";',
+    'const { Avatar } = await import("@elabs-ai/components-ui");',
   ])
-    assert.equal(
-      source(file).match(/PersonAvatar|LegacyPersonFace|AvatarGroup/g),
-      null,
-      file,
-    );
-  assert.equal(
-    source("src/managed/document-reader-panel.css").match(/person-avatar/g),
-    null,
+    assert.equal(faceBreaks("src/probe.ts", text).length, 1, text);
+  // The scan reaches what it guards.
+  assert.ok(files.includes(FACE) && files.includes(PICTURE_EDITOR));
+  assert.ok(files.includes("src/managed/document-reader-panel.css"));
+  assert.deepEqual(
+    files.flatMap((file) =>
+      faceBreaks(file, source(file)).map((what) => `${file}: ${what}`),
+    ),
+    [],
   );
 });
 

@@ -288,7 +288,7 @@ export interface ItemFacts {
   kind: string;
   /** "You" for the signed-in person, else the owner's name; `null` when none is known. */
   owner: string | null;
-  /** The owner's subject id, for their picture (`PersonAvatar`); `null` when none is known. */
+  /** The owner's subject id, for their picture (`PersonFace`); `null` when none is known. */
   ownerId: string | null;
   status: string | null;
   /** Contract `date-time`s; absent from an older server and on catalog items. */

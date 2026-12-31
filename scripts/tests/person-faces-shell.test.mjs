@@ -8,7 +8,18 @@ import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { JSDOM } from "jsdom";
-import { managedSession } from "./helpers/managed-ui-fixtures.mjs";
+import {
+  CSRF,
+  OTHER,
+  SUBJECT,
+  deleted,
+  folder,
+  managedSession,
+  page,
+  respond,
+  uuid,
+} from "./helpers/managed-ui-fixtures.mjs";
+import { grant } from "./helpers/managed-ui-collab-fixtures.mjs";
 
 const dom = new JSDOM("<!doctype html><html><body></body></html>", {
   pretendToBeVisual: true,
@@ -301,6 +312,188 @@ test("a search row's owner face stands alone: it carries the owner's name", asyn
     assert.equal(face.getAttribute("role"), "img");
     assert.equal(face.getAttribute("aria-label"), "Bea Author");
     assert.equal(face.getAttribute("data-face-size"), "xs");
+  } finally {
+    await view.unmount();
+  }
+});
+
+/** The managed client over `answer(method, url)`, with these folders already known. */
+function serve(folders, answer) {
+  ui.configureManaged({
+    client: ui.createManagedClient(async (url, init = {}) =>
+      url === "/api/auth/csrf"
+        ? respond(200, { token: CSRF })
+        : answer(init.method ?? "GET", String(url)),
+    ),
+  });
+  const state = ui.managedNavStore.get();
+  ui.managedNavStore.set({
+    index: { ...state.index, status: "ready", folders },
+    public: { status: "ready", area: { status: "absent" }, error: null },
+  });
+}
+const signedIn = (element) =>
+  h(
+    ui.TooltipProvider,
+    null,
+    h(ui.GateSessionProvider, { value: managedSession() }, element),
+  );
+async function until(check, what) {
+  for (let tries = 0; tries < 100; tries += 1) {
+    if (check()) return;
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 10)));
+  }
+  assert.fail(`timed out waiting for ${what}`);
+}
+const sizes = (selector) =>
+  [...document.querySelectorAll(selector)].map((face) => face.dataset.faceSize);
+
+test("a folder a group owns shows the team face in the details", async () => {
+  const team = folder({ name: "Team", ownerIds: [SUBJECT] });
+  const owners = grant(
+    { role: "folder-owner" },
+    { type: "group", displayName: "Platform Team", subjectId: null },
+  );
+  serve([team], (method, url) => {
+    if (url === `/api/v1/folders/${team.id}`)
+      return respond(200, team, { ETag: '"p"' });
+    if (url === `/api/v1/folders/${team.id}/grants`)
+      return respond(200, page([owners]), { ETag: '"p"' });
+    return respond(200, page([]));
+  });
+  const view = await mount(signedIn(h(ui.ExplorerPanel, { folder: team })));
+  try {
+    await until(
+      () => view.host.querySelector('[data-kind="team"]'),
+      "the group's face",
+    );
+    const face = view.host.querySelector('[data-kind="team"]');
+    assert.equal(face.dataset.slot, "person-avatar");
+    assert.equal(face.dataset.faceSize, "xs");
+  } finally {
+    await view.unmount();
+  }
+});
+
+test("a row in the Trash names its person beside a 16 px face", async () => {
+  serve([], (method, url) =>
+    respond(
+      200,
+      page(
+        url.startsWith("/api/v1/deleted-documents")
+          ? [deleted()]
+          : [
+              {
+                id: uuid(),
+                name: "Old folder",
+                deletedAt: "2026-10-02T12:00:00Z",
+                deletedBy: { id: OTHER, displayName: "Omar Owner" },
+                restore: { allowed: true, reason: "allowed" },
+              },
+            ],
+      ),
+    ),
+  );
+  const view = await mount(signedIn(h(ui.TrashContents)));
+  try {
+    const faces = '[data-slot="managed-trash"] [data-slot="person-avatar"]';
+    await until(() => sizes(faces).length === 2, "both rows' faces");
+    assert.deepEqual(sizes(faces), ["2xs", "2xs"]);
+  } finally {
+    await view.unmount();
+  }
+});
+
+test("the publish-folder dialog shows its people as decoration at their sizes", async () => {
+  const source = folder({ name: "Platform", ownerIds: [SUBJECT] });
+  const destination = folder({
+    name: "Guides",
+    owner: { id: OTHER, displayName: "Olga Owner" },
+  });
+  const earlier = {
+    id: uuid(),
+    mode: "direct",
+    status: "approved",
+    requesterId: SUBJECT,
+    sourceFolderId: source.id,
+    destinationFolderId: destination.id,
+    publicFolderId: uuid(),
+    name: "Platform",
+    summary: "",
+    itemCount: 1,
+    createdAt: "2026-10-01T09:30:00.000Z",
+    decisionAt: "2026-10-01T09:30:00.000Z",
+  };
+  const preview = {
+    sourceFolderId: source.id,
+    destinationFolderId: destination.id,
+    publicFolderId: earlier.publicFolderId,
+    republish: true,
+    mode: "direct",
+    access: "people",
+    people: [{ subjectId: uuid(), objectId: "bea", displayName: "Bea Author" }],
+    accessChoice: true,
+    folders: [
+      {
+        sourceFolderId: source.id,
+        sourceParentId: null,
+        name: "Platform",
+        depth: 0,
+        action: "existing",
+        publicFolderId: earlier.publicFolderId,
+      },
+    ],
+    items: [
+      {
+        sourceDocumentId: uuid(),
+        sourceFolderId: source.id,
+        title: "A diagram",
+        kind: "diagram",
+        action: "create",
+        publicDocumentId: null,
+      },
+    ],
+    removed: [],
+    blockers: [],
+  };
+  serve([source, destination], (method, url) => {
+    if (method === "POST") return respond(200, preview);
+    if (url.startsWith("/api/v1/folder-publications"))
+      return respond(200, { items: [earlier] });
+    return respond(200, page([]));
+  });
+  const view = await mount(
+    signedIn(h(ui.PublishFolderDialog, { folder: source, onOpenChange() {} })),
+  );
+  const dialog = () =>
+    document.querySelector('[data-slot="managed-publish-folder"]');
+  const faces =
+    '[data-slot="managed-publish-folder"] [data-slot="person-avatar"]';
+  const decoration = () => {
+    for (const face of document.querySelectorAll(faces)) {
+      assert.equal(face.getAttribute("aria-hidden"), "true");
+      assert.equal(face.dataset.kind, "person");
+    }
+  };
+  try {
+    // Who: the co-owner beside the destination (16 to 20 px) and the person who keeps reading.
+    await until(() => sizes(faces).length === 2, "the Who step's faces");
+    assert.deepEqual(sizes(faces), ["xs", "sm"]);
+    decoration();
+    const next = dialog().querySelector('[data-slot="dialog-shell-primary"]');
+    await until(() => !next.disabled, "the next step");
+    await act(async () => next.click());
+    // Review: who sees it, then you and the co-owner.
+    await until(
+      () =>
+        dialog().textContent.includes("Olga Owner") && sizes(faces).length >= 3,
+      "the review's faces",
+    );
+    assert.deepEqual(
+      sizes(faces).filter((size) => size !== "xs"),
+      [],
+    );
+    decoration();
   } finally {
     await view.unmount();
   }

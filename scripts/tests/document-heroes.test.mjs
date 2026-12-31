@@ -396,6 +396,8 @@ test("the byline's avatar is the owner's: a written author who is not them has n
   const chosen = "---\nhero: editorial\n---\nText.\n";
   const owned = heroOf(await drawWeb(chosen, meta));
   assert.match(owned.section, /data-slot="person-avatar"/);
+  // DG-664: a byline's face is the 24 px one.
+  assert.match(owned.section, /data-face-size="sm"/);
   assert.match(owned.section, /src="\/api\/avatars\/u-1"|>AO</);
   // Nobody known: no author, no face.
   assert.doesNotMatch(

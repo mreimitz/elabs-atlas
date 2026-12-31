@@ -329,3 +329,10 @@ test("a releases document reads as the changelog timeline, newest first, a datel
   assert.match(html, /aria-label="Releases of Atlas"/);
   assert.equal(html.match(/data-release=/g)?.length ?? 0, releases.length);
 });
+
+test("DG-664: every row of the People tab shows the 32 px face", () => {
+  const html = render(people({ applications: [application] }), as(OWNER));
+  const sizes = [...html.matchAll(/data-face-size="(\w+)"/g)].map((m) => m[1]);
+  // The applicant, the owner and the contributor.
+  assert.deepEqual(sizes, ["md", "md", "md"]);
+});

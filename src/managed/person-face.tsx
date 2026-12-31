@@ -13,12 +13,7 @@
  * carries the name and the state for assistive technology. It has six sizes and no class name;
  * several faces side by side are a `FaceStack` (`person-face-stack.tsx`).
  */
-import {
-  Avatar,
-  AvatarFallback,
-  AvatarImage,
-  cn,
-} from "@elabs-ai/components-ui";
+import { Avatar, AvatarFallback, AvatarImage } from "@elabs-ai/components-ui";
 import {
   Clock,
   Crosshair,
@@ -499,38 +494,5 @@ export function PersonFace(props: PersonFaceProps) {
       />
       <Face {...props} size={corner} standalone={false} corner />
     </span>
-  );
-}
-
-/**
- * TEMPORARY (DG-664): the face as `PersonAvatar` drew it, for the uses that still size it by a
- * class name and colour it by a token. No ring, no badge, no state. It goes when the last of them
- * has moved to `PersonFace`; add no use.
- */
-export function LegacyPersonFace({
-  subjectId,
-  name,
-  className,
-  tint,
-}: {
-  subjectId: string | null;
-  name: string;
-  className?: string;
-  tint?: string;
-}) {
-  const ink = tint ?? (subjectId === null ? undefined : personInk(subjectId));
-  const picture = usePicture(subjectId, name);
-  return (
-    <Avatar
-      aria-hidden="true"
-      data-slot="person-avatar"
-      data-ink={ink}
-      className={cn("size-6", className)}
-    >
-      {picture.image}
-      <AvatarFallback style={ink ? inkWash(ink) : undefined}>
-        {faceInitials(picture.name)}
-      </AvatarFallback>
-    </Avatar>
   );
 }

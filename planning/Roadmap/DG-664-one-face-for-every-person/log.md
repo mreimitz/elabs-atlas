@@ -2,6 +2,7 @@
 
 ## 2026-12-31
 
+* **Close**: the publish-to-Public folder dialog draws `PersonFace`, and `PersonAvatar` is deleted with its temporary twin and the unused `data-person-ink` rule. The guard test now reads all of `src`: it fails on the former names, on the library's avatar anywhere but in the face, and on a class name or style given to a face. The one named exception is the profile preview in Settings, the editor of the picture. It does not see a face resized from an outside wrapper or through a rule in `src/index.css`. The look in a real browser is still open.
 * **Moves**: every surface of the status note draws people with `PersonFace` or `FaceStack` in a named size, except the publish-to-Public folder dialog, which moves with the removal of the old component. Faces of 36 px are now 32 px. A group is grey, because the server sends no id for it; a person known by name only is grey with initials.
 * **Ring on comment faces** (supervisor decision): a comment chip and a cluster on a mark keep a ring, in the author's own hand and colour, grey once the thread is resolved. The prototype shows them without one. The owner's look of 2026-10-27 stands above it, and the ring ties a face with a picture to the colour of its marks. It is no state. Whoever wires the "here" state must make it look different from this ring.
 * **Owner decision, colours seen**: the owner saw the picture of the eight colours and answered "Yes, use these", the salmon-like dark red included. They were told that some people's colour changes once; the release note says so.

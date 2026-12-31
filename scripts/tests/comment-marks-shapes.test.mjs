@@ -108,17 +108,6 @@ test("an open thread draws in its author's ink, a resolved one in pencil grey", 
   );
 });
 
-test("an avatar the design system draws itself takes the same wash through data-person-ink", () => {
-  const css = readFileSync(`${root}src/index.css`, "utf8");
-  const rule = css.match(
-    /\[data-person-ink\] \[data-slot="avatar-fallback"\]\s*\{([^}]*)\}/,
-  );
-  assert.ok(rule, "the data-person-ink rule");
-  const wash = ink.inkWash("var(--person-ink)");
-  assert.ok(rule[1].includes(`background-color: ${wash.backgroundColor};`));
-  assert.ok(rule[1].includes(`color: ${wash.color};`));
-});
-
 /** A theme's custom properties, comments left out. */
 const themeTokens = (file) => {
   const css = readFileSync(file, "utf8").replace(/\/\*[\s\S]*?\*\//g, "");

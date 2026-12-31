@@ -1205,14 +1205,6 @@ html[data-overlay-input="keyboard"]
   --comment-ink-7: var(--person-ink-7, var(--chart-10));
 }
 
-/* Owner decision 2026-10-29 ("one avatar colour everywhere"): an avatar the design system draws
-   itself (the sidebar's account row) takes its person's ink through `data-person-ink`, in the
-   same wash as `PersonFace` (`inkWash` in src/comments/marks/ink.ts). */
-[data-person-ink] [data-slot="avatar-fallback"] {
-  background-color: color-mix(in oklab, var(--person-ink) 24%, var(--card));
-  color: color-mix(in oklab, var(--person-ink) 45%, var(--foreground));
-}
-
 /* DG-664 — faces (src/managed/person-face.tsx, person-face-stack.tsx). Every measure is a share of
    the face's own size, so the six sizes are the only place a length is set. */
 [data-face-size="2xs"] {

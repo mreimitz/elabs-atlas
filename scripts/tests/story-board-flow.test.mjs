@@ -505,3 +505,23 @@ test("DG-413 the shelf names the route, counts its scenes and offers each as a k
     host.remove();
   }
 });
+
+test("DG-664: the board's By line draws the owner's face, 20 px, as decoration", async () => {
+  const owned = {
+    ...model,
+    byline: { ...model.byline, owner: "Dana Reviewer" },
+  };
+  const view = await mount({ ...reading([]), model: owned });
+  try {
+    const face = view.q('[data-board="facts"] [data-slot="person-avatar"]');
+    assert.ok(face, "the face in the facts");
+    assert.equal(face.dataset.faceSize, "xs");
+    assert.equal(face.getAttribute("aria-hidden"), "true");
+    assert.match(
+      view.q('[data-board="facts"]').textContent,
+      /By.*Dana Reviewer/,
+    );
+  } finally {
+    await view.close();
+  }
+});

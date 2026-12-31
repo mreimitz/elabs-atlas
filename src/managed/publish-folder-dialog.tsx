@@ -99,7 +99,7 @@ import {
   FolderBatchProgress,
   useFolderBatches,
 } from "./folder-publish-progress";
-import { PersonAvatar } from "./person-avatar";
+import { PersonFace } from "./person-face";
 import { PROPOSAL_LABELS, UnfinishedSubmitWarning } from "./proposals";
 import {
   KindIcon,
@@ -978,7 +978,7 @@ function PersonRow({
 }) {
   return (
     <li className="flex min-w-0 items-center gap-2.5 px-2.5 py-1.5 [&+li]:border-t [&+li]:border-border">
-      <PersonAvatar subjectId={subjectId} name={name} />
+      <PersonFace subjectId={subjectId} name={name} />
       <span className="flex min-w-0 flex-1 flex-col">
         <span className="truncate" title={name}>
           {name}
@@ -1513,10 +1513,10 @@ function Review({
                   key={`${person.subjectId ?? index}`}
                   className="inline-flex min-w-0 items-center gap-1.5"
                 >
-                  <PersonAvatar
+                  <PersonFace
+                    size="xs"
                     subjectId={person.subjectId}
                     name={person.displayName}
-                    className="size-5"
                   />
                   <span className="[overflow-wrap:anywhere]">
                     {person.displayName}
@@ -1542,20 +1542,20 @@ function Review({
           <span className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
             <span className="inline-flex items-center gap-1.5">
               {you ? (
-                <PersonAvatar
+                <PersonFace
+                  size="xs"
                   subjectId={you.id}
                   name={you.displayName}
-                  className="size-5"
                 />
               ) : null}
               {L.you}
             </span>
             {coOwner ? (
               <span className="inline-flex min-w-0 items-center gap-1.5">
-                <PersonAvatar
+                <PersonFace
+                  size="xs"
                   subjectId={coOwner.subjectId}
                   name={coOwner.name}
-                  className="size-5"
                 />
                 <span className="[overflow-wrap:anywhere]">
                   {L.coOwnerChip(coOwner.name, coOwner.folder)}

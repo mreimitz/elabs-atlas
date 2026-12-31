@@ -146,7 +146,7 @@ The mockup builds using the repository's installed components. The static compon
 - [Product contract](./contract.md).
 - [Product foundation](../../../Roadmap/completed/DG-256-products-foundation/item.md) and [catalog binding](../../../Roadmap/completed/DG-258-product-catalog-binding/item.md).
 - organization light theme (in the source repository), organization dark theme (in the source repository), font license (in the source repository).
-- [Shared person avatar](../../../../src/managed/person-avatar.tsx).
+- [Shared person avatar, replaced by the one face with DG-664](../../../../src/managed/person-face.tsx).
 - [Web column contract in the implementation](../../../../src/managed/document-web/web-grid.css).
 - [Existing figure lightbox](../../../../src/managed/figures/figure-lightbox-dialog.tsx).
 - [Finished mockup](./product-page-concept.html).

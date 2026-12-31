@@ -1,8 +1,8 @@
 /**
  * DG-664: one face for every person, mounted in jsdom: every kind and state, the six sizes, the
  * initials of the prototype's names, what a face says alone and beside a name, both switches that
- * stop its motion, the one stack, and the old avatar as a thin wrapper. How it looks is a browser
- * step's proof; here the shapes a state is made of are pinned.
+ * stop its motion, and the one stack. How it looks is a browser step's proof; here the shapes a state
+ * is made of are pinned.
  */
 import "../register-css-test-loader.mjs";
 import assert from "node:assert/strict";
@@ -707,38 +707,31 @@ test("pointing at a face in a stack moves no other", async () => {
   assert.doesNotMatch(css, /(face-stack|person-face|data-face)[^{},]*:hover/);
 });
 
-test("the signed-in person's name comes from their profile, on both faces", async () => {
+test("the signed-in person's name comes from their profile", async () => {
   const session = {
     subject: { id: "subject-dana", displayName: "Session Name" },
   };
-  const mine = (type, id = "subject-dana") =>
+  const mine = (id = "subject-dana") =>
     h(
       ui.GateSessionProvider,
       { value: session },
-      h(type, { subjectId: id, name: "You" }),
+      h(ui.PersonFace, { subjectId: id, name: "You" }),
     );
   const before = ui.profileStore.get();
   try {
-    for (const type of [ui.PersonFace, ui.PersonAvatar]) {
-      ui.profileStore.set(before);
-      await shown(mine(type), async (host) => {
-        assert.equal(
-          host.textContent,
-          "SN",
-          "the session's until it is loaded",
-        );
-        await act(async () =>
-          ui.profileStore.set({
-            status: "ready",
-            profile: { displayName: "New Dana", avatarUrl: null },
-          }),
-        );
-        assert.equal(host.textContent, "ND", "a change shows at once");
-      });
-      await shown(mine(type, "subject-omar"), (host) =>
-        assert.equal(host.textContent, "Y", "somebody else keeps their name"),
+    await shown(mine(), async (host) => {
+      assert.equal(host.textContent, "SN", "the session's until it is loaded");
+      await act(async () =>
+        ui.profileStore.set({
+          status: "ready",
+          profile: { displayName: "New Dana", avatarUrl: null },
+        }),
       );
-    }
+      assert.equal(host.textContent, "ND", "a change shows at once");
+    });
+    await shown(mine("subject-omar"), (host) =>
+      assert.equal(host.textContent, "Y", "somebody else keeps their name"),
+    );
   } finally {
     ui.profileStore.set(before);
   }
@@ -766,23 +759,11 @@ test("a table's person cell: the face in the person's ink, and the name alone as
   });
 });
 
-test("the old avatar is a thin wrapper with today's props", async () => {
-  await shown(
-    h(ui.PersonAvatar, {
-      subjectId: "subject-dana",
-      name: "Dana Reviewer",
-      className: "size-5",
-      tint: "var(--muted-foreground)",
-    }),
-    (host) => {
-      const avatar = one(host);
-      assert.equal(avatar.getAttribute("aria-hidden"), "true");
-      assert.equal(avatar.dataset.ink, "var(--muted-foreground)");
-      assert.match(avatar.className, /\bsize-5\b/);
-      assert.doesNotMatch(avatar.className, /\bsize-6\b/);
-      assert.equal(avatar.dataset.faceSize, undefined);
-      assert.equal(host.textContent, "DR");
-      assert.equal(count(host, '[data-slot="person-face-ring"]'), 0);
-    },
-  );
+test("a face's initials take the person's ink as the one wash", async () => {
+  await shown(face(), (host) => {
+    const wash = ui.inkWash(ui.personInk("subject-dana"));
+    const { style } = slot(host, "avatar-fallback");
+    assert.equal(style.backgroundColor, wash.backgroundColor);
+    assert.equal(style.color, wash.color);
+  });
 });

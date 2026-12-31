@@ -2029,9 +2029,11 @@ test("DG-611 folder design systems on PostgreSQL", async (t) => {
   // system wherever it lies; a destination takes it up only when its owner sets it.
   await t.test(
     "DG-611: a design system moves between folders; its card moves, the folders' choices stay",
-    async () => {
+    async (t) => {
       const from = await folderUnder(w.brand.id, "Move from");
       const to = await folderUnder(w.brand.id, "Move to");
+      for (const folder of [from, to, w.brand])
+        t.after(() => clear(w.owner, folder.id));
       const moved = await publishedSystem("wanderer", from.id);
       await set(w.owner, w.brand.id, { packageId });
       await set(w.owner, from.id, { packageId: moved });
@@ -2141,15 +2143,15 @@ test("DG-611 folder design systems on PostgreSQL", async (t) => {
         viaFrom,
         { step: "folder", folderId: to.id, packageId: moved },
       ]);
-      for (const folder of [from, to, w.brand]) await clear(w.owner, folder.id);
     },
   );
 
   await t.test(
     "DG-611: whoever edits a folder without managing it can neither set nor clear",
-    async () => {
+    async (t) => {
       // w.author is a contributor of Brand, so of every folder inheriting from it.
       const folder = await folderUnder(w.brand.id, "Not managed");
+      t.after(() => clear(w.owner, folder.id));
       await set(w.owner, folder.id, { packageId });
       const state = async () => ({
         setting: await get(w.owner, folder.id),
@@ -2161,13 +2163,12 @@ test("DG-611 folder design systems on PostgreSQL", async (t) => {
       await refused(set(w.author, folder.id, { packageId }), "not-found");
       await refused(clear(w.author, folder.id), "not-found");
       assert.deepEqual(await state(), before);
-      await clear(w.owner, folder.id);
     },
   );
 
   await t.test(
     "DG-611: an administrator who does not own an ordinary Public folder sets and clears its system",
-    async () => {
+    async (t) => {
       const { children } = await d.folders.ensurePublicArea({
         actor: d.erin.actor,
         requestId: randomUUID(),
@@ -2176,6 +2177,7 @@ test("DG-611 folder design systems on PostgreSQL", async (t) => {
         children["public-assets"].id,
         "Run by an administrator",
       );
+      t.after(() => clear(d.erin, folder.id));
       assert.ok(!folder.ownerIds.includes(d.erin.actor.id));
       const rows = async () =>
         (
@@ -2206,7 +2208,7 @@ test("DG-611 folder design systems on PostgreSQL", async (t) => {
   );
 
   // DG-610: the workspace's brand settings, as an administrator saved them; both off is the
-  // default, and every case below leaves them so.
+  // default, and every case below leaves them so, a failed one too (`t.after`).
   const allowSystems = (folderSystemsPublic) =>
     w.db.query(
       "INSERT INTO brand_settings(tenant_id,folder_systems_public,updated_by) VALUES($1,$2,$3) ON CONFLICT (tenant_id) DO UPDATE SET folder_systems_public=$2,updated_by=$3,version=brand_settings.version+1,updated_at=clock_timestamp()",
@@ -2231,7 +2233,13 @@ test("DG-611 folder design systems on PostgreSQL", async (t) => {
 
   await t.test(
     "DG-610: an approver who may not read the folder's design system is refused without its name",
-    async () => {
+    async (t) => {
+      t.after(() => allowSystems(false));
+      t.after(() => clear(d.erin, publicAssets));
+      t.after(() => clear(w.owner, w.brand.id));
+      // The story follows Brand's system, another one than Public's: the refusal names Public's.
+      assert.notEqual(packageId, system.documentId);
+      await set(w.owner, w.brand.id, { packageId });
       // A setting made earlier, by someone who could read the system.
       await w.store.transaction((tx) =>
         tx.folderDesignSystems.set({
@@ -2302,13 +2310,14 @@ test("DG-611 folder design systems on PostgreSQL", async (t) => {
       assert.equal(error.brandRefusal.designSystem, null);
       assert.equal(error.brandRefusal.setting, "folderSystemsPublic");
       assert.equal((await w.record(story.id)).publicationId, null);
-      await clear(d.erin, publicAssets);
     },
   );
 
   await t.test(
     "DG-610: a folder's design system is not set on a Public folder until the workspace allows it; removing it always works",
-    async () => {
+    async (t) => {
+      t.after(() => allowSystems(false));
+      t.after(() => clear(d.erin, publicAssets));
       await w.grant(w.brand, d.erin, "reader");
       const before = await audits("folder.design-system.set");
       await systemRefused(
@@ -2338,7 +2347,8 @@ test("DG-611 folder design systems on PostgreSQL", async (t) => {
   // `requireMoveIntoPublic` (brand-public.mjs): the first preview is not refused by its rule.
   await t.test(
     "DG-610: a folder does not move into Public while a folder in it names a folder's design system, in the Trash or not",
-    async () => {
+    async (t) => {
+      t.after(() => allowSystems(false));
       const audit = () => ({
         actorId: d.erin.actor.id,
         action: "folder-design-systems.fixture",

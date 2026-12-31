@@ -20,7 +20,9 @@
 //   never lets its content out of its box; the Versions tab reads a date and no empty note.
 // - Real slide: for each of the stored story design's layouts, the canvas against a slide the engine
 //   rendered from the same YAML (ground, every picture's box and flip, every zone's box and type).
-// - First view: the overview is ready under 1 s after the address is opened (warm page).
+// - First view: the overview is ready under 1 s after the address is opened, measured on the page
+//   built as the product is built (helpers/built-page.mjs), with a mocked server. Real server
+//   times belong to DG-625.
 // - Every state: loading (the area's read held), error (its read refused, then Retry), a part
 //   failing (Set as default refused: an error toast, the badge stays), empty (no design
 //   published), filled, read-only (each entry), and the area not opened yet (404).
@@ -42,6 +44,7 @@ import tailwindcss from "@tailwindcss/vite";
 import { atlasPack } from "../../server/organization-pack-plugin.mjs";
 import { chromium } from "@playwright/test";
 import { testViteServer } from "./helpers/vite-server.mjs";
+import { serveBuiltPage } from "./helpers/built-page.mjs";
 import { managedValidator } from "./helpers/managed-ui-fixtures.mjs";
 import { contrastProblems, focusRing } from "./helpers/browser-a11y.mjs";
 import { starterDesignContent } from "../build-managed.mjs";
@@ -614,11 +617,12 @@ async function open({
   reducedMotion = "no-preference",
   wait = true,
   shell = false,
+  base = harness,
 } = {}) {
   const context = await browser.newContext({ viewport, reducedMotion });
   if (shell)
     await context.addCookies([
-      { name: "sidebar_state", value: "true", url: harness },
+      { name: "sidebar_state", value: "true", url: base },
     ]);
   const page = await context.newPage();
   const errors = [];
@@ -630,10 +634,9 @@ async function open({
     errors.push(text);
   });
   const api = await serve(page, { role, scenario, shell });
-  await page.goto(
-    `${harness}?theme=${theme}${shell ? "&shell=1" : ""}${hash}`,
-    { timeout: 120_000 },
-  );
+  await page.goto(`${base}?theme=${theme}${shell ? "&shell=1" : ""}${hash}`, {
+    timeout: 120_000,
+  });
   await page.waitForSelector("html[data-harness=ready]");
   if (wait)
     await ready(page).catch((error) => {
@@ -1163,37 +1166,75 @@ const nth = (locator, index = 0) =>
   index < 0 ? locator.last() : locator.nth(index);
 
 try {
-  await check("the overview's first view is ready under 1 s", async () => {
-    const { page, errors, close } = await open({ role: "admin" });
-    const timings = [];
-    for (const [n, target] of [
-      "#m/design",
-      listHash("themes"),
-      listHash("documents"),
-    ].entries()) {
-      // A full load of the address (a new document, never a same-page hash change), with the
-      // browser's cache warm from the load before, as a person opening Design again. The time
-      // is the document's own: from the start of its navigation to the screen being ready.
-      await page.goto(`${harness}?theme=light&load=${n}${target}`);
-      await ready(page);
-      timings.push([
-        target,
-        Math.round(
-          await page.evaluate(() => {
-            const [entry] = performance.getEntriesByType("navigation");
-            if (entry.type !== "navigate") throw new Error(entry.type);
-            return performance.now();
-          }),
-        ),
-      ]);
-    }
-    // Printed first, so a failed run still says every time it took.
-    console.log(`  ${timings.map(([t, ms]) => `${t} ${ms} ms`).join(", ")}`);
-    for (const [target, elapsed] of timings)
-      assert.ok(elapsed < 1000, `${target} took ${elapsed} ms`);
-    assert.deepEqual(errors, []);
-    await close();
-  });
+  // DG-619: this check alone times the page built as the product is built, not the dev server's
+  // many separate development files. The API is mocked, so it holds no server time: real server
+  // times belong to DG-625. Building is not part of the time.
+  await check(
+    "the overview's first view of the built page, server mocked, is ready under 1 s",
+    async () => {
+      const built = await serveBuiltPage({
+        root,
+        entry: "tests/design-area/index.html",
+      });
+      try {
+        const { page, errors, close } = await open({
+          role: "admin",
+          base: built.url,
+        });
+        const loaded = [];
+        page.on("request", (request) =>
+          loaded.push(new URL(request.url()).pathname),
+        );
+        const timings = [];
+        for (const [n, target] of [
+          "#m/design",
+          listHash("themes"),
+          listHash("documents"),
+        ].entries()) {
+          // A full load of the address (a new document, never a same-page hash change). The
+          // app's files are served `no-store`, as the hosted server sends them, so every load
+          // reads them again. The time is the document's own: from the start of its navigation
+          // to the screen being ready.
+          await page.goto(`${built.url}?theme=light&load=${n}${target}`);
+          await ready(page);
+          timings.push([
+            target,
+            Math.round(
+              await page.evaluate(() => {
+                const [entry] = performance.getEntriesByType("navigation");
+                if (entry.type !== "navigate") throw new Error(entry.type);
+                return performance.now();
+              }),
+            ),
+          ]);
+        }
+        // Printed first, so a failed run still says every time it took.
+        console.log(
+          `  ${timings.map(([t, ms]) => `${t} ${ms} ms`).join(", ")}`,
+        );
+        for (const [target, elapsed] of timings)
+          assert.ok(elapsed < 1000, `${target} took ${elapsed} ms`);
+        // The timed page was the built one, and the mock answered every API request.
+        assert.ok(loaded.some((path) => path.startsWith("/assets/")));
+        assert.deepEqual(
+          loaded.filter((path) => /^\/(@|src\/|node_modules\/)/.test(path)),
+          [],
+          "development modules loaded",
+        );
+        assert.deepEqual(built.apiRequests, [], "API requests not mocked");
+        // `/favicon.ico` is the browser's own request, not the page's.
+        assert.deepEqual(
+          built.missing.filter((path) => path !== "/favicon.ico"),
+          [],
+          "files the built page asked for and did not get",
+        );
+        assert.deepEqual(errors, []);
+        await close();
+      } finally {
+        await built.close();
+      }
+    },
+  );
 
   // DG-619: the full systems list counts every system's usage over all readable content on the
   // server. Only Design home (its cards) needs it; a system page reads its own system, and the

@@ -24,6 +24,7 @@
 * **Limit, rows that move during a download**: Rows are read in pages. A row that is answered twice because it moved is kept once, but a row that moves to a page already read can be missing from the file, without a notice.
 * **Fault from 591-A, fixed**: On main since 591-A, the answer for a customer view that filters by an internal column left out which column it was: the download routes and the export record dropped the error's details. They now send `key`, `table` and `column`. A column of a table the person cannot open is still not named.
 * **Unproven (591-D2)**: No browser or walk ran. Window, buttons, previews, print, phone width, dark colours and the switch were never seen. A real Excel stays an open check. A walk step for the download and for the refused copy with rows (591-A2) is still to be written.
+* **Walk step written, not run**: `tablesDownloadWalk` (helpers/tables-download-walk.mjs) covers the download, its record, the owner's switch and the refused copy with rows; it has not run yet.
 
 ## 2026-12-18
 

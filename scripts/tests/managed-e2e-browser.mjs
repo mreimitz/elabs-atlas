@@ -491,6 +491,7 @@ import { tableEditorWalk as runTableEditorWalk } from "./helpers/table-editor-wa
 import { tablesLiveWalk as runTablesLiveWalk } from "./helpers/tables-live-walk.mjs";
 import { tablesLinksWalk as runTablesLinksWalk } from "./helpers/tables-links-walk.mjs";
 import { tablesPublishWalk as runTablesPublishWalk } from "./helpers/tables-publish-walk.mjs";
+import { tablesDownloadWalk as runTablesDownloadWalk } from "./helpers/tables-download-walk.mjs";
 import { tablesWorkbooksWalk as runTablesWorkbooksWalk } from "./helpers/tables-workbooks-walk.mjs";
 import { runChartOnChartWalk } from "./helpers/chart-on-chart-walk.mjs";
 import { runChartStoryWalk } from "./helpers/chart-story-walk.mjs";
@@ -55858,6 +55859,25 @@ async function tablesPublishWalk(origin, people) {
 }
 
 /**
+ * DG-591: a table is downloaded and its owner switches downloads off
+ * (helpers/tables-download-walk.mjs; `--only tablesDownloadWalk` runs it alone).
+ */
+async function tablesDownloadWalk(origin, people) {
+  await runTablesDownloadWalk(origin, {
+    ...people,
+    api: apiRaw,
+    check,
+    verify,
+    shot,
+    fileMenu,
+    allItems,
+    personalRootId,
+    ownPrincipal,
+    folderPrincipal,
+  });
+}
+
+/**
  * DG-587: workbooks: the Create window with its templates, the strip and the map, connecting by
  * dragging, shared choices, undo across tables, and templates of one's own and for everyone.
  */
@@ -110651,6 +110671,8 @@ function walkSteps(origin) {
         bea: await w.page("bea"),
       });
     }),
+    // DG-591: a table's download, its record and the owner's switch.
+    adminAndReader(tablesDownloadWalk),
     // Step 21t2d (DG-615): My answers lists, downloads and erases a person's own form answers;
     // the administrator's Users panel shows counts only and erases one person's answers.
     adminAndReader(myAnswersWalk),

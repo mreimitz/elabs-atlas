@@ -753,6 +753,8 @@ test("Public auto-publish on PostgreSQL: an owner's create and save in Public ar
     },
     { policyMutation: true },
   );
+  // Outside a Personal area a new folder names its owners, each with a folder-owner grant.
+  const erinOwns = { type: "user", tenantId, objectId: erin.actor.objectId };
   const folderIn = async (parentId, folderName) =>
     (
       await folders.create({
@@ -761,7 +763,8 @@ test("Public auto-publish on PostgreSQL: an owner's create and save in Public ar
           parentId,
           name: folderName,
           accessMode: "inherited",
-          grants: [],
+          owners: [erinOwns],
+          grants: [{ principal: erinOwns, role: "folder-owner" }],
         },
         requestId: randomUUID(),
       })

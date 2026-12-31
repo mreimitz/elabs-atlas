@@ -74,6 +74,21 @@ export function createDeletionServices(config) {
       restore: { allowed: true, reason: "allowed" },
     });
   }
+  /** DG-593: the chart that document `id` is the table of, or null. */
+  function chartOf(facts, id) {
+    // Facts that could not be read are the policy's to refuse, not a crash here.
+    const d = facts.documents?.[id],
+      parent = facts.documents?.[d?.parentDocumentId ?? null];
+    return d?.kind === "table" && parent?.kind === "chart" ? parent : null;
+  }
+  /**
+   * DG-593: what the policy is told of a chart's table in the Trash: whether it
+   * went there alone, as the stored row says. Nothing for any other document.
+   */
+  const trashEvidence = async (tx, facts, id) =>
+    chartOf(facts, id)
+      ? { trashedAlone: (await tx.documents.get(id)).trashedAlone === true }
+      : {};
   async function deleted(tx, actor, id, state) {
     const facts = await c.load(tx, actor, state, "document.deleted.read", {
       kind: "document",
@@ -86,6 +101,7 @@ export function createDeletionServices(config) {
         now: state.now,
         action: "document.deleted.read",
         resource: { kind: "document", id },
+        operation: await trashEvidence(tx, facts, id),
       }),
       { tombstone: true },
     );
@@ -226,7 +242,16 @@ export function createDeletionServices(config) {
     if (position !== null) requireUuid(position);
   }
   return {
-    async deleteDocument({ actor, documentId, ifMatch, requestId }) {
+    /**
+     * The table of a chart does not go to the Trash alone, because the chart
+     * would lose its data (DG-593). Only code of this server that gives the
+     * chart other data in the same step says `chartTable`, in the second
+     * argument, which no route or tool passes.
+     */
+    async deleteDocument(
+      { actor, documentId, ifMatch, requestId },
+      { chartTable = false } = {},
+    ) {
       requireUuid(documentId);
       preconditions.validateIfMatch(ifMatch);
       const audit = commandAudit(actor, "document.delete", requestId),
@@ -236,7 +261,16 @@ export function createDeletionServices(config) {
           const state = await c.authenticate(tx, actor),
             resource = { kind: "document", id: documentId },
             facts = await c.load(tx, actor, state, "document.delete", resource);
-          c.decide(facts, actor, state.now, "document.delete", resource);
+          c.decide(
+            facts,
+            actor,
+            state.now,
+            "document.delete",
+            resource,
+            chartTable === true && chartOf(facts, documentId)
+              ? { withParent: true }
+              : {},
+          );
           // DG-574: its charts go to the Trash with it.
           const owned = await ownedChartsOf(tx, facts.documents[documentId]);
           await decideOwned(tx, c, actor, state, "document.delete", owned);
@@ -360,6 +394,7 @@ export function createDeletionServices(config) {
                 now: state.now,
                 action: "document.deleted.read",
                 resource,
+                operation: await trashEvidence(tx, facts, id),
               }),
             };
           },
@@ -385,11 +420,38 @@ export function createDeletionServices(config) {
               now: state.now,
               action: "document.restore",
               resource,
+              operation: await trashEvidence(tx, facts, documentId),
             }),
             { tombstone: true },
           );
+          // DG-593: a chart's table comes back as a table of the library, so it
+          // also takes the right to add to the folder.
+          const chart = chartOf(facts, documentId);
+          if (chart) {
+            const folder = {
+              kind: "folder",
+              id: facts.documents[documentId].folderId,
+            };
+            try {
+              c.decide(
+                await c.load(tx, actor, state, "document.create", folder),
+                actor,
+                state.now,
+                "document.create",
+                folder,
+                { contentValidated: true },
+              );
+            } catch (error) {
+              if (error instanceof StoreError && error.code === "not-found")
+                throw ownedChartRefused("table-folder");
+              throw error;
+            }
+          }
           const owned = await ownedChartsOf(tx, facts.documents[documentId]);
           const locked = await lockDocument(tx, documentId, owned);
+          // What was decided above holds only for the row as it is locked now.
+          if (chart && locked.trashedAlone !== true)
+            throw new StoreError("precondition-failed");
           await c.refresh(tx, actor, state);
           const expectedVersion = preconditions.requireIfMatch({
             ifMatch,
@@ -430,6 +492,7 @@ export function createDeletionServices(config) {
           const parentId = facts.documents[documentId].parentDocumentId ?? null;
           if (
             parentId !== null &&
+            !chart &&
             (await tx.documents.ownedTables(parentId)).length >=
               MAX_WORKBOOK_TABLES
           )
@@ -437,12 +500,18 @@ export function createDeletionServices(config) {
           const value = await tx.documents.restoreDeleted({
             id: documentId,
             expectedVersion,
-            audit,
+            // The library table no longer says which chart it came from.
+            audit: chart
+              ? { ...audit, details: { parentDocumentId: chart.id } }
+              : audit,
           });
           // DG-574: its charts come back with it, decided now that the
-          // document they belong to is live again.
-          await decideOwned(tx, c, actor, state, "document.restore", owned);
-          await restoreOwned(tx, { parentId: documentId, ids: owned, audit });
+          // document they belong to is live again; a chart's table (DG-593)
+          // after its chart.
+          for (const id of owned) {
+            await decideOwned(tx, c, actor, state, "document.restore", [id]);
+            await restoreOwned(tx, { parentId: documentId, ids: [id], audit });
+          }
           // DG-129, DG-299: an entry restored into the Catalog area takes its slot
           // back (or `catalog-slot-taken`) and projects its publication.
           const d = facts.documents[documentId];

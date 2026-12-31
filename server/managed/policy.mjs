@@ -7,7 +7,7 @@ import {
 import { hashMetadata } from "./content-compatibility.mjs";
 import { assetKind } from "./asset-kinds.mjs";
 import { stackSite } from "./error-chain.mjs";
-import { mayOwn, mayOwnDocuments } from "./owned-charts.mjs";
+import { mayBelong, mayOwnDocuments } from "./owned-charts.mjs";
 import { validateCatalogSourceDescriptor } from "./catalog-compatibility.mjs";
 import {
   DESIGN_ROOT_SLOT,
@@ -453,11 +453,13 @@ function assetGrantPrincipal(ctx, principal, role) {
  * map, or without an entry for the document, give none: an asset grant only
  * adds access, so missing grants never widen a decision. DG-574: a chart
  * that belongs to a document has no sharing of its own; its parent's counts.
+ * For a table of a chart (DG-593) that is the document above the chart, or
+ * the chart when it stands alone: a grant on anything between counts nothing.
  */
 function assetGrantsOf(ctx, doc) {
   const map = ctx.facts.assetGrants;
   if (map === undefined || map === null) return [];
-  const documentId = parentOf(doc) ?? doc.id;
+  const documentId = topmost(ctx, doc).id;
   requireFact(typeof map === "object" && !Array.isArray(map));
   const grants = own(map, documentId) ? map[documentId] : [];
   requireFact(
@@ -962,27 +964,54 @@ function parentOf(doc) {
  * rule already answers alike; what is left, the document's own sharing, is
  * read from the parent (`assetGrantsOf`). A parent that is missing, in the
  * Trash, of a kind that owns no charts or owned itself, and a chart that
- * disagrees with its parent, deny.
+ * disagrees with its parent, deny. DG-593: one chain is longer, a table of a
+ * chart that belongs to a document. Both of its steps are held to the same
+ * rule, and nothing is above that document.
  */
 function ownedAsParent(ctx, doc) {
   const parent = record(ctx, "documents", parentOf(doc));
+  if (isChartTable(ctx, doc) && parentOf(parent) !== null) {
+    requireFact(parentOf(topmost(ctx, doc)) === null);
+    agreesWithParent(ctx, parent);
+  } else requireFact(parentOf(parent) === null);
+  agreesWithParent(ctx, doc);
+}
+function agreesWithParent(ctx, doc) {
+  const parent = record(ctx, "documents", parentOf(doc));
   requireFact(parent.deletedAt === null, "not-found");
   requireFact(
-    mayOwn(parent.kind, doc.kind) &&
-      parentOf(parent) === null &&
+    mayBelong(parent.kind, doc.kind) &&
       parent.folderId === doc.folderId &&
       parent.visibility === doc.visibility &&
       parent.ownerId === doc.ownerId &&
       (doc.visibility === "shared" || parent.authorId === doc.authorId),
   );
 }
+/** DG-593: whether `doc` is a table that belongs to a chart. */
+function isChartTable(ctx, doc) {
+  return (
+    doc.kind === "table" &&
+    parentOf(doc) !== null &&
+    record(ctx, "documents", parentOf(doc)).kind === "chart"
+  );
+}
+/** The document that decides for `doc`: itself, its parent, or its chart's parent. */
+function topmost(ctx, doc) {
+  if (parentOf(doc) === null) return doc;
+  const parent = record(ctx, "documents", parentOf(doc));
+  return isChartTable(ctx, doc) && parentOf(parent) !== null
+    ? record(ctx, "documents", parentOf(parent))
+    : parent;
+}
 /**
  * DG-574: what is done to a document as a whole (trash, restore, move, owner,
  * sharing, copy, proposal) is done to an owned chart only through its parent.
  * Asked after the caller's authority, so nobody else learns that the chart
  * is owned. `withParent` is trusted service evidence: the command acts on the
- * parent in the same transaction. The one exception (DG-587): an owned table
- * goes to the Trash and comes back by itself while its parent is live.
+ * parent in the same transaction. The one exception (DG-587): a table of a
+ * workbook or document goes to the Trash and comes back by itself while its
+ * parent is live. The table of a chart does not (DG-593): the chart would lose
+ * its data.
  */
 function notOwned(doc, operation) {
   requireFact(
@@ -2642,12 +2671,26 @@ export function evaluatePolicy({
             : current.role === "folder-owner" || tombstone.ownerId === actor.id,
           "forbidden",
         );
-        if (tombstone.kind !== "table") notOwned(tombstone, operation);
+        const chartTable = isChartTable(ctx, tombstone);
+        // DG-593: a chart's table that went to the Trash alone comes back as a
+        // table of the library, never into the chart, so it is decided as one
+        // whatever has become of the chart and the document above it.
+        // `trashedAlone` is service evidence, read from the stored row.
+        const alone =
+          chartTable &&
+          operation.trashedAlone === true &&
+          operation.withParent !== true;
+        if (!alone && (tombstone.kind !== "table" || chartTable))
+          notOwned(tombstone, operation);
         const prospective = {
           ...facts,
           documents: {
             ...facts.documents,
-            [tombstone.id]: { ...tombstone, deletedAt: null },
+            [tombstone.id]: {
+              ...tombstone,
+              deletedAt: null,
+              ...(alone && { parentDocumentId: null }),
+            },
           },
         };
         const restored = { ...ctx, facts: prospective };
@@ -2915,8 +2958,10 @@ export function evaluatePolicy({
             : value.role === "folder-owner" || doc.ownerId === actor.id,
           "forbidden",
         );
-        // DG-587: a table may leave its workbook or document for the Trash.
-        if (doc.kind !== "table") notOwned(doc, operation);
+        // DG-587: a table may leave its workbook or document for the Trash,
+        // but not its chart (DG-593).
+        if (doc.kind !== "table" || isChartTable(ctx, doc))
+          notOwned(doc, operation);
         traverse(ctx, doc.id, doc.headRevisionId, {
           kind: "mutation",
           id: doc.id,
@@ -3322,7 +3367,14 @@ export function evaluatePolicy({
             );
             for (const id of owned) {
               const chart = document(ctx, id);
-              requireFact(parentOf(chart) === moved.id, "invalid-scope");
+              // The table of one of its charts (DG-593) moves too.
+              requireFact(
+                parentOf(chart) === moved.id ||
+                  (isChartTable(ctx, chart) &&
+                    owned.includes(parentOf(chart)) &&
+                    topmost(ctx, chart).id === moved.id),
+                "invalid-scope",
+              );
               docs.push(chart);
             }
           }

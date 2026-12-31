@@ -9,7 +9,7 @@ import {
   ownedChartsOf,
   trashOwned,
 } from "./owned-chart-cascade.mjs";
-import { OWNED_KIND } from "./owned-charts.mjs";
+import { OWNED_KIND, ownedChartRefused } from "./owned-charts.mjs";
 import { fileIntoMedia, sourceMediaNames } from "./asset-services.mjs";
 import { highestRetiredIds } from "./whiteboard-ids.mjs";
 import { readScopeInput } from "./whiteboard-scope.mjs";
@@ -155,6 +155,15 @@ export function createWhiteboardMerges(config) {
   }
 
   /**
+   * DG-593: a merge clones the source's charts and retires the originals, so one with a table
+   * of its own would lose its data. Asked after the rights, before anything is written.
+   */
+  async function requireCopyable(tx, sourceId) {
+    if (await tx.documents.hasChartTable(sourceId))
+      throw ownedChartRefused("board-copy");
+  }
+
+  /**
    * What names the source now, for this person: `consumers` (the documents whose head names it,
    * which they may open), `unreadable` (how many such they cannot), `stays` (documents only a
    * publication of which names it: their readers keep that version) and `charts` (documents that
@@ -271,6 +280,7 @@ export function createWhiteboardMerges(config) {
         m.sourceDocumentId,
         m.targetDocumentId,
       );
+      await requireCopyable(tx, m.sourceDocumentId);
       const source = await checks.readAccess(
         tx,
         actor,
@@ -715,6 +725,7 @@ export function createWhiteboardMerges(config) {
           sourceDocumentId,
           targetDocumentId,
         );
+        await requireCopyable(tx, sourceDocumentId);
         const sourceRead = await checks.readAccess(
           tx,
           actor,
@@ -780,6 +791,7 @@ export function createWhiteboardMerges(config) {
         await tx.documents.lockMany([sourceId, targetId]);
         await c.refresh(tx, actor, state);
         await requireRights(tx, actor, state, sourceId, targetId);
+        await requireCopyable(tx, sourceId);
         if (!(await tx.whiteboardMerges.present()))
           throw new StoreError("store-unavailable");
         // The board merged into must not itself be leaving.

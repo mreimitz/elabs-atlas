@@ -3814,7 +3814,22 @@ test("a chart that belongs to a document names it in the manifest (DG-574)", () 
       .map((i) => [i.documentId, i.parentDocumentId, i.folderId]),
     [[chart.id, note.id, note.folderId]],
   );
+  // DG-593: a chart's table is in the backup too, under its chart.
+  const table = { ...library, kind: "table", parentDocumentId: chart.id };
+  assert.deepEqual(
+    plan([table, own, note])
+      .items.filter((i) => Object.hasOwn(i, "parentDocumentId"))
+      .map((i) => [i.documentId, i.parentDocumentId])
+      .sort(),
+    [
+      [chart.id, note.id],
+      [table.id, chart.id],
+    ].sort(),
+  );
   for (const documents of [
+    [table],
+    [table, { ...own, folderId: id(11) }, note],
+    [{ ...table, kind: "doc" }, own, note],
     [own],
     [own, { ...note, kind: "diagram" }],
     [own, { ...note, folderId: id(11) }],

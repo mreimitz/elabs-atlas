@@ -772,10 +772,11 @@ async function audit(client, { actorId, runId, action, entryId, details }) {
 /**
  * SQL: whether the trashed `documents` row is an entry by itself. One that
  * belongs to a document goes with that document, except a table that was
- * trashed alone while its parent is live (DG-587).
+ * trashed alone while its parent is live (DG-587), or whose parent is a chart:
+ * it never goes back there (DG-593).
  */
 const ownEntry = (alias) =>
-  `(${alias}.parent_document_id IS NULL OR (${alias}.trashed_alone AND EXISTS(SELECT 1 FROM public.documents p WHERE p.id=${alias}.parent_document_id AND p.deleted_at IS NULL)))`;
+  `(${alias}.parent_document_id IS NULL OR (${alias}.trashed_alone AND EXISTS(SELECT 1 FROM public.documents p WHERE p.id=${alias}.parent_document_id AND (p.deleted_at IS NULL OR p.kind='chart'))))`;
 
 /** Lock the entry's documents and folders; null when it left the Trash or is not due. */
 async function lockEntry(client, entry, cutoff) {
@@ -791,7 +792,10 @@ async function lockEntry(client, entry, cutoff) {
     if (!row) return null;
     const owned = (
       await client.query(
-        `SELECT id::text FROM public.documents WHERE parent_document_id=$1 ORDER BY id FOR UPDATE`,
+        // DG-593: and the tables of its charts.
+        `SELECT id::text FROM public.documents WHERE parent_document_id=$1
+          OR parent_document_id IN (SELECT m.id FROM public.documents m WHERE m.parent_document_id=$1)
+          ORDER BY id FOR UPDATE`,
         [entry.id],
       )
     ).rows.map((chart) => chart.id);

@@ -1,0 +1,1273 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+import { call, templateWorld } from "./template-versions-fixture.mjs";
+import { personalFolders } from "./personal-folders.mjs";
+import { buildManagedEngine } from "../build-managed-engine.mjs";
+import { withRestoreWorld } from "./helpers/restore-world.mjs";
+import { tenantId } from "../tests/helpers/identity-harness.mjs";
+import { aggregateEtag } from "../../server/managed/preconditions.mjs";
+import { CONTENT_RENDERER } from "../../server/managed/source-selection.mjs";
+import { createChartConversionServices } from "../../server/managed/chart-conversion-services.mjs";
+import { createContentServices } from "../../server/managed/content-services.mjs";
+import { createDeletionServices } from "../../server/managed/deletion-services.mjs";
+import { createFolderServices } from "../../server/managed/folder-services.mjs";
+import { createImportServices } from "../../server/managed/import-services.mjs";
+import { CHART_TABLE_REFUSED } from "../../server/managed/import-references.mjs";
+import { OWNED_CHART_REFUSALS } from "../../server/managed/owned-charts.mjs";
+import { createManagedTools } from "../../server/managed/mcp/tools.mjs";
+import { createMcpProtocol } from "../../server/managed/mcp/protocol.mjs";
+import { addRows, createStore } from "../../server/managed/table-rows.mjs";
+import { runTrashPurge } from "../../server/managed/trash-purge.mjs";
+import { CHART_STARTERS } from "../../src/spec/chart-starters.mjs";
+
+/**
+ * DG-593 on PostgreSQL: a table that belongs to a chart, where the chart may belong to a
+ * document, story or whiteboard.
+ * - The database accepts that shape and no longer or other one, with one table for a chart.
+ * - The document at the top decides who reads the table; it moves, is trashed, restored,
+ *   handed over and purged with it.
+ * - A table that went to the Trash alone comes back as a table of the library.
+ * - Nothing a person or an assistant can ask for makes such a table yet: the tables here are
+ *   written by `chartTable: true` in this file.
+ *
+ * Run: node scripts/test-managed-db.mjs --suite managed-owned-tables-in-charts
+ */
+const chartText = `${CHART_STARTERS["chart-only"].trimEnd()}\n`;
+const tableText = (title) => `table: 1
+title: ${title}
+one: item
+columns:
+  - { key: name, label: Name, type: text }
+views:
+  - { id: all, name: All, kind: grid }
+`;
+const board = () =>
+  readFile(
+    new URL("../tests/fixtures/whiteboards/wb-small.yaml", import.meta.url),
+    "utf8",
+  );
+const ok = (response, status = 200) => {
+  assert.equal(response.status, status, response.body);
+  return response.json;
+};
+
+/** The world with its helpers: people, a team folder, and tables written under charts. */
+async function world(t) {
+  const w = await templateWorld(t, {
+    services: {
+      apiKeyPepper: Buffer.alloc(32, 9).toString("base64url"),
+      mcpEnabled: true,
+    },
+  });
+  const { store, db, owner, author } = w;
+  const send = (who, method, path, body, extra = {}) => {
+    const text = body === undefined ? undefined : JSON.stringify(body);
+    return call(w.port, path, {
+      method,
+      headers: w.headers(who, {
+        ...(text === undefined
+          ? {}
+          : {
+              "Content-Type": "application/json",
+              "Content-Length": Buffer.byteLength(text),
+            }),
+        ...extra,
+      }),
+      body: text,
+    });
+  };
+  const row = async (id) =>
+    (await db.query("SELECT * FROM documents WHERE id=$1", [id])).rows[0];
+  const etagOf = async (kind, id) =>
+    aggregateEtag({
+      tenantId,
+      kind,
+      id,
+      version: (
+        await db.query(
+          `SELECT version::text AS version FROM ${kind === "folder" ? "folders" : "documents"} WHERE id=$1`,
+          [id],
+        )
+      ).rows[0].version,
+    });
+  const trash = async (who, kind, id) =>
+    send(who, "DELETE", `/api/v1/${kind}s/${id}`, undefined, {
+      "If-Match": await etagOf(kind, id),
+    });
+  const restore = async (who, kind, id) =>
+    send(
+      who,
+      "POST",
+      `/api/v1/${kind}s/${id}/restore-deleted`,
+      {},
+      { "If-Match": await etagOf(kind, id) },
+    );
+  /** Writes `sql` with the database rules off: a state no command can make. */
+  const planted = async (sql, values) => {
+    await db.query("BEGIN");
+    try {
+      await db.query("SET LOCAL session_replication_role = replica");
+      await db.query(sql, values);
+      await db.query("COMMIT");
+    } catch (error) {
+      await db.query("ROLLBACK");
+      throw error;
+    }
+  };
+  const written = (who, input, revision) => ({
+    ...input,
+    revision: {
+      sourceBytes: Buffer.from(revision),
+      actorId: who.actor.id,
+      valid: true,
+      schemaVersion: "1",
+      rendererVersion: CONTENT_RENDERER,
+    },
+    audit: {
+      actorId: who.actor.id,
+      action: "document.create",
+      requestId: randomUUID(),
+    },
+  });
+  const create = async (who, folder, title, kind, text, visibility) =>
+    (
+      await store.transaction((tx) =>
+        tx.documents.createWithRevision(
+          written(
+            who,
+            {
+              folderId: folder.id ?? folder,
+              ownerId: who.actor.id,
+              title,
+              kind,
+              visibility: visibility ?? "shared",
+            },
+            text,
+          ),
+        ),
+      )
+    ).id;
+  /** A document of `kind` in `parentId`, by the code that may say `chartTable`. */
+  const inside = async (who, parentId, title, kind, extra = {}) => {
+    const parent = await row(parentId);
+    return (
+      await store.transaction((tx) =>
+        tx.documents.createWithRevision(
+          written(
+            who,
+            {
+              folderId: parent.folder_id,
+              ownerId: parent.owner_id,
+              title,
+              kind,
+              visibility: parent.visibility,
+              parentDocumentId: parentId,
+              chartTable: true,
+              ...extra,
+            },
+            kind === "table" ? tableText(title) : chartText,
+          ),
+        ),
+      )
+    ).id;
+  };
+  /** A document with a chart that has a table. */
+  const trio = async (
+    who,
+    folder,
+    title,
+    { kind = "doc", text = `# ${title}\n`, visibility } = {},
+  ) => {
+    const top = await create(who, folder, title, kind, text, visibility);
+    const chart = await inside(who, top, `${title} chart`, "chart");
+    const table = await inside(who, chart, `${title} data`, "table");
+    return { top, chart, table };
+  };
+  /** Every table under a chart, in the Trash or not. */
+  const chartTables = async () =>
+    (
+      await db.query(
+        "SELECT t.id FROM documents t JOIN documents c ON c.id=t.parent_document_id WHERE t.kind='table' AND c.kind='chart' ORDER BY t.id",
+      )
+    ).rows.map(({ id }) => id);
+  const documents = async () =>
+    (await db.query("SELECT count(*)::int AS n FROM documents")).rows[0].n;
+  /** `run` leaves the same documents and the same tables under charts. */
+  const writesNothing = async (run) => {
+    const before = [await documents(), await chartTables()];
+    const answer = await run();
+    assert.deepEqual([await documents(), await chartTables()], before);
+    return answer;
+  };
+  const deletions = createDeletionServices({
+    store,
+    tenantId,
+    clock: Date.now,
+    administratorEvidence: w.administratorEvidence,
+  });
+  /** The chart's table to the Trash alone, as only this server's own code can. */
+  const trashAlone = async (who, id) =>
+    deletions.deleteDocument(
+      {
+        actor: who.actor,
+        documentId: id,
+        ifMatch: await etagOf("document", id),
+        requestId: randomUUID(),
+      },
+      { chartTable: true },
+    );
+  const deps = w.dependencies;
+  const protocol = createMcpProtocol({
+    tools: createManagedTools({
+      reads: deps.reads,
+      writes: deps.writes,
+      deletions: deps.deletions,
+      copies: deps.copies,
+      proposals: deps.proposals,
+      admin: deps.admin,
+      tableRows: deps.tableRows,
+    }),
+  });
+  const mcp = async (who, name, args) => {
+    const response = await protocol.request(
+      {
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: { name, arguments: args },
+      },
+      {
+        actor: who.actor,
+        bodyBytes: 1024,
+        requestId: randomUUID(),
+        logger: { info() {}, error() {} },
+      },
+    );
+    assert.ok(response.result, JSON.stringify(response));
+    return {
+      isError: response.result.isError === true,
+      text: response.result.content[0].text,
+    };
+  };
+  const reads = async (who, id) =>
+    (await send(who, "GET", `/api/v1/documents/${id}`)).status;
+  const move = async (who, id, destinationFolderId) => {
+    const path = `/api/v1/documents/${id}/move`;
+    const preview = await send(who, "POST", `${path}-preview`, {
+      destinationFolderId,
+    });
+    if (![200, 201].includes(preview.status)) return preview;
+    return send(
+      who,
+      "POST",
+      path,
+      {
+        previewId: preview.json.id,
+        destinationFolderId,
+        expectedDestinationEtag: preview.json.destinationEtag,
+        acknowledgeExposure: preview.json.broadensAccess,
+      },
+      { "If-Match": preview.json.sourceEtag },
+    );
+  };
+  const bea = await w.employee("Bea");
+  await w.grant(w.brand, bea, "contributor");
+  return {
+    ...w,
+    owner,
+    author,
+    bea,
+    send,
+    row,
+    etagOf,
+    trash,
+    restore,
+    planted,
+    create,
+    inside,
+    trio,
+    chartTables,
+    writesNothing,
+    trashAlone,
+    mcp,
+    reads,
+    move,
+  };
+}
+/** The database's own message behind a store error. */
+const refusedByDatabase = (pattern) => (error) => {
+  assert.match(String(error.cause?.message ?? error.message), pattern);
+  return true;
+};
+
+test("DG-593: the database keeps a table under a chart, and no other shape", async (t) => {
+  const x = await world(t);
+  const { db, store, author, brand, hidden, row, inside, trio, create } = x;
+
+  await t.test("a document, its chart and the chart's table", async () => {
+    const { top, chart, table } = await trio(author, brand, "Sales");
+    assert.equal((await row(table)).parent_document_id, chart);
+    assert.equal((await row(chart)).parent_document_id, top);
+    const alone = await create(author, brand, "Library", "chart", chartText);
+    const data = await inside(author, alone, "Library data", "table");
+    assert.equal((await row(data)).parent_document_id, alone);
+  });
+
+  await t.test("a second live table of one chart is refused", async () => {
+    const { chart } = await trio(author, brand, "Twice");
+    await assert.rejects(
+      inside(author, chart, "Second", "table"),
+      refusedByDatabase(/chart has a table already/),
+    );
+  });
+
+  await t.test(
+    "two tables made for one chart at the same time: one is",
+    async () => {
+      const chart = await create(author, brand, "Race", "chart", chartText);
+      const made = await Promise.allSettled([
+        inside(author, chart, "First", "table"),
+        inside(author, chart, "Second", "table"),
+      ]);
+      assert.deepEqual(made.map(({ status }) => status).sort(), [
+        "fulfilled",
+        "rejected",
+      ]);
+      refusedByDatabase(/chart has a table already/)(
+        made.find(({ status }) => status === "rejected").reason,
+      );
+    },
+  );
+
+  await t.test("a third level and any other kind are refused", async () => {
+    const { chart, table } = await trio(author, brand, "Deep");
+    for (const [parent, kind] of [
+      [table, "table"],
+      [table, "chart"],
+      [chart, "chart"],
+    ])
+      await assert.rejects(
+        inside(author, parent, "Too deep", kind),
+        refusedByDatabase(/document parent invalid/),
+        `${kind} under ${parent === chart ? "a chart" : "a table"}`,
+      );
+  });
+
+  await t.test(
+    "a table that disagrees with its chart, and a loop, are refused",
+    async () => {
+      const { chart, table } = await trio(author, brand, "Apart");
+      for (const extra of [
+        { folderId: hidden.id },
+        { ownerId: x.owner.actor.id },
+        { visibility: "private" },
+      ]) {
+        const other = await create(author, brand, "Other", "chart", chartText);
+        await assert.rejects(
+          inside(author, other, "Elsewhere", "table", extra),
+          refusedByDatabase(/differs from its parent/),
+          JSON.stringify(extra),
+        );
+      }
+      for (const [id, parent] of [
+        [chart, table],
+        [chart, chart],
+        [table, table],
+      ])
+        await assert.rejects(
+          db.query(
+            "UPDATE documents SET parent_document_id=$2,version=version+1 WHERE id=$1",
+            [id, parent],
+          ),
+          /document parent is set at creation/,
+        );
+    },
+  );
+
+  await t.test(
+    "a table of the library, or of another chart, is not put under a chart later",
+    async () => {
+      const free = await create(
+        author,
+        brand,
+        "Free",
+        "table",
+        tableText("Free"),
+      );
+      const { table } = await trio(author, brand, "From");
+      const target = await create(author, brand, "To", "chart", chartText);
+      for (const id of [free, table])
+        await assert.rejects(
+          db.query(
+            "UPDATE documents SET parent_document_id=$2,version=version+1 WHERE id=$1",
+            [id, target],
+          ),
+          /document parent is set at creation/,
+        );
+    },
+  );
+
+  await t.test(
+    "the store writes one only for the code that says so",
+    async () => {
+      const chart = await create(author, brand, "Closed", "chart", chartText);
+      await assert.rejects(
+        inside(author, chart, "Data", "table", { chartTable: false }),
+        (error) => error.refusal === "chart-table",
+      );
+      assert.equal(
+        (await store.read((tx) => tx.documents.ownedTables(chart))).length,
+        0,
+      );
+    },
+  );
+});
+
+test("DG-593: the document at the top decides for the chart's table", async (t) => {
+  const x = await world(t);
+  const { db, owner, author, bea, stranger, brand } = x;
+  const { row, etagOf, send, trash, restore, planted, trio, reads, mcp } = x;
+
+  await t.test("who may read the document reads the table", async () => {
+    const { table } = await trio(author, brand, "Shared");
+    for (const who of [owner, author, bea])
+      assert.equal(await reads(who, table), 200);
+    assert.equal(await reads(stranger, table), 404);
+  });
+
+  await t.test(
+    "a grant found on the chart or on its table opens nothing",
+    async () => {
+      const { chart, table } = await trio(author, brand, "Planted");
+      for (const id of [chart, table])
+        await planted(
+          "INSERT INTO asset_grants(id,document_id,tenant_id,principal_type,object_id,role) VALUES(gen_random_uuid(),$1,$2,'user',$3,'contributor')",
+          [id, tenantId, stranger.actor.objectId],
+        );
+      for (const id of [chart, table])
+        assert.equal(await reads(stranger, id), 404);
+    },
+  );
+
+  await t.test("the table of a private document is its author's", async () => {
+    const { table } = await trio(author, brand, "Private", {
+      visibility: "private",
+    });
+    assert.equal(await reads(author, table), 200);
+    for (const who of [owner, bea, stranger])
+      assert.equal(await reads(who, table), 404);
+  });
+
+  await t.test(
+    "the table does not leave, move, change hands or go to the Trash by itself",
+    async () => {
+      const wide = await x.restricted("Elsewhere", owner, []);
+      const { chart, table } = await trio(author, brand, "Fixed");
+      const before = await row(table);
+      const answers = {
+        trash: await trash(author, "document", table),
+        "stand alone": await send(
+          author,
+          "POST",
+          `/api/v1/tables/${table}/stand-alone`,
+          {},
+          { "If-Match": await etagOf("document", table) },
+        ),
+        move: await x.move(owner, table, wide.id),
+        owner: await send(
+          owner,
+          "PUT",
+          `/api/v1/documents/${table}/owner`,
+          {
+            owner: { type: "user", tenantId, objectId: bea.actor.objectId },
+          },
+          { "If-Match": await etagOf("document", table) },
+        ),
+      };
+      for (const [what, answer] of Object.entries(answers)) {
+        assert.equal(answer.status, 409, `${what}: ${answer.body}`);
+        assert.match(answer.json.error, /^This table holds the data of /, what);
+      }
+      for (const [name, args] of [
+        [
+          "diagram_trash",
+          { documentId: table, etag: await etagOf("document", table) },
+        ],
+        ["workbook", { verb: "remove-table", table }],
+        ["workbook", { verb: "detach-table", table }],
+      ]) {
+        const tool = await mcp(author, name, args);
+        assert.equal(tool.isError, true, tool.text);
+        assert.match(tool.text, /This table holds the data of /, name);
+      }
+      assert.deepEqual(await row(table), before);
+      assert.equal((await row(chart)).deleted_at, null);
+    },
+  );
+
+  await t.test(
+    "Trash and restore take the table along at every level",
+    async () => {
+      const { top, chart, table } = await trio(author, brand, "Cycle");
+      ok(await trash(author, "document", top), 204);
+      for (const id of [top, chart, table])
+        assert.ok((await row(id)).deleted_at);
+      assert.equal((await row(table)).trashed_alone, false);
+      const listed = ok(await send(author, "GET", "/api/v1/deleted-documents"));
+      assert.deepEqual(
+        listed.items
+          .map(({ id }) => id)
+          .filter((id) => [top, chart, table].includes(id)),
+        [top],
+      );
+      ok(await restore(author, "document", top));
+      for (const id of [top, chart, table])
+        assert.equal((await row(id)).deleted_at, null);
+      assert.equal((await row(table)).parent_document_id, chart);
+      // A chart of the library takes its table along as well.
+      const alone = await x.create(author, brand, "Solo", "chart", chartText);
+      const data = await x.inside(author, alone, "Solo data", "table");
+      ok(await trash(author, "document", alone), 204);
+      assert.ok((await row(data)).deleted_at);
+      ok(await restore(author, "document", alone));
+      assert.equal((await row(data)).deleted_at, null);
+      assert.equal((await row(data)).parent_document_id, alone);
+    },
+  );
+
+  await t.test("a folder's Trash entry holds all three", async () => {
+    const folder = await x.restricted("Cabinet", author, []);
+    const { top, chart, table } = await trio(author, folder, "Filed");
+    ok(await trash(author, "folder", folder.id), 204);
+    for (const id of [top, chart, table])
+      assert.equal((await row(id)).deleted_with_folder_id, folder.id);
+    ok(await restore(author, "folder", folder.id));
+    for (const id of [top, chart, table])
+      assert.equal((await row(id)).deleted_at, null);
+    assert.equal((await row(table)).parent_document_id, chart);
+  });
+
+  await t.test(
+    "a document moves, and changes hands, with the table",
+    async () => {
+      const wide = await x.restricted("Wide", owner, []);
+      const { top, chart, table } = await trio(author, brand, "Mover");
+      ok(await x.move(owner, top, wide.id));
+      for (const id of [top, chart, table])
+        assert.equal((await row(id)).folder_id, wide.id);
+      const handed = await trio(author, brand, "Handed");
+      ok(
+        await send(
+          owner,
+          "PUT",
+          `/api/v1/documents/${handed.top}/owner`,
+          { owner: { type: "user", tenantId, objectId: bea.actor.objectId } },
+          { "If-Match": await etagOf("document", handed.top) },
+        ),
+      );
+      const { rows } = await db.query(
+        "SELECT owner_id FROM documents WHERE title LIKE 'Handed%'",
+      );
+      assert.deepEqual(
+        rows.map((r) => r.owner_id),
+        [bea.actor.id, bea.actor.id, bea.actor.id],
+      );
+    },
+  );
+
+  // Known limit: the move of a library chart does not name its table, so the database refuses
+  // it. Whoever first lets a chart have a table changes facts.mjs and policy.mjs together.
+  await t.test(
+    "a library chart with a table does not move, and nothing has moved",
+    async () => {
+      const wide = await x.restricted("Not here", owner, []);
+      const chart = await x.create(author, brand, "Stays", "chart", chartText);
+      const table = await x.create(
+        author,
+        brand,
+        "Stays data",
+        "table",
+        tableText("Stays data"),
+      );
+      // Put under the chart by SQL alone, as no command can.
+      await planted("UPDATE documents SET parent_document_id=$2 WHERE id=$1", [
+        table,
+        chart,
+      ]);
+      const before = [await row(chart), await row(table)];
+      const answer = await x.move(owner, chart, wide.id);
+      assert.ok(answer.status >= 400, answer.body);
+      assert.deepEqual([await row(chart), await row(table)], before);
+      assert.equal(before[1].parent_document_id, chart);
+      // The table is the reason: the same move of a chart without one works.
+      const plain = await x.create(author, brand, "Goes", "chart", chartText);
+      ok(await x.move(owner, plain, wide.id));
+      assert.equal((await row(plain)).folder_id, wide.id);
+    },
+  );
+
+  await t.test(
+    "a chart moved to the library keeps its table; no list names the table",
+    async () => {
+      const { chart, table } = await trio(author, brand, "Leaver");
+      ok(
+        await send(
+          author,
+          "POST",
+          `/api/v1/documents/${chart}/move-to-library`,
+          {},
+          { "If-Match": await etagOf("document", chart) },
+        ),
+      );
+      assert.equal((await row(chart)).parent_document_id, null);
+      assert.equal((await row(table)).parent_document_id, chart);
+      assert.equal(await reads(bea, table), 200);
+      const listed = await send(
+        author,
+        "GET",
+        `/api/v1/documents?view=shared-drafts&folderId=${brand.id}&limit=100`,
+      );
+      assert.equal(listed.status, 200, listed.body);
+      assert.match(listed.body, new RegExp(chart));
+      assert.doesNotMatch(listed.body, new RegExp(table));
+    },
+  );
+
+  await t.test("a purge takes chart and table with the document", async () => {
+    const { top, chart, table } = await trio(author, brand, "Old");
+    const kept = await trio(author, brand, "Kept");
+    ok(await trash(author, "document", top), 204);
+    await x.trashAlone(author, kept.table);
+    await planted(
+      "UPDATE documents SET deleted_at='2024-01-01 00:00:00+00' WHERE id=ANY($1::uuid[])",
+      [[top, chart, table, kept.table]],
+    );
+    await planted("UPDATE subjects SET atlas_administrator=true WHERE id=$1", [
+      owner.actor.id,
+    ]);
+    const purge = (options) =>
+      runTrashPurge({
+        client: db,
+        actorId: owner.actor.id,
+        purgeAfterDays: 30,
+        now: "2024-03-01 00:00:00+00",
+        ...options,
+      });
+    const plan = await purge();
+    assert.deepEqual(
+      plan.entries.map((e) => [e.id, e.result]).sort(),
+      [
+        [top, "purge"],
+        [kept.table, "purge"],
+      ].sort(),
+    );
+    const done = await purge({ apply: true, expectPlan: plan.planDigest });
+    assert.ok(done.entries.every((e) => e.result === "purged"));
+    for (const id of [top, chart, table, kept.table])
+      assert.equal(await row(id), undefined);
+    for (const id of [kept.top, kept.chart])
+      assert.equal((await row(id)).deleted_at, null);
+  });
+});
+
+test("DG-593: a chart's table restored alone is a table of the library", async (t) => {
+  const x = await world(t);
+  const { db, owner, author, bea, stranger, brand } = x;
+  const { row, restore, trash, planted, trio, reads, trashAlone } = x;
+  /** The table is live, stands alone and is where it was. */
+  const standsAlone = async (table, before) => {
+    const now = await row(table);
+    assert.equal(now.deleted_at, null);
+    assert.equal(now.parent_document_id, null);
+    assert.equal(now.position, null);
+    assert.equal(now.trashed_alone, false);
+    for (const key of ["folder_id", "owner_id", "visibility"])
+      assert.equal(now[key], before[key], key);
+  };
+
+  await t.test(
+    "with its rows, and the record of it names the chart",
+    async () => {
+      const { chart, table } = await trio(author, brand, "Back");
+      const before = await row(table);
+      const { storeId } = await createStore(db, {
+        tenantId,
+        documentId: table,
+      });
+      await addRows(db, {
+        storeId,
+        guard: {
+          actorId: author.actor.id,
+          epoch: (
+            await db.query(
+              "SELECT epoch::text FROM policy_state WHERE singleton",
+            )
+          ).rows[0].epoch,
+          credential: {
+            kind: "session",
+            id: author.actor.sessionId,
+            version: author.actor.sessionVersion,
+          },
+        },
+        columns: [{ key: "name", type: "text" }],
+        rows: [{ cells: { name: "Alpha" } }],
+        via: "browser",
+      });
+      await trashAlone(author, table);
+      assert.equal((await row(table)).trashed_alone, true);
+      const listed = ok(
+        await x.send(author, "GET", "/api/v1/deleted-documents"),
+      );
+      assert.ok(listed.items.some(({ id }) => id === table));
+      // The chart may have another table by then.
+      const next = await x.inside(author, chart, "Next data", "table");
+      ok(await restore(author, "document", table));
+      await standsAlone(table, before);
+      assert.equal((await row(next)).parent_document_id, chart);
+      assert.deepEqual(
+        ok(
+          await x.send(author, "GET", `/api/v1/tables/${table}/rows`),
+        ).rows.map((r) => r.cells.name),
+        ["Alpha"],
+      );
+      const { rows } = await db.query(
+        "SELECT details FROM audit WHERE resource_id=$1 AND action='document.restore'",
+        [table],
+      );
+      assert.equal(rows[0].details.parentDocumentId, chart);
+    },
+  );
+
+  await t.test("a private table stays its author's alone", async () => {
+    const { table } = await trio(author, brand, "Mine", {
+      visibility: "private",
+    });
+    const before = await row(table);
+    await trashAlone(author, table);
+    for (const who of [owner, bea, stranger])
+      assert.ok(
+        [403, 404].includes((await restore(who, "document", table)).status),
+      );
+    ok(await restore(author, "document", table));
+    await standsAlone(table, before);
+    assert.equal((await row(table)).visibility, "private");
+    assert.equal(await reads(author, table), 200);
+    for (const who of [owner, bea, stranger])
+      assert.equal(await reads(who, table), 404);
+    // Every rule of the database holds for the row as it stands: written again, it is accepted.
+    await db.query("BEGIN");
+    try {
+      await db.query(
+        "UPDATE documents SET folder_id=folder_id,owner_id=owner_id,visibility=visibility,deleted_at=deleted_at,parent_document_id=parent_document_id,trashed_alone=trashed_alone,version=version+1 WHERE id=$1",
+        [table],
+      );
+      await db.query(
+        "INSERT INTO audit(id,actor_id,action,resource_id,resource_version,request_id,details) SELECT $1,$2,'document.fixture',id,version,$3,'{}' FROM documents WHERE id=$4",
+        [randomUUID(), author.actor.id, randomUUID(), table],
+      );
+      await db.query("COMMIT");
+    } catch (error) {
+      await db.query("ROLLBACK");
+      throw error;
+    }
+  });
+
+  await t.test(
+    "the document's sharing does not come along, nor a grant found on the table",
+    async () => {
+      const guest = await x.employee("Guest");
+      const { top, table } = await trio(author, brand, "Lent");
+      await planted(
+        "INSERT INTO asset_grants(id,document_id,tenant_id,principal_type,object_id,role) VALUES(gen_random_uuid(),$1,$3,'user',$4,'reader'),(gen_random_uuid(),$2,$3,'user',$5,'contributor')",
+        [top, table, tenantId, guest.actor.objectId, stranger.actor.objectId],
+      );
+      // While the table is the chart's, the document's sharing opens it.
+      assert.equal(await reads(guest, table), 200);
+      assert.equal(await reads(stranger, table), 404);
+      await trashAlone(author, table);
+      ok(await restore(author, "document", table));
+      for (const who of [guest, stranger])
+        assert.equal(await reads(who, table), 404);
+      const { rows } = await db.query(
+        "SELECT 1 FROM asset_grants WHERE document_id=$1",
+        [table],
+      );
+      assert.equal(rows.length, 0);
+    },
+  );
+
+  await t.test(
+    "its owner who may not add to the folder is refused, and told why",
+    async () => {
+      const carol = await x.employee("Carol");
+      await x.grant(brand, carol, "reader");
+      const { table } = await trio(carol, brand, "Helped");
+      await trashAlone(owner, table);
+      const refused = await restore(carol, "document", table);
+      assert.equal(refused.status, 409, refused.body);
+      assert.equal(refused.json.error, OWNED_CHART_REFUSALS["table-folder"]);
+      assert.ok((await row(table)).deleted_at);
+      ok(await restore(owner, "document", table));
+    },
+  );
+
+  await t.test(
+    "with the chart, or the document above it, in the Trash too",
+    async () => {
+      const a = await trio(author, brand, "Both");
+      const before = await row(a.table);
+      await trashAlone(author, a.table);
+      ok(await trash(author, "document", a.top), 204);
+      ok(await restore(author, "document", a.table));
+      await standsAlone(a.table, before);
+      assert.ok((await row(a.chart)).deleted_at);
+      // And the document comes back without it.
+      ok(await restore(author, "document", a.top));
+      assert.equal((await row(a.chart)).deleted_at, null);
+      assert.equal((await row(a.table)).parent_document_id, null);
+    },
+  );
+
+  await t.test(
+    "the document restored first leaves the table in the Trash, where it still comes back",
+    async () => {
+      const a = await trio(author, brand, "Order");
+      const before = await row(a.table);
+      await trashAlone(author, a.table);
+      ok(await trash(author, "document", a.top), 204);
+      ok(await restore(author, "document", a.top));
+      assert.ok((await row(a.table)).deleted_at);
+      ok(await restore(author, "document", a.table));
+      await standsAlone(a.table, before);
+    },
+  );
+});
+
+test("DG-593: nothing a person or an assistant asks for makes a table under a chart", async (t) => {
+  const x = await world(t);
+  const { db, store, author, owner, brand } = x;
+  const { send, etagOf, row, trio, mcp, writesNothing, chartTables } = x;
+  const sales = await trio(author, brand, "Sales");
+  const bare = await x.create(author, brand, "Bare", "chart", chartText);
+  const free = await x.create(
+    author,
+    brand,
+    "Free",
+    "table",
+    tableText("Free"),
+  );
+  const body = (extra) => ({
+    title: "Data",
+    kind: "table",
+    yaml: tableText("Data"),
+    schemaVersion: "1",
+    dependencySelections: [],
+    ...extra,
+  });
+  const refusal = (response, code) => {
+    assert.equal(response.status, 409, response.body);
+    assert.equal(response.json.error, OWNED_CHART_REFUSALS[code]);
+  };
+
+  await t.test("create over HTTP", async () => {
+    for (const extra of [{}, { chartTable: true }]) {
+      const answer = await writesNothing(() =>
+        send(
+          author,
+          "POST",
+          "/api/v1/documents",
+          body({ parentDocumentId: bare, ...extra }),
+        ),
+      );
+      assert.ok([400, 422].includes(answer.status), answer.body);
+    }
+  });
+
+  await t.test("tables added to a chart over HTTP", async () => {
+    const answer = await writesNothing(() =>
+      send(author, "POST", `/api/v1/documents/${bare}/tables`, {
+        tables: [{ key: "data", yaml: tableText("Data") }],
+        rows: "empty",
+      }),
+    );
+    assert.ok([400, 404, 422].includes(answer.status), answer.body);
+  });
+
+  await t.test("create over MCP", async () => {
+    for (const [name, args] of [
+      // A tool that makes a chart makes no table, and no chart in a chart.
+      ["chart", { verb: "create", parentDocumentId: bare, title: "Data" }],
+      // Tables added to the chart itself, and beside the chart's own table.
+      [
+        "workbook",
+        { verb: "add-table", workbook: bare, title: "Data", blank: true },
+      ],
+      [
+        "workbook",
+        {
+          verb: "add-table",
+          workbook: sales.table,
+          title: "Data",
+          blank: true,
+        },
+      ],
+    ]) {
+      const answer = await writesNothing(() => mcp(author, name, args));
+      assert.equal(answer.isError, true, `${name}: ${answer.text}`);
+    }
+  });
+
+  await t.test("a workbook made around the chart's table", async () => {
+    const answer = await writesNothing(async () =>
+      send(
+        author,
+        "POST",
+        `/api/v1/tables/${sales.table}/workbook`,
+        { title: "Book", tables: [], rows: "empty" },
+        { "If-Match": await etagOf("document", sales.table) },
+      ),
+    );
+    refusal(answer, "table-owned");
+    assert.equal((await row(sales.table)).parent_document_id, sales.chart);
+  });
+
+  await t.test("a local copy of the chart", async () => {
+    refusal(
+      await writesNothing(async () =>
+        send(author, "POST", `/api/v1/documents/${sales.chart}/local-copy`, {
+          parentDocumentId: sales.top,
+          revisionId: (await row(sales.chart)).head_revision_id,
+        }),
+      ),
+      "chart-copy",
+    );
+  });
+
+  await t.test(
+    "a copy of a whiteboard, and a merge of one, with such a chart",
+    async () => {
+      const text = await board();
+      const from = await trio(author, brand, "Board", {
+        kind: "whiteboard",
+        text,
+      });
+      const target = await x.create(
+        author,
+        brand,
+        "Target",
+        "whiteboard",
+        text,
+      );
+      refusal(
+        await writesNothing(() =>
+          send(author, "POST", `/api/v1/documents/${from.top}/copy`, {}),
+        ),
+        "board-copy",
+      );
+      refusal(
+        await writesNothing(() =>
+          send(
+            author,
+            "GET",
+            `/api/v1/documents/${from.top}/whiteboard-merge-preview?targetDocumentId=${target}`,
+          ),
+        ),
+        "board-copy",
+      );
+      refusal(
+        await writesNothing(() =>
+          send(author, "POST", "/api/v1/whiteboard-merges", {
+            sourceDocumentId: from.top,
+            targetDocumentId: target,
+          }),
+        ),
+        "board-copy",
+      );
+      assert.equal((await row(from.top)).deleted_at, null);
+    },
+  );
+
+  await t.test("a copy of a published chart of the library", async () => {
+    const chart = await x.create(author, brand, "Known", "chart", chartText);
+    await x.inside(author, chart, "Known data", "table");
+    ok(await x.approve(owner, await x.propose(author, chart)), 201);
+    refusal(
+      await writesNothing(async () =>
+        send(author, "POST", "/api/v1/copies", {
+          sourcePublicationId: (await row(chart)).publication_id,
+        }),
+      ),
+      "chart-copy",
+    );
+  });
+
+  await t.test("a move has no place for a parent", async () => {
+    const answer = await writesNothing(() =>
+      send(author, "POST", `/api/v1/documents/${free}/move-preview`, {
+        destinationFolderId: brand.id,
+        parentDocumentId: bare,
+      }),
+    );
+    assert.ok([400, 422].includes(answer.status), answer.body);
+    assert.equal((await row(free)).parent_document_id, null);
+  });
+
+  await t.test("the conversion of old charts", async () => {
+    const before = await chartTables();
+    const doc = await x.create(
+      author,
+      brand,
+      "Inline",
+      "doc",
+      '# Inline\n\n:::chart{type=bar title="Revenue"}\nQuarter,Revenue\nQ1,10\nQ2,12\n:::\n',
+    );
+    await createChartConversionServices({ store }).convertDocument(doc);
+    const { rows } = await db.query(
+      "SELECT kind FROM documents WHERE parent_document_id=$1",
+      [doc],
+    );
+    assert.deepEqual(rows, [{ kind: "chart" }]);
+    assert.deepEqual(await chartTables(), before);
+  });
+
+  await t.test(
+    "an approval and a folder publication give no Public chart a table",
+    async () => {
+      const text = (chart) => `# Shown\n\n::chart-asset{ref=ws/${chart}}\n`;
+      const inPlace = await trio(author, brand, "In place");
+      await x.save(author, inPlace.top, text(inPlace.chart));
+      const before = await chartTables();
+      ok(await x.approve(owner, await x.propose(author, inPlace.top)), 201);
+      assert.deepEqual(await chartTables(), before);
+
+      const admin = await x.employee("Admin", [x.adminGroup]);
+      const folders = createFolderServices({
+        store,
+        tenantId,
+        clock: Date.now,
+        administratorEvidence: x.administratorEvidence,
+        directory: x.directory,
+      });
+      const area = await folders.ensurePublicArea({
+        actor: admin.actor,
+        requestId: randomUUID(),
+      });
+      const to = (who) => ({
+        type: "user",
+        tenantId,
+        objectId: who.actor.objectId,
+      });
+      const team = (
+        await folders.create({
+          actor: admin.actor,
+          input: {
+            parentId: area.children["public-assets"].id,
+            name: "Team",
+            accessMode: "inherited",
+            owners: [to(owner)],
+            grants: [{ principal: to(owner), role: "folder-owner" }],
+          },
+          requestId: randomUUID(),
+        })
+      ).value;
+      const mine = (
+        await personalFolders(folders, {
+          actor: author.actor,
+          requestId: randomUUID(),
+        })
+      ).children["personal-documents"];
+      const sent = await trio(author, mine.id, "Sent");
+      await x.save(author, sent.top, text(sent.chart));
+      const known = await chartTables();
+      const made = await send(author, "POST", "/api/v1/folder-publications", {
+        sourceFolderId: mine.id,
+        destinationFolderId: team.id,
+      });
+      assert.equal(made.status, 201, made.body);
+      ok(
+        await send(
+          owner,
+          "POST",
+          `/api/v1/folder-publications/${made.json.id}/approve`,
+          { comment: "Approved." },
+          {
+            "If-Match": made.headers.etag,
+            "Idempotency-Key": randomUUID(),
+          },
+        ),
+        201,
+      );
+      const { rows } = await db.query(
+        "SELECT c.kind FROM documents c JOIN documents p ON p.id=c.parent_document_id WHERE p.title='Sent' AND p.id<>$1",
+        [sent.top],
+      );
+      assert.deepEqual(rows, [{ kind: "chart" }]);
+      assert.deepEqual(await chartTables(), known);
+    },
+  );
+});
+
+test("DG-593: what asks whether a document holds tables answers for a chart as before", async (t) => {
+  const x = await world(t);
+  const { author, brand, send, mcp } = x;
+  const chart = await x.create(author, brand, "Plain", "chart", chartText);
+  await x.inside(author, chart, "Plain data", "table");
+
+  await t.test("the tables of a document", async () =>
+    ok(await send(author, "GET", `/api/v1/documents/${chart}/tables`), 404),
+  );
+  await t.test("what publishing a table asks", async () =>
+    ok(await send(author, "GET", `/api/v1/tables/${chart}/publish-plan`), 404),
+  );
+  await t.test("a dry run of a proposal", async () => {
+    const answer = await mcp(author, "proposal_submit", {
+      targetDocumentId: chart,
+      submittedDocumentId: chart,
+      submittedRevisionId: (await x.row(chart)).head_revision_id,
+      expectedPublicationId: null,
+      summary: "Share it.",
+      dryRun: true,
+    });
+    assert.equal(answer.isError, true, answer.text);
+    assert.match(answer.text, /only for a table or what holds tables/);
+  });
+});
+
+test("DG-593: neither a backup nor an import gives a chart a table, and both name a reason", () =>
+  withRestoreWorld(async (world) => {
+    const { client, store, settings, person, folder, create, lose, cli } =
+      world;
+    const operator = await person("Operator", [
+      world.members,
+      world.administrators,
+    ]);
+    const place = await folder("Team", operator);
+    const doc = await create(operator, place, "Sales", "# Sales\n", {
+      kind: "doc",
+    });
+    const chart = await create(operator, place, "Revenue", chartText, {
+      kind: "chart",
+      parentDocumentId: doc.id,
+    });
+    const table = await store.transaction((tx) =>
+      tx.documents.createWithRevision({
+        folderId: place.id,
+        ownerId: operator.id,
+        title: "Data",
+        kind: "table",
+        visibility: "shared",
+        parentDocumentId: chart.id,
+        chartTable: true,
+        revision: {
+          sourceBytes: Buffer.from(tableText("Data")),
+          actorId: operator.id,
+          valid: true,
+          schemaVersion: "1",
+          rendererVersion: "fixture",
+        },
+        audit: {
+          actorId: operator.id,
+          action: "document.create",
+          requestId: randomUUID(),
+        },
+      }),
+    );
+    const chartTables = async () =>
+      (
+        await client.query(
+          "SELECT count(*)::int AS n FROM documents t JOIN documents c ON c.id=t.parent_document_id WHERE t.kind='table' AND c.kind='chart'",
+        )
+      ).rows[0].n;
+
+    const backup = await world.exportBackup("with-table");
+    await lose([doc, chart, table]);
+    assert.equal(await chartTables(), 0);
+    const args = ["--all", "--without-table-rows"];
+    const plan = await cli(operator, args, backup);
+    const planned = plan.items.find((i) => i.sourceDocumentId === table.id);
+    assert.equal(planned.action, "rejected", JSON.stringify(planned));
+    assert.equal(planned.reason, CHART_TABLE_REFUSED);
+    await cli(
+      operator,
+      [...args, "--apply", "--expect-plan", plan.planDigest],
+      backup,
+    );
+    assert.equal(await chartTables(), 0);
+    const { rows } = await client.query(
+      "SELECT kind FROM documents ORDER BY kind",
+    );
+    assert.deepEqual(rows, [{ kind: "chart" }, { kind: "doc" }]);
+
+    const ids = { doc: randomUUID(), chart: randomUUID(), table: randomUUID() };
+    await buildManagedEngine({ outDir: join(world.temp, "import-engine") });
+    const engine = await import(
+      pathToFileURL(join(world.temp, "import-engine", "content-engine.mjs"))
+        .href
+    );
+    const imports = createImportServices({
+      ...settings,
+      loadEngine: () => engine,
+      directory: {
+        operationTimeoutMs: 1000,
+        inspect: async (id) =>
+          id === operator.objectId ? operator : undefined,
+        inspectGroup: async (objectId) => ({
+          tenantId: world.tenantId,
+          objectId,
+          displayName: "Group",
+          complete: true,
+          verifiedAt: world.now - 1,
+          expiresAt: world.now + 1000,
+        }),
+      },
+      contentServices: createContentServices(settings),
+      folderServices: createFolderServices(settings),
+    });
+    const run = {
+      actor: operator,
+      folderId: place.id,
+      items: [
+        ["documents/New.md", "# New\n", ids.doc, null],
+        ["charts/New.yaml", chartText, ids.chart, ids.doc],
+        ["tables/New.yaml", tableText("New"), ids.table, ids.chart],
+      ].map(([path, text, documentId, parentDocumentId]) => ({
+        path,
+        bytes: new Uint8Array(Buffer.from(text)),
+        exported: { documentId, parentDocumentId, title: "New" },
+      })),
+      gitCommit: "c".repeat(40),
+    };
+    const preview = await imports.preview({ ...run, requestId: randomUUID() });
+    // An import takes no table at all: the file is refused by its folder, before its parent is asked.
+    // (A file refused by its folder is reported without its path.)
+    assert.deepEqual(
+      preview.items.map(({ sourcePath, action, reason }) => [
+        sourcePath,
+        action === "rejected" ? reason : "taken",
+      ]),
+      [
+        ["documents/New.md", "taken"],
+        ["charts/New.yaml", "taken"],
+        [null, "not-a-document"],
+      ],
+      JSON.stringify(preview.items),
+    );
+    await imports.apply({
+      ...run,
+      requestId: randomUUID(),
+      expectedPlanDigest: preview.planDigest,
+    });
+    assert.equal(await chartTables(), 0);
+    // The document and its chart did come in.
+    const { rows: imported } = await client.query(
+      "SELECT d.kind,p.kind AS parent FROM documents d LEFT JOIN documents p ON p.id=d.parent_document_id WHERE d.title='New' ORDER BY d.kind",
+    );
+    assert.deepEqual(imported, [
+      { kind: "chart", parent: "doc" },
+      { kind: "doc", parent: null },
+    ]);
+  }));

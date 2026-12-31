@@ -2226,16 +2226,22 @@ export function createContentServices(config) {
       "MakeLocalCopy",
       input,
     );
-    const { d, r } = await c.store.read(async (tx) => {
+    const { d, r, hasTable } = await c.store.read(async (tx) => {
       const state = await c.authenticate(tx, actor),
         f = await authorized(tx, actor, state, "document.read", {
           kind: "document",
           id: documentId,
           revisionId,
         });
-      return { d: f.documents[documentId], r: f.revisions[revisionId] };
+      return {
+        d: f.documents[documentId],
+        r: f.revisions[revisionId],
+        // DG-593: the copy would name the table of the chart it came from.
+        hasTable: await tx.documents.hasChartTable(documentId),
+      };
     });
     if (d.kind !== OWNED_KIND) throw new StoreError("invalid-input");
+    if (hasTable) throw ownedChartRefused("chart-copy");
     const options = { revisionKind: callerKind(revisionKind) };
     return settled(
       actor,
@@ -3892,6 +3898,8 @@ export function createContentServices(config) {
       if (assetKind(board.d.kind)?.format !== "whiteboard")
         throw new StoreError("invalid-input");
       if (!board.revision) throw new StoreError("store-unavailable");
+      if (await tx.documents.hasChartTable(documentId))
+        throw ownedChartRefused("board-copy");
       const charts = [];
       for (const id of [...(await ownedChartsOf(tx, board.d))].sort()) {
         try {
@@ -4154,6 +4162,8 @@ export function createContentServices(config) {
         (await tx.documents.ownedTables(d.id)).length
       )
         throw ownedChartRefused("workbook-copy");
+      if (d.kind === OWNED_KIND && (await tx.documents.hasChartTable(d.id)))
+        throw ownedChartRefused("chart-copy");
       await rowsReadable(tx, actor, state, tableRows, d.id);
       await rowsAtPublication(tx, tableRows, p, d);
       return { p, d, r, locks: Object.keys(f.documents).sort() };

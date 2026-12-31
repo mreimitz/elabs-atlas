@@ -12,6 +12,8 @@ import { referencedIds, restoreUnits } from "./restore-order.mjs";
 import { rewritePlacements } from "./whiteboard-placement-index.mjs";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+/** DG-593: the reason a chart's own table is not made from a file or a backup yet. */
+export const CHART_TABLE_REFUSED = "table-of-a-chart-not-supported-yet";
 const isUuid = (value) => typeof value === "string" && UUID.test(value);
 
 /**
@@ -61,6 +63,8 @@ export function ownedChartRefusal({ local, owner, parent }) {
   if (!local.ok || !local.exported?.parentDocumentId) return null;
   if (owner) return "owner-follows-parent";
   if (!parent) return "parent-missing";
+  if (parent.local.kind === OWNED_KIND && local.kind === "table")
+    return CHART_TABLE_REFUSED;
   if (parent.receipt) return "parent-already-imported";
   return parent.creates && mayOwn(parent.local.kind, local.kind)
     ? null

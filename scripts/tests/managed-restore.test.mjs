@@ -26,6 +26,7 @@ import {
   selectBackupItems,
   soleReader,
 } from "../../server/managed/restore-services.mjs";
+import { CHART_TABLE_REFUSED } from "../../server/managed/import-references.mjs";
 import {
   referencedIds,
   restoreUnits,
@@ -134,6 +135,30 @@ test("selection: a document brings the charts that belong to it", () => {
   assert.deepEqual(ids({ documentIds: [F, A] }), [F, A]);
   assert.deepEqual(ids({ documentIds: [G] }), [G]);
   assert.equal(ids({ all: true }).length, 4);
+});
+
+test("selection: a document brings its chart and the chart's own table", () => {
+  const item = (documentId, kind, parentDocumentId) => ({
+    documentId,
+    path: `team/${documentId}.yaml`,
+    kind,
+    ...(parentDocumentId && { parentDocumentId }),
+  });
+  // The table stands first, so one pass over the file would miss it.
+  const manifest = {
+    items: [
+      item(G, "table", F),
+      item(F, "chart", A),
+      item(A, "doc"),
+      item(B, "doc"),
+    ],
+  };
+  const ids = (documentIds) =>
+    selectBackupItems(manifest, { documentIds }).map((i) => i.documentId);
+  assert.deepEqual(ids([A]), [A, F, G]);
+  assert.deepEqual(ids([F]), [F, G]);
+  assert.deepEqual(ids([A, G]), [A, G, F]);
+  assert.deepEqual(ids([B]), [B]);
 });
 
 test("references: each document a text names, once, and nothing that only looks like one", () => {
@@ -558,6 +583,12 @@ test("item decision: a chart goes back to what it belongs to, never to more read
     disposition: "original-visibility",
   });
   assert.equal(chart({ parent: null }).reason, "parent-missing");
+  // DG-593: a chart gets no table of its own from a backup yet, and the report says so.
+  assert.deepEqual(chart({ kind: "table" }, { kind: "chart" }), {
+    action: "rejected",
+    reason: "table-of-a-chart-not-supported-yet",
+  });
+  assert.equal(chart({ kind: "table" }, { kind: "doc" }).action, "create");
   assert.equal(chart({}, { curated: true }).reason, "curated-area");
   assert.equal(
     chart({ valid: false }).reason,
@@ -1056,6 +1087,29 @@ test("the terminal report says in words why a private draft finds no folder its 
   const [items, left] = text.split("Will not be restored");
   assert.match(items, why);
   assert.match(left, why);
+});
+
+test("the terminal report says in words that a chart's own table is not restored", () => {
+  const text = formatRestoreReport({
+    mode: "preview",
+    manifestHash: DIGEST,
+    planDigest: DIGEST,
+    scope: { notRestored: [] },
+    summary: { rejected: 1 },
+    items: [
+      {
+        action: "rejected",
+        path: "tables/Data.yaml",
+        title: "Data",
+        reason: CHART_TABLE_REFUSED,
+      },
+    ],
+  });
+  const [, left] = text.split("Will not be restored");
+  assert.match(
+    left,
+    /a chart's own data table cannot be restored from a backup yet/,
+  );
 });
 
 // DG-80: the CLI with every seam stubbed: the session's age decides.

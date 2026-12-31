@@ -10,6 +10,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ssrTestServer } from "./helpers/vite-server.mjs";
 import {
+  CHART_TABLE_REFUSED,
   exportedFacts,
   exportedParents,
   importUnits,
@@ -139,6 +140,34 @@ test("an owned chart finds its document among the files, and is refused without 
     }),
     "parent-not-imported",
   );
+});
+
+test("the table of a chart in an import is refused with its own reason", () => {
+  const local = (kind, documentId, parentDocumentId) => ({
+    ok: true,
+    kind,
+    exported: exportedFacts({ documentId, parentDocumentId }),
+  });
+  const chart = local("chart", B, A),
+    table = local("table", C, B);
+  // It is found under its chart, so it is reported and not left out.
+  assert.deepEqual(exportedParents([local("doc", A, null), chart, table]), [
+    null,
+    0,
+    1,
+  ]);
+  const reason = (parent, extra = {}) =>
+    ownedChartRefusal({ local: table, owner: null, parent, ...extra });
+  const parent = { receipt: null, creates: true, local: chart };
+  assert.equal(reason(parent), CHART_TABLE_REFUSED);
+  // Also when the chart was imported before, or stands alone.
+  assert.equal(reason({ ...parent, receipt: {} }), CHART_TABLE_REFUSED);
+  assert.equal(
+    reason({ ...parent, local: local("chart", B, null) }),
+    CHART_TABLE_REFUSED,
+  );
+  // A table of a document is imported with it, as before.
+  assert.equal(reason({ ...parent, local: local("doc", B, null) }), null);
 });
 
 test("a refused chart is rejected after the checks every file gets", () => {

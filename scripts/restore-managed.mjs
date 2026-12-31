@@ -483,6 +483,8 @@ const REASON_WORDS = Object.freeze({
     "its author cannot read the fallback folder and has no Personal area here; Atlas grants nobody a folder, so give them access or let them sign in once, then preview again",
   "fallback-unreadable-by-owner":
     "its text does not check, so it would come back as its owner's private draft, but its owner cannot read the fallback folder and has no Personal area here; Atlas grants nobody a folder, so give them access or let them sign in once, then preview again",
+  "table-of-a-chart-not-supported-yet":
+    "a chart's own data table cannot be restored from a backup yet; only the chart and its document can",
 });
 const leftOut = (what, reasons) =>
   Object.entries(reasons ?? {}).map(

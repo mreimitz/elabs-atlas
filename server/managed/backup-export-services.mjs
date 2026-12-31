@@ -9,7 +9,7 @@ import {
 import { assetKind } from "./asset-kinds.mjs";
 import { themeArtworkFormat } from "../../src/spec/theme-artwork-rules.mjs";
 import { themeFontFormat } from "../../src/spec/theme-font-rules.mjs";
-import { mayOwn } from "./owned-charts.mjs";
+import { mayBelong } from "./owned-charts.mjs";
 import {
   BACKUP_PAGE,
   CONTENT_HASH,
@@ -272,7 +272,7 @@ export function planBackup({
     const id = d.parentDocumentId ?? null;
     if (id === null) return null;
     const parent = byId.get(id);
-    if (!mayOwn(parent?.kind, d.kind) || parent.folderId !== d.folderId)
+    if (!mayBelong(parent?.kind, d.kind) || parent.folderId !== d.folderId)
       throw inconsistent();
     return id;
   };

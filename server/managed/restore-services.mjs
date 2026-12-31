@@ -27,7 +27,12 @@ import {
 } from "./image-descriptor.mjs";
 import { themeArtworkDiagnostics } from "./theme-artwork-services.mjs";
 import { themeFontDiagnostics } from "./theme-font-services.mjs";
-import { MAX_OWNED_CHARTS, OWNED_KINDS } from "./owned-charts.mjs";
+import {
+  MAX_OWNED_CHARTS,
+  OWNED_KINDS,
+  requireOpenParent,
+} from "./owned-charts.mjs";
+import { CHART_TABLE_REFUSED } from "./import-references.mjs";
 import { referencedIds, restoreUnits } from "./restore-order.mjs";
 import { RESTORABLE_KINDS } from "./content-coverage.mjs";
 import { createByteStore } from "./byte-store.mjs";
@@ -203,15 +208,20 @@ export function selectBackupItems(manifest, { documentIds, paths, all } = {}) {
     if (!found) throw new StoreError("not-in-backup");
     out.push(...found);
   }
-  const chosen = new Set(out),
-    parents = new Set(out.map((item) => item.documentId));
-  for (const item of manifest.items)
-    if (
-      !chosen.has(item) &&
-      isUuid(item?.parentDocumentId) &&
-      parents.has(item.parentDocumentId)
-    )
-      out.push(item);
+  const chosen = new Set(out);
+  // Twice: what belongs to the named documents, then the tables of their charts (DG-593).
+  for (let step = 0; step < 2; step++) {
+    const parents = new Set(out.map((item) => item.documentId));
+    for (const item of manifest.items)
+      if (
+        !chosen.has(item) &&
+        isUuid(item?.parentDocumentId) &&
+        parents.has(item.parentDocumentId)
+      ) {
+        chosen.add(item);
+        out.push(item);
+      }
+  }
   return out;
 }
 
@@ -348,6 +358,8 @@ export function planRestoreItem({
   if (parent !== undefined) {
     // The chart takes the folder, owner and visibility of what it belongs to.
     if (parent === null) return rejected("parent-missing");
+    if (kind === "table" && parent.kind === "chart")
+      return rejected(CHART_TABLE_REFUSED);
     if (parent.curated) return rejected("curated-area");
     if (
       (originalVisibility === "private" &&
@@ -875,6 +887,7 @@ export function createRestoreServices(config) {
       const p = await place(s.folderId);
       return {
         documentId: s.documentId,
+        kind: s.kind,
         headRevisionId: s.headRevisionId,
         parentDocumentId: s.parentDocumentId,
         folderId: s.folderId,
@@ -1144,6 +1157,7 @@ export function createRestoreServices(config) {
   /** The document a run item becomes, as its own charts and what names it see it. */
   const becomes = (run) => ({
     documentId: run.report.targetDocumentId ?? null,
+    kind: run.local.kind,
     parentDocumentId: run.report.parentDocumentId ?? null,
     folderId: run.report.folderId,
     ownerId: run.report.ownerId,
@@ -1220,10 +1234,15 @@ export function createRestoreServices(config) {
         hasReleases(r) &&
         r.report?.action === "create",
     );
-  /** A chart comes after the document it belongs to. */
+  /** A chart comes after the document it belongs to, a table after its chart. */
   const chartsLast = (unit) => [
     ...unit.filter((r) => r.local.parentDocumentId === null),
-    ...unit.filter((r) => r.local.parentDocumentId !== null),
+    ...unit.filter(
+      (r) => r.local.parentDocumentId !== null && r.local.kind !== "table",
+    ),
+    ...unit.filter(
+      (r) => r.local.parentDocumentId !== null && r.local.kind === "table",
+    ),
   ];
   /** A new document of this run in the shape `sources` reads stored ones. */
   const offered = ({ local: l, revisionId, inspection, inputs, svg }, t) => ({
@@ -2232,6 +2251,11 @@ export function createRestoreServices(config) {
       const ordered = chartsLast(unit);
       for (const run of ordered) decide(run, together);
       unchanged();
+      // DG-593: whatever was planned, no chart gets a table here. Asked before the first write,
+      // because a document with a history is not written through `createWithRevision`.
+      for (const run of ordered)
+        if (run.report.action === "create" && run.parent)
+          requireOpenParent(run.parent.kind, run.local.kind);
       const own = new Set(
           unit
             .filter((r) => r.report.action === "create")
@@ -2280,7 +2304,8 @@ export function createRestoreServices(config) {
       }
       for (const id of liveParents)
         if (
-          (await tx.documents.ownedIds(id)).length +
+          (await tx.documents.ownedChartIds(id)).length +
+            (await tx.documents.ownedTables(id)).length +
             ordered.filter((r) => r.parent?.documentId === id).length >
           MAX_OWNED_CHARTS
         )

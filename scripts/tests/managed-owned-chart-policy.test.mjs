@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import test from "node:test";
 import {
   authorizeAssetSharing,
@@ -7,10 +8,16 @@ import {
   principalReadsDocument,
 } from "../../server/managed/policy.mjs";
 import {
+  mayBelong,
+  mayOwnDocuments,
   outOfTrash,
   ownedByParentMessage,
   ownedRefusal,
+  requireOpenParent,
 } from "../../server/managed/owned-charts.mjs";
+import { createDeletionServices } from "../../server/managed/deletion-services.mjs";
+import { aggregateEtag } from "../../server/managed/preconditions.mjs";
+import { contentRepositories } from "../../server/managed/repositories/content.mjs";
 import { requireDecision } from "../../server/managed/service-context.mjs";
 import { writeError } from "../../server/managed/routes/domain.mjs";
 import {
@@ -467,4 +474,630 @@ test("the refusal names its cause to whoever may act on the parent", () => {
       ),
     { code: "not-found" },
   );
+});
+
+// DG-593: a table that belongs to a chart. The document above the chart
+// decides for it, or the chart itself when that is a chart of the library.
+
+/** `owned()` with the table `data` of one of its charts. */
+function withTable(parentKind = "doc", chartId = "owned", id = "data") {
+  const f = owned(parentKind),
+    { documents, revisions } = f.facts,
+    parent = documents[chartId];
+  documents[id] = {
+    ...structuredClone(parent),
+    id,
+    kind: "table",
+    headRevisionId: "t1",
+    publicationId: null,
+    parentDocumentId: chartId,
+  };
+  revisions.t1 = {
+    ...structuredClone(revisions.draft),
+    id: "t1",
+    documentId: id,
+    actorId: "bob",
+    reviewBasePublicationId: null,
+  };
+  f.facts.history[id] = ["t1"];
+  f.facts.publicationHistory[id] = [];
+  f.facts.deletionReferences[id] = {
+    complete: true,
+    hasRetainedForeignPublication: false,
+  };
+  return f;
+}
+const table = (id = "data") => d(id, "t1");
+const TRASHED = "2026-12-07T00:00:00.000Z";
+const grantFor = (f, who, role = "contributor") => ({
+  id: "g",
+  role,
+  principal: { tenantId: "T", type: "user", objectId: f.actors[who].objectId },
+});
+const readsAs = (f, who, documentId) =>
+  principalReadsDocument({
+    actor: f.actors.dana,
+    facts: f.facts,
+    now: NOW,
+    documentId,
+    principal: grantFor(f, who).principal,
+  });
+
+for (const parentKind of ["doc", "story", "whiteboard"])
+  test(`the table of a chart is read as the ${parentKind} the chart belongs to`, () => {
+    const f = withTable(parentKind);
+    allowed(decide(f, "bob", "document.read", table()), "contributor");
+    denied(decide(f, "alice", "document.read", table()), "forbidden");
+    denied(decide(f, "restricted-owner", "document.read", table()));
+    // Access to the document given and taken away again.
+    f.facts.assetGrants = { shared: [grantFor(f, "restricted-owner")] };
+    allowed(decide(f, "restricted-owner", "document.read", table()), "given");
+    assert.equal(readsAs(f, "restricted-owner", "data").reads, true);
+    f.facts.assetGrants = { shared: [] };
+    denied(decide(f, "restricted-owner", "document.read", table()));
+    assert.equal(readsAs(f, "restricted-owner", "data").reads, false);
+  });
+
+test("a grant on the chart or on its table opens the table to nobody", () => {
+  for (const planted of ["owned", "data"]) {
+    const f = withTable();
+    f.facts.assetGrants = { [planted]: [grantFor(f, "restricted-owner")] };
+    denied(decide(f, "restricted-owner", "document.read", table()), null);
+    denied(
+      decide(f, "restricted-owner", "document.write", table(), {
+        expectedRevisionId: "t1",
+        contentValidated: true,
+      }),
+      null,
+    );
+    assert.equal(readsAs(f, "restricted-owner", "data").reads, false, planted);
+  }
+});
+
+test("the table of a chart of the library is decided as that chart", () => {
+  const f = withTable();
+  f.facts.documents.owned.parentDocumentId = null;
+  allowed(decide(f, "bob", "document.read", table()), "contributor");
+  f.facts.assetGrants = { shared: [grantFor(f, "restricted-owner")] };
+  denied(decide(f, "restricted-owner", "document.read", table()), null);
+  f.facts.assetGrants = { owned: [grantFor(f, "restricted-owner")] };
+  allowed(decide(f, "restricted-owner", "document.read", table()), "chart");
+  f.facts.assetGrants = { data: [grantFor(f, "restricted-owner")] };
+  denied(decide(f, "restricted-owner", "document.read", table()), null);
+});
+
+test("a chart's table whose chain is longer, looped, broken or disagrees is read by nobody", () => {
+  const documents = (f) => f.facts.documents;
+  const broken = {
+    "a fourth document above": (f) => {
+      documents(f).above = {
+        ...structuredClone(documents(f).shared),
+        id: "above",
+        publicationId: null,
+      };
+      documents(f).shared.parentDocumentId = "above";
+    },
+    "a chart that belongs to its own table": (f) =>
+      (documents(f).owned.parentDocumentId = "data"),
+    "a chart that belongs to itself": (f) =>
+      (documents(f).owned.parentDocumentId = "owned"),
+    "a table that belongs to itself": (f) =>
+      (documents(f).data.parentDocumentId = "data"),
+    "a chart that belongs to a chart": (f) =>
+      (documents(f).shared.kind = "chart"),
+    "a chart in a workbook": (f) => (documents(f).shared.kind = "workbook"),
+    "no chart loaded": (f) => delete documents(f).owned,
+    "no document loaded": (f) => delete documents(f).shared,
+    "the chart in the Trash": (f) => (documents(f).owned.deletedAt = TRASHED),
+    "the document in the Trash": (f) =>
+      (documents(f).shared.deletedAt = TRASHED),
+  };
+  for (const id of ["data", "owned", "shared"])
+    Object.assign(broken, {
+      [`${id} in another folder`]: (f) =>
+        (documents(f)[id].folderId = "sibling"),
+      [`${id} of another owner`]: (f) => (documents(f)[id].ownerId = "dana"),
+      [`${id} private`]: (f) =>
+        Object.assign(documents(f)[id], {
+          visibility: "private",
+          authorId: "carol",
+        }),
+    });
+  allowed(decide(withTable(), "bob", "document.read", table()), "control");
+  for (const [label, change] of Object.entries(broken)) {
+    const f = withTable();
+    change(f);
+    for (const who of ["alice", "bob", "carol", "dana"])
+      denied(decide(f, who, "document.read", table()), null, label);
+  }
+});
+
+test("the table of a chart in a private document is its author's alone", () => {
+  const f = withTable("doc", "unused"),
+    { documents, revisions } = f.facts;
+  Object.assign(documents.shared, { publicationId: null });
+  for (const id of ["shared", "unused", "data"])
+    Object.assign(documents[id], { visibility: "private", authorId: "alice" });
+  revisions.t1.actorId = "alice";
+  allowed(decide(f, "alice", "document.read", table()), "author");
+  for (const who of ["bob", "carol", "dana", "erin"])
+    denied(decide(f, who, "document.read", table()), null, who);
+  // Another author at any one level: nobody's.
+  for (const id of ["shared", "unused", "data"]) {
+    documents[id].authorId = "bob";
+    for (const who of ["alice", "bob"])
+      denied(decide(f, who, "document.read", table()), null, `${id} ${who}`);
+    documents[id].authorId = "alice";
+  }
+});
+
+test("a chart's table is never trashed, moved, handed over or shared alone", () => {
+  const CODE = "owned-by-parent",
+    f = withTable(),
+    ask = (who) => ({
+      actor: f.actors[who],
+      facts: f.facts,
+      now: NOW,
+      documentId: "data",
+    });
+  for (const [who, code] of [
+    ["dana", CODE],
+    ["alice", "forbidden"],
+  ]) {
+    denied(decide(f, who, "document.delete", table()), code, "delete");
+    denied(
+      decide(f, who, "resource.move", table(), {
+        movePhase: "preview",
+        destinationFolderId: "sibling",
+      }),
+      code,
+      "move",
+    );
+    denied(authorizeOwnerChange(ask(who)), code, "owner");
+    denied(authorizeAssetSharing(ask(who)), code, "sharing");
+  }
+  allowed(
+    decide(f, "dana", "document.delete", table(), { withParent: true }),
+    "with its chart",
+  );
+  // Control (DG-587): the table of a document still goes to the Trash alone.
+  f.facts.documents.data.parentDocumentId = "shared";
+  allowed(decide(f, "dana", "document.delete", table()), "table of a document");
+});
+
+test("a document moves with the tables of its charts, and with no other chart's", () => {
+  const f = withTable();
+  Object.assign(f.facts.complete, { subtrees: true, ownedCharts: true });
+  f.facts.ownedCharts = { shared: ["owned", "unused", "data"] };
+  f.facts.history.unused = ["u1"];
+  f.facts.publicationHistory.unused = [];
+  const preview = () =>
+    decide(f, "dana", "resource.move", d("shared", "draft"), {
+      movePhase: "preview",
+      destinationFolderId: "sibling",
+    });
+  allowed(preview(), "with the table");
+  f.facts.ownedCharts = { shared: ["unused", "data"] };
+  denied(preview(), "invalid-scope", "a table without its chart");
+});
+
+/** The chart's table in the Trash, by itself. */
+function trashedTable(id = "data") {
+  const f = withTable("doc", "owned", id);
+  f.facts.documents[id].deletedAt = TRASHED;
+  return f;
+}
+const ALONE = { trashedAlone: true };
+const RECOVERY = ["document.deleted.read", "document.restore"];
+
+test("a chart's table comes back by itself only when it went to the Trash alone", () => {
+  const f = trashedTable();
+  for (const action of RECOVERY) {
+    allowed(decide(f, "dana", action, table(), ALONE), action);
+    // Its owner restores it too; a reader and a contributor do not.
+    allowed(decide(f, "carol", action, table(), ALONE), action);
+    for (const who of ["alice", "bob"])
+      denied(decide(f, who, action, table(), ALONE), "forbidden", who);
+    // Without the evidence, or with anything but true, it is the chart's.
+    for (const operation of [
+      {},
+      { trashedAlone: false },
+      { trashedAlone: "true" },
+      { trashedAlone: 1 },
+    ])
+      denied(decide(f, "dana", action, table(), operation), "owned-by-parent");
+  }
+  // The evidence lifts nothing for a chart in the Trash.
+  f.facts.documents.owned.deletedAt = TRASHED;
+  denied(
+    decide(f, "dana", "document.restore", chart(), ALONE),
+    "owned-by-parent",
+  );
+});
+
+test("a chart's table trashed alone comes back whatever has become of the chart, but not without its record", () => {
+  for (const gone of [["owned"], ["owned", "shared"]]) {
+    const f = trashedTable();
+    for (const id of gone) f.facts.documents[id].deletedAt = TRASHED;
+    for (const action of RECOVERY) {
+      allowed(decide(f, "dana", action, table(), ALONE), `${gone} in Trash`);
+      denied(decide(f, "alice", action, table(), ALONE), "forbidden");
+    }
+    // With its chart it does not come back before the chart does.
+    denied(
+      decide(f, "dana", "document.restore", table(), { withParent: true }),
+      "not-found",
+    );
+  }
+  const f = trashedTable();
+  delete f.facts.documents.owned;
+  for (const action of RECOVERY)
+    denied(decide(f, "dana", action, table(), ALONE), "not-found", "purged");
+});
+
+test("a private table trashed alone comes back for its author and nobody else", () => {
+  const f = trashedTable(),
+    { documents, revisions } = f.facts;
+  for (const id of ["shared", "owned", "data"])
+    Object.assign(documents[id], { visibility: "private", authorId: "alice" });
+  revisions.t1.actorId = "alice";
+  for (const action of RECOVERY) {
+    allowed(decide(f, "alice", action, table(), ALONE), action);
+    for (const who of ["bob", "carol", "dana", "erin"])
+      denied(decide(f, who, action, table(), ALONE), null, who);
+  }
+});
+
+test("a grant opens no restore of a chart's table, wherever it is planted", () => {
+  const f = trashedTable();
+  for (const planted of ["shared", "owned", "data"]) {
+    f.facts.assetGrants = {
+      [planted]: [grantFor(f, "restricted-owner", "folder-owner")],
+    };
+    for (const action of RECOVERY)
+      denied(decide(f, "restricted-owner", action, table(), ALONE), null);
+  }
+});
+
+test("a chart's table restored alone loses the grants found on it, in the same transaction", async () => {
+  const restore = async ({ parentKind, grants, trashedAlone = true }) => {
+    const id = randomUUID(),
+      parent = randomUUID(),
+      statements = [];
+    const row = (values) => ({
+      batch_found: true,
+      batch_title_bytes: "1",
+      batch_format_bytes: null,
+      version: "3",
+      deleted_at: null,
+      ...values,
+    });
+    let live = false;
+    const tx = {
+      write() {},
+      policyWrite() {},
+      audit: { append: async () => {} },
+      outbox: { enqueue() {} },
+      async query(text, values) {
+        if (/^(UPDATE|DELETE|INSERT)/.test(text)) {
+          statements.push({ text, values });
+          if (text.startsWith("UPDATE documents")) live = true;
+          if (text.startsWith("DELETE FROM asset_grants"))
+            return {
+              rows: Array.from({ length: grants }, () => ({ tenant_id: "T" })),
+            };
+          return { rows: [] };
+        }
+        if (values?.[0] === parent)
+          return { rows: [row({ id: parent, kind: parentKind })] };
+        return {
+          rows: [
+            row({
+              id,
+              kind: "table",
+              parent_document_id: parent,
+              trashed_alone: trashedAlone,
+              deleted_at: live ? null : TRASHED,
+            }),
+          ],
+        };
+      },
+    };
+    await contentRepositories(tx).documents.restoreDeleted({
+      id,
+      expectedVersion: "3",
+      audit: { actorId: "a", action: "document.restore", requestId: "r" },
+    });
+    return {
+      left: statements[0].text.includes("parent_document_id=NULL"),
+      after: statements.slice(1).map(({ text, values }) => {
+        assert.equal(values[0], id);
+        return text.split(" ").slice(0, 3).join(" ");
+      }),
+    };
+  };
+  assert.deepEqual(await restore({ parentKind: "chart", grants: 2 }), {
+    left: true,
+    after: ["DELETE FROM asset_grants", "INSERT INTO asset_access"],
+  });
+  assert.deepEqual(await restore({ parentKind: "chart", grants: 0 }), {
+    left: true,
+    after: ["DELETE FROM asset_grants"],
+  });
+  // The table of a workbook goes back into it; one trashed with its chart too.
+  for (const other of [
+    { parentKind: "workbook", grants: 0 },
+    { parentKind: "chart", grants: 0, trashedAlone: false },
+  ])
+    assert.deepEqual(await restore(other), { left: false, after: [] });
+});
+
+/** A repository over stored rows given by ID, and the writes it made. */
+function stored(rows) {
+  const writes = [];
+  const tx = {
+    write() {},
+    policyWrite() {},
+    audit: { append: async () => {} },
+    outbox: { enqueue() {} },
+    async query(text, values) {
+      if (/^(UPDATE|DELETE|INSERT)/.test(text)) {
+        writes.push(text);
+        return { rows: [] };
+      }
+      const found = rows[values?.[0]];
+      return {
+        rows: found
+          ? [
+              {
+                batch_found: true,
+                batch_title_bytes: "1",
+                batch_format_bytes: null,
+                version: "3",
+                deleted_at: null,
+                id: values[0],
+                ...found,
+              },
+            ]
+          : [],
+      };
+    },
+  };
+  return { documents: contentRepositories(tx).documents, writes };
+}
+
+test("a chart's table does not leave its chart to stand alone", async () => {
+  const id = randomUUID(),
+    parent = randomUUID();
+  const leave = async (parentKind, kind = "table") => {
+    const { documents, writes } = stored({
+      [id]: { kind, parent_document_id: parent },
+      [parent]: { kind: parentKind, title: "Revenue" },
+    });
+    let error = null;
+    try {
+      await documents.leaveParent({
+        id,
+        expectedVersion: "3",
+        audit: { actorId: "a", action: "x", requestId: "r" },
+      });
+    } catch (caught) {
+      error = caught;
+    }
+    return { error, writes: writes.length };
+  };
+  const { error, writes } = await leave("chart");
+  assert.equal(error?.code, "owned-by-parent");
+  assert.equal(writes, 0);
+  const answer = writeError(error);
+  assert.equal(answer.status, 409);
+  assert.equal(
+    answer.message,
+    "This table holds the data of Revenue, so it is moved and shared only with that chart.",
+  );
+  // A workbook's table and a document's chart still leave.
+  for (const args of [["workbook"], ["doc", "chart"]])
+    assert.deepEqual(await leave(...args), { error: null, writes: 1 });
+});
+
+test("no write of a new document puts a table under a chart unless the code says so", async () => {
+  const parent = randomUUID();
+  const create = async (parentKind, extra = {}) => {
+    const { documents, writes } = stored({ [parent]: { kind: parentKind } });
+    let error = null;
+    try {
+      await documents.createWithRevision({
+        folderId: randomUUID(),
+        ownerId: randomUUID(),
+        title: "Data",
+        kind: "table",
+        visibility: "shared",
+        parentDocumentId: parent,
+        ...extra,
+      });
+    } catch (caught) {
+      error = caught;
+    }
+    return { refusal: error?.refusal ?? null, wrote: writes.length > 0 };
+  };
+  const closed = { refusal: "chart-table", wrote: false };
+  assert.deepEqual(await create("chart"), closed);
+  // Only `true` opens it, not what a request could carry.
+  for (const chartTable of ["true", 1, {}, null])
+    assert.deepEqual(await create("chart", { chartTable }), closed);
+  const open = { refusal: null, wrote: true };
+  assert.deepEqual(await create("chart", { chartTable: true }), open);
+  assert.deepEqual(await create("doc"), open);
+});
+
+/** `restoreDeleted` of a chart's table over stored rows given as doubles. */
+async function restoreAs(who, { stored, locked = stored, input = {}, change }) {
+  const id = randomUUID(),
+    TENANT = randomUUID(),
+    f = trashedTable(id),
+    calls = [];
+  change?.(f.facts);
+  const retenant = (value) =>
+    value === "T"
+      ? TENANT
+      : Array.isArray(value)
+        ? value.map(retenant)
+        : value && typeof value === "object"
+          ? Object.fromEntries(
+              Object.entries(value).map(([k, v]) => [k, retenant(v)]),
+            )
+          : value;
+  const facts = retenant(f.facts),
+    actor = { ...retenant(f.actors[who]), sessionId: randomUUID() };
+  const tx = {
+    policyEpoch: 1,
+    canWrite: () => true,
+    write() {},
+    policyWrite() {},
+    sessions: {
+      getValid: async ({ id }) => ({ id, subjectId: actor.id }),
+    },
+    readModels: {
+      withMetadataBudget: () => ({
+        metadataConsumption: () => ({ total: 0 }),
+        subjects: {
+          get: async ({ id }) => ({
+            id,
+            tenantId: TENANT,
+            objectId: actor.objectId,
+          }),
+        },
+      }),
+    },
+    documents: {
+      get: async () => (calls.push("get"), { id, trashedAlone: stored }),
+      ownedIds: async () => [],
+      lockMany: async () => {
+        calls.push("lock");
+        return [{ id, version: "3", trashedAlone: locked }];
+      },
+    },
+  };
+  const services = createDeletionServices({
+    store: { transaction: (fn) => fn(tx) },
+    tenantId: TENANT,
+    clock: () => NOW,
+    factsLoader: {
+      load: async (_tx, { action }) => {
+        calls.push(action);
+        return { ...structuredClone(facts), readRemaining: {} };
+      },
+    },
+  });
+  let error = null;
+  try {
+    await services.restoreDeleted({
+      actor,
+      documentId: id,
+      input,
+      ifMatch: aggregateEtag({
+        tenantId: TENANT,
+        kind: "document",
+        id,
+        version: "3",
+      }),
+      requestId: randomUUID(),
+    });
+  } catch (caught) {
+    error = caught;
+  }
+  return { error, calls };
+}
+
+test("restoring a chart's table alone takes the right to add to the folder", async () => {
+  // Carol owns the table and is a reader of its folder: she may restore what
+  // she owns, and may add nothing there.
+  const f = trashedTable();
+  allowed(decide(f, "carol", "document.restore", table(), ALONE), "restore");
+  denied(
+    decide(
+      f,
+      "carol",
+      "document.create",
+      { kind: "folder", id: "team" },
+      { contentValidated: true },
+    ),
+    "forbidden",
+  );
+  const refused = await restoreAs("carol", { stored: true });
+  assert.equal(refused.error?.code, "owned-chart-refused");
+  assert.equal(refused.error?.refusal, "table-folder");
+  assert.equal(refused.calls.includes("lock"), false);
+  // Control: as a contributor she gets as far as the row.
+  const reached = await restoreAs("carol", {
+    stored: true,
+    change: (facts) =>
+      (facts.grants.team.find(
+        (g) => g.principal.objectId === f.actors.carol.objectId,
+      ).role = "contributor"),
+  });
+  assert.equal(reached.calls.includes("lock"), true);
+});
+
+test("whether a chart's table was trashed alone is read from its row, never from the request", async () => {
+  // The stored row says no: refused, as any tombstone that may not come back.
+  const kept = await restoreAs("dana", { stored: false });
+  assert.equal(kept.error?.code, "not-found");
+  assert.equal(kept.calls.includes("lock"), false);
+  // No field of the request reaches the decision.
+  for (const input of [
+    { trashedAlone: true },
+    { withParent: true },
+    { operation: { trashedAlone: true } },
+  ]) {
+    const sent = await restoreAs("dana", { stored: false, input });
+    assert.equal(sent.error?.code, "invalid-input");
+    assert.deepEqual(sent.calls, []);
+  }
+  // Changed between the decision and the lock: nothing is restored.
+  const raced = await restoreAs("dana", { stored: true, locked: false });
+  // (the version sent is the row's own, so only the row's mark can refuse it)
+  assert.equal(raced.error?.code, "precondition-failed");
+  assert.equal(raced.calls.at(-1), "lock");
+});
+
+test("DG-593: what follows a stored table knows a chart's table; what offers tables does not", () => {
+  // Every caller of `mayOwnDocuments` answers a person, so a chart stays out of all of them.
+  assert.equal(mayOwnDocuments("chart"), false);
+  for (const kind of ["doc", "story", "whiteboard", "workbook"]) {
+    assert.equal(mayOwnDocuments(kind), true, kind);
+    assert.equal(mayBelong(kind, "table"), true, kind);
+  }
+  assert.equal(mayBelong("chart", "table"), true);
+  for (const [parent, kind] of [
+    ["chart", "chart"],
+    ["chart", "doc"],
+    ["table", "table"],
+    ["table", "chart"],
+    [undefined, "table"],
+  ])
+    assert.equal(mayBelong(parent, kind), false, `${kind} in ${parent}`);
+});
+
+test("DG-593: the gate refuses a table under a chart unless the code itself opens it", () => {
+  const refused = (error) =>
+    error.code === "owned-chart-refused" && error.refusal === "chart-table";
+  for (const options of [
+    undefined,
+    {},
+    { chartTable: false },
+    { chartTable: "true" },
+    { chartTable: 1 },
+  ])
+    assert.throws(() => requireOpenParent("chart", "table", options), refused);
+  assert.doesNotThrow(() =>
+    requireOpenParent("chart", "table", { chartTable: true }),
+  );
+  for (const [parent, kind] of [
+    ["doc", "chart"],
+    ["doc", "table"],
+    ["workbook", "table"],
+    [undefined, "table"],
+  ])
+    assert.doesNotThrow(() => requireOpenParent(parent, kind));
 });

@@ -23,7 +23,19 @@ export const mayOwnCharts = (kind) => CHART_PARENT_KINDS.includes(kind);
 export const mayOwn = (parent, kind) =>
   OWNED_KINDS.includes(kind) &&
   (mayOwnCharts(parent) || (parent === "workbook" && kind === "table"));
-/** Whether a document of `kind` may own any other document. */
+/**
+ * DG-593: the same, and a chart with its table. The database keeps such a
+ * table, but nothing creates one yet: whoever creates or places a document
+ * asks `mayOwn` (and `requireOpenParent`), whoever reads what is stored asks
+ * this.
+ */
+export const mayBelong = (parent, kind) =>
+  mayOwn(parent, kind) || (parent === "chart" && kind === "table");
+/**
+ * Whether a document of `kind` may own any other document. Not a chart: what
+ * asks this offers tables to people and assistants, which no chart has yet
+ * (DG-593). What must follow a stored table asks `mayBelong`.
+ */
 export const mayOwnDocuments = (kind) =>
   mayOwnCharts(kind) || kind === "workbook";
 /** The most tables one workbook holds (src/spec `TABLE_LIMITS.tablesPerWorkbook`). */
@@ -56,6 +68,10 @@ export const OWNED_CHART_REFUSALS = Object.freeze({
   "table-published":
     "This table is published, or waits for a review, by itself, so no workbook can be made around it. Make a copy of it and use the copy.",
   "workbook-copy": "This workbook cannot be copied with its tables yet.",
+  "chart-copy": "This chart cannot be copied with its data table yet.",
+  "board-copy":
+    "This board has a chart with a data table of its own, which cannot be copied yet.",
+  "chart-table": "A chart cannot get a data table of its own yet.",
   "table-alone": "This table stands alone already.",
   "table-linked":
     "This table is published together with the document it belongs to, so it stays there.",
@@ -65,12 +81,23 @@ export const OWNED_CHART_REFUSALS = Object.freeze({
 /** The error for one of `OWNED_CHART_REFUSALS`. */
 export const ownedChartRefused = (refusal) =>
   Object.assign(new StoreError("owned-chart-refused"), { refusal });
+/**
+ * DG-593: the gate every write of a new document passes. A table under a chart
+ * is written only when the code that writes it says `chartTable: true`; no
+ * request, setting or archive is read for it, and nothing says it yet.
+ */
+export function requireOpenParent(parentKind, kind, { chartTable } = {}) {
+  if (parentKind === "chart" && kind === "table" && chartTable !== true)
+    throw ownedChartRefused("chart-table");
+}
 /** What an `owned-by-parent` refusal of `action` on document (or publication) `target` may name. */
 export function ownedRefusal(facts, action, target) {
   const id = facts?.publications?.[target]?.documentId ?? target;
   const parentId = facts?.documents?.[id]?.parentDocumentId ?? null;
   return {
     kind: facts?.documents?.[id]?.kind ?? OWNED_KIND,
+    parentKind:
+      parentId === null ? null : (facts.documents[parentId]?.kind ?? null),
     parentTitle:
       parentId === null ? null : (facts.documents[parentId]?.title ?? null),
     trash: action === "document.delete",
@@ -81,15 +108,27 @@ export function ownedRefusal(facts, action, target) {
  * the error): only someone who may do this to the parent gets it, so it names
  * the parent; without a title fit to quote it describes it.
  */
-export function ownedByParentMessage({ kind, parentTitle, trash } = {}) {
+export function ownedByParentMessage({
+  kind,
+  parentKind,
+  parentTitle,
+  trash,
+} = {}) {
+  const ofChart = kind === "table" && parentKind === "chart";
   const title =
     typeof parentTitle === "string" &&
     parentTitle.trim() &&
     !/\p{Cc}/u.test(parentTitle)
       ? [...parentTitle.trim()].slice(0, 200).join("")
-      : kind === "table"
-        ? "the workbook or document it is in"
-        : "the document, story or whiteboard it was made in";
+      : ofChart
+        ? "the chart it was made in"
+        : kind === "table"
+          ? "the workbook or document it is in"
+          : "the document, story or whiteboard it was made in";
+  if (ofChart)
+    return trash === true
+      ? `This table holds the data of ${title}. The chart would lose its data, so the table goes to the Trash only with the chart.`
+      : `This table holds the data of ${title}, so it is moved and shared only with that chart.`;
   if (kind === "table")
     return `This table belongs to ${title}. Let it stand alone first${trash === true ? ", then move it to the Trash" : ""}.`;
   return `This chart belongs to ${title}. Move it to the library first${trash === true ? ", then move it to the Trash" : ""}.`;
@@ -102,9 +141,12 @@ export function ownedByParentMessage({ kind, parentTitle, trash } = {}) {
  */
 export const trashedAloneSql = (alias) =>
   `(${alias}.kind='table' AND COALESCE((to_jsonb(${alias})->>'trashed_alone')::boolean,false))`;
-/** The same, and its parent is live: it is an entry of the Trash by itself. */
+/**
+ * The same, and it is an entry of the Trash by itself: its parent is live, or
+ * is a chart, which it never goes back to (DG-593).
+ */
 export const trashEntrySql = (alias) =>
-  `(${trashedAloneSql(alias)} AND EXISTS(SELECT 1 FROM documents trashed_parent WHERE trashed_parent.id::text=to_jsonb(${alias})->>'parent_document_id' AND trashed_parent.deleted_at IS NULL))`;
+  `(${trashedAloneSql(alias)} AND EXISTS(SELECT 1 FROM documents trashed_parent WHERE trashed_parent.id::text=to_jsonb(${alias})->>'parent_document_id' AND (trashed_parent.deleted_at IS NULL OR trashed_parent.kind='chart')))`;
 /** Whether the document record `row` is one that belongs to `documentId`. */
 export const ownedBy = (row, documentId) =>
   typeof documentId === "string" &&
@@ -119,31 +161,41 @@ export const ownedBy = (row, documentId) =>
 export const inLibrarySql = (alias) =>
   `(${alias}.kind NOT IN ('${OWNED_KINDS.join("','")}') OR to_jsonb(${alias})->>'parent_document_id' IS NULL)`;
 /**
- * SQL for the IDs of the charts that belong to document `$1`, in lock order.
- * They are in the parent's folder (the database keeps them there), so the
- * folder finds them; on a schema before migration 136 there are none.
+ * SQL for the IDs of the charts of `$1`, in lock order: what is published
+ * together with it. They are in the parent's folder (the database keeps them
+ * there), so the folder finds them; on a schema before migration 136 there
+ * are none.
  */
-const ownedIdsSql = (kinds) =>
-  `SELECT c.id FROM documents p JOIN documents c ON c.folder_id=p.folder_id AND c.kind IN ('${kinds.join("','")}')
- WHERE p.id=$1 AND to_jsonb(c)->>'parent_document_id'=p.id::text AND NOT ${trashedAloneSql("c")} ORDER BY c.id`;
-/** The charts of `$1`: what is published together with it. */
-export const OWNED_CHART_IDS_SQL = ownedIdsSql([OWNED_KIND]);
+export const OWNED_CHART_IDS_SQL = `SELECT c.id FROM documents p JOIN documents c ON c.folder_id=p.folder_id AND c.kind='${OWNED_KIND}'
+ WHERE p.id=$1 AND to_jsonb(c)->>'parent_document_id'=p.id::text ORDER BY c.id`;
 /**
  * Everything that belongs to `$1`: what is moved, trashed and restored with
- * it. A table that is in the Trash on its own is not in it.
+ * it. The tables of its charts (DG-593) come after what belongs to it
+ * directly, so each is decided after its chart. A table that is in the Trash
+ * on its own is not in it.
  */
-export const OWNED_IDS_SQL = ownedIdsSql(OWNED_KINDS);
+export const OWNED_IDS_SQL = `SELECT c.id FROM documents p JOIN documents c ON c.folder_id=p.folder_id AND c.kind IN ('${OWNED_KINDS.join("','")}')
+ LEFT JOIN documents m ON c.kind='table' AND m.folder_id=p.folder_id AND m.kind='chart' AND m.id::text=to_jsonb(c)->>'parent_document_id'
+ WHERE p.id=$1 AND (to_jsonb(c)->>'parent_document_id'=p.id::text OR to_jsonb(m)->>'parent_document_id'=p.id::text) AND NOT ${trashedAloneSql("c")}
+ ORDER BY (to_jsonb(c)->>'parent_document_id'=p.id::text) DESC,c.id`;
+/** Whether `$1`, or a chart that belongs to it, is a chart with a live table of its own. */
+export const HAS_CHART_TABLE_SQL = `SELECT 1 FROM documents p JOIN documents t ON t.folder_id=p.folder_id AND t.kind='table' AND t.deleted_at IS NULL
+ JOIN documents m ON m.folder_id=p.folder_id AND m.kind='chart' AND m.id::text=to_jsonb(t)->>'parent_document_id'
+ WHERE p.id=$1 AND (m.id=p.id OR to_jsonb(m)->>'parent_document_id'=p.id::text) LIMIT 1`;
 /**
  * The `documents` facts as they would be were `id` not in the Trash, for the
  * question whether a person could then read a publication of it (a part a
  * published document still pins is shown as withdrawn). An owned chart is in
  * the Trash with its parent and is decided as that parent, so the parent
- * counts as restored with it. Only for deciding; nothing is restored.
+ * counts as restored with it, and for the table of an owned chart the
+ * document above both. Only for deciding; nothing is restored.
  */
 export function outOfTrash(documents, id) {
   const live = { ...documents, [id]: { ...documents[id], deletedAt: null } };
-  const parentId = documents[id].parentDocumentId ?? null;
-  if (parentId !== null && documents[parentId])
+  let parentId = documents[id].parentDocumentId ?? null;
+  for (let step = 0; step < 2 && documents[parentId]; step++) {
     live[parentId] = { ...documents[parentId], deletedAt: null };
+    parentId = documents[parentId].parentDocumentId ?? null;
+  }
   return live;
 }

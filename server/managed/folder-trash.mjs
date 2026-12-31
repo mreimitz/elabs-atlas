@@ -265,12 +265,22 @@ export async function trashFolderTree(
   const documents = tree.documents.filter((d) => passed.has(d.folderId));
   // DG-574: a chart that belongs to a document is decided after it and goes
   // with it; when that document already blocks, the chart adds no blocker.
-  const refused = new Set();
-  for (const d of [
-    ...documents.filter((x) => x.parentDocumentId === null),
-    ...documents.filter((x) => x.parentDocumentId !== null),
-  ]) {
-    if (refused.has(d.parentDocumentId)) continue;
+  // DG-593: the table of such a chart after both.
+  const refused = new Set(),
+    parents = new Map(documents.map((d) => [d.id, d.parentDocumentId])),
+    steps = (d) =>
+      d.parentDocumentId === null
+        ? 0
+        : (parents.get(d.parentDocumentId) ?? null) === null
+          ? 1
+          : 2;
+  for (const d of [0, 1, 2].flatMap((n) =>
+    documents.filter((x) => steps(x) === n),
+  )) {
+    if (refused.has(d.parentDocumentId)) {
+      refused.add(d.id);
+      continue;
+    }
     const resource = { kind: "document", id: d.id };
     let outcome;
     try {

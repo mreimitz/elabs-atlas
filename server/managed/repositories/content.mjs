@@ -17,9 +17,11 @@ import {
 import { StoreError } from "../store-errors.mjs";
 import { assetKind } from "../asset-kinds.mjs";
 import {
+  HAS_CHART_TABLE_SQL,
   OWNED_CHART_IDS_SQL,
   OWNED_IDS_SQL,
   inLibrarySql,
+  requireOpenParent,
 } from "../owned-charts.mjs";
 import {
   retiredWhiteboardIds,
@@ -585,6 +587,8 @@ export function contentRepositories(tx) {
     catalogSource = null,
     // DG-572: only an operator restore passes the date its backup recorded.
     createdAt = null,
+    // DG-593: only code that gives a chart its own table says so; never a request.
+    chartTable = false,
     revision: input,
     audit,
   }) {
@@ -600,6 +604,13 @@ export function contentRepositories(tx) {
     if (origin && visibility !== "private")
       throw new StoreError("invalid-input");
     if (parentDocumentId !== null) requireUuid(parentDocumentId);
+    if (parentDocumentId !== null && kind === "table") {
+      const { rows } = await tx.query(
+        "SELECT kind FROM documents WHERE id=$1",
+        [parentDocumentId],
+      );
+      requireOpenParent(rows[0]?.kind, kind, { chartTable });
+    }
     await insertDocumentRow(tx, {
       id,
       folderId,
@@ -820,6 +831,11 @@ export function contentRepositories(tx) {
         requireUuid(id);
         return (await tx.query(OWNED_IDS_SQL, [id])).rows.map((r) => r.id);
       },
+      /** DG-593: whether `id`, or a chart that belongs to it, has a live table of the chart's own. */
+      async hasChartTable(id) {
+        requireUuid(id);
+        return (await tx.query(HAS_CHART_TABLE_SQL, [id])).rows.length > 0;
+      },
       /** DG-587: the live tables of parent `id` in their order: a workbook's tabs. */
       async ownedTables(id) {
         requireUuid(id);
@@ -931,6 +947,16 @@ export function contentRepositories(tx) {
         precondition(d, expectedVersion);
         if (d.deletedAt !== null || (d.parentDocumentId ?? null) === null)
           throw new StoreError("not-found");
+        // DG-593: the chart would lose its data, so its table does not leave it.
+        if (d.kind === "table") {
+          const parent = await document(d.parentDocumentId);
+          if (parent.kind === "chart")
+            throw Object.assign(new StoreError("owned-by-parent"), {
+              kind: d.kind,
+              parentKind: parent.kind,
+              parentTitle: parent.title,
+            });
+        }
         await tx.query(
           "UPDATE documents SET parent_document_id=NULL,position=NULL,version=version+1 WHERE id=$1",
           [id],
@@ -1028,10 +1054,28 @@ export function contentRepositories(tx) {
         const d = await document(id, true);
         precondition(d, expectedVersion);
         if (d.deletedAt === null) throw new StoreError("not-found");
+        // DG-593: the table of a chart that was trashed alone comes back as a
+        // table of the library; the chart may have another one by now.
+        const leaves =
+          d.trashedAlone === true &&
+          (await document(d.parentDocumentId)).kind === "chart";
         await tx.query(
-          `UPDATE documents SET deleted_at=NULL,deleted_with_folder_id=NULL,${d.trashedAlone === true ? "trashed_alone=false," : ""}version=version+1 WHERE id=$1`,
+          `UPDATE documents SET deleted_at=NULL,deleted_with_folder_id=NULL,${d.trashedAlone === true ? "trashed_alone=false," : ""}${leaves ? "parent_document_id=NULL,position=NULL," : ""}version=version+1 WHERE id=$1`,
           [id],
         );
+        // As a chart's table it had no sharing of its own; a grant found on it
+        // counted nothing and must not start to count now.
+        if (leaves) {
+          const { rows } = await tx.query(
+            "DELETE FROM asset_grants WHERE document_id=$1 RETURNING tenant_id",
+            [id],
+          );
+          if (rows.length)
+            await tx.query(
+              "INSERT INTO asset_access (document_id,tenant_id,version) VALUES ($1,$2,2) ON CONFLICT (document_id) DO UPDATE SET version=asset_access.version+1, updated_at=clock_timestamp()",
+              [id, rows[0].tenant_id],
+            );
+        }
         const restored = await audited(await document(id), audit);
         await announceDefaultChange(restored, false, audit.requestId);
         return restored;

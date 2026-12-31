@@ -8,11 +8,14 @@
  */
 import { evaluatePolicy } from "./policy.mjs";
 import { requireDecision } from "./service-context.mjs";
-import { mayOwnDocuments } from "./owned-charts.mjs";
+import { mayBelong } from "./owned-charts.mjs";
 
-/** The IDs of the charts that belong to `document` (none for other kinds). */
+/**
+ * The IDs of the charts and tables that belong to `document`, the tables of its
+ * charts included (none for kinds that own nothing).
+ */
 export async function ownedChartsOf(tx, document) {
-  return mayOwnDocuments(document.kind)
+  return mayBelong(document.kind, "table")
     ? tx.documents.ownedIds(document.id)
     : [];
 }

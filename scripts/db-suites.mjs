@@ -271,6 +271,8 @@ export const DB_SUITES = [
   "scripts/integration/managed-table.test.mjs",
   // DG-594: its own database; a table in the Trash, its links and restore.
   "scripts/integration/managed-table-trash.test.mjs",
+  // DG-593: its own databases; a table that belongs to a chart, and every closed way to make one.
+  "scripts/integration/managed-owned-tables-in-charts.test.mjs",
   // DG-594: its own database; the daily prune of a table's changes.
   "scripts/integration/managed-table-changes-prune.test.mjs",
   // DG-583: its own database; formula columns worked out on read, and their rights.

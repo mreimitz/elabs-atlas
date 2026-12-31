@@ -282,6 +282,8 @@ export function publicError(error) {
       ...(error.problems ? { problems: error.problems } : {}),
       // DG-343: a named refusal rule (routes/domain.mjs `withRule`).
       ...(typeof error.rule === "string" ? { rule: error.rule } : {}),
+      // DG-610: copied field by field where the answer is written (http.mjs `failure`).
+      ...(error.brandRefusal ? { brandRefusal: error.brandRefusal } : {}),
     };
   const code =
     error instanceof IdentityError ||

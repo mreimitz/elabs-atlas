@@ -504,10 +504,11 @@ function problemRoute(value: unknown, where: string): ProblemRoute {
   };
 }
 
-/** DG-610: the workspace setting that would allow what each brand rule refuses. */
+/** DG-610: the workspace settings, one of which would allow what each brand rule refuses. */
 const BRAND_RULE_SETTINGS = {
-  "off-brand-public": "offBrandPublic",
-  "folder-design-system-public": "folderSystemsPublic",
+  "off-brand-public": ["offBrandPublic"],
+  "folder-design-system-public": ["folderSystemsPublic"],
+  "public-move-trashed": ["offBrandPublic", "folderSystemsPublic"],
 } as const;
 
 /** `components.schemas.BrandRefusal`: why a brand rule keeps a file out of Public (DG-610). */
@@ -515,7 +516,7 @@ export interface BrandRefusal {
   documentId: string;
   /** The folder's design system; `null` when there is none, or the caller may not read it. */
   designSystem: { id: string; name: string } | null;
-  setting: (typeof BRAND_RULE_SETTINGS)[keyof typeof BRAND_RULE_SETTINGS];
+  setting: (typeof BRAND_RULE_SETTINGS)[keyof typeof BRAND_RULE_SETTINGS][number];
   redraw: boolean;
   /** The first colour values written in the file's text, at most 20. */
   colourValues: string[];
@@ -2204,7 +2205,7 @@ export function parseCsrfToken(value: unknown): string {
   });
 }
 
-/** The refusal of brand rule `rule`: any other rule has none, and the setting is the rule's own. */
+/** The refusal of brand rule `rule`: any other rule has none, and the setting is one of the rule's own. */
 export function parseBrandRefusal(
   value: unknown,
   where: string,
@@ -2228,9 +2229,11 @@ export function parseBrandRefusal(
         name: string(x.name, `${w}.name`, { max: 512 }),
       };
     }),
-    setting: oneOf(v.setting, `${where}.setting`, [
+    setting: oneOf<BrandRefusal["setting"]>(
+      v.setting,
+      `${where}.setting`,
       BRAND_RULE_SETTINGS[rule as keyof typeof BRAND_RULE_SETTINGS],
-    ]),
+    ),
     redraw: boolean(v.redraw, `${where}.redraw`),
     colourValues: array(v.colourValues, `${where}.colourValues`, 20, (c, w) =>
       string(c, w, { min: 1, max: 120 }),

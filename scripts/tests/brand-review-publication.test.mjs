@@ -8,6 +8,18 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import {
+  createManagedServer,
+  shutdownManagedServer,
+} from "../../server/managed/app.mjs";
+import { loadManagedConfig } from "../../server/managed/config.mjs";
+import { proposalAdapter } from "../../server/managed/routes/proposals.mjs";
+import { approvalError } from "../../server/managed/routes/domain.mjs";
+import { toolError } from "../../server/managed/mcp/errors.mjs";
+import { unsafeThenAuthenticate } from "./helpers/unsafe-identity.mjs";
 import { createReviewServices } from "../../server/managed/review-services.mjs";
 import { aggregateEtag } from "../../server/managed/preconditions.mjs";
 import { CONTENT_RENDERER } from "../../server/managed/source-selection.mjs";
@@ -414,4 +426,135 @@ test("a Personal part updated along into its Public document is refused, named a
     assertRefused(w, error, refusalOf(w.copy.id, over));
     assert.ok(!JSON.stringify(error.brandRefusal).includes(w.original.id));
   }
+});
+
+/** Alice's own Personal document `text`, proposed into a Public folder Dana manages. */
+function proposedWorld(text) {
+  let whole, proposal;
+  const w = rowsWorld(
+    ({ document, proposal: propose }) => {
+      whole = document({ ownerId: "alice", folderId: PERSONAL, text });
+      proposal = propose({
+        targetFolderId: PUBLIC,
+        submittedDocumentId: whole.id,
+        submittedRevisionId: whole.headRevisionId,
+        authorId: "alice",
+      });
+    },
+    { who: "dana" },
+  );
+  return {
+    ...w,
+    whole,
+    proposal,
+    input: {
+      submittedRevisionId: whole.headRevisionId,
+      expectedPublicationId: null,
+      comment: "",
+    },
+    ifMatch: aggregateEtag({
+      tenantId: TENANT,
+      kind: "proposal",
+      id: proposal.id,
+      version: "1",
+    }),
+  };
+}
+
+/** The production server (its dispatch, mounted routes and error answers) over `w`'s services. */
+async function served(t, w) {
+  const dir = await mkdtemp(join(tmpdir(), "atlas-brand-refusal-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  await mkdir(join(dir, "dist"));
+  await writeFile(join(dir, "dist/index.html"), "<!doctype html>");
+  await writeFile(
+    join(dir, "dist/.atlas-managed-build.json"),
+    '{"version":1,"mode":"managed"}',
+  );
+  const unused = async () => assert.fail("not read by an approval");
+  const server = await createManagedServer({
+    config: { ...loadManagedConfig({}), distDir: join(dir, "dist"), port: 0 },
+    dependencies: {
+      identity: {
+        origin: "https://atlas.example.test",
+        authenticateUnsafe(input) {
+          return unsafeThenAuthenticate(this, input);
+        },
+        assertUnsafe: async () => true,
+        authenticate: async () => w.actor,
+      },
+      proposals: proposalAdapter({
+        reviewServices: w.review,
+        readServices: Object.fromEntries(
+          [
+            "review",
+            "publication",
+            "publishedDocument",
+            "publicationSnapshot",
+            "scan",
+            "search",
+          ].map((name) => [name, unused]),
+        ),
+        pagination: { begin: unused, page: unused },
+        tenantId: TENANT,
+      }),
+    },
+    logger: () => {},
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => shutdownManagedServer(server, { graceMs: 100 }));
+  return `http://127.0.0.1:${server.address().port}`;
+}
+
+test("over HTTP and over MCP the refusal carries its five fields", async (t) => {
+  const w = proposedWorld(
+    '---\ntitle: A\nbrand: off\n---\n<b style="color: #FF0000; background: tomato">A</b>\n',
+  );
+  const expected = refusalOf(w.whole.id, {
+    redraw: false,
+    colourValues: ["#FF0000", "tomato"],
+  });
+  const origin = await served(t, w);
+  const response = await fetch(
+    `${origin}/api/v1/proposals/${w.proposal.id}/approve`,
+    {
+      method: "POST",
+      headers: {
+        Cookie: `__Host-atlas_session=${"S".repeat(43)}`,
+        Origin: "https://atlas.example.test",
+        "X-CSRF-Token": "C".repeat(43),
+        "Content-Type": "application/json",
+        "If-Match": w.ifMatch,
+        "Idempotency-Key": randomUUID(),
+      },
+      body: JSON.stringify(w.input),
+    },
+  );
+  const http = await response.json();
+  assert.equal(response.status, 400, JSON.stringify(http));
+  assert.equal(http.code, "invalid-request");
+  assert.equal(http.rule, "off-brand-public");
+  assert.deepEqual(http.brandRefusal, expected);
+
+  // The same refusal as a tool's catch hands it on.
+  const { error } = await outcome(() =>
+    w.review.approve({
+      actor: w.actor,
+      proposalId: w.proposal.id,
+      input: w.input,
+      ifMatch: w.ifMatch,
+      idempotencyKey: randomUUID(),
+      requestId: randomUUID(),
+    }),
+  );
+  assertRefused(w, error, expected);
+  const tool = toolError(error, {
+    mapError: approvalError,
+    requestId: "r-1",
+  });
+  const mcp = JSON.parse(tool.content[0].text);
+  assert.equal(tool.isError, true);
+  assert.equal(mcp.code, "invalid-request");
+  assert.equal(mcp.rule, "off-brand-public");
+  assert.deepEqual(mcp.brandRefusal, expected);
 });

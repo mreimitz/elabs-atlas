@@ -757,6 +757,7 @@ test("over HTTP and MCP the refusal says the reason is in the Trash", async () =
       body.error,
       "Something in the Trash of what you move may not go to Public, so it was not moved.",
     );
+    assert.deepEqual(body.brandRefusal, inTrash(w.docs.Off));
   }
   assert.match(mcp.hint, /Restore that item/);
   // The advice works: restored and moved out of the folder, it no longer holds the move back.

@@ -163,3 +163,121 @@ test("a document, story or diagram with a design of its own does not follow the 
   assert.equal(brandFacts("doc", "---\nbrand: off\n---\n").off, true);
   assert.equal(brandFacts("doc", "# A\n").off, false);
 });
+
+/** The colour values of a document's body `text`; the first-value detector must agree. */
+function bodyValues(text) {
+  const whole = `---\ntitle: A\n---\n${text}\n`,
+    { colourValues } = brandFacts("doc", whole);
+  assert.equal(
+    colourValuesIn("doc", whole) === null,
+    colourValues.length === 0,
+    text,
+  );
+  return [...colourValues];
+}
+
+test("a colour name counts where a tag of the body takes a colour", () => {
+  for (const [text, expected] of [
+    ['<b style="color: red">x</b>', ["red"]],
+    ["<b style='background:Navy;color:#fff'>x</b>", ["Navy", "#fff"]],
+    [
+      '<b style="border: 1px solid tomato; --tile: teal">x</b>',
+      ["tomato", "teal"],
+    ],
+    [
+      '<b style="background: linear-gradient(red, blue 20%)">x</b>',
+      ["red", "blue"],
+    ],
+    ['<b style="color: var(--ink, green)">x</b>', ["green"]],
+    ['<rect fill="orange" stroke = gray />', ["orange", "gray"]],
+    ['<rect fill="#ff0000" stroke="rgb(1 2 3)"/>', ["#ff0000", "rgb(1 2 3)"]],
+    ['<stop stop-color="gold">', ["gold"]],
+    ['<td class="a" bgcolor=red>x</td>', ["red"]],
+    // Part of the function's own value.
+    ['<b style="color: rgb(from red r g b)">x</b>', ["rgb(from red r g b)"]],
+    // In order of appearance, each once.
+    [
+      '<a fill="red">\n<b style="color:#00f">\n<i fill="RED" stroke="tan">',
+      ["red", "#00f", "tan"],
+    ],
+  ])
+    assert.deepEqual(bodyValues(text), expected, text);
+});
+
+test("a character reference in an attribute is read as what it stands for", () => {
+  for (const [text, expected] of [
+    ['<b style="color: &#35;ff0000">x</b>', ["#ff0000"]],
+    ['<b style="color:&#x23;00f">x</b>', ["#00f"]],
+    ['<b style="color:&num;00f">x</b>', ["#00f"]],
+    ['<b style="color:&#X23;00f">x</b>', ["#00f"]],
+    ['<b style="color:&#x0000000023;00f">x</b>', ["#00f"]],
+    ['<b style="color:&#0000000035;00f">x</b>', ["#00f"]],
+    ['<b style="color:&#X6F;range">x</b>', ["orange"]],
+    // A named reference has one spelling.
+    ['<b style="color:&NUM;00f">x</b>', []],
+    ['<b style="color:rgb&#40;1,2,3&#41;">x</b>', ["rgb(1,2,3)"]],
+    ['<b style="color:r&#101;d">x</b>', ["red"]],
+    ['<b style="color:&#0;&#9999999;">x</b>', []],
+  ])
+    assert.deepEqual(bodyValues(text), expected, text);
+});
+
+test("prose about a colour, a word that holds one and a YAML key are no colour values", () => {
+  for (const text of [
+    "The red team paints it white, black or blue; green is next.",
+    "Set color=red, style=red or fill=orange in the settings.",
+    'Write style="color: red" or fill="red" there.',
+    "If a < b and color=red > c, it is black.",
+    "Section &#35;ff0000 and item &#35;12.",
+    '<b class="red" title="red" id=red>red</b>',
+    '<img alt="fill=red style=blue" src="red.png">',
+    "<b style=\"font-family: Tan, 'Gold'; animation-name: red\">x</b>",
+    '<b style="background: url(red.png) var(--red)">x</b>',
+    "<b style=\"background: url('red') no-repeat /* red */\">x</b>",
+    '<b style="color: transparent; background: none">x</b>',
+    '<b style="color: currentColor; fill: inherit">x</b>',
+    '<b style="color: var(--pr-accent)">x</b>',
+    '<b style="color: redder; background: dark-red">x</b>',
+    '<rect fill="none" stroke="accent"/>',
+  ])
+    assert.deepEqual(bodyValues(text), [], text);
+  for (const [kind, text] of [
+    ["diagram", '"#ff0000": team\nred: blue\nlegend:\n  "rgb(1,2,3)": a\n'],
+    ["diagram", "nodes:\n  - id: red\n    label: The red one\n"],
+    ["doc", '---\n"#ff0000": team\ntitle: Red\n---\n# Red\n'],
+  ])
+    assert.deepEqual([...brandFacts(kind, text).colourValues], [], text);
+});
+
+// A text may be two million characters long and is read before anything else is asked.
+const LONG = 400000;
+const filled = (part) => part.repeat(Math.ceil(LONG / part.length));
+for (const [name, text, expected] of [
+  ["tags that never end", filled("<a "), []],
+  ["values that never end", filled('<a b="'), []],
+  ["values in both quotes", filled("<a b='<a b=\""), []],
+  ["values that never start", filled("<a b= "), []],
+  ["spaces in a tag", filled("<a          "), []],
+  ["names in tags that never end", filled("<a style=red "), []],
+  ["styles that never end", filled('<b style="/*'), []],
+  ["attributes without a value", filled("<a b c d e"), []],
+  ["comments that never end", `<b style="${filled("/*")}">`, []],
+  ["addresses that never end", `<b style="${filled("url( ")}">`, []],
+  [
+    "names between values",
+    `<b style="color:${filled("#fff red ")}">`,
+    ["#fff", "red"],
+  ],
+  [
+    "a tag with 400,000 attributes",
+    `<b${" a".repeat(LONG)} style="color:red">`,
+    ["red"],
+  ],
+])
+  test(`a long text is read in linear time: ${name}`, () => {
+    const started = performance.now(),
+      { colourValues } = brandFacts("doc", text),
+      took = performance.now() - started;
+    assert.deepEqual([...colourValues], expected);
+    assert.ok(took < 5000, `took ${took} ms`);
+  });

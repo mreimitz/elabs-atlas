@@ -221,6 +221,33 @@ test("the Review step leaves such a file out and counts it as one to fix", () =>
   }
 });
 
+test("a move refused for something in the Trash keeps its details, for either setting", () => {
+  const body = {
+    error: "Invalid request.",
+    code: "invalid-request",
+    requestId: uuid(),
+    rule: "public-move-trashed",
+  };
+  for (const [, setting] of CODES) {
+    const brandRefusal = refusal(setting);
+    assert.deepEqual(parseErrorBody({ ...body, brandRefusal }), {
+      ...body,
+      brandRefusal,
+    });
+  }
+  const other = refusal("anotherSetting");
+  assert.deepEqual(parseErrorBody({ ...body, brandRefusal: other }), body);
+  // The other two rules still take their own setting only.
+  for (const [[rule], [, setting]] of [
+    [CODES[0], CODES[1]],
+    [CODES[1], CODES[0]],
+  ])
+    assert.deepEqual(
+      parseErrorBody({ ...body, rule, brandRefusal: refusal(setting) }),
+      { ...body, rule },
+    );
+});
+
 test("a refused single file keeps its reason, with or without the refusal's details", () => {
   for (const [code, setting] of CODES) {
     const body = {

@@ -233,6 +233,7 @@ export function answers(error) {
     "request",
     refused.problems,
     refused.rule,
+    refused.brandRefusal,
   );
   const tool = toolError(error, { requestId: "request" });
   return [JSON.parse(sent.at(-1)), JSON.parse(tool.content[0].text)];

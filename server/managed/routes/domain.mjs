@@ -321,6 +321,8 @@ export function withRule(mapped, error) {
   );
   if (mapped.problems) named.problems = mapped.problems;
   named.rule = rule;
+  // DG-610: what the refusal tells beside its rule (http.mjs `brandRefusalDetails`).
+  if (error.brandRefusal) named.brandRefusal = error.brandRefusal;
   return named;
 }
 /**

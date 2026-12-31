@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { errorChain } from "./error-chain.mjs";
 import { REQUEST_ID_PATTERN } from "./request-id.mjs";
+import { isColourName } from "./colour-names.mjs";
 
 // Monaco uses same-origin workers and dynamic styles. No external scripts/connections.
 // DG-283: outside link pictures and embedded outside pages load directly in the
@@ -42,6 +43,95 @@ export function json(req, res, status, payload) {
   res.end(req.method === "HEAD" ? undefined : body);
 }
 
+/**
+ * DG-610: the workspace setting each brand rule of a Public refusal follows (brand-mode.mjs
+ * `RULE_SETTING`; brand-refusal-details.test.mjs compares the two).
+ */
+export const BRAND_RULE_SETTING = Object.freeze({
+  "off-brand-public": "offBrandPublic",
+  "folder-design-system-public": "folderSystemsPublic",
+});
+/** The settings a refusal of `rule` can name: a document in the Trash stops a move for either. */
+const settingsOf = (rule) =>
+  rule === "public-move-trashed"
+    ? Object.values(BRAND_RULE_SETTING)
+    : Object.hasOwn(BRAND_RULE_SETTING, rule ?? "")
+      ? [BRAND_RULE_SETTING[rule]]
+      : [];
+const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+// A hex colour, or a colour function with its arguments (nested one level), whose end may be cut.
+// Each repeat starts at a bracket the part before it cannot hold, so the match takes linear time.
+const COLOUR_VALUE =
+  /^(?:#(?:[0-9a-f]{8}|[0-9a-f]{6}|[0-9a-f]{3,4})|(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\([^()]*(?:\([^()]*\)[^()]*)*(?:\)|\([^()]*)?)$/i;
+const MAX_COLOUR_VALUES = 20;
+const MAX_COLOUR_LENGTH = 120;
+const MAX_SYSTEM_NAME = 512;
+
+/** `value` as one line of a colour value (brand-mode.mjs `brandFacts`), or null when it is none. */
+function namedColour(value) {
+  if (typeof value !== "string" || value.length > MAX_COLOUR_LENGTH)
+    return null;
+  // YAML and HTML may break a function over lines, a control or an invisible character (one that
+  // turns the reading direction too) is never shown, and a cut may halve the last character.
+  const line = value
+    .replace(/[\p{Cc}\p{Cf}]+ */gu, " ")
+    .replace(/[\ud800-\udbff]$/, "")
+    .trim();
+  return (COLOUR_VALUE.test(line) && line.isWellFormed()) || isColourName(line)
+    ? line
+    : null;
+}
+
+/** `value` as `{ id, name }` of a design system, or null when it is not one. */
+function namedSystem(value) {
+  const { id, name: written } = value ?? {};
+  if (typeof written !== "string") return null;
+  // An invisible character, one that turns the reading direction too, is never shown.
+  const name = written.replace(/\p{Cf}+/gu, "");
+  return typeof id === "string" &&
+    UUID.test(id) &&
+    name.trim() !== "" &&
+    name.length <= MAX_SYSTEM_NAME &&
+    name.isWellFormed() &&
+    !/\p{Cc}/u.test(name)
+    ? { id, name }
+    : null;
+}
+
+/**
+ * DG-610: what a caller is told beside a brand rule's refusal, copied field by field from the
+ * service error's `brandRefusal`: `{ documentId, designSystem: { id, name } | null, setting,
+ * redraw, colourValues }`. Undefined for any other rule, or when the asset or the setting is not
+ * what the rule says; the refusal then answers its rule alone. A malformed system is null, a
+ * malformed colour value is left out, and a redraw is offered only for an empty list of them.
+ * The name and the colour values are the workspace's own text: a reader shows them as data.
+ */
+export function brandRefusalDetails(rule, value) {
+  if (!value) return undefined;
+  const { documentId, designSystem, setting, redraw, colourValues } = value;
+  if (
+    typeof documentId !== "string" ||
+    !UUID.test(documentId) ||
+    !settingsOf(rule).includes(setting)
+  )
+    return undefined;
+  const given = Array.isArray(colourValues) ? colourValues : [];
+  // Distinct without case, each as first written.
+  const colours = new Map();
+  for (const colour of given.map(namedColour))
+    if (colour !== null && !colours.has(colour.toLowerCase()))
+      colours.set(colour.toLowerCase(), colour);
+  return {
+    documentId,
+    designSystem: namedSystem(designSystem),
+    setting,
+    // A value left out above still stands in the text, so it still rules out a redraw.
+    redraw:
+      redraw === true && Array.isArray(colourValues) && given.length === 0,
+    colourValues: [...colours.values()].slice(0, MAX_COLOUR_VALUES),
+  };
+}
+
 export function failure(
   req,
   res,
@@ -51,7 +141,9 @@ export function failure(
   requestId,
   problems,
   rule,
+  brandRefusal,
 ) {
+  const brand = brandRefusalDetails(rule, brandRefusal);
   json(req, res, status, {
     error,
     code,
@@ -59,6 +151,8 @@ export function failure(
     ...(problems?.length ? { problems } : {}),
     // DG-343: the named refusal rule (store-errors.mjs REFUSAL_RULES).
     ...(typeof rule === "string" ? { rule } : {}),
+    // DG-610: what the author of a refused asset can do about it.
+    ...(brand ? { brandRefusal: brand } : {}),
   });
 }
 

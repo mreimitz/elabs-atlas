@@ -9,6 +9,9 @@
 * **Limits, as built**: what was in Public already stays there; an operator restore and the one-time starter adoption ask nothing; a save in Public that the rules refuse stays a draft and its author is not told why. One document deleted on its own inside a live folder still stops that folder's move with `not-found`; the fault is older than this item and is DG-673.
 * **Decision (owner, 2026-12-31)**: the owner said yes to a new administrators' tab called "Public" in Settings, which holds the two Public brand settings.
 * **Built (slice C, first part)**: Settings → Administration → Public. Administrators turn on or off whether off-brand assets, and folders with a design system of their own, may be in Public. A save made over a newer one is refused and shows the stored values; other people have no such tab. The walk step `brandSettingsWalk` is written and has not run yet.
+* **Known limits of the colour check, for slice B to settle**: a colour in a Markdown code example (`<b style="color:red">` inside a code span or fence) counts although it draws nothing, so such a document counts as holding colour values. A colour name as a YAML value (`fill: red`) does not count; a hex value or a colour function there does.
+* **Colour check in linear time**: the check read one very long style value in quadratic time (comments or `url(` that never end, many names between many values). It now reads each once.
+* **Progress (a single refusal's reason)**: a refused proposal, approval or move answers `brandRefusal` over HTTP and MCP: the asset, its design system, the setting and the colour values in the text. The redraw option is not built yet; `redraw` tells only whether the text could be redrawn.
 
 ## 2026-12-20 (slice A, stopped at wind-down)
 

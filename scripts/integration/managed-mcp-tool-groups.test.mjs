@@ -556,11 +556,13 @@ test("MCP tool groups are stored per API key on PostgreSQL", async (t) => {
   assert.deepEqual(await storedGroups(keyD), ["core", "whiteboards"]);
   assert.deepEqual(await listed(keyD), [...core, ...whiteboards].sort());
   // DG-584: tables alone is stored on the key (migration 152 admits it) and
-  // lists the table tool; documents alone does not list it.
+  // lists the table tool and, since DG-587, the workbook tool; documents alone
+  // lists neither.
   const tables = every.filter((n) => groupOf(n) === "tables");
-  assert.deepEqual(tables, ["table"]);
+  assert.deepEqual(tables, ["table", "workbook"]);
   const documents = every.filter((n) => groupOf(n) === "documents");
   assert.ok(!documents.includes("table"));
+  assert.ok(!documents.includes("workbook"));
   const sheets = await tool(keyD, "tools_enable", { groups: ["tables"] });
   assert.equal(sheets.isError, false, JSON.stringify(sheets.value));
   assert.deepEqual(sheets.value.groups, ["core", "tables"]);

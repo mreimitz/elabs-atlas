@@ -64,4 +64,5 @@
 * [Two-week trial of the project picture](DG-647-project-picture-trial/) - Browse two-week trial of the project picture.
 * [Atlas Sites: websites composed from owned assets and approved blocks](DG-648-atlas-sites/) - Browse atlas sites: websites composed from owned assets and approved blocks.
 * [Design system import of files over 5 MiB](DG-651-design-import-large-files/) - Browse design system import of files over 5 mib.
+* [Slide layouts from an imported PowerPoint master](DG-652-design-import-slide-layouts/) - Browse slide layouts from an imported powerpoint master.
 * [Plans and Delivery Order](plans/) - Browse plans and delivery order.

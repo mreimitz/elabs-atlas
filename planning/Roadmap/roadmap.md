@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-12-31T12:05:12Z"
+timestamp: "2026-12-31T12:51:13Z"
 status: "active"
 ---
 
@@ -100,6 +100,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-647-project-picture-trial](DG-647-project-picture-trial/item.md) — Two-week trial of the project picture · `planned`
 * [DG-648-atlas-sites](DG-648-atlas-sites/item.md) — Atlas Sites: websites composed from owned assets and approved blocks · `planned`
 * [DG-651-design-import-large-files](DG-651-design-import-large-files/item.md) — Design system import of files over 5 MiB · `planned`
+* [DG-652-design-import-slide-layouts](DG-652-design-import-slide-layouts/item.md) — Slide layouts from an imported PowerPoint master · `active`
 
 ## Completed Roadmap Items
 

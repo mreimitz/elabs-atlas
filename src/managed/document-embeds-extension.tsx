@@ -488,6 +488,31 @@ function splitAtClosers(
   return out;
 }
 
+/**
+ * DG-557: the placed charts of a view that draws no other embed. `stored` is the revision's whole
+ * text, front matter and part heads included: the answer counts directives over it. The drawn
+ * text is its end (`markdownBody`, same length after masking).
+ */
+export interface PlacedCharts {
+  stored: string;
+  references: DocumentReferences | null;
+}
+
+/** The model of `placed`'s stored text, its offsets moved to those of the drawn `text`. */
+function pinnedChartModel(text: string, placed: PlacedCharts) {
+  const model = documentBodyModel(placed.stored, placed.references);
+  const cut = placed.stored.length - text.length;
+  return {
+    embeds: model.embeds.map((entry) => ({
+      ...entry,
+      offset: entry.offset - cut,
+    })),
+    requests: new Map(
+      [...model.requests].map(([offset, request]) => [offset - cut, request]),
+    ),
+  };
+}
+
 function embedsExtension(
   text: string,
   references: DocumentReferences | null | undefined,
@@ -497,17 +522,23 @@ function embedsExtension(
     include = null,
     embeds = true,
     charts,
-  }: BodyExtensionOptions & { charts?: ReadonlyMap<string, string> } = {},
+    pinnedCharts,
+  }: BodyExtensionOptions & {
+    charts?: ReadonlyMap<string, string>;
+    pinnedCharts?: PlacedCharts;
+  } = {},
 ): MarkdownExtension {
   const model = documentBodyModel(text, references);
-  // DG-557: without the embeds, the placed charts the text's own list draws are still drawn.
+  // DG-557: without the embeds, the placed charts the text's own list draws are still drawn,
+  // and with `pinnedCharts` every placed saved chart, from that answer.
+  const charted = pinnedCharts ? pinnedChartModel(text, pinnedCharts) : model;
   const drawnAsEmbeds = embeds
     ? model.embeds
-    : model.embeds.filter(
-        (entry) =>
-          entry.directive === "chart-asset" &&
-          charts?.has(model.requests.get(entry.offset)?.ref ?? ""),
-      );
+    : charted.embeds.filter((entry) => {
+        if (entry.directive !== "chart-asset") return false;
+        const ref = charted.requests.get(entry.offset)?.ref;
+        return ref !== undefined && (pinnedCharts ? true : charts?.has(ref));
+      });
   const entries = new Map(drawnAsEmbeds.map((entry) => [entry.offset, entry]));
   const internal = new Set(internalBlocks ? model.internalBlocks : []);
   // DG-159: page breaks, grids and columns, drawn by `StructureBlock`.
@@ -620,7 +651,7 @@ function embedsExtension(
           return placed(
             embedNode(
               entry,
-              model.requests.get(at!),
+              (embeds ? model : charted).requests.get(at!),
               under,
               container ? (node.children ?? []).map(visit) : undefined,
             ),
@@ -879,13 +910,19 @@ export function documentBodyExtension(
  * DG-159/DG-161: the structure directives alone (page breaks, column grids, framed `::image`
  * pictures) for a view that resolves no references (a revision's preview, a proposal's
  * review): the embeds keep the renderer's own drawing there. DG-557: but not the placed charts
- * in `charts`, the text's converted charts (`converted-charts.tsx`), which need no references.
+ * in `charts`, the text's converted charts (`converted-charts.tsx`), which need no references;
+ * and, with `pinnedCharts`, the other placed charts (History's comparison).
  */
 export function structureExtension(
   text: string,
   charts?: ReadonlyMap<string, string>,
+  pinnedCharts?: PlacedCharts,
 ): MarkdownExtension {
-  return embedsExtension(text, null, false, { embeds: false, charts });
+  return embedsExtension(text, null, false, {
+    embeds: false,
+    charts,
+    pinnedCharts,
+  });
 }
 
 /**

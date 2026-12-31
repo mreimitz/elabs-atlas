@@ -144,6 +144,8 @@ function DocumentPreview({ id }: { id: string }) {
         revision={loaded.revision}
         name={LINK_LABELS.previewRegion(loaded.brief.title)}
         kind={choice.as}
+        // DG-557: a story's references are counted over another text, a template has none.
+        placedCharts={loaded.brief.kind === "doc"}
         bare
       />
     </div>

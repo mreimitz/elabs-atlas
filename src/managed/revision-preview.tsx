@@ -20,6 +20,7 @@ import { DocumentationMarkdown } from "../documentation/documentation-markdown";
 import { isAbort, managedErrorMessage } from "./client";
 import { assetImagesExtension } from "./document-asset-images-extension";
 import { maskPartHeads } from "./bundle-parts-extension";
+import { documentBodyModel } from "./document-embeds";
 import { structureExtension } from "./document-embeds-extension";
 import { DOCUMENT_BODY_EXTENSIONS } from "./document-guidance-extension";
 import { footnotesExtension } from "./document-footnotes-extension";
@@ -32,6 +33,7 @@ import { RevisionBody, RevisionFrameDefault } from "./revision-body";
 import { COMPARE_MARK_CLASS } from "../history/compare/compare-marks";
 import { formatWhen } from "./session";
 import { managedClient } from "./store";
+import { usePinnedReferences } from "./use-pinned-references";
 
 const BoardPicture = lazy(() => import("../whiteboard/compare/board-picture"));
 
@@ -48,6 +50,8 @@ export const PREVIEW_LABELS = {
   crashed: "This version could not be drawn.",
   markdown:
     "Shown as rendered Markdown from this version's exact text. A document has no shared parts or catalog entries.",
+  markdownCharts:
+    "Shown as rendered Markdown from this version's exact text. Placed charts show the chart versions saved with it.",
   markdownRegion: (name: string) => `${name}: rendered Markdown`,
   image:
     "Shown as this version's picture beside its exact description. An image has no shared parts or catalog entries.",
@@ -145,6 +149,7 @@ export function RevisionPreview({
   currentMark,
   tall = false,
   bare = false,
+  placedCharts = true,
 }: {
   documentId: string;
   revision: ManagedRevision;
@@ -164,6 +169,8 @@ export function RevisionPreview({
    * `name` is then the region's whole accessible name. History and the reviews keep the default.
    */
   bare?: boolean;
+  /** DG-557: false where the text is drawn as Markdown but is no Markdown document's. */
+  placedCharts?: boolean;
 }) {
   if (kind === "image")
     return (
@@ -201,7 +208,13 @@ export function RevisionPreview({
       />
     );
   return kind === "doc" ? (
-    <MarkdownRevisionPreview revision={revision} name={name} bare={bare} />
+    <MarkdownRevisionPreview
+      documentId={documentId}
+      revision={revision}
+      name={name}
+      bare={bare}
+      placedCharts={placedCharts}
+    />
   ) : (
     <DiagramRevisionPreview
       documentId={documentId}
@@ -217,16 +230,21 @@ export function RevisionPreview({
 
 /**
  * A document revision: its exact text through Atlas's safe Markdown renderer (no HTML, no media
- * fetches). It resolves nothing, so there is no loading state and no dependency provenance.
+ * fetches). DG-557: of its parts only the placed charts are resolved, at this revision's own
+ * pins; until then and after a failure each keeps the embed placeholder.
  */
 function MarkdownRevisionPreview({
+  documentId,
   revision,
   name,
   bare,
+  placedCharts,
 }: {
+  documentId: string;
   revision: ManagedRevision;
   name: string;
   bare: boolean;
+  placedCharts: boolean;
 }) {
   const when = formatWhen(revision.createdAt);
   // DG-146: a part's marker and front matter draw nothing (`maskPartHeads`).
@@ -239,14 +257,34 @@ function MarkdownRevisionPreview({
     () => convertedChartMap(revision.convertedCharts),
     [revision.convertedCharts],
   );
+  // A converted chart is drawn from the revision's list; any other saved chart needs its pin.
+  // Matched over the whole stored text, as the server counts directives: the front matter says
+  // whether part heads are data.
+  const places = useMemo(() => {
+    if (!placedCharts) return false;
+    const model = documentBodyModel(revision.yaml, null);
+    return model.embeds.some((entry) => {
+      const ref = model.requests.get(entry.offset)?.ref;
+      return (
+        entry.directive === "chart-asset" &&
+        ref !== undefined &&
+        !charts.has(ref)
+      );
+    });
+  }, [placedCharts, revision.yaml, charts]);
+  const references = usePinnedReferences(documentId, revision, places);
   const extensions = useMemo(
     () => [
       ...DOCUMENT_BODY_EXTENSIONS,
-      structureExtension(body, charts),
+      structureExtension(
+        body,
+        charts,
+        places ? { stored: revision.yaml, references } : undefined,
+      ),
       assetImagesExtension({ kind: "document", revisionId: revision.id }),
       footnotesExtension,
     ],
-    [body, charts, revision.id],
+    [body, charts, places, references, revision.yaml, revision.id],
   );
   if (bare)
     return (
@@ -286,7 +324,7 @@ function MarkdownRevisionPreview({
         <span className="ms-2 font-normal text-muted-foreground">{when}</span>
       </h4>
       <Text variant="meta" tone="muted" data-slot="preview-provenance">
-        {PREVIEW_LABELS.markdown}
+        {places ? PREVIEW_LABELS.markdownCharts : PREVIEW_LABELS.markdown}
       </Text>
       <div
         tabIndex={0}

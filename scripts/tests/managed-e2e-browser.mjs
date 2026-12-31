@@ -17170,6 +17170,13 @@ async function convertedChartsHistoryWalk(origin, { admin: page }) {
       await compare.getByRole("tab", { name: "Visual", exact: true }).click();
       await expect(sides).toHaveCount(2, { timeout: 60000 });
       await drawsConverted(sides.first(), where, earlier);
+      // The head side places a saved chart: drawn as the head revision pinned it.
+      await sides.last().scrollIntoViewIfNeeded();
+      await drawsConverted(
+        sides.last(),
+        `the head side beside ${where}`,
+        later,
+      );
     } finally {
       page.off("response", answered);
       page.off("requestfailed", dropped);
@@ -17200,10 +17207,6 @@ async function convertedChartsHistoryWalk(origin, { admin: page }) {
   );
   await preview.scrollIntoViewIfNeeded();
   await shot(page, "converted-charts-earlier-version");
-  // The head side draws no placed chart: a History preview reads none (only the converted list).
-  console.log(
-    `NOTE ${who}: the head side of the comparison draws ${await newChart(sides.last()).count()} charts`,
-  );
   await compare.getByRole("tab", { name: "Text", exact: true }).click();
   await verify(`${who}: the Text tab keeps the note`, () =>
     expect(compare.getByRole("note").filter({ hasText: note })).toBeVisible(),

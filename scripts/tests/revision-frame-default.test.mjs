@@ -54,6 +54,7 @@ test("DG-467: the revision preview provides its own design's frame default, not 
   );
   assert.match(
     source,
-    /<RevisionFrameDefault text=\{revision\.yaml\}>\s*<MarkdownPreview text=\{body\}/,
+    // DG-557: an earlier revision's converted charts are provided inside the frame default.
+    /<RevisionFrameDefault text=\{revision\.yaml\}>\s*<ConvertedChartsProvider charts=\{charts\}>\s*<MarkdownPreview text=\{body\}/,
   );
 });

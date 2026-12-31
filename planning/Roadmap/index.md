@@ -83,4 +83,7 @@
 * [Team mentions and grouped notifications](DG-670-team-mentions-grouped-notifications/) - Browse team mentions and grouped notifications.
 * [Profile panel](DG-671-profile-panel/) - Browse profile panel.
 * [Presence beyond the open asset](DG-672-presence-beyond-the-open-asset/) - Browse presence beyond the open asset.
+* [Move a folder that has a file in the Trash](DG-673-move-folder-with-trashed-file/) - Browse move a folder that has a file in the trash.
+* [Formulas see a person's name, not an internal id](DG-674-formulas-see-person-names/) - Browse formulas see a person's name, not an internal id.
+* [The app's own files are compressed and kept by the browser](DG-675-app-files-compressed-and-cached/) - Browse the app's own files are compressed and kept by the browser.
 * [Plans and Delivery Order](plans/) - Browse plans and delivery order.

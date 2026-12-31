@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-12-31T17:03:01Z"
+timestamp: "2026-12-31T17:10:08Z"
 status: "active"
 ---
 
@@ -121,6 +121,9 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-670-team-mentions-grouped-notifications](DG-670-team-mentions-grouped-notifications/item.md) — Team mentions and grouped notifications · `planned`
 * [DG-671-profile-panel](DG-671-profile-panel/item.md) — Profile panel · `planned`
 * [DG-672-presence-beyond-the-open-asset](DG-672-presence-beyond-the-open-asset/item.md) — Presence beyond the open asset · `planned`
+* [DG-673-move-folder-with-trashed-file](DG-673-move-folder-with-trashed-file/item.md) — Move a folder that has a file in the Trash · `planned`
+* [DG-674-formulas-see-person-names](DG-674-formulas-see-person-names/item.md) — Formulas see a person's name, not an internal id · `planned`
+* [DG-675-app-files-compressed-and-cached](DG-675-app-files-compressed-and-cached/item.md) — The app's own files are compressed and kept by the browser · `planned`
 
 ## Completed Roadmap Items
 

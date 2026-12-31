@@ -970,10 +970,20 @@ test("hosted MCP document lifecycle on PostgreSQL: each tool as its HTTP route, 
       await allowInPublic(true);
       const { preview } = await ok(gail, "diagram_move", args);
       await allowInPublic(false);
-      await namesTheTrash({
+      const commit = {
         ...commitOf(preview, box.id),
         acknowledgeExposure: true,
-      });
+      };
+      // Without editLive a commit into Public goes no further, and says nothing of the Trash.
+      const unconfirmed = await refused(
+        gail,
+        "diagram_move",
+        commit,
+        "conflict",
+      );
+      assert.equal(unconfirmed.reason, "public-live-edit-required");
+      assert.doesNotMatch(JSON.stringify(unconfirmed), /trash/i);
+      await namesTheTrash({ ...commit, editLive: true });
       const still = await get(gail, `/api/v1/folders/${box.id}`);
       assert.equal(still.json.parentId, home.id, still.body);
     },

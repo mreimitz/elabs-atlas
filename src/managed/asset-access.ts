@@ -42,6 +42,7 @@ import {
   parseDocument,
   parseErrorBody,
   parseEtag,
+  parseResponseEtag,
   parseGrantPage,
   parseShareEmailResult,
   type FolderRole,
@@ -307,7 +308,7 @@ export function createAssetAccessClient(
   }
 
   async function tagged(response: Response) {
-    const etag = parseEtag(response.headers.get("ETag"));
+    const etag = parseResponseEtag(response.headers.get("ETag"));
     if (!etag) throw invalid();
     const page = await json(response, parseGrantPage);
     const access: AssetAccess = { grants: page.items, etag };

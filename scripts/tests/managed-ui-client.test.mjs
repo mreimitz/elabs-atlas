@@ -572,6 +572,32 @@ test("reads build exact queries, validate bodies and require an ETag where tagge
   assert.equal(calls.length, 4);
 });
 
+test("a CDN's weak ETag is read as its strong value and sent back strong", async () => {
+  // Vercel, Cloudflare and CloudFront compress answers of about 1 KB and rewrite `"x"` to
+  // `W/"x"`; the opaque value is still the server's strong tag of the uncompressed body.
+  const d = documentBody();
+  const { fetcher, calls } = scriptedFetch({
+    "GET /api/auth/csrf": () => respond(200, { token: CSRF }),
+    [`GET /api/v1/documents/${d.id}`]: () =>
+      respond(200, d, { ETag: `W/${ETAG}` }),
+    [`DELETE /api/v1/documents/${d.id}`]: () =>
+      respond(204, undefined, { ETag: 'W/"doc-6"' }),
+  });
+  const client = createManagedClient(fetcher);
+  const read = await client.getDocument(d.id);
+  assert.deepEqual(read, { value: d, etag: ETAG });
+  await client.deleteDocument(d.id, read.etag);
+  const write = calls.find((call) => call.key.startsWith("DELETE "));
+  assert.equal(write.headers.get("If-Match"), ETAG);
+
+  assert.equal(guards.parseResponseEtag(`W/${ETAG}`), ETAG);
+  assert.equal(guards.parseResponseEtag(ETAG), ETAG);
+  for (const bad of [null, "W/", 'W/W/"x"', 'w/"x"', "W/x", '"a b"'])
+    assert.equal(guards.parseResponseEtag(bad), null, String(bad));
+  // A value Atlas sends in If-Match stays strong only: a weak one is still refused.
+  assert.equal(guards.parseEtag(`W/${ETAG}`), null);
+});
+
 test("an invalid body is refused as a whole", async () => {
   const { fetcher } = scriptedFetch({
     "GET /api/v1/folders": () =>

@@ -2212,6 +2212,18 @@ export function parseEtag(value: string | null): string | null {
     : null;
 }
 
+/**
+ * A response's `ETag` header as the strong tag Atlas sends back in `If-Match` and
+ * `If-None-Match`, or `null`. The server only sends strong tags, but a CDN that compresses
+ * the answer (Vercel, Cloudflare, CloudFront: about 1 KB and up) rewrites `"x"` to `W/"x"`,
+ * and `no-transform` does not stop it. The opaque value is still the server's tag, so the
+ * `W/` is dropped; the server keeps comparing strongly.
+ */
+export function parseResponseEtag(value: string | null): string | null {
+  if (value === null) return null;
+  return parseEtag(value.startsWith("W/") ? value.slice(2) : value);
+}
+
 // ── Personal area, sharing and moves (DG-75 step 2, DG-73) ─────────────────────────────
 
 /**

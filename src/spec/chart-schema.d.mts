@@ -42,6 +42,7 @@ export type ChartDiagnosticCode =
   | "form-not-buildable"
   | "duplicate-column"
   | "bad-row"
+  | "rows-not-loaded"
   | "bad-cell"
   | "bad-formula"
   | "unknown-column"
@@ -56,9 +57,14 @@ export type ChartDiagnosticCode =
   | "unsafe-design"
   | "capacity-exceeded";
 export declare const CHART_DIAGNOSTIC_CODES: readonly ChartDiagnosticCode[];
+/** DG-593: the codes only chart-table-rows.mjs gives. */
+export type ChartRowsDiagnosticCode =
+  "column-not-readable" | "table-not-possible";
+export declare const CHART_ROWS_DIAGNOSTIC_CODES: readonly ChartRowsDiagnosticCode[];
 
 export declare const ID_PATTERN: RegExp;
 export declare const COLUMN_KEY_PATTERN: RegExp;
+export declare const TABLE_REF_PATTERN: RegExp;
 
 export type ColumnType = "date" | "number" | "text";
 /** DG-559: how a number column is written: 1234, 1,234 or 1.2K. */

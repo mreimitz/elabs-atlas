@@ -98,13 +98,21 @@
  * Exports
  * - `parseChart(text, { maxBytes? })` `{ value, document, diagnostics }`: the YAML read. `value`
  *   is the plain value (null when the text is unreadable or over the byte limit).
- * - `validateChart(value)` the diagnostics of a plain value.
- * - `normalizeChart(value)` the chart with every default filled in (for a valid value).
+ * - `validateChart(value, { rows? })` the diagnostics of a plain value.
+ * - `normalizeChart(value, { rows? })` the chart with every default filled in (for a valid value).
  * - `readChart(text, options)`: `loadChart` for a reader's drawing, which also draws a stored
  *   chart past a drawable limit (DG-562: more than three rows of parts) and names it.
  * - `loadChart(text, options)` `{ chart, diagnostics }`: all three, `chart` null when any
  *   diagnostic is reported; each diagnostic carries the 1-based `line` of its place when found.
+ * - `loadChartDefinition(text, options)`: `loadChart` that needs no rows for a chart that reads a
+ *   table: its `data.rows` is null ("not loaded"), and only what needs no value is checked.
+ * - `inlineChart(chart)` a loaded chart that reads a table, with those rows as its own.
  * - `serializeChart(chart)` a normalized chart as YAML text; loading it gives the same chart.
+ *
+ * DG-593: `data` holds `columns` and `rows`, or `table: { ref, view?, columns }`: the rows come
+ * from a table asset. `options.rows` gives them (chart-shaped, chart-table-rows.mjs makes them);
+ * without it such a chart is refused with `rows-not-loaded`, so that no caller draws it as an
+ * empty chart. `rows: null` asks for the definition alone. A chart with its own rows ignores it.
  *
  * Diagnostic: `{ code, severity: "error", path, message, limit?, line? }`; `path` is the place
  * (`marks[2].value`, "" for the whole source), `limit` names the limit of a `capacity-exceeded`
@@ -157,6 +165,7 @@ import {
   PART_KINDS,
   PART_WIDTHS,
   PHONE_MODES,
+  TABLE_REF_PATTERN,
   SIZE_LISTS,
   RANGE_AXES,
   TEXT_SLOTS,
@@ -235,6 +244,8 @@ const PART_FIELDS = {
     ["width", "phone", "column"],
   ],
 };
+/** An ID of a table's view, as the table format writes it. */
+const VIEW_ID_PATTERN = COLUMN_KEY_PATTERN;
 const UNSAFE_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 
 // ── Paths and diagnostics ──────────────────────────────────────────────────
@@ -277,19 +288,31 @@ const describe = (value) =>
 const count = (n) => n.toLocaleString("en-US");
 const list = (values) => values.map((value) => `\`${value}\``).join(", ");
 
+/**
+ * The problems found. DG-593: the rows of a table change without anybody saving the chart, so what
+ * they cause (`rowsChanged`) is a warning for a chart that reads one (`reads`) and an error, as
+ * ever, for a chart with its own rows. Warnings are kept apart: `items` holds the errors alone.
+ */
 class Report {
-  constructor() {
+  constructor(reads = false) {
     this.items = [];
+    this.warnings = [];
+    this.reads = reads;
   }
   add(code, segments, message, extra) {
-    if (this.items.length >= MAX_DIAGNOSTICS) return;
-    this.items.push({
-      code,
-      severity: "error",
-      path: pathText(segments),
-      message,
-      ...extra,
-    });
+    this.put(this.items, "error", code, segments, message, extra);
+  }
+  rowsChanged(code, segments, message, extra) {
+    if (this.reads)
+      this.put(this.warnings, "warning", code, segments, message, extra);
+    else this.add(code, segments, message, extra);
+  }
+  put(to, severity, code, segments, message, extra) {
+    if (to.length >= MAX_DIAGNOSTICS) return;
+    to.push({ code, severity, path: pathText(segments), message, ...extra });
+  }
+  get all() {
+    return [...this.items, ...this.warnings].slice(0, MAX_DIAGNOSTICS);
   }
 }
 
@@ -541,7 +564,7 @@ function overLimit(report, length, segments, limit, what, more = "") {
 const DATE_PATTERN = /^(\d{4})(?:-(\d{2})(?:-(\d{2}))?)?$/;
 
 /** A date cell as text (`2026`, `2026-01`, `2026-01-31`), or null when it is no date. */
-function dateText(value) {
+export function dateText(value) {
   const text =
     typeof value === "number" &&
     Number.isInteger(value) &&
@@ -604,49 +627,94 @@ function checkFormat(report, format, at, type) {
  * DG-559: the formulas of the computed columns, each checked against the other columns. A chart
  * has at most `CHART_LIMITS.computed` of them.
  */
-function checkFormulas(report, columns) {
+function checkFormulas(report, columns, columnsAt) {
   const computed = columns.filter(isComputed);
   if (computed.length === 0) return;
   overLimit(
     report,
     computed.length,
-    ["data", "columns"],
+    columnsAt,
     "computed",
     "columns with a formula",
   );
   for (const { index, code, message } of formulaProblems(columns))
-    report.add(code, ["data", "columns", index, "formula"], message);
+    report.add(code, [...columnsAt, index, "formula"], message);
+}
+
+/**
+ * DG-593: checks `data.table` itself (its columns are read like inline ones). `rows` undefined:
+ * nobody gave the table's rows, which is a problem of its own.
+ */
+function checkTableSource(report, data, rows) {
+  const at = ["data", "table"];
+  for (const key of ["columns", "rows"])
+    if (data[key] !== undefined)
+      report.add(
+        "unknown-prop",
+        ["data", key],
+        `A chart that reads a table has no \`${key}\` of its own: \`data\` holds either \`table\`, or \`columns\` and \`rows\`.`,
+      );
+  const table = data.table;
+  if (!checkRecord(report, table, at, "`table`")) return false;
+  if (rows === undefined)
+    report.add(
+      "rows-not-loaded",
+      at,
+      "This chart reads its rows from a table, and they are not loaded here.",
+    );
+  checkKeys(report, table, at, ["ref", "view", "columns"]);
+  if (!isMissing(table.ref)) {
+    if (typeof table.ref !== "string" || !TABLE_REF_PATTERN.test(table.ref))
+      report.add(
+        "bad-id",
+        [...at, "ref"],
+        `\`ref\` names one table as \`ws/<table id>\`; found ${describe(table.ref)}.`,
+      );
+  }
+  if (
+    !isMissing(table.view) &&
+    (typeof table.view !== "string" || !VIEW_ID_PATTERN.test(table.view))
+  )
+    report.add(
+      "bad-id",
+      [...at, "view"],
+      `\`view\` is the ID of one of the table's views; found ${describe(table.view)}.`,
+    );
+  return requireKeys(report, table, at, ["ref", "columns"]);
 }
 
 /**
  * Checks `data`. Returns `{ columns: Map<key, { type, index }>, rows }` when the table is sound
- * enough to check references against, otherwise null. `rows` has the computed cells too.
+ * enough to check references against, otherwise null. `rows` has the computed cells too; it is
+ * null for a chart that reads a table whose rows are not given (`given`, DG-593).
  */
-function checkData(report, data) {
+function checkData(report, data, given) {
   if (!checkRecord(report, data, ["data"], "`data`")) return null;
-  checkKeys(report, data, ["data"], ["columns", "rows"]);
-  if (!requireKeys(report, data, ["data"], ["columns", "rows"])) return null;
+  const linked = data.table !== undefined;
+  const columnsAt = linked ? ["data", "table", "columns"] : ["data", "columns"];
+  checkKeys(report, data, ["data"], ["columns", "rows", "table"]);
+  if (linked) {
+    if (!checkTableSource(report, data, given)) return null;
+  } else if (!requireKeys(report, data, ["data"], ["columns", "rows"]))
+    return null;
+  const source = linked
+    ? { columns: data.table.columns, rows: given ?? null }
+    : data;
   const before = report.items.length;
   const columns = new Map();
   const types = [];
-  if (checkList(report, data.columns, ["data", "columns"], "`columns`")) {
-    if (data.columns.length === 0)
+  if (checkList(report, source.columns, columnsAt, "`columns`")) {
+    if (source.columns.length === 0)
       report.add(
         "out-of-range",
-        ["data", "columns"],
+        columnsAt,
         "A chart needs at least one column.",
       );
-    overLimit(
-      report,
-      data.columns.length,
-      ["data", "columns"],
-      "columns",
-      "columns",
-    );
-    for (const [index, column] of data.columns
+    overLimit(report, source.columns.length, columnsAt, "columns", "columns");
+    for (const [index, column] of source.columns
       .slice(0, CHART_LIMITS.columns)
       .entries()) {
-      const at = ["data", "columns", index];
+      const at = [...columnsAt, index];
       types.push(null);
       if (!checkRecord(report, column, at, "A column")) continue;
       checkKeys(report, column, at, [
@@ -705,15 +773,18 @@ function checkData(report, data) {
           "Only a number column has a formula.",
         );
     }
-    if (report.items.length === before) checkFormulas(report, data.columns);
+    if (report.items.length === before)
+      checkFormulas(report, source.columns, columnsAt);
   }
-  if (!checkList(report, data.rows, ["data", "rows"], "`rows`")) return null;
-  if (overLimit(report, data.rows.length, ["data", "rows"], "rows", "rows"))
+  if (linked && source.rows === null)
+    return report.items.length > before ? null : { columns, rows: null };
+  if (!checkList(report, source.rows, ["data", "rows"], "`rows`")) return null;
+  if (overLimit(report, source.rows.length, ["data", "rows"], "rows", "rows"))
     return null;
   if (report.items.length > before) return null;
-  const stored = types.filter((_, index) => !isComputed(data.columns[index]));
+  const stored = types.filter((_, index) => !isComputed(source.columns[index]));
   const without = stored.length < types.length ? " without a formula" : "";
-  for (const [index, row] of data.rows.entries()) {
+  for (const [index, row] of source.rows.entries()) {
     const at = ["data", "rows", index];
     if (!Array.isArray(row) || row.length !== stored.length) {
       report.add(
@@ -764,7 +835,7 @@ function checkData(report, data) {
   }
   return report.items.length > before
     ? null
-    : { columns, rows: computeRows(data.columns, data.rows).rows };
+    : { columns, rows: computeRows(source.columns, source.rows).rows };
 }
 
 /** A column key at `segments` that names a column of one of `types`. */
@@ -801,6 +872,7 @@ function checkColumn(report, table, value, segments, types, role) {
 /**
  * Checks `encoding`. Returns `{ x, xType, xValues: Set, series: string[] }` (what marks,
  * emphasis and steps refer to) when the encoding and the table are sound, otherwise null.
+ * DG-593: without rows `xValues` is null, and so is `series` when a column names them.
  */
 function checkEncoding(report, encoding, table) {
   const at = ["encoding"];
@@ -850,16 +922,33 @@ function checkEncoding(report, encoding, table) {
   }
   if (!table || report.items.length > before) return null;
   const xColumn = table.columns.get(encoding.x);
-  const xValues = new Set(
-    table.rows.map((row) => xKey(xColumn.type, row[xColumn.index])),
-  );
+  const xValues =
+    table.rows &&
+    new Set(table.rows.map((row) => xKey(xColumn.type, row[xColumn.index])));
   let series = y;
-  if (hasSeries) {
+  if (hasSeries && !table.rows) series = null;
+  else if (hasSeries) {
     const index = table.columns.get(encoding.series).index;
     series = [...new Set(table.rows.map((row) => row[index]))];
   }
-  if (overLimit(report, series.length, at, "series", "series")) return null;
-  return { x: encoding.x, xType: xColumn.type, xValues, series };
+  if (series && series.length > CHART_LIMITS.series) {
+    // The columns on `y` are the definition's; the values of a series column are the rows'.
+    const add = hasSeries ? "rowsChanged" : "add";
+    report[add](
+      "capacity-exceeded",
+      at,
+      `The chart has ${count(series.length)} series; the limit is ${count(CHART_LIMITS.series)}.`,
+      { limit: "series" },
+    );
+    if (!hasSeries || !report.reads) return null;
+  }
+  return {
+    x: encoding.x,
+    xType: xColumn.type,
+    xValues,
+    series,
+    seriesOfRows: hasSeries,
+  };
 }
 
 // ── Validate: devices ──────────────────────────────────────────────────────
@@ -929,8 +1018,8 @@ function checkPanels(report, panels, segments, table, encoding, drawn) {
 /** A series named at `segments`: text, and one of the chart's series when they are known. */
 function checkSeriesName(report, value, segments, drawn) {
   if (!checkText(report, value, segments, { limit: "label" })) return;
-  if (drawn && !drawn.series.includes(value))
-    report.add(
+  if (drawn?.series && !drawn.series.includes(value))
+    report[drawn.seriesOfRows ? "rowsChanged" : "add"](
       "unknown-reference",
       segments,
       `The chart has no series ${describe(value)}. Series: ${list(drawn.series.slice(0, 12))}${drawn.series.length > 12 ? ", …" : ""}.`,
@@ -949,8 +1038,13 @@ function checkXValue(report, value, segments, drawn) {
   }
   if (!drawn) return;
   const key = xKey(drawn.xType, value);
-  if (key === null || !drawn.xValues.has(key))
-    report.add(
+  // What the column could never hold is wrong whatever the rows are.
+  const possible =
+    drawn.xType === "date"
+      ? key !== null
+      : typeof key === (drawn.xType === "number" ? "number" : "string");
+  if (key === null || !(drawn.xValues ? drawn.xValues.has(key) : possible))
+    report[possible ? "rowsChanged" : "add"](
       "unknown-reference",
       segments,
       `${describe(value)} is no value of the x column \`${drawn.x}\`.`,
@@ -1007,11 +1101,14 @@ function checkPeriod(report, period, at, drawn) {
       `\`${name}\` names \`from\`, \`to\` or both; leave it out to show every value.`,
     );
   for (const key of ends) checkXValue(report, period[key], [...at, key], drawn);
+  // DG-593: names are ordered by the rows; dates and numbers order themselves, rows or not.
+  const byRows = drawn?.xType === "text";
   if (!drawn || ends.length < 2 || report.items.length > before) return;
-  const rank = xRank(drawn.xType, drawn.xValues);
+  if (byRows && !drawn.xValues) return;
+  const rank = xRank(drawn.xType, drawn.xValues ?? []);
   const [from, to] = ends.map((key) => rank(xKey(drawn.xType, period[key])));
   if (from > to)
-    report.add(
+    report[byRows ? "rowsChanged" : "add"](
       "out-of-range",
       [...at, "to"],
       `\`to\` is not before \`from\`; found ${describe(period.from)} to ${describe(period.to)}.`,
@@ -1564,16 +1661,29 @@ const CARD_TOOLS = {
 /** The checks a chart's table uses (chart-table.mjs, DG-564). */
 const TABLE_TOOLS = { ...CARD_TOOLS };
 
-/** The diagnostics of a plain value (what `parseChart` returns as `value`). */
-export function validateChart(value) {
-  const report = new Report();
+/**
+ * The diagnostics of a plain value (what `parseChart` returns as `value`). `options.rows`: the
+ * rows of a chart that reads a table, or null to check its definition alone (DG-593).
+ */
+export function validateChart(value, options = {}) {
+  const report = new Report(
+    Array.isArray(options.rows) &&
+      isRecord(value) &&
+      isRecord(value.data) &&
+      value.data.table !== undefined,
+  );
+  checkChart(report, value, options);
+  return report.all;
+}
+
+function checkChart(report, value, options) {
   if (!isRecord(value) || isMissing(value.chart)) {
     report.add(
       "not-a-chart",
       [],
       "A chart source is a mapping that starts with `chart: 1`.",
     );
-    return report.items;
+    return;
   }
   if (value.chart !== CHART_VERSION) {
     report.add(
@@ -1581,12 +1691,15 @@ export function validateChart(value) {
       ["chart"],
       `This is chart format ${describe(value.chart)}; only version ${CHART_VERSION} is read.`,
     );
-    return report.items;
+    return;
   }
   // A key-figure card form (DG-562) has measures and cards instead of an encoding.
   if (typeof value.form === "string" && chartForm(value.form)?.card) {
-    checkCardChart(report, value, CARD_TOOLS);
-    return report.items;
+    checkCardChart(report, value, {
+      ...CARD_TOOLS,
+      checkData: (to, data) => checkData(to, data, options.rows),
+    });
+    return;
   }
   checkKeys(report, value, [], ROOT_KEYS);
   requireKeys(
@@ -1620,7 +1733,9 @@ export function validateChart(value) {
         `The form \`${form.id}\` (${form.label}) cannot be drawn yet.`,
       );
   }
-  const table = isMissing(value.data) ? null : checkData(report, value.data);
+  const table = isMissing(value.data)
+    ? null
+    : checkData(report, value.data, options.rows);
   const drawn = isMissing(value.encoding)
     ? null
     : checkEncoding(report, value.encoding, table);
@@ -1681,7 +1796,6 @@ export function validateChart(value) {
       value.form,
     );
   if (!isMissing(value.design)) checkDesign(report, value.design);
-  return report.items;
 }
 
 // ── Normalize ──────────────────────────────────────────────────────────────
@@ -1761,9 +1875,18 @@ const normalFormat = (format) =>
         },
       };
 
-/** The chart with defaults filled in. Expects a value `validateChart` accepts. */
-export function normalizeChart(value) {
-  const columns = value.data.columns.map((column) => ({
+/**
+ * The chart with defaults filled in. Expects a value `validateChart` accepts with the same
+ * `options`. DG-593: a chart that reads a table names it in `rowsFrom`, beside `data`, which is
+ * then exactly the `data` of an inline chart; `data.rows` is null while its rows are not given.
+ */
+export function normalizeChart(value, options = {}) {
+  const linked = value.data.table;
+  const given = linked ? (options.rows ?? null) : value.data.rows;
+  const rowsFrom = linked
+    ? { rowsFrom: { ref: linked.ref, view: linked.view ?? null } }
+    : {};
+  const columns = (linked ?? value.data).columns.map((column) => ({
     key: column.key,
     label: column.label ?? column.key,
     type: column.type,
@@ -1772,20 +1895,25 @@ export function normalizeChart(value) {
     ...(isComputed(column) ? { formula: column.formula.trim() } : {}),
   }));
   const stored = columns.filter((column) => !isComputed(column));
-  const { rows } = computeRows(
-    columns,
-    value.data.rows.map((row) =>
-      row.map((cell, index) =>
-        stored[index].type === "date" ? dateText(cell) : cell,
+  const rows =
+    given &&
+    computeRows(
+      columns,
+      given.map((row) =>
+        row.map((cell, index) =>
+          stored[index].type === "date" ? dateText(cell) : cell,
+        ),
       ),
-    ),
-  );
+    ).rows;
   if (chartForm(value.form)?.card)
-    return normalizeCardChart(value, {
-      data: { columns, rows },
-      text: normalText(value),
-      design: isMissing(value.design) ? null : clone(value.design),
-    });
+    return {
+      ...normalizeCardChart(value, {
+        data: { columns, rows },
+        text: normalText(value),
+        design: isMissing(value.design) ? null : clone(value.design),
+      }),
+      ...rowsFrom,
+    };
   const xType = columns.find((column) => column.key === value.encoding.x).type;
   const x = (cell) => (xType === "date" ? dateText(cell) : cell);
   const ends = (period) => ({
@@ -1905,6 +2033,7 @@ export function normalizeChart(value) {
     ...(sizes ? { sizes } : {}),
     steps,
     design: isMissing(value.design) ? null : clone(value.design),
+    ...rowsFrom,
   };
 }
 
@@ -1936,9 +2065,23 @@ function lineOf(document, path) {
     : undefined;
 }
 
-/** Parse, validate and normalize one source. */
+/**
+ * Parse, validate and normalize one source. `options.rows`: the rows of a chart that reads a
+ * table, as an inline chart holds them; without them it is refused with `rows-not-loaded`. The
+ * chart is null when a diagnostic is an error; a warning (DG-593) names what the rows of a table no
+ * longer hold, and only a chart that reads one can have it.
+ */
 export function loadChart(text, options = {}) {
   return load(text, options, () => false);
+}
+
+/**
+ * `loadChart` that asks for no rows: a chart that reads a table comes back with `data.rows` null
+ * (not loaded), checked in everything that needs no value (DG-593). Any other chart is loaded as
+ * always.
+ */
+export function loadChartDefinition(text, options = {}) {
+  return loadChart(text, { ...options, rows: null });
 }
 
 /**
@@ -1965,13 +2108,13 @@ function load(text, options, drawable) {
   const parsed = parseChart(text, options);
   if (parsed.diagnostics.length > 0)
     return { chart: null, diagnostics: parsed.diagnostics };
-  const diagnostics = validateChart(parsed.value).map((item) => {
+  const diagnostics = validateChart(parsed.value, options).map((item) => {
     const line = lineOf(parsed.document, item.path);
     return line === undefined ? item : { ...item, line };
   });
-  if (diagnostics.length > 0 && !diagnostics.every(drawable))
-    return { chart: null, diagnostics };
-  return { chart: normalizeChart(parsed.value), diagnostics };
+  const stops = (item) => item.severity === "error" && !drawable(item);
+  if (diagnostics.some(stops)) return { chart: null, diagnostics };
+  return { chart: normalizeChart(parsed.value, options), diagnostics };
 }
 
 // ── Serialize ──────────────────────────────────────────────────────────────
@@ -2000,24 +2143,191 @@ export function serializeChart(chart) {
   return writeChart(chartSource(chart));
 }
 
+const columnsSource = (columns) =>
+  columns.map((column) => ({
+    key: column.key,
+    label: column.label,
+    type: column.type,
+    ...(isMissing(column.unit) ? {} : { unit: column.unit }),
+    ...(column.format ? { format: column.format } : {}),
+    ...(isComputed(column) ? { formula: column.formula } : {}),
+  }));
+
 /** A normalized chart's table as the source holds it: without the computed cells (DG-559). */
 export function dataSource(data) {
   return {
-    columns: data.columns.map((column) => ({
-      key: column.key,
-      label: column.label,
-      type: column.type,
-      ...(isMissing(column.unit) ? {} : { unit: column.unit }),
-      ...(column.format ? { format: column.format } : {}),
-      ...(isComputed(column) ? { formula: column.formula } : {}),
-    })),
+    columns: columnsSource(data.columns),
     rows: storedRows(data.columns, data.rows),
+  };
+}
+
+/** DG-593: the `data` of a chart's source: the table it reads, never its rows, or its own rows. */
+function dataOf(chart) {
+  if (!chart.rowsFrom) return dataSource(chart.data);
+  const { ref, view } = chart.rowsFrom;
+  return {
+    table: {
+      ref,
+      ...(isMissing(view) ? {} : { view }),
+      columns: columnsSource(chart.data.columns),
+    },
+  };
+}
+
+/**
+ * DG-593: a loaded chart with its rows as its own: the same chart without the table it read them
+ * from. A chart that has its own rows is answered as it is.
+ */
+export function inlineChart(chart) {
+  if (!Array.isArray(chart.data.rows))
+    throw new TypeError("The rows of this chart are not loaded.");
+  if (!chart.rowsFrom) return chart;
+  const { rowsFrom: _drop, ...own } = chart;
+  return own;
+}
+
+const NO_EMPHASIS = Object.freeze({ mode: "off", rule: null, pick: null });
+
+/**
+ * DG-593: the chart to draw. A loaded chart that reads a table keeps every name its author wrote;
+ * here what the rows no longer hold is left out or falls back to its default (the list is in
+ * docs/chart-format.md, "The chart to draw"). Nothing missing: an equal chart. For drawing only:
+ * never write it back over the source. A chart with its own rows is answered as it is.
+ */
+export function drawableChart(chart) {
+  if (!Array.isArray(chart.data.rows))
+    throw new TypeError("The rows of this chart are not loaded.");
+  if (!chart.rowsFrom || chartForm(chart.form)?.card) return chart;
+  const { encoding } = chart;
+  const cells = (key) => {
+    const at = chart.data.columns.findIndex((column) => column.key === key);
+    return new Set(chart.data.rows.map((row) => row[at]));
+  };
+  const xs = cells(encoding.x);
+  const names = encoding.series === null ? null : cells(encoding.series);
+  const isSeries = (name) => isMissing(name) || !names || names.has(name);
+  const isX = (x) => isMissing(x) || xs.has(x);
+  const text =
+    chart.data.columns.find((column) => column.key === encoding.x).type ===
+    "text";
+
+  // An end on a date or number axis moves to the next value inside the period: the same rows show.
+  const period = (own) => {
+    if (!own) return own;
+    let { from, to } = own;
+    if (text) {
+      if (!isX(from)) from = null;
+      if (!isX(to)) to = null;
+      const places = xRank("text", xs);
+      if (from !== null && to !== null && places(from) > places(to))
+        return null;
+    } else if (!isX(from) || !isX(to)) {
+      const inside = [...xs].filter(
+        (x) =>
+          x !== null &&
+          (from === null || x >= from) &&
+          (to === null || x <= to),
+      );
+      if (inside.length === 0) return null;
+      const least = (sign) =>
+        inside.reduce((a, b) => ((sign > 0 ? b < a : b > a) ? b : a));
+      if (!isX(from)) from = least(1);
+      if (!isX(to)) to = least(-1);
+    }
+    return from === null && to === null ? null : { from, to };
+  };
+  const emphasis = (own) => {
+    if (!own || own.mode !== "pick") return own;
+    if (!own.picks) return isSeries(own.pick) ? own : { ...NO_EMPHASIS };
+    const picks = own.picks.filter(
+      (pick) => isSeries(pick.series) && isX(pick.x),
+    );
+    if (picks.length === own.picks.length) return own;
+    if (picks.length === 0) return { ...NO_EMPHASIS };
+    return picks.length === 1 && picks[0].x === null
+      ? { mode: own.mode, rule: null, pick: picks[0].series }
+      : { ...own, picks };
+  };
+  const panels = (own) =>
+    own && own !== "off" && !isSeries(own.baseline)
+      ? { ...own, baseline: null }
+      : own;
+
+  const marks = chart.marks.flatMap((mark) => {
+    if (mark.kind === "range" && mark.axis === "x")
+      return isX(mark.from) && isX(mark.to) ? [mark] : [];
+    if (mark.kind !== "note") return [mark];
+    if (!isX(mark.at.x) || !isSeries(mark.at.series)) return [];
+    if (!mark.textAt || !text || isX(mark.textAt.x)) return [mark];
+    const { textAt: _gone, ...note } = mark;
+    return [note];
+  });
+  const shows = (parts) =>
+    CHART_SIZES.every((size) =>
+      parts.some((part) => part.kind === "chart" && part[size] !== "hide"),
+    );
+  let parts = chart.parts.filter((part) => isSeries(part.series));
+  // A chart is never without a chart part: then the parts stay and draw every series.
+  if (!shows(parts))
+    parts = chart.parts.flatMap((part) => {
+      if (isSeries(part.series)) return [part];
+      if (part.kind !== "chart") return [];
+      const { series: _gone, ...whole } = part;
+      return [whole];
+    });
+  const kept = (items) => {
+    const ids = new Set(items.map((item) => item.id));
+    return (id) => ids.has(id);
+  };
+  const isMark = kept(marks);
+  const isPart = kept(parts);
+  const sizes = Object.fromEntries(
+    Object.entries(chart.sizes ?? {}).flatMap(([size, lists]) => {
+      const own = Object.entries(lists)
+        .map(([name, ids]) => [name, ids.filter(isPart)])
+        .filter(([, ids]) => ids.length > 0);
+      return own.length > 0 ? [[size, Object.fromEntries(own)]] : [];
+    }),
+  );
+  const items = isTreeForm(chart.form)
+    ? new Set([...xs].map((name) => String(name ?? "").trim()))
+    : null;
+  const steps = chart.steps.map((step) => {
+    const { state } = step;
+    const series = state.series?.filter(isSeries) ?? null;
+    return {
+      ...step,
+      state: {
+        ...state,
+        marks: state.marks?.filter(isMark) ?? null,
+        emphasis: emphasis(state.emphasis),
+        panels: panels(state.panels),
+        focus: isPart(state.focus) ? state.focus : null,
+        series: series?.length > 0 ? series : null,
+        period: period(state.period),
+        open: items
+          ? (state.open?.filter((name) => items.has(name)) ?? null)
+          : state.open,
+      },
+    };
+  });
+  const window = period(chart.window);
+  const { window: _window, sizes: _sizes, ...rest } = chart;
+  return {
+    ...rest,
+    ...(window ? { window } : {}),
+    ...(Object.keys(sizes).length > 0 ? { sizes } : {}),
+    panels: panels(chart.panels),
+    marks,
+    emphasis: emphasis(chart.emphasis),
+    parts,
+    steps,
   };
 }
 
 /** The plain value `serializeChart` writes: what the YAML of a normalized chart holds. */
 export function chartSource(chart) {
-  const data = dataSource(chart.data);
+  const data = dataOf(chart);
   if (chartForm(chart.form)?.card) return cardChartSource(chart, data);
   const out = {
     chart: CHART_VERSION,
@@ -2104,6 +2414,7 @@ function writeChart(out) {
   for (const path of [
     ["data", "columns"],
     ["data", "rows"],
+    ["data", "table", "columns"],
     // DG-564: one line per table column.
     ["table", "columns"],
   ]) {

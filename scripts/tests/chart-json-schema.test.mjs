@@ -103,3 +103,26 @@ test("DG-564: the schema accepts every form's own starter, the table's included,
     "an unknown kind",
   );
 });
+
+test("DG-593: the schema takes a table in place of columns and rows, never both", () => {
+  const ajv = new Ajv2020({ strict: false, allErrors: true });
+  const check = ajv.compile(chartSchema);
+  const { value } = parseChart(CHART_STARTERS["chart-only"]);
+  const { columns, rows } = value.data;
+  const ref = "ws/3f0c2a52-6f0e-4b52-9b0d-2f3a7c1e9d10";
+  const withData = (data) => check({ ...value, data });
+  assert.equal(withData({ table: { ref, columns } }), true);
+  assert.equal(withData({ table: { ref, view: "open", columns } }), true);
+  for (const [name, data] of Object.entries({
+    "a table and columns": { table: { ref, columns }, columns },
+    "a table and rows": { table: { ref, columns }, rows },
+    "a table and both": { table: { ref, columns }, columns, rows },
+    "columns without rows": { columns },
+    "no data": {},
+    "a table without its columns": { table: { ref } },
+    "a table without a reference": { table: { columns } },
+    "a reference that names no table": { table: { ref: "orders", columns } },
+    "an unknown key": { table: { ref, columns, sort: "month" } },
+  }))
+    assert.equal(withData(data), false, name);
+});

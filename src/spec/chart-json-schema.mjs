@@ -37,6 +37,7 @@ import {
   PHONE_MODES,
   SIZE_LISTS,
   RANGE_AXES,
+  TABLE_REF_PATTERN,
   TEXT_SLOTS,
 } from "./chart-schema.mjs";
 import {
@@ -153,54 +154,83 @@ const shownAt = {
   },
 };
 
+/** The columns of a chart: of its own rows, or of the table it reads (DG-593). */
+const dataColumns = {
+  type: "array",
+  minItems: 1,
+  maxItems: CHART_LIMITS.columns,
+  items: record(["key", "type"], {
+    key: ref("columnKey"),
+    label,
+    type: { enum: [...COLUMN_TYPES] },
+    unit: label,
+    format: record(
+      ["style"],
+      {
+        style: { enum: [...NUMBER_FORMATS, ...DATE_FORMATS] },
+        decimals: {
+          type: "integer",
+          minimum: 0,
+          maximum: FORMAT_DECIMALS,
+        },
+      },
+      "How the column is written. A number: `plain` (1234), `grouped` (1,234) or `short` (1.2K), with `decimals`. A date: `day`, `month`, `quarter` or `year`.",
+    ),
+    formula: {
+      type: "string",
+      minLength: 1,
+      maxLength: CHART_LIMITS.formula,
+      description:
+        "A number column worked out from the others, in the formula language: Excel syntax with `{column}` references, such as `{revenue} - {cost}` or `{revenue} / SUM(ALLROWS({revenue}, {month})) * 100`, and the functions listed in docs/formula-language.md; at most 1,000 characters. One in the old chart language (bare column keys, `total(revenue, month)`) draws as before until converted. Rows have no cell for it.",
+    },
+  }),
+};
+
 const common = {
   chart: { const: CHART_VERSION, description: "Format version." },
   title: { ...label, minLength: 1, description: "The chart's name." },
-  data: record(
-    ["columns", "rows"],
-    {
-      columns: {
-        type: "array",
-        minItems: 1,
-        maxItems: CHART_LIMITS.columns,
-        items: record(["key", "type"], {
-          key: ref("columnKey"),
-          label,
-          type: { enum: [...COLUMN_TYPES] },
-          unit: label,
-          format: record(
-            ["style"],
-            {
-              style: { enum: [...NUMBER_FORMATS, ...DATE_FORMATS] },
-              decimals: {
-                type: "integer",
-                minimum: 0,
-                maximum: FORMAT_DECIMALS,
-              },
-            },
-            "How the column is written. A number: `plain` (1234), `grouped` (1,234) or `short` (1.2K), with `decimals`. A date: `day`, `month`, `quarter` or `year`.",
-          ),
-          formula: {
-            type: "string",
-            minLength: 1,
-            maxLength: CHART_LIMITS.formula,
-            description:
-              "A number column worked out from the others, in the formula language: Excel syntax with `{column}` references, such as `{revenue} - {cost}` or `{revenue} / SUM(ALLROWS({revenue}, {month})) * 100`, and the functions listed in docs/formula-language.md; at most 1,000 characters. One in the old chart language (bare column keys, `total(revenue, month)`) draws as before until converted. Rows have no cell for it.",
-          },
-        }),
-      },
-      rows: {
-        type: "array",
-        maxItems: CHART_LIMITS.rows,
-        items: {
+  data: {
+    ...record(
+      [],
+      {
+        columns: ref("dataColumns"),
+        rows: {
           type: "array",
-          maxItems: CHART_LIMITS.columns,
-          items: { type: ["string", "number", "null"] },
+          maxItems: CHART_LIMITS.rows,
+          items: {
+            type: "array",
+            maxItems: CHART_LIMITS.columns,
+            items: { type: ["string", "number", "null"] },
+          },
         },
+        table: record(
+          ["ref", "columns"],
+          {
+            ref: {
+              type: "string",
+              pattern: TABLE_REF_PATTERN.source,
+              description: "The table asset, `ws/<table id>`.",
+            },
+            view: {
+              ...ref("columnKey"),
+              description:
+                "One of the table's views: its filter and order. Without it every row, in the table's order.",
+            },
+            columns: ref("dataColumns"),
+          },
+          "The table asset the rows are read from, and how the chart reads its columns; instead of `columns` and `rows`. A save is refused (`rows-not-loaded`) until the rows can be loaded.",
+        ),
       },
-    },
-    "The table: in every row one cell per column, leaving out the columns with a `formula`.",
-  ),
+      "The table: in every row one cell per column, leaving out the columns with a `formula`.",
+    ),
+    oneOf: [
+      { required: ["columns", "rows"], not: { required: ["table"] } },
+      {
+        required: ["table"],
+        not: { anyOf: [{ required: ["columns"] }, { required: ["rows"] }] },
+      },
+    ],
+  },
   text: record(
     [],
     Object.fromEntries([
@@ -382,7 +412,7 @@ const drawnChart = {
       description:
         "The x values the chart shows, both ends included; an absent end is open. A step without a `period` shows the same; figures and placeholders read only these values. Read by forms drawn as lines, areas, bars or points.",
     },
-    panels,
+    panels: ref("panels"),
     marks: {
       type: "array",
       maxItems: CHART_LIMITS.marks,
@@ -432,7 +462,7 @@ const drawnChart = {
         ],
       },
     },
-    emphasis,
+    emphasis: ref("emphasis"),
     table,
     map,
     tree,
@@ -485,8 +515,8 @@ const drawnChart = {
     ),
     steps: steps({
       marks: { type: "array", items: ref("id") },
-      emphasis,
-      panels: { anyOf: [{ const: "off" }, panels] },
+      emphasis: ref("emphasis"),
+      panels: { anyOf: [{ const: "off" }, ref("panels")] },
       series: {
         type: "array",
         minItems: 1,
@@ -627,8 +657,11 @@ const schema = {
   $defs: {
     id: { type: "string", pattern: ID_PATTERN.source },
     columnKey: { type: "string", pattern: COLUMN_KEY_PATTERN.source },
-    // Both shapes share them, written once.
+    // Used in more than one place, written once: the MCP answer that carries this schema is bounded.
     data: common.data,
+    dataColumns,
+    emphasis,
+    panels,
     text: common.text,
   },
 };

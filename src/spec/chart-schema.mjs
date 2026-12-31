@@ -89,12 +89,23 @@ export const CHART_DIAGNOSTIC_CODES = Object.freeze([
   "unknown-placeholder",
   "unsafe-design",
   "capacity-exceeded",
+  "rows-not-loaded",
+]);
+/**
+ * DG-593: the codes only the reading of table rows gives (chart-table-rows.mjs), beside
+ * `CHART_DIAGNOSTIC_CODES`.
+ */
+export const CHART_ROWS_DIAGNOSTIC_CODES = Object.freeze([
+  "column-not-readable",
+  "table-not-possible",
 ]);
 
 /** IDs of marks, parts and steps: one ID space in a chart. */
 export const ID_PATTERN = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/;
 /** A column key. */
 export const COLUMN_KEY_PATTERN = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;
+/** DG-593: the table asset a chart reads its rows from (`data.table.ref`). */
+export const TABLE_REF_PATTERN = /^ws\/[0-9a-f-]{36}$/;
 
 export const COLUMN_TYPES = Object.freeze(["date", "number", "text"]);
 /** How a number column is written (DG-559): `1234`, `1,234` or `1.2K`. */

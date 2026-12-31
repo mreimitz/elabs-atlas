@@ -160,10 +160,10 @@ export function measureCells(chart, key) {
 
 // ── Validate ───────────────────────────────────────────────────────────────
 
-/** The numbers of one column of the checked table; null when the column cannot be read. */
+/** The numbers of one column of the checked table; null when the column or the rows are not there. */
 function numbersOf(table, key) {
   const column = table?.columns.get(key);
-  if (!column || column.type !== "number") return null;
+  if (!column || column.type !== "number" || !table.rows) return null;
   return table.rows.map((row) => row[column.index]);
 }
 
@@ -813,8 +813,11 @@ function checkRoles(report, t, form, measure, at, context) {
       (has("records") && records === null)
     )
       return;
-    missing(
-      "value",
+    // DG-593: a column that holds no number today is the rows' doing; no column at all is not.
+    const add = has("series") || has("records") ? "rowsChanged" : "add";
+    report[add](
+      "missing-role",
+      [...at, "value"],
       `The form \`${form}\` states this measure's value: give it a \`value\`, or a \`series\` column with at least one number.`,
     );
   };
@@ -854,7 +857,7 @@ function checkRoles(report, t, form, measure, at, context) {
     }
     if (points === null) return false;
     if (points.length < minimum) {
-      report.add(
+      report.rowsChanged(
         "too-few-points",
         [...at, "series"],
         `The form \`${form}\` needs at least ${minimum} ${minimum === 1 ? "number" : "numbers"} in \`${measure.series}\` (${why}); found ${points.length}.`,
@@ -875,13 +878,13 @@ function checkRoles(report, t, form, measure, at, context) {
       points.some((value) => value < 0) ||
       points.reduce((a, b) => a + b, 0) <= 0
     )
-      report.add(
+      report.rowsChanged(
         "bad-shares",
         [...at, "series"],
         `Shares of a whole are 0 or more and add up to more than 0; \`${measure.series}\` does not.`,
       );
     else if (points.length > CHART_CARD_LIMITS.segments)
-      report.add(
+      report.rowsChanged(
         "capacity-exceeded",
         [...at, "series"],
         `The measure reads ${count(points.length)} rows; the limit is ${CHART_CARD_LIMITS.segments}.`,
@@ -947,7 +950,7 @@ function checkRoles(report, t, form, measure, at, context) {
       Number.isInteger(options?.periods) &&
       points.length > options.periods
     )
-      report.add(
+      report.rowsChanged(
         "out-of-range",
         ["options", "periods"],
         `The measure \`${measure.id}\` already has ${points.length} points; \`periods\` (${options.periods}) is the number in the whole period.`,
@@ -975,13 +978,13 @@ function checkRoles(report, t, form, measure, at, context) {
           )
         : null;
       if (both && both.length < 2)
-        report.add(
+        report.rowsChanged(
           "too-few-points",
           [...at, "series"],
           `The form \`movers\` needs at least 2 rows with a number in both \`${measure.series}\` and \`${compare.series}\`; found ${both.length}.`,
         );
       else if (both && both.length > CHART_CARD_LIMITS.segments)
-        report.add(
+        report.rowsChanged(
           "capacity-exceeded",
           [...at, "series"],
           `The measure reads ${count(both.length)} rows; the limit is ${CHART_CARD_LIMITS.segments}.`,
@@ -996,7 +999,7 @@ function checkRoles(report, t, form, measure, at, context) {
         "The form `distribution` reads a `records` column: one record per row.",
       );
     else if (records !== null && !records.some(isNumber))
-      report.add(
+      report.rowsChanged(
         "too-few-points",
         [...at, "records"],
         `The form \`distribution\` needs at least 1 number in \`${measure.records}\`; found 0.`,

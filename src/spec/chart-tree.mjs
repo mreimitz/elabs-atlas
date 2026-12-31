@@ -474,6 +474,8 @@ export function checkTree(report, value, segments, context, tools) {
         at(field),
         `\`${field}\` is a column of its own; \`${encoding.x}\` names the items.`,
       );
+  // DG-593: without rows only the columns can be checked.
+  if (!table.rows) return;
   const ys = (Array.isArray(encoding.y) ? encoding.y : [encoding.y]).filter(
     (key) => table.columns.has(key),
   );
@@ -507,7 +509,7 @@ export function checkTreeOpen(report, value, segments, context, tools) {
   if (!tools.checkList(report, value, segments, "`open`")) return;
   const table = context.table;
   const x =
-    table && typeof context.encoding?.x === "string"
+    table?.rows && typeof context.encoding?.x === "string"
       ? table.columns.get(context.encoding.x)
       : null;
   const names = x
@@ -526,7 +528,7 @@ export function checkTreeOpen(report, value, segments, context, tools) {
         `An item's name is expected here; found ${tools.describe(name)}.`,
       );
     else if (names && !names.has(name.trim()))
-      report.add(
+      report.rowsChanged(
         "unknown-reference",
         at,
         `The tree has no item ${quote(name)}.`,

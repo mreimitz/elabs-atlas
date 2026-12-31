@@ -2,6 +2,7 @@
 import type { Document } from "yaml";
 import type {
   ChartDiagnosticCode,
+  ChartRowsDiagnosticCode,
   ChartLanguage,
   ChartLimit,
   ChartPartWidth,
@@ -37,8 +38,12 @@ export { isCardChart } from "./chart-card-source.mjs";
 
 export interface ChartDiagnostic {
   /** A card chart can also carry the codes of `CHART_CARD_DIAGNOSTIC_CODES`. */
-  code: ChartDiagnosticCode | ChartCardDiagnosticCode;
-  severity: "error";
+  code: ChartDiagnosticCode | ChartCardDiagnosticCode | ChartRowsDiagnosticCode;
+  /**
+   * DG-593: `warning` names what the rows of a table no longer hold; only a chart that reads a
+   * table can have it, and the chart is given all the same.
+   */
+  severity: "error" | "warning";
   /** `marks[2].value`; "" for the whole source. */
   path: string;
   message: string;
@@ -221,6 +226,8 @@ export interface Chart {
   language?: ChartLanguage;
   form: string;
   data: { columns: ChartColumn[]; rows: ChartCell[][] };
+  /** DG-593: the table the rows come from; absent: the chart has its own. */
+  rowsFrom?: ChartRowsSource;
   encoding: { x: string; y: string[]; series: string | null };
   /** DG-556: the x values the chart shows, both ends included; absent: all of them. */
   window?: StepPeriod;
@@ -243,9 +250,30 @@ export interface Chart {
   design: Record<string, unknown> | null;
 }
 
+/** DG-593: a table asset, and the view of it a chart reads (null: every row in its order). */
+export interface ChartRowsSource {
+  ref: string;
+  view: string | null;
+}
+
+/**
+ * DG-593: a chart read without needing its rows: `data.rows` is null when it reads a table ("not
+ * loaded", never "no rows").
+ */
+export type ChartDefinition = Omit<Chart, "data"> & {
+  data: { columns: ChartColumn[]; rows: ChartCell[][] | null };
+};
+
 export interface ParseOptions {
   /** Byte limit of the source; `CHART_LIMITS.bytes` by default. */
   maxBytes?: number;
+}
+export interface LoadOptions extends ParseOptions {
+  /**
+   * DG-593: the rows of a chart that reads a table, as an inline chart holds them; without them
+   * the chart is refused (`rows-not-loaded`). Not used for a chart with its own rows.
+   */
+  rows?: readonly (readonly ChartCell[])[];
 }
 export declare function parseChart(
   text: unknown,
@@ -255,25 +283,48 @@ export declare function parseChart(
   document: Document | null;
   diagnostics: ChartDiagnostic[];
 };
-export declare function validateChart(value: unknown): ChartDiagnostic[];
-export declare function normalizeChart(value: unknown): Chart;
+/** `rows: null` checks the definition of a chart that reads a table alone (DG-593). */
+export declare function validateChart(
+  value: unknown,
+  options?: { rows?: LoadOptions["rows"] | null },
+): ChartDiagnostic[];
+export declare function normalizeChart(
+  value: unknown,
+  options?: Pick<LoadOptions, "rows">,
+): Chart;
 export declare function loadChart(
   text: unknown,
-  options?: ParseOptions,
+  options?: LoadOptions,
 ): { chart: Chart | null; diagnostics: ChartDiagnostic[] };
+/** `loadChart` that needs no rows for a chart that reads a table (DG-593). */
+export declare function loadChartDefinition(
+  text: unknown,
+  options?: ParseOptions,
+): { chart: ChartDefinition | null; diagnostics: ChartDiagnostic[] };
 /**
  * `loadChart` for a reader's drawing: a stored chart whose only problems are drawable limits
  * (DG-562: more than three rows of parts) is returned with those problems as diagnostics.
  */
 export declare function readChart(
   text: unknown,
-  options?: ParseOptions,
+  options?: LoadOptions,
 ): { chart: Chart | null; diagnostics: ChartDiagnostic[] };
-export declare function serializeChart(chart: Chart): string;
+export declare function serializeChart(chart: Chart | ChartDefinition): string;
+/** DG-593: a loaded chart with its rows as its own; throws when they are not loaded. */
+export declare function inlineChart(chart: Chart | ChartDefinition): Chart;
+/**
+ * DG-593: the chart to draw: what the rows of the table no longer hold is left out or falls back
+ * to its default. An inline chart is answered as it is; throws when the rows are not loaded.
+ */
+export declare function drawableChart(chart: Chart | ChartDefinition): Chart;
+/** A date cell as text, or null when it is no date. */
+export declare function dateText(value: unknown): string | null;
 /** A normalized chart's table as the source holds it: no computed cells (DG-559). */
 export declare function dataSource(data: Chart["data"]): {
   columns: Record<string, unknown>[];
   rows: ChartCell[][];
 };
 /** The plain value `serializeChart` writes. */
-export declare function chartSource(chart: Chart): Record<string, unknown>;
+export declare function chartSource(
+  chart: Chart | ChartDefinition,
+): Record<string, unknown>;

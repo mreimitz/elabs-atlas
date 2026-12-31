@@ -83,30 +83,33 @@ steps:
 
 Every key not listed here is refused (`unknown-prop`). Required keys are marked.
 
-| Key        | Required | Meaning                                                                    |
-| ---------- | -------- | -------------------------------------------------------------------------- |
-| `chart`    | yes      | Format version; the number `1`.                                            |
-| `title`    | yes      | The chart's name. Text, not empty.                                         |
-| `form`     | yes      | One buildable form of the catalogue (see [Forms](#forms)).                 |
-| `data`     | yes      | The table: `columns` and `rows`.                                           |
-| `encoding` | yes      | Which columns are drawn: `x`, `y`, `series`.                               |
-| `panels`   | no       | Split into one small chart per value of a column.                          |
-| `marks`    | no       | Reference lines, ranges and notes on the chart.                            |
-| `emphasis` | no       | Which series is drawn in colour. Default: `{ mode: off }`.                 |
-| `table`    | no       | The columns of a table and how it sorts (see [table](#table)).             |
-| `tree`     | no       | A tree's parent, operator and unit columns (see [tree](#tree)).            |
-| `text`     | no       | The frame texts: written ones and two switches (see below).                |
-| `parts`    | yes      | The arrangement: figures, the chart, short texts, in reading order.        |
-| `sizes`    | no       | What a text column or a phone arranges differently.                        |
-| `steps`    | no       | The walkthrough: each step is a state of this chart.                       |
-| `window`   | no       | The part of the data the chart shows: `{ from?, to? }` (see below).        |
-| `design`   | no       | Plain option values handed to the drawing library (see [Design](#design)). |
-| `language` | no       | The language numbers, dates and generated words are written in.            |
+| Key        | Required | Meaning                                                                     |
+| ---------- | -------- | --------------------------------------------------------------------------- |
+| `chart`    | yes      | Format version; the number `1`.                                             |
+| `title`    | yes      | The chart's name. Text, not empty.                                          |
+| `form`     | yes      | One buildable form of the catalogue (see [Forms](#forms)).                  |
+| `data`     | yes      | The table: `columns` and `rows`, or a `table` asset the rows are read from. |
+| `encoding` | yes      | Which columns are drawn: `x`, `y`, `series`.                                |
+| `panels`   | no       | Split into one small chart per value of a column.                           |
+| `marks`    | no       | Reference lines, ranges and notes on the chart.                             |
+| `emphasis` | no       | Which series is drawn in colour. Default: `{ mode: off }`.                  |
+| `table`    | no       | The columns of a table and how it sorts (see [table](#table)).              |
+| `tree`     | no       | A tree's parent, operator and unit columns (see [tree](#tree)).             |
+| `text`     | no       | The frame texts: written ones and two switches (see below).                 |
+| `parts`    | yes      | The arrangement: figures, the chart, short texts, in reading order.         |
+| `sizes`    | no       | What a text column or a phone arranges differently.                         |
+| `steps`    | no       | The walkthrough: each step is a state of this chart.                        |
+| `window`   | no       | The part of the data the chart shows: `{ from?, to? }` (see below).         |
+| `design`   | no       | Plain option values handed to the drawing library (see [Design](#design)).  |
+| `language` | no       | The language numbers, dates and generated words are written in.             |
 
 The source carries no ID of its own: the identity of a stored chart belongs to whatever stores
 it.
 
 ### data
+
+`data` holds the chart's own `columns` and `rows`, described here, or names a table asset in `table`
+([A chart that reads a table](#a-chart-that-reads-a-table)).
 
 `columns` is a list of at least one `{ key, type, label?, unit?, format?, formula? }`.
 
@@ -129,6 +132,207 @@ a `formula` has no cell in them.
 | `number`    | a finite number, or empty (`null`): a gap                                            |
 | `date`      | `YYYY`, `YYYY-MM` or `YYYY-MM-DD`, a real calendar date; a bare year may be a number |
 | `text`      | text (a number or date meant as text is quoted)                                      |
+
+### A chart that reads a table
+
+Instead of its own rows a chart can name one table asset ([table-format.md](table-format.md)) and
+read its rows from there. `data` holds either `table`, or `columns` and `rows`; both together, or
+`table` with one of them, is refused.
+
+**What exists today.** The format, its checks and the pure functions below. Nothing stores or draws
+such a chart yet: reading its text without the table's rows gives no chart and the problem
+`rows-not-loaded`, so a save is refused and no place draws it as an empty chart.
+
+```yaml
+data:
+  table:
+    ref: ws/3f0c2a52-6f0e-4b52-9b0d-2f3a7c1e9d10
+    view: this-year
+    columns:
+      - { key: month, type: date, label: Month, format: { style: month } }
+      - { key: revenue, type: number, unit: EUR }
+      - { key: cost, type: number, unit: EUR }
+      - { key: margin, type: number, formula: "{revenue} - {cost}" }
+```
+
+- `ref` (required): one table, `ws/<table id>`.
+- `view` (optional): the ID of one of the table's views; the chart reads the rows that view keeps, in
+  the view's order. Without it: every row, in the table's own order.
+- `columns` (required): the table's columns the chart uses, and how the chart reads each. An item has
+  the shape and rules of an inline column. `key` is the key of a column of the table, except for a
+  column with a `formula`: that one stays on the chart, is worked out from the others as in an
+  inline chart, and no table column is read for it. `label`, `unit` and `format` are the chart's own; a
+  column without a `label` shows its key.
+- Everything else in the source (encoding, marks, texts, steps) is the same for both kinds of data.
+  Only the source names the table; its rows are never written into it.
+
+**The definition and the rows are read apart.**
+
+| Call                                       | A chart that reads a table                                                                                  | A chart with its own rows |
+| ------------------------------------------ | ----------------------------------------------------------------------------------------------------------- | ------------------------- |
+| `loadChart(text)`, `readChart`             | no chart; `rows-not-loaded` at `data.table`, beside every problem of the definition                         | as always                 |
+| `loadChartDefinition(text)`                | the chart with `data.rows: null`: the definition alone is checked                                           | the chart, with its rows  |
+| `loadChart(text, { rows })`                | the chart with these rows, checked like inline rows; `rows` is a list of rows as an inline chart holds them | `rows` is not used        |
+| `resolveChart(text, { table, rows, ... })` | the chart with the rows of the table, turned into chart rows first                                          | the chart, with its rows  |
+
+- `data.rows: null` means "not loaded"; `[]` means the table has no rows. A drawing takes only a chart
+  whose `data.rows` is a list.
+- A loaded chart that reads a table carries `rowsFrom: { ref, view }` (`view` is `null` without one);
+  `data` is `{ columns, rows }` exactly as for an inline chart. An inline chart has no `rowsFrom`.
+- The definition alone is checked for everything that needs no value: the shape, column keys, types
+  and roles, formulas, IDs, limits by count. What depends on values is checked as soon as the rows are
+  given, by the rules of the next paragraph. Problems in given rows are at `data.rows[<row>][<cell>]`,
+  counted from the first given row, although the source has no such place.
+- `serializeChart` of a chart with `rowsFrom` writes `data.table`, whether its rows are loaded or not.
+
+**When the rows change.** A table changes without anybody saving the chart, so a changed row never
+takes the chart away, except a driver tree that would show a wrong total (see "In a driver tree" below). For a chart that reads a table a diagnostic has one of two severities:
+
+- `error`: the definition is wrong, or nothing true can be drawn. There is no chart.
+- `warning`: the definition names something the rows do not hold (any more). Same code, path and message
+  as the error an inline chart gets; the chart is given.
+
+| Warning, only for a chart that reads a table                                                                                            | Code                           |
+| --------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------ |
+| a series named by the emphasis, a note, a figure, a chart part, a step or a panel baseline, when a `series` column gives the series     | `unknown-reference`            |
+| an x value named by a note, its `textAt`, a range, the emphasis, `window` or a step's `period`                                          | `unknown-reference`            |
+| an item a step opens in a tree                                                                                                          | `unknown-reference`            |
+| a period of names whose two ends stand the other way round in the rows                                                                  | `out-of-range`                 |
+| a column worked out by the table (`lookup`, `rollup`, `formula`) with filled cells but none of the asked type                           | `bad-column-type`              |
+| more than 50 series from a `series` column (all are drawn)                                                                              | `capacity-exceeded` (`series`) |
+| a card with too few points, no value in its column, shares that make no whole, more than its limit of rows, or more points than periods | the code of each               |
+
+A value the column could never hold (a word on a date axis) and a series that is a column on `y` belong
+to the definition and stay errors. With rows given, these stay errors too, because nothing true can be
+drawn: the refusals of `chartRowsFromTable` below, and a tree whose rows form a loop, have two top items, hold
+an operator that cannot be read, add and multiply under one item, or are more than 60 items, and in a driver tree two items of one name.
+
+A chart with its own rows is exactly as strict as before: every one of these is an error.
+
+An empty table is a valid state for every form: `rows: []` gives a chart, with warnings for the names
+it misses, and every computed value answers "no value".
+
+**The chart to draw.** The loaded chart keeps every name its author wrote, so `serializeChart` loses
+nothing, and a name works again as soon as its row is back. A drawing takes
+`drawableChart(chart)`, which names nothing the rows do not hold. When nothing is missing it equals the
+chart; an inline chart is answered as it is. Its result is for drawing only and is never saved.
+
+| Names something missing                                          | In the chart to draw                                                                                                                                                                                                                               |
+| ---------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| a note (its x value or its series), a range along x (either end) | left out, also from the `marks` of every step                                                                                                                                                                                                      |
+| a note's `textAt` on an axis of names                            | the note stays; the drawing finds the place of its text                                                                                                                                                                                            |
+| the emphasis, of the chart or of a step                          | the picks that are left; with none left `{ mode: off }`                                                                                                                                                                                            |
+| `panels.baseline`, of the chart or of a step                     | no baseline                                                                                                                                                                                                                                        |
+| a figure's `series`                                              | the figure is left out: another series under its place would be a wrong number                                                                                                                                                                     |
+| a chart part's `series`                                          | the part is left out; when that leaves a size without a chart part, all of them stay and those draw every series                                                                                                                                   |
+| a part left out, named by `sizes` or a step's `focus`            | taken out of the lists; no focus                                                                                                                                                                                                                   |
+| a step's `series`                                                | the series that are left; with none left every series                                                                                                                                                                                              |
+| `window`, a step's `period`                                      | on a date or number axis the end moves to the nearest value inside, so the same rows show; on an axis of names that end is open. With no value inside, no end left, or the ends the wrong way round: every value; for a step, what the chart shows |
+| a step's `open`                                                  | the items that are left; with none left the tree is closed                                                                                                                                                                                         |
+| the warnings of a card                                           | nothing changes: the card shows what its column holds, or no value                                                                                                                                                                                 |
+
+**From table rows to chart rows.** `chartRowsFromTable({ chart, table, rows, people?, linkedColumns?, closedLinks?, leftOut? })`
+(`src/spec/chart-table-rows.mjs`) is pure. `chart` is a loaded definition, `table` the table's
+definition, `rows` the table's rows as the rows API answers them (`{ cells }`), already filtered and
+ordered by the view: the function applies no filter and does not sort. `people` (names by ID),
+`linkedColumns`, `closedLinks` and `leftOut` are the fields of the same answer. The rows API answers in pages: only the
+first page has `linkedColumns`, and `people` covers the rows of its own page. A caller that reads several
+pages keeps the `linkedColumns` of the first and merges `people` of all of them. It gives `{ rows, diagnostics, gaps }`; `rows` is
+`null` when a diagnostic is an error; `resolveChart` answers its warnings with those of the chart, errors
+first.
+
+`gaps` lists `{ column, reason, count }`: what the chart leaves empty or out, for the page to say. It is
+never silent. A row left out counts once, for the first reason that applies.
+
+| `reason`     | What happened                                                                                                                                                                                                                       |
+| ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `not-usable` | cells that hold something the chart cannot use; each is an empty cell in the chart                                                                                                                                                  |
+| `no-date`    | rows left out: a column read as `date` has no usable date there                                                                                                                                                                     |
+| `no-name`    | rows left out: a tree's item or a filled map's place has no name                                                                                                                                                                    |
+| `name-twice` | rows left out, plain tree only: a row above that stays has the same tree item (judged after `no-parent`)                                                                                                                            |
+| `no-parent`  | rows left out: the tree item sits under one that is not there (deleted, renamed or left out), or under a cell that is not usable, and everything below it too; in a plain tree also an item under a name that two staying rows have |
+
+| Table column                                       | read as `number`       | read as `date`                                  | read as `text`                                                                                                  |
+| -------------------------------------------------- | ---------------------- | ----------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| `text`                                             | refused                | `YYYY`, `YYYY-MM` or `YYYY-MM-DD`               | the text, unchanged                                                                                             |
+| `number`                                           | the number             | a whole number from 1000 to 9999, as a year     | the number as JavaScript writes it: `1234.5`; a very large or very small one with an exponent (`1e+21`, `1e-7`) |
+| `date`                                             | refused                | the day                                         | the day as `YYYY-MM-DD`                                                                                         |
+| `check` (yes or no)                                | refused                | refused                                         | `Yes` or `No`                                                                                                   |
+| `choice`                                           | refused                | refused                                         | its label                                                                                                       |
+| `person`                                           | refused                | refused                                         | the person's name from `people`; never an ID                                                                    |
+| `link`                                             | refused                | refused                                         | the names of the linked rows, joined with `; `                                                                  |
+| `lookup` (from another table), `rollup`, `formula` | by its value: a number | by its value: a day, or text or a year as above | by its value, as the rows above; several values joined with `; `                                                |
+
+- The chart's type decides, because a table's `date` holds only whole days: months and years are kept in
+  a text column and read as `date`.
+- An empty cell is `null` in a number column and empty text in a text column, and is not counted. In a column
+  read as `date` it leaves the row out (`no-date`).
+- A linked row is read by its `text`, the name the rows API answers (`{ id, text }`, with `deleted: true` for
+  a deleted row, or `{ text }`). The stored form (`{ id, t, p }`) is never read: its name may come from a table
+  this person may not open, so it is not usable.
+- `closedLinks` names the table's link columns into a table this person may not open. The names taken from that table
+  are missing in their cells without a mark, so a chart that reads such a column is refused (`column-not-readable`).
+- `leftOut` names the columns the publication of the table leaves out for everyone: their cells are not in the rows, so a chart
+  that reads one is refused too (`column-not-readable`). The answer for a draft of a published table names them as well.
+- A person's ID in a `person`, `formula` or `rollup` column, in the name of a linked row, or in a `lookup` of persons or one `linkedColumns`
+  does not describe, is never written out: it becomes the name in `people`, also in the middle of a longer text and for each of several IDs.
+  When one has no name the whole cell is not usable. A `text` column, or a `lookup` described as `text`, gives its text unchanged.
+- Not usable: a value that does not fit its table column (`{ v, bad: true }`), a linked row or a person without
+  a name (one of several makes the whole cell a gap), a formula's error, text above 200 characters, and a
+  cell of a worked-out column that is not of the asked type or holds several values where one is asked.
+- Values alone never take the chart away, except in a driver tree (below): when a worked-out column has such cells and none of the asked type,
+  the rows are given and `diagnostics` hold one warning (`bad-column-type`). Read as `date` those rows are left out (`no-date`).
+- In a tree a cell that is not usable is not an empty one: a row with such a parent is no top item. The plain tree
+  (form `tree`) works nothing out and is never refused for what follows: such a value is only a gap, and such a parent leaves
+  the row out (`no-parent`). When two rows that stay have one name, nobody can say which of them an item below belongs to,
+  so every row under that name is left out too (`no-parent`), and the first of the two keeps the name (`name-twice`).
+- In a driver tree no total leaves out, or moves, a number the rows still hold. It is refused (`bad-tree`) for:
+  - two items of one name, when both stay, or when an item names them as its parent and one of them stays;
+  - a row without a usable name that holds something in a value column (a number, or a cell that is not usable). A period that is a computed column
+    counts through the table columns its formula uses, directly or through other computed columns;
+  - an item whose name cannot be read (its cell is not usable, not empty), when an item is left out under a name no row has and holds
+    something, itself or below it: the first may be its parent;
+  - an item whose parent cell is not usable, or that has no usable date in a column read as `date`, when it or an item below it holds something in a value column;
+  - an operator that is not usable, like one that cannot be read: taken as empty it would give a wrong number;
+  - a value that is not usable of an item that has items below it, in every period: what those items make may be another
+    number. A really empty value is worked out from them. An item with nothing below it only has a gap, which leaves the item
+    above it empty for that period.
+
+  Any other row that holds nothing, itself or below it, is left out and counted, so an empty new row never takes the chart away.
+  A row that is left out has no say in how its siblings combine, also when it held an operator.
+  One exception: an item under a name no row has is left out with everything below it and counted (`no-parent`), whatever it
+  holds. Deleting an item takes what is below it along; that is what deleting means, and a published chart must survive it, except
+  beside an item whose name cannot be read (above). A cell that is not usable under a period that is a computed column is not covered
+  by the rule on such values: its formula reads the cell as an empty one.
+
+- An item that names itself as its parent is not left out while it is the only one of its name: the tree is refused as a
+  loop.
+- A named problem and no chart: a column the table does not have (`unknown-column`), a view it does
+  not have (`unknown-reference`), a type the table above refuses (`bad-column-type`; for a `lookup`
+  that `linkedColumns` describes, the type it names decides as a table column of that type would), a column whose cells come from a table this person may
+  not open (`column-not-readable`), more than 5,000 rows (`capacity-exceeded`, limit `rows`).
+- The function decides no rights. What a person may not see has to be absent from `rows`, `people` and
+  `linkedColumns` before it is called, and a column with something left out is named in `closedLinks` or `leftOut`.
+
+**The two forms of one chart.** A chart whose rows were moved to a table reads the same: the same
+`data`, computed values, diagnostics and order of rows.
+
+- `inlineChart(chart)` gives a loaded chart its own rows: the same chart without `rowsFrom`. A
+  chart without loaded rows is an error of the caller.
+- `tableFormOf(chart, { ref, view? })` gives `{ chart, table, rows, diagnostics }` for a chart with its own
+  rows: the same chart reading `ref`, the definition of the table to make, and its rows as
+  `{ <column key>: <value> }` in order, an empty cell left out. `table` is the plain value of a table
+  source. When it cannot be done `chart`, `table` and `rows` are `null` and `diagnostics` say why.
+  - Numbers become a `number` column, with the unit when it has at most 40 characters; text becomes
+    `text`. Dates become `date` when every cell is a whole day a table can hold, else `text` as written.
+    Computed columns stay on the chart.
+  - The table takes the chart's title and column labels. Labels a table would refuse as equal (without
+    regard to case) get a number (`Sales 2`), cut to stay within 200 characters; the chart keeps its
+    own labels. It has one grid view, `all`; a row is called `row`. `title`, `one` and `viewName` can be
+    given.
+  - It cannot be done (`table-not-possible`) for a chart without a stored column, for a filled map with a row
+    that names no place, for a number written `-0`, for text a database cannot store (a NUL character, half
+    of a surrogate pair), and for a row above 32,768 bytes.
 
 ### Computed columns
 
@@ -1072,9 +1276,11 @@ One over a limit gives `capacity-exceeded` with `limit` naming the row of this t
 
 ## Errors
 
-`loadChart(text)` returns `{ chart, diagnostics }`. `chart` is `null` when any diagnostic is
-reported; a valid chart has none. A diagnostic is
-`{ code, severity: "error", path, message, limit?, line? }`: `path` is the place in the source
+`loadChart(text)` returns `{ chart, diagnostics }`. `chart` is `null` when any error is reported; a
+valid chart has none. A diagnostic is
+`{ code, severity, path, message, limit?, line? }`: `severity` is `error`, or `warning` for a chart that
+reads a table and names what its rows do not hold ([When the rows change](#a-chart-that-reads-a-table));
+errors come first. `path` is the place in the source
 (`marks[2].value`, `""` for the whole source), `message` one plain sentence, `line` the 1-based
 line when it can be found. At most 200 are reported. The functions never throw on user input.
 
@@ -1110,13 +1316,19 @@ line when it can be found. At most 200 are reported. The functions never throw o
 | `unknown-placeholder`  | a placeholder name the chart cannot fill                                                                             |
 | `unsafe-design`        | markup, script text or a prototype key in `design`                                                                   |
 | `capacity-exceeded`    | one over a limit                                                                                                     |
+| `rows-not-loaded`      | the chart reads its rows from a table and they were not given                                                        |
+| `column-not-readable`  | a table column's cells come from a table this person may not open; only from `chartRowsFromTable`                    |
+| `table-not-possible`   | why a chart's rows cannot be moved to a table; only from `tableFormOf`                                               |
 
 ## Reading and writing
 
 - `parseChart(text, { maxBytes? })` reads the YAML only.
-- `validateChart(value)` checks a plain value and returns the diagnostics.
+- `validateChart(value, { rows? })` checks a plain value and returns the diagnostics.
 - `normalizeChart(value)` fills every default of a valid value.
-- `loadChart(text)` does all three.
+- `loadChart(text)` does all three. `loadChartDefinition(text)` does the same for a chart that reads a
+  table without needing its rows, and `loadChart(text, { rows })` takes them
+  ([A chart that reads a table](#a-chart-that-reads-a-table)). `drawableChart(chart)` gives what a
+  drawing takes.
 - `serializeChart(chart)` writes a normalized chart as YAML. Loading the result gives the same
   chart. It writes canonical text: comments and the author's layout of the original source are
   not kept.

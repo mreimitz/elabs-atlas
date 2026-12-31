@@ -119,6 +119,15 @@ const VALUE_FIXTURES = [
     change((v) => (v.data.columns[1].key = "month")),
   ],
   ["bad-row", "data.rows[1]", change((v) => v.data.rows[1].pop())],
+  [
+    "rows-not-loaded",
+    "data.table",
+    change((v) => {
+      const { columns } = v.data;
+      const ref = "ws/3f0c2a52-6f0e-4b52-9b0d-2f3a7c1e9d10";
+      v.data = { table: { ref, columns } };
+    }),
+  ],
   ["bad-cell", "data.rows[2][2]", change((v) => (v.data.rows[2][2] = "many"))],
   [
     "bad-formula",

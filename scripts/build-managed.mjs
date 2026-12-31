@@ -395,6 +395,7 @@ export const RUNTIME_ALLOWLIST = Object.freeze([
   // DG-564: the table form's columns; the source, the JSON Schema and the edits import it, and it
   // imports the constants only.
   "src/spec/chart-table.mjs",
+  "src/spec/chart-table-rows.mjs",
   // DG-566: the filled map's settings, which the source, the JSON Schema and the edits import
   // (constants only).
   "src/spec/chart-map.mjs",
@@ -1382,6 +1383,7 @@ export const SHARED_SPEC_RUNTIME = Object.freeze([
   // DG-564: the table form's columns; the source, the JSON Schema and the edits import it, and it
   // imports the constants only.
   "src/spec/chart-table.mjs",
+  "src/spec/chart-table-rows.mjs",
   // DG-566: the filled map's settings, which the source, the JSON Schema and the edits import
   // (constants only).
   "src/spec/chart-map.mjs",
@@ -1898,6 +1900,7 @@ export function opsImportAllowed(file) {
       "src/spec/chart-schema.mjs",
       // DG-564: the table form's columns, which the source imports (constants only).
       "src/spec/chart-table.mjs",
+      "src/spec/chart-table-rows.mjs",
       // DG-566: the filled map's settings, which the source, the JSON Schema and the edits import
       // (constants only).
       "src/spec/chart-map.mjs",

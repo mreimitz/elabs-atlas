@@ -402,15 +402,25 @@ test("a restore brings back every kind of content, readable by the same people",
     // store, which the nightly row dump carries outside the git backup.
     const teamTable = docs["table: team"].id,
       storeId = randomUUID(),
-      rowIds = [randomUUID(), randomUUID(), randomUUID()];
+      rowIds = [randomUUID(), randomUUID(), randomUUID()],
+      formId = randomUUID();
     await client.query(
       "INSERT INTO table_stores(id, tenant_id, document_id) VALUES ($1,$2,$3)",
       [storeId, tenantId, teamTable],
     );
+    // DG-590: the last two are answers of a form that hides names, and no entry says whose.
     for (const [i, rowId] of rowIds.entries()) {
       await client.query(
-        "INSERT INTO table_rows(store_id, id, position, cells, created_by, updated_by) VALUES ($1,$2,$3,$4,$5,$5)",
-        [storeId, rowId, i + 1, { no: `A-${i + 1}`, days: i }, bob.id],
+        "INSERT INTO table_rows(store_id, id, position, cells, created_by, updated_by, via_form, private_answer) VALUES ($1,$2,$3,$4,$5,$5,$6,$7)",
+        [
+          storeId,
+          rowId,
+          i + 1,
+          { no: `A-${i + 1}`, days: i },
+          i ? formId : bob.id,
+          i ? formId : null,
+          i > 0,
+        ],
       );
       await client.query(
         "INSERT INTO table_row_changes(store_id, seq, row_id, actor, via, after) VALUES ($1,$2,$3,$4,'browser',$5)",
@@ -425,6 +435,30 @@ test("a restore brings back every kind of content, readable by the same people",
       "UPDATE table_stores s SET row_count=3, change_seq=3, tail=3, bytes=(SELECT sum(octet_length(r.cells::text)) FROM table_rows r WHERE r.store_id=s.id) WHERE id=$1",
       [storeId],
     );
+    // DG-593: the copy a publication shows has no document of its own. It still holds a row the
+    // table has lost before the dump, which must not come back.
+    const copyId = randomUUID(),
+      lostRow = randomUUID();
+    await client.query(
+      "INSERT INTO table_stores(id, tenant_id, kind, shown_in, source_store_id, proposal_id, history_from) VALUES ($1,$2,'copy',$3,$4,$5,3)",
+      [copyId, tenantId, teamTable, storeId, randomUUID()],
+    );
+    for (const [i, rowId] of [...rowIds, lostRow].entries())
+      await client.query(
+        "INSERT INTO table_rows(store_id, id, position, cells, created_by, updated_by) VALUES ($1,$2,$3,$4,$5,$5)",
+        [copyId, rowId, i + 1, { no: `A-${i + 1}`, days: i }, bob.id],
+      );
+    await client.query(
+      "UPDATE table_stores s SET row_count=4, tail=4, bytes=(SELECT sum(octet_length(r.cells::text)) FROM table_rows r WHERE r.store_id=s.id) WHERE id=$1",
+      [copyId],
+    );
+    const copyRows = async () =>
+      (
+        await client.query(
+          "SELECT id FROM table_rows WHERE store_id=$1 ORDER BY position",
+          [copyId],
+        )
+      ).rows.map((r) => r.id);
     const rowStore = async () => ({
       store: (
         await client.query(
@@ -465,7 +499,7 @@ test("a restore brings back every kind of content, readable by the same people",
     });
     assert.deepEqual(
       [dumped.stores, dumped.rows, dumped.links, dumped.changes],
-      [1, 3, 1, 3],
+      [2, 7, 1, 3],
     );
     const dump = join(rowsDir, dumped.file);
     const manifest = JSON.parse(
@@ -521,7 +555,12 @@ test("a restore brings back every kind of content, readable by the same people",
       ),
       "the preview names each table's rows in the dump",
     );
+    // The published copy in the dump: red with `table-rows-dump-invalid` when readTableRowsDump
+    // asks every store for a documentId. The number: red without the call of
+    // countWithoutAuthorAhead in previewTableRows, or of countWithoutAuthor in applyTableRowsDump.
+    assert.equal(preview.tableRows.answersWithoutAuthor, 2);
     assert.deepEqual((await rowStore()).store, [], "a preview writes no row");
+    assert.deepEqual(await copyRows(), []);
     const applied = await cli(
       operator,
       ["--all", ...rowsFrom, "--apply", "--expect-plan", preview.planDigest],
@@ -538,12 +577,22 @@ test("a restore brings back every kind of content, readable by the same people",
       ),
     );
     assert.deepEqual(applied.tableRows.restored, {
-      stores: 1,
-      rows: 3,
+      stores: 2,
+      rows: 6,
       links: 1,
       changes: 3,
       answers: 0,
     });
+    assert.equal(
+      applied.tableRows.answersWithoutAuthor,
+      preview.tableRows.answersWithoutAuthor,
+      "the restore finds the number the preview said",
+    );
+    // Red without the call of dropLeftRows in applyTableRowsDump.
+    assert.deepEqual(applied.tableRows.copies, [
+      { storeId: copyId, leftOut: 1, undecided: 0 },
+    ]);
+    assert.deepEqual(await copyRows(), rowIds);
     assert.deepEqual(await rowStore(), rowsBefore, "the rows as they were");
     assert.deepEqual(
       rows(applied)

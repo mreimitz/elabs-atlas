@@ -34,6 +34,7 @@ import {
   addRows,
   createStore,
   deleteRows,
+  restoreRows,
   setRows,
 } from "../../server/managed/table-rows.mjs";
 import { runTableRowsDump } from "../backup-table-rows.mjs";
@@ -847,6 +848,464 @@ test("the nightly row dump, restored into a fresh database, gives the same rows,
   }
 });
 
+// DG-593: a published copy that comes back from a dump shows no row that its table lost since. The
+// dump holds a table and its copy, and a second copy whose table is removed for good afterwards.
+// Revert notes, each in scripts/restore-table-rows.mjs unless named otherwise:
+//   rule 1 (tables first, also in one run): restore each store where its line is read, and in
+//     "both" the copy, whose id sorts before its table's, is left out as `source-gone`;
+//   rule 2: without the `dropLeftRows` loop at the end of applyTableRowsDump, "kept" gets five rows;
+//   rule 3: without the `source-gone` lines of restoreStore, the second copy comes back unasked;
+//   rule 4: without the `copyWithoutSource` branch at the end of applyTableRowsDump there is no
+//     preview of that one copy, and without its `table-copy-has-source` check the refusal is gone;
+//   rule 5: without `st.source_store_id` in the two receipt checks of migration 179, the erased row
+//     stays in the first copy, and in the second one when its receipt arrives last;
+//   a table in the Trash: with `AND EXISTS (SELECT 1 FROM documents d WHERE d.id = st.document_id
+//     AND d.deleted_at IS NULL)` in lockSources, that copy is previewed instead of refused;
+//   a delete meanwhile: without `FOR NO KEY UPDATE OF st` in lockSources and `FOR UPDATE` in
+//     restoreStore the delete does not wait, and its row comes back in the copy.
+test("a copy restored from the row dump shows no row its table lost since, and comes back without its table only when asked (DG-593)", async () => {
+  const source = await createLoadDatabase(adminUrl);
+  const node = await openLoadNode({ url: source.url });
+  const admin = new pg.Client({ connectionString: adminUrl });
+  admin.on("error", () => {});
+  await admin.connect();
+  const copy = (what) =>
+    withDatabase(
+      adminUrl,
+      `atlas_copies_${what}_${randomUUID().replaceAll("-", "")}`,
+    );
+  const kept = copy("kept"),
+    both = copy("both");
+  const copies = [];
+  const pools = [];
+  const openPool = (connectionString, max = 2) => {
+    const p = new pg.Pool({ connectionString, max });
+    p.on("error", () => {});
+    pools.push(p);
+    return p;
+  };
+  /** Fixture writes that no route makes, with the triggers off. */
+  const asOwner = (url, fn) =>
+    withClient(url, async (c) => {
+      await c.query("BEGIN");
+      await c.query("SET LOCAL session_replication_role = replica");
+      await fn(c);
+      await c.query("COMMIT");
+    });
+  const dropStores = async (c, stores) => {
+    for (const table of ["table_links", "table_row_changes", "table_rows"])
+      await c.query(`DELETE FROM ${table} WHERE store_id = ANY($1::uuid[])`, [
+        stores,
+      ]);
+    await c.query("DELETE FROM table_stores WHERE id = ANY($1::uuid[])", [
+      stores,
+    ]);
+  };
+  let dir;
+  const password = randomBytes(24).toString("hex");
+  const runtimeRole = `atlas_rt_${randomBytes(8).toString("hex")}`,
+    runtimePassword = randomBytes(24).toString("hex");
+  let runtimeMade = false;
+  try {
+    const fixture = await node.seed({ people: 1, documents: 3 });
+    const [alice] = fixture.typists;
+    await node.close();
+    const grants = (
+      await readFile(
+        new URL("../../infra/azure/sql/20-runtime-grants.sql", import.meta.url),
+        "utf8",
+      )
+    ).replaceAll("atlas_runtime", runtimeRole);
+    const [docA, docB, shownIn] = fixture.documents;
+    await asOwner(source.url, (c) =>
+      c.query("UPDATE documents SET kind='table' WHERE id = ANY($1)", [
+        [docA, docB],
+      ]),
+    );
+    await withClient(source.url, async (c) => {
+      await c.query(
+        `CREATE ROLE ${runtimeRole} LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE PASSWORD '${runtimePassword}'`,
+      );
+      runtimeMade = true;
+      await c.query(`BEGIN; ${grants}; COMMIT;`);
+    });
+    let pool = openPool(source.url, 4);
+    const guard = async () => ({
+      actorId: alice.id,
+      epoch: Number(
+        (await pool.query("SELECT epoch FROM policy_state WHERE singleton"))
+          .rows[0].epoch,
+      ),
+      credential: {
+        kind: "session",
+        id: alice.sessionId,
+        version: alice.sessionVersion,
+      },
+    });
+    const a = (await createStore(pool, { tenantId, documentId: docA })).storeId;
+    const b = (await createStore(pool, { tenantId, documentId: docB })).storeId;
+    const fill = async (storeId, names) =>
+      (
+        await addRows(pool, {
+          storeId,
+          guard: await guard(),
+          columns: COLUMNS,
+          via: "browser",
+          rows: names.map((Name, i) => ({ cells: { Name, Amount: i + 0.5 } })),
+        })
+      ).rows.map((r) => r.id);
+    const rowsA = await fill(a, [
+      "Stays",
+      "Deleted",
+      "Deleted and undone",
+      "Undone, its changes gone",
+      "Erased",
+      "Stays too",
+    ]);
+    const rowsB = await fill(b, ["First", "Second"]);
+    const wasA = (
+      await pool.query(
+        "SELECT id, position::text, cells FROM table_rows WHERE store_id = $1",
+        [a],
+      )
+    ).rows;
+    // Each copy's id sorts before its table's, so the dump names the copy first.
+    const copyA = "00000000-0000-4000-8000-00000000000a",
+      copyB = "00000000-0000-4000-8000-00000000000b";
+    for (const [id, from] of [
+      [copyA, a],
+      [copyB, b],
+    ]) {
+      await pool.query(
+        `INSERT INTO table_stores(id, tenant_id, kind, shown_in, source_store_id, proposal_id, shown_columns, row_count, bytes, tail)
+         SELECT $1, $2, 'source', $3, $4, $5, '{"columns":["Name","Amount"]}'::jsonb, count(*), sum(octet_length(cells::text)), max(position)
+           FROM table_rows WHERE store_id = $4`,
+        [id, tenantId, shownIn, from, randomUUID()],
+      );
+      await pool.query(
+        "INSERT INTO table_rows(store_id, id, position, cells, created_by, updated_by) SELECT $1, id, position, cells, created_by, updated_by FROM table_rows WHERE store_id = $2",
+        [id, from],
+      );
+    }
+
+    // The nightly dump, with both tables and both copies.
+    await withClient(source.url, async (owner) => {
+      const exists = (
+        await owner.query("SELECT 1 FROM pg_roles WHERE rolname='atlas_backup'")
+      ).rowCount;
+      await owner.query(
+        `${exists ? "ALTER" : "CREATE"} ROLE atlas_backup LOGIN PASSWORD '${password}'`,
+      );
+      await owner.query(
+        await readFile(
+          new URL("../../infra/azure/sql/30-backup-role.sql", import.meta.url),
+          "utf8",
+        ),
+      );
+    });
+    dir = await mkdtemp(join(tmpdir(), "atlas-copy-restore-"));
+    await chmod(dir, 0o700);
+    await runTableRowsDump({
+      argv: ["--out-dir", dir],
+      env: {
+        ATLAS_BACKUP_DATABASE_URL: as(source.url, "atlas_backup", password),
+        ATLAS_BACKUP_DATABASE_TLS: "disable",
+        ATLAS_BACKUP_TENANT_ID: tenantId,
+      },
+    });
+    const [dumpName] = await readdir(dir);
+    const dump = join(dir, dumpName);
+
+    // Both copies are lost. Then their table loses rows, which reaches no copy any more: one is
+    // deleted, two are deleted and brought back (the changes of one are pruned since), one is
+    // erased, which leaves a receipt for the table alone.
+    await asOwner(source.url, (c) => dropStores(c, [copyA, copyB]));
+    const undone = [rowsA[2], rowsA[3]];
+    await deleteRows(pool, {
+      storeId: a,
+      guard: await guard(),
+      via: "browser",
+      rows: [rowsA[1], ...undone].map((id) => ({ id })),
+    });
+    await restoreRows(pool, {
+      storeId: a,
+      guard: await guard(),
+      columns: COLUMNS,
+      via: "browser",
+      rows: wasA.filter((r) => undone.includes(r.id)),
+    });
+    await asOwner(source.url, async (c) => {
+      const pruned = await c.query(
+        "DELETE FROM table_row_changes WHERE store_id = $1 AND row_id = $2 AND after IS NULL",
+        [a, rowsA[3]],
+      );
+      assert.equal(pruned.rowCount, 1);
+    });
+    await withClient(as(source.url, runtimeRole, runtimePassword), async (rt) =>
+      assert.equal(
+        (
+          await rt.query(
+            "SELECT public.erase_table_rows($1, $2::uuid[], $3) AS n",
+            [a, [rowsA[4]], alice.id],
+          )
+        ).rows[0].n,
+        1,
+      ),
+    );
+    // The second table is removed for good, with its rows.
+    await asOwner(source.url, async (c) => {
+      await dropStores(c, [b]);
+      await c.query("DELETE FROM documents WHERE id = $1", [docB]);
+    });
+    await pool.end();
+    for (const url of [kept, both]) {
+      await admin.query(
+        `CREATE DATABASE ${nameOf(url)} TEMPLATE ${nameOf(source.url)}`,
+      );
+      copies.push(url);
+    }
+    // "both" also lost the first table's rows, which come back in the same run as the copy.
+    await asOwner(both, (c) => dropStores(c, [a]));
+    pool = openPool(source.url);
+    const keptPool = openPool(kept);
+    const bothPool = openPool(both);
+
+    const env = (url) => ({
+      ATLAS_RESTORE_DATABASE_URL: as(url, runtimeRole, runtimePassword),
+      ATLAS_RESTORE_DATABASE_TLS: "disable",
+      ATLAS_RESTORE_TENANT_ID: tenantId,
+    });
+    const restore = (url, ...argv) =>
+      runTableRowsRestore({ argv: ["--file", dump, ...argv], env: env(url) });
+    const rowsOf = async (p, store) =>
+      (
+        await p.query(
+          "SELECT id FROM table_rows WHERE store_id = $1 ORDER BY position",
+          [store],
+        )
+      ).rows.map((r) => r.id);
+    const countersMatch = async (p) =>
+      assert.equal(
+        (
+          await p.query(
+            "SELECT 1 FROM table_stores s WHERE s.row_count <> (SELECT count(*) FROM table_rows r WHERE r.store_id = s.id) OR s.bytes <> (SELECT COALESCE(sum(octet_length(r.cells::text)), 0) FROM table_rows r WHERE r.store_id = s.id)",
+          )
+        ).rowCount,
+        0,
+      );
+    const reasons = (report) =>
+      Object.fromEntries(report.skipped.map((s) => [s.storeId, s.reason]));
+
+    // The table is there: its copy comes back without what the table lost, and the table itself
+    // is left as it is. The copy whose table is gone is not brought back, and the report says so.
+    const untouched = await everything(keptPool);
+    const preview = await restore(kept);
+    assert.deepEqual(await everything(keptPool), untouched);
+    const back = await restore(kept, "--apply");
+    assert.deepEqual(back, { ...preview, tableRowsRestore: "applied" });
+    assert.deepEqual(reasons(back), {
+      [a]: "store-in-use",
+      [b]: "document-missing",
+      [copyB]: "source-gone",
+    });
+    assert.deepEqual(back.copies, [
+      { storeId: copyA, leftOut: 2, undecided: 1 },
+    ]);
+    assert.equal(back.reErased, 1);
+    assert.deepEqual([back.restored.stores, back.restored.rows], [1, 3]);
+    assert.deepEqual(await rowsOf(keptPool, copyA), [rowsA[0], rowsA[5]]);
+    const after = await everything(keptPool);
+    assert.deepEqual(
+      after.table_stores.filter((s) => s.id !== copyA),
+      untouched.table_stores,
+    );
+    assert.deepEqual(
+      after.table_rows.filter((r) => r.store_id !== copyA),
+      untouched.table_rows,
+    );
+    await countersMatch(keptPool);
+    // The report names no person and no cell.
+    for (const secret of [alice.id, "Stays", "Deleted", ...rowsA])
+      assert.ok(!JSON.stringify(back).includes(secret));
+
+    // Asked for by name, the copy without its table is previewed first and written only then.
+    const alone = await restore(kept, "--copy-without-source", copyB);
+    assert.equal(alone.tableRowsRestore, "preview");
+    const { notes, ...counts } = alone.copyWithoutSource;
+    assert.deepEqual(counts, {
+      storeId: copyB,
+      receipts: 0,
+      rows: 2,
+      leftOut: 0,
+    });
+    assert.match(notes.join(" "), /may be included.*not carried over yet/);
+    assert.deepEqual(await everything(keptPool), after);
+    await assert.rejects(
+      restore(kept, "--copy-without-source", copyA, "--apply"),
+      (error) => error.code === "table-copy-has-source",
+    );
+    assert.deepEqual(await everything(keptPool), after);
+    await restore(kept, "--copy-without-source", copyB, "--apply");
+    assert.deepEqual(await rowsOf(keptPool, copyB), rowsB);
+    assert.deepEqual(await rowsOf(keptPool, copyA), [rowsA[0], rowsA[5]]);
+
+    // The receipt of the removed table arrives after its copy came back: the row leaves the copy.
+    const file = join(dir, "receipts.json");
+    await writeFile(
+      file,
+      JSON.stringify({
+        kind: "atlas-table-erasures",
+        version: 1,
+        tenantId,
+        receipts: [
+          {
+            store: b,
+            row: rowsB[0],
+            actor: alice.id,
+            at: new Date(Date.now() - 60_000).toISOString(),
+          },
+        ],
+      }),
+    );
+    const receipts = () =>
+      runErasureReceipts({
+        argv: ["erasures", "apply", "--file", file, "--apply"],
+        env: env(kept),
+      });
+    const applied = await receipts();
+    assert.deepEqual([applied.recorded, applied.reErased], [1, 1]);
+    assert.deepEqual(await rowsOf(keptPool, copyB), [rowsB[1]]);
+    const again = await receipts();
+    assert.deepEqual([again.recorded, again.reErased], [0, 0]);
+    await countersMatch(keptPool);
+    // Lost once more: the receipt is known now, and the row it names stays out.
+    await asOwner(kept, (c) => dropStores(c, [copyB]));
+    const known = (
+      await restore(kept, "--copy-without-source", copyB, "--apply")
+    ).copyWithoutSource;
+    assert.deepEqual([known.receipts, known.rows, known.leftOut], [1, 1, 1]);
+    assert.equal(known.notes.length, 1);
+    assert.deepEqual(await rowsOf(keptPool, copyB), [rowsB[1]]);
+    await countersMatch(keptPool);
+
+    // A table whose document is in the Trash is still there to compare with: its copy is not
+    // brought back without it.
+    const inTrash = (at) =>
+      asOwner(kept, (c) =>
+        c.query("UPDATE documents SET deleted_at = $2 WHERE id = $1", [
+          docA,
+          at,
+        ]),
+      );
+    await inTrash(new Date());
+    const trashed = await everything(keptPool);
+    await assert.rejects(
+      restore(kept, "--copy-without-source", copyA, "--apply"),
+      (error) => error.code === "table-copy-has-source",
+    );
+    assert.deepEqual(await everything(keptPool), trashed);
+    await inTrash(null);
+
+    // A row deleted while the restore brings the copy back, on two connections: the restore stops
+    // before its COMMIT, the delete waits for the table it holds, and then finds the new copy. The
+    // delete takes the store first, in a statement of its own, as both callers of `deleteRows` do.
+    // Without a receipt here, so that only the restore's own locks hold the table.
+    await asOwner(kept, async (c) => {
+      await dropStores(c, [copyA]);
+      await c.query("DELETE FROM table_erasures WHERE store_id = $1", [a]);
+    });
+    let restorer, reached, commit;
+    const written = new Promise((resolve) => (reached = resolve));
+    const held = new Promise((resolve) => (commit = resolve));
+    const restoring = runTableRowsRestore({
+      argv: ["--file", dump, "--apply"],
+      env: env(kept),
+      deps: {
+        createClient: (options) => {
+          restorer = new pg.Client(options);
+          const query = restorer.query.bind(restorer);
+          restorer.query = async (...args) => {
+            if (args[0] === "COMMIT") {
+              reached();
+              await held;
+            }
+            return query(...args);
+          };
+          return restorer;
+        },
+      },
+    });
+    await Promise.race([written, restoring]);
+    const byAlice = await guard();
+    const deleting = withClient(kept, async (c) => {
+      await c.query("BEGIN");
+      await c.query(
+        "SELECT id FROM table_stores WHERE id = $1 FOR NO KEY UPDATE",
+        [a],
+      );
+      const done = await deleteRows(c, {
+        storeId: a,
+        guard: byAlice,
+        via: "browser",
+        rows: [{ id: rowsA[5] }],
+      });
+      await c.query("COMMIT");
+      return done;
+    });
+    let waits = false;
+    try {
+      for (let i = 0; i < 200 && !waits; i++) {
+        waits =
+          (
+            await admin.query(
+              "SELECT 1 FROM pg_stat_activity WHERE $1::int = ANY(pg_blocking_pids(pid))",
+              [restorer.processID],
+            )
+          ).rowCount > 0;
+        if (!waits) await delay(25);
+      }
+    } finally {
+      commit();
+      await Promise.allSettled([restoring, deleting]);
+    }
+    assert.deepEqual((await restoring).copies, [
+      { storeId: copyA, leftOut: 3, undecided: 1 },
+    ]);
+    assert.equal((await deleting).deleted, 1);
+    assert.ok(waits, "the delete waits for the restore");
+    assert.deepEqual(await rowsOf(keptPool, copyA), [rowsA[0]]);
+    await countersMatch(keptPool);
+
+    // Table and copy lost together: both come back in one run, as the dump has them, without the
+    // erased row in either.
+    const whole = await restore(both, "--apply");
+    assert.deepEqual(reasons(whole), {
+      [b]: "document-missing",
+      [copyB]: "source-gone",
+    });
+    assert.deepEqual(whole.copies, [
+      { storeId: copyA, leftOut: 0, undecided: 0 },
+    ]);
+    assert.equal(whole.reErased, 2);
+    const left = rowsA.filter((id) => id !== rowsA[4]);
+    assert.deepEqual(await rowsOf(bothPool, a), left);
+    assert.deepEqual(await rowsOf(bothPool, copyA), left);
+    await countersMatch(bothPool);
+  } finally {
+    for (const p of pools) await p.end().catch(() => {});
+    await node.close().catch(() => {});
+    for (const url of copies)
+      await admin
+        .query(`DROP DATABASE IF EXISTS ${nameOf(url)} WITH (FORCE)`)
+        .catch(() => {});
+    await source.drop().catch(() => {});
+    if (runtimeMade)
+      await admin.query(`DROP ROLE IF EXISTS ${runtimeRole}`).catch(() => {});
+    await admin.end().catch(() => {});
+    if (dir) await rm(dir, { recursive: true, force: true });
+  }
+});
+
 // DG-615 milestone 5: a restore never brings an erased row back. The dump is taken before the
 // erasure; the row dump restore into a database that lost the tables erases the row again from
 // its receipt, and a restore to a moment before the erasure gets the receipts carried over and
@@ -1313,6 +1772,21 @@ test("an erased row stays erased after a row dump restore and after a restore to
         countWithoutAuthorAhead(rt, withoutAuthor, tenantId),
       );
     assert.equal(await ahead(), 1);
+    // A receipt of another workspace for the same table and row says nothing about this one's
+    // answer. Red without `e.tenant_id = $2::uuid` in WITHOUT_AUTHOR_AHEAD (0 instead of 1).
+    const living = withoutAuthor.find((x) => x.row_id === answers[2]);
+    await withClient(lost, async (c) => {
+      await c.query("BEGIN");
+      await c.query(
+        "INSERT INTO table_erasures(store_id, row_id, tenant_id, actor) VALUES ($1,$2,$3,$4)",
+        [living.store_id, living.row_id, otherTenant, randomUUID()],
+      );
+      assert.equal(
+        await countWithoutAuthorAhead(c, withoutAuthor, tenantId),
+        1,
+      );
+      await c.query("ROLLBACK");
+    });
     const olderRestore = (...flags) =>
       runTableRowsRestore({
         argv: ["--file", older, ...flags],

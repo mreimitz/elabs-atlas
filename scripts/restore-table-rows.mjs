@@ -21,17 +21,23 @@ import { CliError } from "./managed-output.mjs";
  * (docs/managed-runbooks.md, 8a or 8b).
  *
  *   ATLAS_RESTORE_DATABASE_URL=postgresql://... ATLAS_RESTORE_TENANT_ID=<tenant uuid> \
- *   node scripts/restore-table-rows.mjs --file <dump> [--apply]
+ *   node scripts/restore-table-rows.mjs --file <dump> [--copy-without-source <copy store id>] [--apply]
  *
  * Without --apply the dump is verified and applied in a transaction that is
  * rolled back, so the report is exactly what --apply would write; with it the
  * rows are written in one transaction. ATLAS_RESTORE_DATABASE_URL names a
  * role with SELECT and INSERT on the four row-store tables and form_answers,
- * UPDATE on table_stores, and SELECT on documents, subjects and
- * table_erasures: `atlas_runtime` (infra/azure/sql/20-runtime-grants.sql) holds
- * exactly what it needs;
+ * UPDATE on table_stores, DELETE on table_rows and table_links, and SELECT on
+ * documents, subjects and table_erasures: `atlas_runtime`
+ * (infra/azure/sql/20-runtime-grants.sql) holds exactly what it needs;
  * ATLAS_RESTORE_DATABASE_TLS is verify (default) or disable,
  * ATLAS_RESTORE_DATABASE_CA a CA file.
+ *
+ * DG-593: a published copy of a table comes back without the rows its table no
+ * longer holds, and only while that table is there (`source-gone` otherwise).
+ * --copy-without-source brings back one named copy whose table is gone: first
+ * the preview, then with --apply. Rows deleted since the dump may be in it, so
+ * apply the erasure receipts below first.
  *
  * DG-615: a restore never brings an erased row back. After the stores are
  * filled, the same transaction applies the erasure receipts again
@@ -56,10 +62,11 @@ import { CliError } from "./managed-output.mjs";
  */
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const USAGE =
-  "Usage: node scripts/restore-table-rows.mjs --file <table-rows-....dump> [--apply]";
+  "Usage: node scripts/restore-table-rows.mjs --file <table-rows-....dump> [--copy-without-source <copy store id>] [--apply]";
 
 export function parseRestoreArgs(argv) {
   let file = null,
+    copyWithoutSource = null,
     apply = false;
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === "--file") {
@@ -67,11 +74,19 @@ export function parseRestoreArgs(argv) {
       if (!v || v.startsWith("--") || file !== null)
         throw new CliError("usage", `--file needs one value. ${USAGE}`);
       file = v;
+    } else if (argv[i] === "--copy-without-source") {
+      const v = argv[++i];
+      if (!UUID.test(v ?? "") || copyWithoutSource !== null)
+        throw new CliError(
+          "usage",
+          `--copy-without-source needs the ID of one copy, as a restore's report names it. ${USAGE}`,
+        );
+      copyWithoutSource = v;
     } else if (argv[i] === "--apply") apply = true;
     else throw new CliError("usage", `Unexpected argument. ${USAGE}`);
   }
   if (!file) throw new CliError("usage", `--file is required. ${USAGE}`);
-  return { file, apply };
+  return { file, copyWithoutSource, apply };
 }
 
 /** DG-590: why a restore stops at an answer; it names neither the person nor an id. */
@@ -109,10 +124,11 @@ const RECEIPTED = `SELECT x.store_id, x.row_id
 /**
  * DG-590: puts entries of answers back. PostgreSQL's own refusal of an entry
  * (a check, a missing value, the index form_answers_once) quotes the person's
- * id, in the error and in the server's log. So nothing is left for it to
- * refuse: a wrong entry is found first, and a person's second living answer to
- * a form that takes one is left out by the statement and seen in its count.
- * Either ends the restore, and with it the transaction.
+ * id, in the error and in the server's log. So a wrong entry is found first,
+ * and a person's second living answer to a form that takes one is left out by
+ * the statement and seen in its count. Either ends the restore, and with it the
+ * transaction. Only an edited dump with one entry twice still meets a refusal:
+ * the primary key's, which quotes the ids of the store and the row, no person.
  *
  * An entry whose row was erased after the dump (it has a receipt) is left out:
  * its person may have answered again since, and the re-erase, which takes the
@@ -153,19 +169,26 @@ const countWithoutAuthor = async (tx, stores) =>
  * (`{store_id, row_id, document_id}`) a restore would bring back, asked before
  * it runs. Left out are those erased since, by their receipt, and those of a
  * table that has another store or one in use, which a restore leaves alone.
+ * Asked in batches: a large table can hold many.
  */
-export const countWithoutAuthorAhead = async (tx, answers, tenantId) =>
-  (
-    await tx.query(
-      `SELECT count(*)::int AS without_author
+export const countWithoutAuthorAhead = async (tx, answers, tenantId) => {
+  let count = 0;
+  for (let i = 0; i < answers.length; i += AHEAD_BATCH) {
+    const { rows } = await tx.query(WITHOUT_AUTHOR_AHEAD, [
+      JSON.stringify(answers.slice(i, i + AHEAD_BATCH)),
+      tenantId,
+    ]);
+    count += rows[0].without_author;
+  }
+  return count;
+};
+const AHEAD_BATCH = 5000;
+const WITHOUT_AUTHOR_AHEAD = `SELECT count(*)::int AS without_author
     FROM jsonb_to_recordset($1::jsonb) AS x(store_id uuid, row_id uuid, document_id uuid)
    WHERE NOT EXISTS (SELECT 1 FROM public.table_erasures e WHERE e.store_id = x.store_id AND e.row_id = x.row_id AND e.tenant_id = $2::uuid)
      AND NOT EXISTS (SELECT 1 FROM public.table_stores s
            WHERE (s.id = x.store_id OR s.document_id = x.document_id)
-             AND (s.id <> x.store_id OR s.document_id IS DISTINCT FROM x.document_id OR s.row_count <> 0 OR s.change_seq <> 0))`,
-      [JSON.stringify(answers), tenantId],
-    )
-  ).rows[0].without_author;
+             AND (s.id <> x.store_id OR s.document_id IS DISTINCT FROM x.document_id OR s.row_count <> 0 OR s.change_seq <> 0))`;
 
 /**
  * Applies a verified dump (`lines` yields it again) inside the transaction
@@ -181,7 +204,11 @@ export const countWithoutAuthorAhead = async (tx, answers, tenantId) =>
  * installation is checked here, against the database: the document's owner
  * is of `tenantId`, a store of another document or tenant is never written,
  * a link only targets a store of `tenantId`, and every store written holds
- * exactly the rows its counters say. Concurrency: the store row is locked
+ * exactly the rows its counters say. Concurrency: the stores are locked first,
+ * the tables' own in id order (every source of a copy among them), then the
+ * copies in id order, then rows: the order a delete, an erasure and
+ * reapply_table_erasures take, after the policy where the caller's transaction
+ * holds it. The store row is locked
  * (FOR UPDATE, the lock every row write of table-rows.mjs waits for) before
  * it is checked, the fill is conditional on the store still being unused,
  * and no clash is passed over, so any race aborts the whole transaction.
@@ -189,6 +216,16 @@ export const countWithoutAuthorAhead = async (tx, answers, tenantId) =>
  * DG-588: a copy a publication shows comes back the same way, for the
  * document it goes with (`shownIn`). DG-593: a publication that already has a
  * fixed copy of the same view of a table under another id keeps it (`store-differs`).
+ * A copy comes back after the tables, and only while the table it was taken
+ * from is there or comes back from this dump (`source-gone`: nothing of it is
+ * written). It is then compared with that table: rows the table no longer
+ * holds leave the copy. `copies` counts them per restored copy: `leftOut`, and
+ * `undecided` for a row left out because nothing tells any more whether it was
+ * deleted since; `restored` and `documents` count without both.
+ * `copyWithoutSource` (a store id) restores that one copy, and only when its
+ * table is gone. Nothing can be compared then, so rows deleted since the dump
+ * may be in it. Answers `{ storeId, receipts, rows, leftOut, reason? }`
+ * instead: the rows with an erasure receipt, brought back, and left out.
  *
  * DG-590: whose answer of a form a row is comes back with it, and a deleted
  * answer's entry comes back marked. The entries are only inserted, after the
@@ -210,7 +247,7 @@ export const countWithoutAuthorAhead = async (tx, answers, tenantId) =>
  */
 export async function applyTableRowsDump(
   tx,
-  { lines, tenantId, documentIds = null },
+  { lines, tenantId, documentIds = null, copyWithoutSource = null },
 ) {
   const done = { stores: 0, rows: 0, links: 0, changes: 0, answers: 0 };
   const skipped = [];
@@ -218,13 +255,58 @@ export async function applyTableRowsDump(
   const rowsOf = new Map();
   const take = new Set();
   const seen = new Set();
+  let pending = [],
+    named;
+  const copies = [];
   const rows = [],
     links = [],
     changes = [],
     answers = [];
+  const restoreStores = async () => {
+    const stores = pending;
+    pending = [];
+    named ??= stores.find((o) => o.kind !== "table");
+    if (copyWithoutSource && !named)
+      throw new CliError(
+        "table-copy-not-in-dump",
+        "The dump holds no published copy with this ID; nothing was written.",
+      );
+    if (!stores.length) return;
+    const tables = stores.filter((o) => o.kind === "table");
+    const shown = stores.filter((o) => o.kind !== "table");
+    const alive = await lockSources(tx, tenantId, tables, shown);
+    const hasSource = (o) =>
+      alive.has(o.sourceStoreId) || take.has(o.sourceStoreId);
+    const write = async (o) => {
+      const reason = await restoreStore(tx, o, {
+        tenantId,
+        hasSource,
+        copyWithoutSource,
+      });
+      const entry = { documentId: o.owner, storeId: o.id, rows: 0 };
+      documents.push(reason ? { ...entry, reason } : entry);
+      if (reason) return void skipped.push({ storeId: o.id, reason });
+      take.add(o.id);
+      rowsOf.set(o.id, entry);
+      done.stores++;
+      if (o.kind !== "table") copies.push(o);
+    };
+    for (const o of tables) await write(o);
+    if (copyWithoutSource && hasSource(shown[0]))
+      throw new CliError(
+        "table-copy-has-source",
+        "The table this copy was taken from is there; restore without --copy-without-source. Nothing was written.",
+      );
+    await lockCopies(tx, tenantId, shown);
+    for (const o of shown) await write(o);
+  };
   // Timestamps travel as text: read them in the format they were written in.
   await tx.query("SELECT set_config('DateStyle', 'ISO, MDY', true)");
   await readDumpLines(lines, async (o) => {
+    // Every store line comes before the first row: only then is it known which
+    // tables come back, so the tables go first and the copies after them.
+    if (pending.length && !["header", "store"].includes(o.t))
+      await restoreStores();
     if (o.t === "header") {
       if (o.tenantId !== tenantId)
         throw new CliError(
@@ -236,102 +318,13 @@ export async function applyTableRowsDump(
       // A store comes once in a dump; a second line for it is a damaged dump.
       if (seen.has(o.id)) throw dumpInvalid();
       seen.add(o.id);
-      if (documentIds && !documentIds.has(o.owner)) return;
-      const doc = await tx.query(
-        "SELECT 1 FROM public.documents d JOIN public.subjects s ON s.id = d.owner_id WHERE d.id = $1::uuid AND s.tenant_id = $2::uuid AND ($3::uuid IS NULL OR d.kind = 'table') AND d.deleted_at IS NULL",
-        [o.owner, tenantId, o.documentId],
-      );
-      const existing = doc.rowCount
-        ? (
-            await tx.query(
-              "SELECT id, tenant_id, document_id, kind, shown_in, source_document_id, source_view, row_count::text, change_seq::text FROM public.table_stores WHERE document_id = $1::uuid OR id = $2::uuid OR (shown_in = $3::uuid AND proposal_id = $4::uuid AND source_document_id = $5::uuid AND source_view IS NOT DISTINCT FROM $6::text) ORDER BY id FOR UPDATE",
-              [
-                o.documentId,
-                o.id,
-                o.shownIn,
-                o.proposalId,
-                o.sourceDocumentId,
-                o.sourceView,
-              ],
-            )
-          ).rows
-        : [];
-      let reason = null,
-        fill = false;
-      if (!doc.rowCount) reason = "document-missing";
-      else if (existing.length > 1) reason = "store-differs";
-      else if (existing.length === 1) {
-        const s = existing[0];
-        if (
-          s.id !== o.id ||
-          s.document_id !== o.documentId ||
-          s.kind !== o.kind ||
-          s.shown_in !== o.shownIn ||
-          s.source_document_id !== o.sourceDocumentId ||
-          s.source_view !== o.sourceView ||
-          s.tenant_id !== tenantId
-        )
-          reason = "store-differs";
-        else if (
-          s.row_count !== "0" ||
-          s.change_seq !== "0" ||
-          (
-            await tx.query(
-              "SELECT 1 FROM public.table_rows WHERE store_id = $1::uuid LIMIT 1",
-              [o.id],
-            )
-          ).rowCount
-        )
-          reason = "store-in-use";
-        else fill = true;
-      }
-      if (fill) {
-        // Only a store that is still this document's, of this tenant and
-        // unused is filled; anything else is in use.
-        const filled = await tx.query(
-          "UPDATE public.table_stores SET change_seq=$4::bigint, row_count=$5::bigint, bytes=$6::bigint, tail=$7::numeric, history_from=$8::bigint WHERE id=$1::uuid AND tenant_id=$2::uuid AND document_id IS NOT DISTINCT FROM $3::uuid AND change_seq=0 AND row_count=0",
-          [
-            o.id,
-            tenantId,
-            o.documentId,
-            o.changeSeq,
-            o.rowCount,
-            o.bytes,
-            o.tail,
-            o.historyFrom,
-          ],
-        );
-        if (filled.rowCount !== 1) reason = "store-in-use";
-      } else if (!reason)
-        await tx.query(
-          "INSERT INTO public.table_stores(id, tenant_id, document_id, change_seq, row_count, bytes, tail, created_at, kind, shown_in, source_store_id, proposal_id, shown_columns, history_from, source_document_id, source_view) VALUES ($1::uuid,$2::uuid,$3::uuid,$4::bigint,$5::bigint,$6::bigint,$7::numeric,$8::timestamptz,$9,$10::uuid,$11::uuid,$12::uuid,$13::jsonb,$14::bigint,$15::uuid,$16::text)",
-          [
-            o.id,
-            tenantId,
-            o.documentId,
-            o.changeSeq,
-            o.rowCount,
-            o.bytes,
-            o.tail,
-            o.createdAt,
-            o.kind,
-            o.shownIn,
-            o.sourceStoreId,
-            o.proposalId,
-            o.shownColumns,
-            o.historyFrom,
-            o.sourceDocumentId,
-            o.sourceView,
-          ],
-        );
-      const entry = { documentId: o.owner, storeId: o.id, rows: 0 };
-      documents.push(reason ? { ...entry, reason } : entry);
-      if (reason) skipped.push({ storeId: o.id, reason });
-      else {
-        take.add(o.id);
-        rowsOf.set(o.id, entry);
-        done.stores++;
-      }
+      if (
+        copyWithoutSource
+          ? o.id !== copyWithoutSource
+          : documentIds && !documentIds.has(o.owner)
+      )
+        return;
+      pending.push(o);
     } else if (o.t === "row" && take.has(o.storeId)) {
       rows.push({
         store_id: o.storeId,
@@ -399,6 +392,7 @@ export async function applyTableRowsDump(
         await insertAnswers(tx, answers, tenantId);
     }
   });
+  await restoreStores();
   await flush(tx, INSERT_ROWS, rows);
   await flush(tx, INSERT_LINKS, links);
   await flush(tx, INSERT_CHANGES, changes);
@@ -422,16 +416,219 @@ export async function applyTableRowsDump(
   // promise already made, and it must hold even if the switch is later turned
   // off.
   const reErased = take.size ? await reapplyErasures(tx, tenantId) : 0;
-  const answersWithoutAuthor = take.size
-    ? await countWithoutAuthor(tx, [...take])
+  if (copyWithoutSource) {
+    const [{ storeId, rows: written, reason }] = documents;
+    const left = await copyLeftovers(
+      tx,
+      tenantId,
+      storeId,
+      named.sourceStoreId,
+    );
+    return {
+      storeId,
+      ...(reason ? { reason } : {}),
+      receipts: left.receipts,
+      rows: reason ? 0 : left.rows,
+      leftOut: reason ? 0 : written - left.rows,
+    };
+  }
+  // DG-590: only a table's own store has answers; its copies name no form.
+  const own = new Set(take);
+  for (const { id } of copies) own.delete(id);
+  const answersWithoutAuthor = own.size
+    ? await countWithoutAuthor(tx, [...own])
     : 0;
+  // DG-593: last, each copy against its source as that is now: the rows deleted
+  // there since the dump leave the copy too.
+  const compared = [];
+  for (const { id, sourceStoreId } of copies) {
+    const { links: cut, ...counts } = await dropLeftRows(tx, id, sourceStoreId);
+    const n = counts.leftOut + counts.undecided;
+    rowsOf.get(id).rows -= n;
+    done.rows -= n;
+    done.links -= cut;
+    compared.push({ storeId: id, ...counts });
+  }
   return {
     restored: done,
     skipped,
     documents,
+    copies: compared,
     reErased,
     ...(answersWithoutAuthor ? { answersWithoutAuthor } : {}),
   };
+}
+
+/**
+ * DG-593: locks the stores of tables this restore works with, in id order, and
+ * answers the ids of those that are there: the tables of the dump, the sources
+ * of its copies and of the copies already beside them, and every table with an
+ * erasure receipt, which is erased again at the end.
+ */
+async function lockSources(tx, tenantId, tables, copies) {
+  const { rows } = await tx.query(
+    `SELECT st.id FROM public.table_stores st
+      WHERE st.tenant_id = $1::uuid AND st.kind = 'table'
+        AND (st.id = ANY($2::uuid[]) OR st.document_id = ANY($3::uuid[])
+          OR EXISTS (SELECT 1 FROM public.table_stores cp WHERE cp.source_store_id = st.id AND cp.shown_in = ANY($4::uuid[]))
+          OR EXISTS (SELECT 1 FROM public.table_erasures e WHERE e.store_id = st.id AND e.tenant_id = $1::uuid))
+      ORDER BY st.id FOR NO KEY UPDATE OF st`,
+    [
+      tenantId,
+      [...tables.map((o) => o.id), ...copies.map((o) => o.sourceStoreId)],
+      tables.map((o) => o.owner),
+      copies.map((o) => o.owner),
+    ],
+  );
+  return new Set(rows.map((row) => row.id));
+}
+
+/** DG-593: then the copies, in id order, the ones erased again at the end included. */
+async function lockCopies(tx, tenantId, copies) {
+  await tx.query(
+    `SELECT cp.id FROM public.table_stores cp
+      WHERE cp.tenant_id = $1::uuid AND cp.kind <> 'table'
+        AND (cp.id = ANY($2::uuid[]) OR cp.shown_in = ANY($3::uuid[])
+          OR EXISTS (SELECT 1 FROM public.table_erasures e WHERE e.store_id IN (cp.id, cp.source_store_id) AND e.tenant_id = $1::uuid))
+      ORDER BY cp.id FOR NO KEY UPDATE OF cp`,
+    [tenantId, copies.map((o) => o.id), copies.map((o) => o.owner)],
+  );
+}
+
+/**
+ * DG-593: takes the rows out of a restored copy that its source no longer
+ * holds. A copy is taken from living rows, so a source row that is younger than
+ * the copy's was deleted and brought back since, which does not bring it back
+ * in Public: `leftOut` when the source's changes still show the delete,
+ * `undecided` when they are gone and only the time speaks for it.
+ */
+async function dropLeftRows(tx, copyId, sourceId) {
+  const { rows } = await tx.query(
+    `WITH gone AS (
+       SELECT r.id, src.id IS NOT NULL AND NOT EXISTS (
+           SELECT 1 FROM public.table_row_changes h
+            WHERE h.store_id = $2::uuid AND h.row_id = r.id AND h.after IS NULL AND h.at > r.created_at) AS undecided
+         FROM public.table_rows r
+         LEFT JOIN public.table_rows src ON src.store_id = $2::uuid AND src.id = r.id
+        WHERE r.store_id = $1::uuid AND (src.id IS NULL OR src.created_at > r.created_at)),
+     l AS (DELETE FROM public.table_links k USING gone WHERE (k.store_id = $1::uuid AND k.row_id = gone.id) OR (k.target_store_id = $1::uuid AND k.target_row_id = gone.id) RETURNING 1),
+     d AS (DELETE FROM public.table_rows t USING gone WHERE t.store_id = $1::uuid AND t.id = gone.id RETURNING octet_length(t.cells::text) AS size),
+     s AS (UPDATE public.table_stores st SET row_count = st.row_count - (SELECT count(*) FROM d), bytes = st.bytes - (SELECT COALESCE(sum(size), 0) FROM d) WHERE st.id = $1::uuid)
+     SELECT (SELECT count(*) FROM gone WHERE NOT undecided)::int AS "leftOut", (SELECT count(*) FROM gone WHERE undecided)::int AS undecided, (SELECT count(*) FROM l)::int AS links`,
+    [copyId, sourceId],
+  );
+  return rows[0];
+}
+
+/** DG-593: the receipts that speak for one copy, and the rows it holds now. */
+async function copyLeftovers(tx, tenantId, copyId, sourceId) {
+  const { rows } = await tx.query(
+    `SELECT (SELECT count(DISTINCT e.row_id) FROM public.table_erasures e WHERE e.tenant_id = $1::uuid AND e.store_id IN ($2::uuid, $3::uuid))::int AS receipts,
+            (SELECT count(*) FROM public.table_rows r WHERE r.store_id = $2::uuid)::int AS rows`,
+    [tenantId, copyId, sourceId],
+  );
+  return rows[0];
+}
+
+/**
+ * Writes the store line `o` when it may come back; otherwise answers the reason
+ * and has written nothing.
+ */
+async function restoreStore(tx, o, { tenantId, hasSource, copyWithoutSource }) {
+  const doc = await tx.query(
+    "SELECT 1 FROM public.documents d JOIN public.subjects s ON s.id = d.owner_id WHERE d.id = $1::uuid AND s.tenant_id = $2::uuid AND ($3::uuid IS NULL OR d.kind = 'table') AND d.deleted_at IS NULL",
+    [o.owner, tenantId, o.documentId],
+  );
+  const existing = doc.rowCount
+    ? (
+        await tx.query(
+          "SELECT id, tenant_id, document_id, kind, shown_in, source_store_id, source_document_id, source_view, row_count::text, change_seq::text FROM public.table_stores WHERE document_id = $1::uuid OR id = $2::uuid OR (shown_in = $3::uuid AND proposal_id = $4::uuid AND source_document_id = $5::uuid AND source_view IS NOT DISTINCT FROM $6::text) ORDER BY id FOR UPDATE",
+          [
+            o.documentId,
+            o.id,
+            o.shownIn,
+            o.proposalId,
+            o.sourceDocumentId,
+            o.sourceView,
+          ],
+        )
+      ).rows
+    : [];
+  let reason = null,
+    fill = false;
+  if (!doc.rowCount) reason = "document-missing";
+  else if (existing.length > 1) reason = "store-differs";
+  else if (existing.length === 1) {
+    const s = existing[0];
+    if (
+      s.id !== o.id ||
+      s.document_id !== o.documentId ||
+      s.kind !== o.kind ||
+      s.shown_in !== o.shownIn ||
+      (s.source_store_id ?? null) !== o.sourceStoreId ||
+      s.source_document_id !== o.sourceDocumentId ||
+      s.source_view !== o.sourceView ||
+      s.tenant_id !== tenantId
+    )
+      reason = "store-differs";
+    else if (
+      s.row_count !== "0" ||
+      s.change_seq !== "0" ||
+      (
+        await tx.query(
+          "SELECT 1 FROM public.table_rows WHERE store_id = $1::uuid LIMIT 1",
+          [o.id],
+        )
+      ).rowCount
+    )
+      reason = "store-in-use";
+    else fill = true;
+  }
+  // DG-593: without its source nothing tells which rows of a copy were deleted
+  // since the dump, so nothing of it is written.
+  if (!reason && o.kind !== "table" && !copyWithoutSource && !hasSource(o))
+    reason = "source-gone";
+  if (reason) return reason;
+  if (fill) {
+    // Only a store that is still this document's, of this tenant and
+    // unused is filled; anything else is in use.
+    const filled = await tx.query(
+      "UPDATE public.table_stores SET change_seq=$4::bigint, row_count=$5::bigint, bytes=$6::bigint, tail=$7::numeric, history_from=$8::bigint WHERE id=$1::uuid AND tenant_id=$2::uuid AND document_id IS NOT DISTINCT FROM $3::uuid AND change_seq=0 AND row_count=0",
+      [
+        o.id,
+        tenantId,
+        o.documentId,
+        o.changeSeq,
+        o.rowCount,
+        o.bytes,
+        o.tail,
+        o.historyFrom,
+      ],
+    );
+    if (filled.rowCount !== 1) return "store-in-use";
+  } else
+    await tx.query(
+      "INSERT INTO public.table_stores(id, tenant_id, document_id, change_seq, row_count, bytes, tail, created_at, kind, shown_in, source_store_id, proposal_id, shown_columns, history_from, source_document_id, source_view) VALUES ($1::uuid,$2::uuid,$3::uuid,$4::bigint,$5::bigint,$6::bigint,$7::numeric,$8::timestamptz,$9,$10::uuid,$11::uuid,$12::uuid,$13::jsonb,$14::bigint,$15::uuid,$16::text)",
+      [
+        o.id,
+        tenantId,
+        o.documentId,
+        o.changeSeq,
+        o.rowCount,
+        o.bytes,
+        o.tail,
+        o.createdAt,
+        o.kind,
+        o.shownIn,
+        o.sourceStoreId,
+        o.proposalId,
+        o.shownColumns,
+        o.historyFrom,
+        o.sourceDocumentId,
+        o.sourceView,
+      ],
+    );
+  return null;
 }
 
 const COUNTER = /^\d{1,19}$/;
@@ -587,10 +784,33 @@ export async function runTableRowsRestore({
       "The dump belongs to another installation.",
     );
   const client = await openClient(config, env, cwd, deps);
+  const { copyWithoutSource } = args;
   const report = await inTransaction(client, args.apply, (tx) =>
-    applyTableRowsDump(tx, { lines: dumpFileLines(file), tenantId }),
+    applyTableRowsDump(tx, {
+      lines: dumpFileLines(file),
+      tenantId,
+      copyWithoutSource,
+    }),
   );
-  return { tableRowsRestore: args.apply ? "applied" : "preview", ...report };
+  return {
+    tableRowsRestore: args.apply ? "applied" : "preview",
+    ...(copyWithoutSource
+      ? { copyWithoutSource: { ...report, notes: copyNotes(report) } }
+      : report),
+  };
+}
+
+/** DG-593: what the operator has to know before bringing a copy back alone. */
+function copyNotes({ reason, receipts }) {
+  if (reason) return [`The copy was not brought back (${reason}).`];
+  return [
+    "The table this copy was taken from is gone: rows deleted there since the dump may be included.",
+    ...(receipts
+      ? []
+      : [
+          "No erasure receipt was found for this copy or its table. This can also mean that the receipts were not carried over yet: run erasures apply first.",
+        ]),
+  ];
 }
 
 const ERASURES_USAGE =

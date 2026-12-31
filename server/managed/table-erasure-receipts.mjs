@@ -13,6 +13,10 @@
  *   (`readErasureReceipts`) and applies them to the restored one
  *   (`recordErasureReceipts`, then `reapplyErasures`).
  *
+ * DG-593: a receipt of a table also speaks for the copies that publications
+ * show of it (migration 179), whichever comes back first: the copy or the
+ * receipt, and also when the table itself is purged.
+ *
  * A receipt is a promise already made, and it must hold even if the switch is
  * later turned off: nothing here reads ATLAS_TABLE_ERASURE, and the person who
  * erased the row need not exist any more. The database functions (migration
@@ -25,7 +29,8 @@
 export const RECEIPT_BATCH = 500;
 
 /**
- * Deletes again, for every table of the workspace, what a receipt names and a
+ * Deletes again, for every table of the workspace and every copy of one, what a
+ * receipt of the store or of the copy's table names and a
  * restore brought back (rows, their changes and link entries both ways), and
  * lowers the store counters to match. Answers how many receipts found
  * anything; a second run answers 0.

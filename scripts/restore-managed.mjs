@@ -734,6 +734,33 @@ const TABLE_ROWS_WORDS = Object.freeze({
   failed: () => "rows not restored",
 });
 
+/** DG-593: what became of the published copies, by the copy's ID only. */
+function copyWords({ copies = [], copiesSkipped = [] }) {
+  const rows = (n) => `${n} ${n === 1 ? "row" : "rows"}`;
+  return [
+    ...copies.flatMap(({ storeId, leftOut, undecided }) => {
+      const parts = [
+        ...(leftOut
+          ? [`${rows(leftOut)} left out, deleted from the table since the dump`]
+          : []),
+        ...(undecided
+          ? [
+              `${rows(undecided)} left out, because Atlas could not tell whether they were deleted since the dump`,
+            ]
+          : []),
+      ];
+      return parts.length
+        ? [`  copy ${printable(storeId)}: ${parts.join("; ")}`]
+        : [];
+    }),
+    ...copiesSkipped.map(({ storeId, reason }) =>
+      reason === "source-gone"
+        ? `  copy ${printable(storeId)}: not brought back, because the table it was taken from is gone (source-gone)`
+        : `  copy ${printable(storeId)}: left as it is (${printable(reason)})`,
+    ),
+  ];
+}
+
 /** DG-594: the row dump's part of a report, by document ID only. */
 function tableRowsWords(t) {
   // The same restore again would meet the same answer.
@@ -754,6 +781,7 @@ function tableRowsWords(t) {
         .join(", ");
       return `  document ${printable(table.sourceDocumentId)}: ${TABLE_ROWS_WORDS[result](table.rows)}${extra ? ` (${extra})` : ""}`;
     }),
+    ...copyWords(t),
     // DG-615: an erased row the dump still held is erased again.
     ...(t.reErased
       ? [
@@ -843,11 +871,18 @@ const dumpUnusable = () =>
  * DG-594: the row dump of --table-rows, read and verified whole (digest,
  * counts, order) before the database is opened. A regular file named as the
  * nightly job names it, never a symlink, of the backup's own installation.
- * Answers its name, hash and, per table document, its store's rows, and the
- * answers nobody can be named for (DG-590: the row names the form, and the
- * dump has no entry for it).
+ * Answers its name, hash and, per table document, its store's rows: the
+ * table's own, else (a table that is only in Public) those of the copy shown
+ * there. DG-593: the dump also holds the copies other documents show; they
+ * belong to no table of the restore. And the answers nobody can be named for
+ * (DG-590: the row names the form, and the dump has no entry for it); only a
+ * table's own store has answers, never a copy. Only a preview asks about them,
+ * so with `apply` they are not collected.
  */
-export async function readTableRowsDump(path, { cwd, tenantId }) {
+export async function readTableRowsDump(
+  path,
+  { cwd, tenantId, apply = false },
+) {
   const file = resolve(cwd, path);
   const name = basename(file);
   let info;
@@ -868,7 +903,13 @@ export async function readTableRowsDump(path, { cwd, tenantId }) {
   try {
     ({ header } = await readDumpLines(dumpFileLines(file), (o) => {
       // Entries follow the rows in a dump.
-      if (o.t === "row" && o.viaForm && o.viaForm === o.createdBy)
+      if (
+        !apply &&
+        o.t === "row" &&
+        documentOf.has(o.storeId) &&
+        o.viaForm &&
+        o.viaForm === o.createdBy
+      )
         withoutAuthor.set(`${o.storeId}|${o.id}`, {
           store_id: o.storeId,
           row_id: o.id,
@@ -876,14 +917,22 @@ export async function readTableRowsDump(path, { cwd, tenantId }) {
         });
       if (o.t === "answer") withoutAuthor.delete(`${o.storeId}|${o.rowId}`);
       if (o.t !== "store") return;
+      const kind = o.kind ?? "table";
+      const owner = o.documentId ?? o.shownIn;
       if (
-        typeof o.documentId !== "string" ||
+        typeof owner !== "string" ||
+        typeof o.id !== "string" ||
         !COUNTER.test(o.rowCount ?? "") ||
         !COUNTER.test(o.changeSeq ?? "")
       )
         throw dumpUnusable();
-      stores.set(o.documentId, { rows: o.rowCount, changes: o.changeSeq });
-      documentOf.set(o.id, o.documentId);
+      if (kind === "table") documentOf.set(o.id, owner);
+      if (kind === "table" || (kind === "copy" && !stores.has(owner)))
+        stores.set(owner, {
+          storeId: o.id,
+          rows: o.rowCount,
+          changes: o.changeSeq,
+        });
     }));
   } catch (error) {
     if (error instanceof RestoreCliError) throw error;
@@ -1000,11 +1049,14 @@ async function restoreTableRows(report, dump, { store, tenantId }) {
       };
     }
   const outcome = new Map(
-    (applied?.documents ?? []).map((d) => [d.documentId, d]),
+    (applied?.documents ?? []).map((d) => [d.storeId, d]),
   );
+  const main = new Set();
   for (const table of plan.tables) {
     if (!ids.has(table.sourceDocumentId)) continue;
-    const d = outcome.get(table.sourceDocumentId);
+    const { storeId } = dump.stores.get(table.sourceDocumentId);
+    main.add(storeId);
+    const d = outcome.get(storeId);
     if (d && !d.reason) {
       table.result = "restored";
       table.rows = d.rows;
@@ -1028,6 +1080,12 @@ async function restoreTableRows(report, dump, { store, tenantId }) {
     ...(applied?.answersWithoutAuthor
       ? { answersWithoutAuthor: applied.answersWithoutAuthor }
       : {}),
+    // DG-593: the published copies that came back, with the rows left out of
+    // each, and those that did not.
+    copies: applied?.copies ?? [],
+    copiesSkipped: (applied?.skipped ?? []).filter(
+      (s) => s.reason === "source-gone" || !main.has(s.storeId),
+    ),
   };
 }
 
@@ -1206,6 +1264,7 @@ export async function runRestoreCli({
       ? await readTableRowsDump(args.tableRows, {
           cwd,
           tenantId: request.backup.tenantId,
+          apply: args.apply,
         })
       : null;
   return withOperator(operator, async (restores, who, database) => {

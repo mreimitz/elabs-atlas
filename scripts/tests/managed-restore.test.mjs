@@ -1538,6 +1538,7 @@ function writeDump(
     damage = false,
     version = 1,
     lines: more = [],
+    copies = [],
   } = {},
 ) {
   const lines = [
@@ -1558,6 +1559,7 @@ function writeDump(
       tail: "0",
       createdAt: "2026-11-01 00:00:00+00",
     },
+    ...copies,
     ...more,
   ].map((o) => `${JSON.stringify(o)}\n`);
   const count = (t) => more.filter((o) => o.t === t).length;
@@ -1566,7 +1568,7 @@ function writeDump(
   const end = {
     t: "end",
     counts: {
-      stores: 1,
+      stores: 1 + copies.length,
       rows: count("row"),
       links: 0,
       changes: 0,
@@ -1654,7 +1656,10 @@ test("a selection with a table needs its row dump, checked whole before the data
     { sourceDocumentId: TABLE, rows: 3, changes: 5, inDump: true },
   ]);
   const read = await readTableRowsDump(good, { cwd: dir, tenantId: T });
-  assert.deepEqual([...read.stores], [[TABLE, { rows: "3", changes: "5" }]]);
+  assert.deepEqual(
+    [...read.stores],
+    [[TABLE, { storeId: STORE, rows: "3", changes: "5" }]],
+  );
   // Restoring the tables empty is a stated choice; the report then names no dump.
   const empty = await stubbedRestore(t, table(["--without-table-rows"]));
   assert.equal((await empty.run).tableRows, undefined);
@@ -1720,6 +1725,154 @@ test("the report names each table's rows by document ID, and a failed row step f
     formatRestoreReport({ ...base, tableRows: failed }),
     /failed \(table-rows-dump-invalid\); the documents above are written, no row is/,
   );
+});
+
+// DG-593: the copies publications show, by the copy's ID only.
+const aCopy = (n, over = {}) => ({
+  t: "store",
+  id: `00000000-0000-4000-8000-0000000001${n}`,
+  documentId: null,
+  kind: "source",
+  shownIn: TABLE,
+  sourceStoreId: STORE,
+  proposalId: R,
+  shownColumns: '{"columns": []}',
+  sourceDocumentId: TABLE,
+  sourceView: null,
+  historyFrom: "0",
+  changeSeq: "0",
+  rowCount: "0",
+  bytes: "0",
+  tail: "0",
+  createdAt: "2026-11-01 00:00:00+00",
+  ...over,
+});
+const inPublic = { kind: "copy", sourceDocumentId: null, shownColumns: null };
+
+test("a row dump that holds published copies is read, and a table counts its own rows, not a copy's (DG-593)", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "atlas-restore-copies-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const copies = [
+    aCopy(11, { ...inPublic, rowCount: "7" }),
+    aCopy(12, { rowCount: "8" }),
+    // A table that is only in Public has no rows of its own.
+    aCopy(13, { ...inPublic, shownIn: B, rowCount: "9" }),
+    aCopy(14, { shownIn: A }),
+  ];
+  const read = (list) =>
+    readTableRowsDump(writeDump(dir, { copies: list }), {
+      cwd: dir,
+      tenantId: T,
+    });
+  assert.deepEqual(
+    [...(await read(copies)).stores],
+    [
+      [TABLE, { storeId: STORE, rows: "3", changes: "5" }],
+      [B, { storeId: copies[2].id, rows: "9", changes: "0" }],
+    ],
+  );
+  await assert.rejects(read([aCopy(11, { shownIn: 5 })]), {
+    code: "table-rows-dump-invalid",
+  });
+});
+
+test("restore-managed --table-rows takes a dump with published copies, in a preview and with --apply: the table keeps its own result, and a lost copy is named (DG-593)", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "atlas-restore-beside-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const [kept, lost] = [
+    aCopy(11, inPublic),
+    // Taken from a table that is not there any more.
+    aCopy(12, { sourceStoreId: F, sourceDocumentId: B }),
+  ];
+  const item = {
+    kind: "table",
+    sourceDocumentId: TABLE,
+    documentId: TABLE,
+    action: "create",
+    path: "team/t.yaml",
+    title: "T",
+  };
+  const dump = writeDump(dir, { rows: "0", copies: [kept, lost] });
+  const command = (...more) => ({
+    createdAt: AT,
+    at: AT,
+    backup: { "team/t.yaml": "table: 1\n" },
+    fields: { "team/t.yaml": { kind: "table", documentId: TABLE } },
+    args: (b) => [
+      ...["--backup", b, "--actor", A, "--all", "--table-rows", dump],
+      ...more,
+    ],
+  });
+  const preview = await stubbedRestore(t, {
+    ...command(),
+    preview: () => ({ mode: "preview", items: [item] }),
+  });
+  assert.deepEqual((await preview.run).tableRows.tables, [
+    { sourceDocumentId: TABLE, rows: 0, changes: 5, inDump: true },
+  ]);
+  const { run } = await stubbedRestore(t, {
+    ...command("--apply", "--expect-plan", DIGEST),
+    apply: async () => ({
+      mode: "apply",
+      manifestHash: DIGEST,
+      planDigest: DIGEST,
+      scope: { notRestored: [] },
+      results: { created: 1 },
+      items: [{ ...item, result: "created" }],
+    }),
+    writeRows: async (sql) => {
+      if (sql.startsWith("WITH gone AS"))
+        return { rows: [{ leftOut: 1, undecided: 0, links: 0 }] };
+      if (sql.includes("AS without_author"))
+        return { rows: [{ without_author: 0 }] };
+      if (sql.includes("FROM public.documents d"))
+        return { rowCount: 1, rows: [{}] };
+      return { rowCount: 0, rows: [] };
+    },
+  });
+  const { tableRows } = await run;
+  assert.equal(tableRows.result, "applied");
+  assert.equal(tableRows.tables[0].result, "restored");
+  assert.equal(tableRows.tables[0].rows, 0);
+  assert.deepEqual(tableRows.copies, [
+    { storeId: kept.id, leftOut: 1, undecided: 0 },
+  ]);
+  assert.deepEqual(tableRows.copiesSkipped, [
+    { storeId: lost.id, reason: "source-gone" },
+  ]);
+});
+
+test("the report says what became of each published copy by its ID, and which rows were left out (DG-593)", () => {
+  const [full, cut, gone, kept] = [11, 12, 13, 14].map((n) => aCopy(n).id);
+  const text = formatRestoreReport({
+    mode: "apply",
+    manifestHash: DIGEST,
+    planDigest: DIGEST,
+    scope: { notRestored: [] },
+    results: { created: 1 },
+    items: [],
+    tableRows: {
+      dump: "table-rows-2026-12-01.dump",
+      sha256: DIGEST,
+      result: "applied",
+      tables: [{ sourceDocumentId: TABLE, rows: 3, result: "restored" }],
+      copies: [
+        { storeId: full, leftOut: 0, undecided: 0 },
+        { storeId: cut, leftOut: 1, undecided: 2 },
+      ],
+      copiesSkipped: [
+        { storeId: gone, reason: "source-gone" },
+        { storeId: kept, reason: "store-in-use" },
+      ],
+    },
+  });
+  for (const line of [
+    `  copy ${cut}: 1 row left out, deleted from the table since the dump; 2 rows left out, because Atlas could not tell whether they were deleted since the dump`,
+    `  copy ${gone}: not brought back, because the table it was taken from is gone (source-gone)`,
+    `  copy ${kept}: left as it is (store-in-use)`,
+  ])
+    assert.ok(text.split("\n").includes(line), `${line}\n${text}`);
+  assert.ok(!text.includes(full));
 });
 
 test("an answer the same person already gave ends the row step with its own plain sentence, without the person (DG-590)", async (t) => {
@@ -1896,6 +2049,38 @@ test("a preview and a restore say how many answers come back without a known aut
     ]);
     assert.equal(asked[0].values[1], T);
   }
+  // Only the preview asks, so an apply does not even collect them.
+  const plain = writeDump(dir, {
+    name: "table-rows-2026-11-01.dump",
+    version: 3,
+    lines: rows,
+  });
+  const collected = async (more) =>
+    (await readTableRowsDump(plain, { cwd: dir, tenantId: T, ...more }))
+      .withoutAuthor.length;
+  assert.equal(await collected(), 2);
+  assert.equal(await collected({ apply: true }), 0);
+  // DG-593: a published copy beside them changes nothing: its rows have their publisher, and even
+  // one that named a form would be no answer.
+  const copies = [aCopy(11, inPublic), aCopy(12, { shownIn: B })];
+  const shown = (n, over) =>
+    answer(n, { storeId: copies[0].id, createdBy: B, viaForm: null, ...over });
+  const beside = await restore(
+    {
+      version: 4,
+      copies,
+      lines: [...rows, shown("01"), shown("02", { createdBy: F, viaForm: F })],
+    },
+    { found: 2 },
+  );
+  assert.equal(beside.tableRows.answersWithoutAuthor, 2);
+  assert.deepEqual(
+    JSON.parse(asked[0].values[0]).map((a) => [a.store_id, a.row_id]),
+    [
+      [STORE, row("01")],
+      [STORE, row("02")],
+    ],
+  );
   // Every one erased since, or its table in use: nothing to say.
   silent(await restore({ version: 3, lines: rows }));
   assert.equal(asked.length, 1);

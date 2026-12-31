@@ -2139,6 +2139,112 @@ test("DG-594 table history and restore over HTTP", async (t) => {
       assert.equal(await threadsOn([keptTalk, twinTalk]), 2);
     },
   );
+  // Revert note: without `st.source_store_id` in the two receipt checks of
+  // reapply_table_erasures (migration 179) both calls answer 0 and the erased
+  // rows stay in the copies.
+  await t.test(
+    "a reapply takes erased rows out of a copy that came back later, also when its table is gone (DG-593)",
+    async () => {
+      const doc = await table("Erased behind a copy", {
+        change: "contributors",
+      });
+      const page = await table("Shows a copy", { change: "contributors" });
+      const [gone, kept] = await add(owner, doc, [
+        { no: "ERASED", days: 1 },
+        { no: "KEPT", days: 2 },
+      ]);
+      const store = (await storeOf(doc)).id;
+      const taken = (
+        await w.db.query(
+          "SELECT id, position::text, cells::text FROM table_rows WHERE store_id=$1 ORDER BY position",
+          [store],
+        )
+      ).rows;
+      const reapply = async () =>
+        (
+          await w.db.query(
+            "SELECT public.reapply_table_erasures($1::uuid)::int AS erased",
+            [tenantId],
+          )
+        ).rows[0].erased;
+      const bringBack = async (from) => {
+        const id = randomUUID();
+        await w.db.query(
+          `INSERT INTO table_stores(id, tenant_id, kind, shown_in, source_store_id, proposal_id, shown_columns, row_count, bytes, tail)
+           SELECT $1, $2, 'source', $3, $4, $5, '{"columns":["no","days"]}'::jsonb, count(*), sum(octet_length(r.cells::jsonb::text)), max(r.position::numeric)
+             FROM jsonb_to_recordset($6::jsonb) AS r(position text, cells text)`,
+          [id, tenantId, page, from, randomUUID(), JSON.stringify(taken)],
+        );
+        await w.db.query(
+          `INSERT INTO table_rows(store_id, id, position, cells, created_by, updated_by)
+           SELECT $1, r.id, r.position::numeric, r.cells::jsonb, $2, $2
+             FROM jsonb_to_recordset($3::jsonb) AS r(id uuid, position text, cells text)`,
+          [id, owner.actor.id, JSON.stringify(taken)],
+        );
+        return id;
+      };
+      const holds = async (id) =>
+        (
+          await w.db.query(
+            `SELECT s.row_count::int AS counted, s.bytes::int AS bytes,
+                    (SELECT array_agg(r.id::text) FROM table_rows r WHERE r.store_id=s.id) AS rows,
+                    (SELECT sum(octet_length(r.cells::text))::int FROM table_rows r WHERE r.store_id=s.id) AS size
+               FROM table_stores s WHERE s.id=$1`,
+            [id],
+          )
+        ).rows[0];
+      const onlyKept = async (id) => {
+        const now = await holds(id);
+        assert.deepEqual([now.rows, now.counted], [[kept], 1]);
+        assert.equal(now.bytes, now.size);
+      };
+
+      assert.deepEqual(
+        await tableRows.eraseRows(w.db, {
+          storeId: store,
+          guard: await guardFor(owner),
+          rows: [{ id: gone }],
+          enabled: true,
+        }),
+        { erased: 1 },
+      );
+      const first = await bringBack(store);
+      assert.equal(await reapply(), 1);
+      await onlyKept(first);
+      assert.equal(await reapply(), 0);
+
+      // The table was removed for good, and its receipt arrives after the copy.
+      const purged = randomUUID();
+      const second = await bringBack(purged);
+      assert.equal(await reapply(), 0);
+      assert.equal((await holds(second)).counted, 2);
+      assert.equal(
+        (
+          await w.db.query(
+            "SELECT public.restore_table_erasures($1::uuid, $2::jsonb)::int AS n",
+            [
+              tenantId,
+              JSON.stringify([
+                {
+                  store: purged,
+                  row: gone,
+                  actor: owner.actor.id,
+                  at: new Date(Date.now() - 60_000).toISOString(),
+                },
+              ]),
+            ],
+          )
+        ).rows[0].n,
+        1,
+      );
+      assert.equal(await reapply(), 1);
+      await onlyKept(second);
+      assert.equal(await reapply(), 0);
+      await w.db.query("SELECT public.drop_table_copies($1::uuid[])", [
+        [first, second],
+      ]);
+    },
+  );
   // The undelete of rows by id (API contract 1.145.0, a placeholder).
   // Revert notes: without the route every call below is 404 and the first
   // subtest fails on its 200; without the same ids (a re-create) the comment

@@ -37,6 +37,7 @@ import {
 import {
   applyTableRowsDump,
   checkReceiptsFile,
+  countWithoutAuthorAhead,
   parseErasureArgs,
   parseRestoreArgs,
   runErasureReceipts,
@@ -356,12 +357,28 @@ test("arguments and the directory are checked before any database work", async (
     );
   assert.deepEqual(parseRestoreArgs(["--file", "f", "--apply"]), {
     file: "f",
+    copyWithoutSource: null,
     apply: true,
   });
-  assert.throws(
-    () => parseRestoreArgs(["--apply"]),
-    (e) => e.code === "usage",
-  );
+  // DG-593: one copy whose table is gone is named by its ID, once.
+  const alone = "--copy-without-source";
+  assert.deepEqual(parseRestoreArgs(["--file", "f", alone, id(1)]), {
+    file: "f",
+    copyWithoutSource: id(1),
+    apply: false,
+  });
+  for (const bad of [
+    ["--apply"],
+    ["--file", "f", alone],
+    ["--file", "f", alone, "--apply"],
+    ["--file", "f", alone, "all"],
+    ["--file", "f", alone, id(1), alone, id(2)],
+  ])
+    assert.throws(
+      () => parseRestoreArgs(bad),
+      (e) => e.code === "usage",
+      bad.join(" "),
+    );
   const dir = await mkdtemp(join(tmpdir(), "rows-dir-"));
   try {
     await assert.rejects(
@@ -531,7 +548,9 @@ const other = "44444444-4444-4444-8444-444444444444";
  * `reErased` is what applying the erasure receipts again answers (DG-615); `wrongAnswer` and
  * `clash` make the database find a wrong entry, or leave one out, and `receipts` are the erased
  * rows it knows, as "store|row"; `withoutAuthor` is how many answers it finds without a known
- * author (DG-590).
+ * author (DG-590). `left` is what the comparison of a copy with its table finds, by the copy's
+ * id; `copyReceipts` and `held` are the receipts found for one copy and the rows it holds after
+ * them (DG-593).
  */
 function restoreTx({
   documents = [],
@@ -543,6 +562,9 @@ function restoreTx({
   clash = false,
   receipts = [],
   withoutAuthor = 0,
+  left = {},
+  copyReceipts = 0,
+  held = 0,
 } = {}) {
   const calls = [];
   const isWrite = (sql) => /^\s*(INSERT|UPDATE|DELETE)\b/.test(sql);
@@ -552,6 +574,23 @@ function restoreTx({
     async query(sql, values = []) {
       calls.push({ sql, values });
       if (sql.includes("set_config")) return { rowCount: 1, rows: [] };
+      if (sql.includes("st.kind = 'table'")) {
+        const rows = stores.filter(
+          (s) =>
+            s.kind === "table" &&
+            s.tenant_id === values[0] &&
+            (values[1].includes(s.id) || values[2].includes(s.document_id)),
+        );
+        return { rowCount: rows.length, rows };
+      }
+      if (sql.includes("cp.kind <> 'table'")) return { rowCount: 0, rows: [] };
+      if (sql.startsWith("WITH gone AS"))
+        return {
+          rowCount: 1,
+          rows: [{ leftOut: 0, undecided: 0, links: 0, ...left[values[0]] }],
+        };
+      if (sql.includes("AS receipts"))
+        return { rowCount: 1, rows: [{ receipts: copyReceipts, rows: held }] };
       if (sql.includes("FROM public.documents d")) {
         const ok = documents.includes(`${values[0]}|${values[1]}`);
         return { rowCount: ok ? 1 : 0, rows: ok ? [{}] : [] };
@@ -665,6 +704,7 @@ test("a restore sets ISO dates, writes a new store with its tail, and never inse
       { documentId: id(1001), storeId: id(1), rows: 2 },
       { documentId: id(1002), storeId: id(2), rows: 0 },
     ],
+    copies: [],
     reErased: 0,
   });
   assert.equal(
@@ -708,6 +748,7 @@ test("a restore limited to some documents passes every other store over, unwritt
     restored: { stores: 1, rows: 0, links: 0, changes: 0, answers: 0 },
     skipped: [],
     documents: [{ documentId: id(1002), storeId: id(2), rows: 0 }],
+    copies: [],
     reErased: 0,
   });
   // Store 1 was never looked at, so nothing of it is locked or written.
@@ -813,7 +854,10 @@ test("a publication's copies go into the dump and come back for the document the
   const { lines } = await dumpOf(
     fakeTx({ stores: copies(), rows: [aRow(1, 1), aRow(1, 2)] }),
   );
-  const tx = restoreTx({ documents: [ours(1), ours(2)] });
+  const tx = restoreTx({
+    documents: [ours(1), ours(2)],
+    stores: [emptyStore(8)],
+  });
   const report = await applyTableRowsDump(tx, {
     lines: linesOf(lines),
     tenantId: tenant,
@@ -908,12 +952,17 @@ const fixedCopy = (n, source, over = {}) =>
     ...over,
   });
 const restored = async (lines, stores = []) => {
-  const tx = restoreTx({ documents: [ours(1)], stores });
+  // The table the copies were taken from is there.
+  const tx = restoreTx({
+    documents: [ours(1)],
+    stores: [emptyStore(8), ...stores],
+  });
   const report = await applyTableRowsDump(tx, {
     lines: linesOf(lines),
     tenantId: tenant,
   });
   return {
+    tx,
     report,
     sources: tx.calls
       .filter((c) => c.sql.startsWith("INSERT INTO public.table_stores"))
@@ -997,6 +1046,211 @@ test("a version 2 dump, from before fixed copies named their table, is still res
   const { report, sources } = await restored([...old, JSON.stringify(end)]);
   assert.equal(report.restored.stores, 1);
   assert.deepEqual(sources, [[null, null]]);
+});
+
+// DG-593: a copy never shows a row its table lost since the dump.
+const calledAt = (tx, text) => tx.calls.findIndex((c) => c.sql.includes(text));
+
+test("tables are locked and restored before the copies, and each copy is compared with its table last (DG-593)", async () => {
+  // The copy (store 1) comes before the table it was taken from (store 8).
+  const { lines } = await dumpOf(
+    fakeTx({
+      stores: [copies()[0], aStore(8)],
+      rows: [aRow(1, 1), aRow(1, 2), aRow(8, 1)],
+    }),
+  );
+  const tx = restoreTx({
+    documents: [ours(1), ours(8)],
+    left: { [id(1)]: { leftOut: 1 } },
+  });
+  const report = await applyTableRowsDump(tx, {
+    lines: linesOf(lines),
+    tenantId: tenant,
+  });
+  const inserted = (n) =>
+    tx.calls.findIndex(
+      (c) =>
+        c.sql.startsWith("INSERT INTO public.table_stores") &&
+        c.values[0] === id(n),
+    );
+  const steps = [
+    calledAt(tx, "st.kind = 'table'"),
+    inserted(8),
+    calledAt(tx, "cp.kind <> 'table'"),
+    inserted(1),
+    calledAt(tx, "INSERT INTO public.table_rows"),
+    calledAt(tx, "s.id = ANY"),
+    calledAt(tx, "public.reapply_table_erasures("),
+    calledAt(tx, "WITH gone AS"),
+  ];
+  assert.ok(!steps.includes(-1), steps.join());
+  assert.deepEqual(
+    steps,
+    [...steps].sort((a, b) => a - b),
+  );
+  assert.equal(steps.at(-1), tx.calls.length - 1);
+  // Both locks go by id; the copy is compared with its own table only.
+  assert.match(tx.calls[steps[0]].sql, /ORDER BY st\.id FOR NO KEY UPDATE/);
+  assert.match(tx.calls[steps[2]].sql, /ORDER BY cp\.id FOR NO KEY UPDATE/);
+  assert.deepEqual(tx.calls.at(-1).values, [id(1), id(8)]);
+  assert.deepEqual(report.copies, [
+    { storeId: id(1), leftOut: 1, undecided: 0 },
+  ]);
+});
+
+test("the rows left out of a copy are counted apart, the undecided ones by themselves (DG-593)", async () => {
+  const { lines } = await dumpOf(
+    fakeTx({
+      stores: [copies()[0]],
+      rows: [aRow(1, 1), aRow(1, 2), aRow(1, 3)],
+      links: [
+        {
+          store_id: id(1),
+          row_id: id(5001),
+          column_key: "Deal",
+          target_store_id: id(8),
+          target_row_id: id(5003),
+        },
+      ],
+    }),
+  );
+  const tx = restoreTx({
+    documents: [ours(1)],
+    stores: [emptyStore(8)],
+    left: { [id(1)]: { leftOut: 1, undecided: 1, links: 1 } },
+  });
+  const report = await applyTableRowsDump(tx, {
+    lines: linesOf(lines),
+    tenantId: tenant,
+  });
+  assert.deepEqual(report, {
+    restored: { stores: 1, rows: 1, links: 0, changes: 0, answers: 0 },
+    skipped: [],
+    documents: [{ documentId: id(1001), storeId: id(1), rows: 1 }],
+    copies: [{ storeId: id(1), leftOut: 1, undecided: 1 }],
+    reErased: 0,
+  });
+});
+
+test("a copy whose table is gone does not come back, nothing of it is written, and the rest does (DG-593)", async () => {
+  const { lines } = await dumpOf(
+    fakeTx({
+      stores: [copies()[0], aStore(2)],
+      rows: [aRow(1, 1), aRow(2, 2)],
+    }),
+  );
+  for (const stores of [
+    [],
+    // Another installation's table of that id is not the copy's table.
+    [emptyStore(8, { tenant_id: other })],
+  ]) {
+    const tx = restoreTx({ documents: [ours(1), ours(2)], stores });
+    const report = await applyTableRowsDump(tx, {
+      lines: linesOf(lines),
+      tenantId: tenant,
+    });
+    assert.deepEqual(report.skipped, [
+      { storeId: id(1), reason: "source-gone" },
+    ]);
+    assert.deepEqual(report.copies, []);
+    assert.equal(report.restored.stores, 1);
+    assert.equal(report.restored.rows, 1);
+    assert.doesNotMatch(JSON.stringify(tx.writes()), new RegExp(id(1)));
+  }
+});
+
+test("one copy whose table is gone comes back only when it is named, after a preview, with what may be in it said (DG-593)", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "rows-copy-"));
+  try {
+    const { lines } = await dumpOf(
+      fakeTx({
+        stores: [copies()[0], aStore(2)],
+        rows: [aRow(1, 1), aRow(1, 2), aRow(2, 2)],
+      }),
+    );
+    const file = join(dir, "table-rows-2026-12-18.dump");
+    await writeFile(file, gzipSync(lines.join("")));
+    const run = async (args, state = {}) => {
+      const tx = restoreTx({ documents: [ours(1), ours(2)], ...state });
+      const sent = [];
+      const report = await runTableRowsRestore({
+        argv: ["--file", file, "--copy-without-source", ...args],
+        env: {
+          ATLAS_RESTORE_DATABASE_URL: "postgresql://x@127.0.0.1/db",
+          ATLAS_RESTORE_DATABASE_TLS: "disable",
+          ATLAS_RESTORE_TENANT_ID: tenant,
+        },
+        deps: {
+          createClient: () => ({
+            connect: async () => {},
+            query: async (sql, values) => {
+              sent.push(sql);
+              return /^(BEGIN|COMMIT|ROLLBACK)/.test(sql)
+                ? { rowCount: 0, rows: [] }
+                : tx.query(sql, values);
+            },
+            end: async () => {},
+          }),
+        },
+      }).catch((e) => e);
+      return { report, tx, last: sent.at(-1) };
+    };
+    const mayInclude =
+      "The table this copy was taken from is gone: rows deleted there since the dump may be included.";
+    const preview = await run([id(1)], { copyReceipts: 0, held: 2 });
+    assert.deepEqual(preview.report, {
+      tableRowsRestore: "preview",
+      copyWithoutSource: {
+        storeId: id(1),
+        receipts: 0,
+        rows: 2,
+        leftOut: 0,
+        notes: [
+          mayInclude,
+          "No erasure receipt was found for this copy or its table. This can also mean that the receipts were not carried over yet: run erasures apply first.",
+        ],
+      },
+    });
+    assert.equal(preview.last, "ROLLBACK");
+    // The receipts of the copy and of its table are counted, after they were applied.
+    assert.deepEqual(preview.tx.calls.at(-1).values, [tenant, id(1), id(8)]);
+    // Only the named copy is written.
+    assert.doesNotMatch(JSON.stringify(preview.tx.writes()), new RegExp(id(2)));
+    const applied = await run([id(1), "--apply"], { copyReceipts: 1, held: 1 });
+    assert.deepEqual(applied.report, {
+      tableRowsRestore: "applied",
+      copyWithoutSource: {
+        storeId: id(1),
+        receipts: 1,
+        rows: 1,
+        leftOut: 1,
+        notes: [mayInclude],
+      },
+    });
+    assert.equal(applied.last, "COMMIT");
+    // The table is there: the comparison is the way, not this option.
+    const there = await run([id(1), "--apply"], { stores: [emptyStore(8)] });
+    assert.equal(there.report.code, "table-copy-has-source");
+    assert.deepEqual(there.tx.writes(), []);
+    // A table's own store, or an id the dump does not hold, is no copy.
+    for (const n of [2, 3]) {
+      const none = await run([id(n), "--apply"]);
+      assert.equal(none.report.code, "table-copy-not-in-dump");
+      assert.deepEqual(none.tx.writes(), []);
+    }
+    // The document it was shown in is gone: nothing comes back, with the reason.
+    const missing = await run([id(1), "--apply"], { documents: [] });
+    assert.deepEqual(missing.report.copyWithoutSource, {
+      storeId: id(1),
+      reason: "document-missing",
+      receipts: 0,
+      rows: 0,
+      leftOut: 0,
+      notes: ["The copy was not brought back (document-missing)."],
+    });
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 });
 
 // DG-590: whose answer of a form a row is.
@@ -1134,7 +1388,9 @@ test("an entry whose row was erased after the dump is left out and is no clash; 
   assert.equal(report.reErased, 1);
   assert.equal(report.restored.answers, 2);
   // Only the receipts of this workspace, for the same table and row, as the re-erase reads them.
-  const asked = tx.calls.find((c) => c.sql.includes("public.table_erasures e"));
+  const asked = tx.calls.find((c) =>
+    c.sql.includes("JOIN public.table_erasures e"),
+  );
   assert.match(
     asked.sql,
     /ON e\.store_id = x\.store_id AND e\.row_id = x\.row_id\s+WHERE e\.tenant_id = \$2$/,
@@ -1196,6 +1452,77 @@ test("a restore counts the answers that came back without a known author, after 
     );
     assert.deepEqual(asked.values, [[id(1)]]);
   }
+});
+
+test("a preview asks about answers without a known author 5,000 at a time and adds the numbers up (DG-590)", async () => {
+  const asked = [];
+  const tx = {
+    query: async (_sql, [batch, tenantId]) => {
+      const list = JSON.parse(batch);
+      asked.push([list.length, tenantId]);
+      // The first of each batch was erased since.
+      return { rowCount: 1, rows: [{ without_author: list.length - 1 }] };
+    },
+  };
+  const answers = Array.from({ length: 12_001 }, (_, n) => ({
+    store_id: id(1),
+    row_id: id(100_000 + n),
+    document_id: id(2),
+  }));
+  assert.equal(await countWithoutAuthorAhead(tx, answers, tenant), 11_998);
+  assert.deepEqual(asked, [
+    [5000, tenant],
+    [5000, tenant],
+    [2001, tenant],
+  ]);
+});
+
+test("beside a published copy, only the table's own answers are counted and an erased answer's entry stays out; the copy is compared after that (DG-593)", async () => {
+  const form = id(70);
+  const { lines } = await dumpOf(
+    fakeTx({
+      // The copy (store 1) comes before the table it was taken from (store 8).
+      stores: [copies()[0], aStore(8)],
+      rows: [
+        aRow(1, 1),
+        aRow(1, 2),
+        { ...aRow(8, 1), created_by: form, via_form: form },
+        { ...aRow(8, 2), created_by: form, via_form: form },
+      ],
+      changes: [aChange(8, 1), aChange(8, 2)],
+      answers: [anAnswer(8, 1)],
+    }),
+  );
+  const tx = restoreTx({
+    documents: [ours(1), ours(8)],
+    receipts: [`${id(8)}|${id(5001)}`],
+    reErased: 2,
+    withoutAuthor: 1,
+    left: { [id(1)]: { leftOut: 1 } },
+  });
+  const report = await applyTableRowsDump(tx, {
+    lines: linesOf(lines),
+    tenantId: tenant,
+  });
+  // The one entry has a receipt: it is no clash, and nothing of it is offered.
+  assert.deepEqual(
+    inserts(tx, "form_answers").flatMap((w) => w.rows),
+    [],
+  );
+  const counted = calledAt(tx, "AS without_author");
+  assert.deepEqual(tx.calls[counted].values, [[id(8)]]);
+  const erased = calledAt(tx, "public.reapply_table_erasures(");
+  assert.ok(erased < counted && counted < calledAt(tx, "WITH gone AS"));
+  assert.equal(report.answersWithoutAuthor, 1);
+  assert.equal(report.reErased, 2);
+  assert.deepEqual(report.copies, [
+    { storeId: id(1), leftOut: 1, undecided: 0 },
+  ]);
+  // A dump of copies alone has no answers to ask about.
+  const alone = await restored(
+    (await dumpOf(fakeTx({ stores: [copies()[0]], rows: [aRow(1, 1)] }))).lines,
+  );
+  assert.equal(calledAt(alone.tx, "AS without_author"), -1);
 });
 
 test("a version 3 dump, from before answers were carried, is still restored; it can hold none, and a version 4 dump counts them", async () => {

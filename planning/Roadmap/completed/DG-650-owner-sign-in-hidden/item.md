@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Owner sign-in form hidden until asked for"
 description: "Where email and password are the owner's alone (DG-509), the sign-in page shows invited people only Google and a passkey; the owner opens the email-and-password form by address, /sign-in#owner."
 tags: ["roadmap", "DG-650"]
-timestamp: "2026-12-31T10:28:18Z"
-status: "active"
+timestamp: "2026-12-31T11:40:59Z"
+status: "done"
 mcp: "n/a: sign-in page presentation, no hosted capability changes"
 ---
 

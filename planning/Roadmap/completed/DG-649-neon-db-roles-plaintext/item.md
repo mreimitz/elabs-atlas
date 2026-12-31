@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Database roles on Neon: plaintext password literal"
 description: "scripts/db-roles-managed.mjs creates and re-passwords its login roles on a Neon administrator database, while every other provider keeps the locally computed SCRAM-SHA-256 verifier."
 tags: ["roadmap", "DG-649"]
-timestamp: "2026-12-31T10:23:26Z"
-status: "active"
+timestamp: "2026-12-31T11:40:56Z"
+status: "done"
 mcp: "n/a: a deployment script for the database administrator, no hosted capability"
 ---
 

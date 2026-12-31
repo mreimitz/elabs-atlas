@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Managed platform"
 description: "What has been implemented of the managed Internal V1 platform, slice by slice, and what remains open."
 tags: ["documentation", "DC-08", "managed-platform"]
-timestamp: "2026-12-23T01:55:52Z"
+timestamp: "2026-12-31T11:40:59Z"
 status: "current"
 ---
 
@@ -3865,6 +3865,20 @@ Completed 2026-12-02. Roadmap item: [DG-64](/Roadmap/completed/DG-64-security-ha
 
 - Not recorded.
 
+### DG-649 — Database roles on Neon: plaintext password literal
+
+Completed 2026-12-31. Roadmap item: [DG-649](/Roadmap/completed/DG-649-neon-db-roles-plaintext/item.md).
+
+**Shipped:** The database role script detects a Neon administrator and sends an escaped plaintext password literal there; every other provider keeps the locally computed SCRAM verifier. ATLAS_DB_PASSWORD_FORMAT overrides the detection.
+
+**Planned vs delivered:** Built as DG-582 in GitHub pull request #5 and brought in under this number. Checked 2026-12-31: pnpm gate green with all unit test files, the production build passes, and the 96 database suites the batch reaches pass on Colima (95 in one run; managed-mcp-tool-groups after its outdated tool list was corrected in 44d6c7edc).
+
+**Known gaps:** The live Neon run stays with DG-456 (pilot acceptance).
+
+**Where the code lives:**
+
+- `scripts/db-roles-managed.mjs`
+
 ### DG-65 — Data lifecycle, deletion recovery, and approved retention
 
 Completed 2026-10-10. Roadmap item: [DG-65](/Roadmap/completed/DG-65-data-classification-retention/item.md).
@@ -3878,6 +3892,20 @@ Completed 2026-10-10. Roadmap item: [DG-65](/Roadmap/completed/DG-65-data-classi
 **Where the code lives:**
 
 - `server/managed`
+
+### DG-650 — Owner sign-in form hidden until asked for
+
+Completed 2026-12-31. Roadmap item: [DG-650](/Roadmap/completed/DG-650-owner-sign-in-hidden/item.md).
+
+**Shipped:** Where email and password are the owner's alone, the sign-in page shows only Google and a passkey; the owner opens the email-and-password form at /sign-in#owner.
+
+**Planned vs delivered:** Rebuilt from GitHub pull request #4, written as DG-597, on the page of 2026-12-20; it replaces the folded Owner sign-in button. Checked 2026-12-31: pnpm gate green with all unit test files, the production build passes, and the 96 database suites the batch reaches pass on Colima (95 in one run; managed-mcp-tool-groups after its outdated tool list was corrected in 44d6c7edc).
+
+**Known gaps:** None: password sign-in for everyone and the single sign-on break-glass section are unchanged.
+
+**Where the code lives:**
+
+- `src/managed/sign-in/`
 
 ### DG-71 — Managed platform decisions, permission matrix, and API contracts
 

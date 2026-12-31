@@ -542,7 +542,9 @@
 * [Measure layout and document usage on design system pages](DG-623-design-system-layout-document-usage/) - Browse measure layout and document usage on design system pages.
 * [Insert previews name a linked scene or route of another story](DG-626-insert-previews-name-a/) - Browse insert previews name a linked scene or route of another story.
 * [Managed threat model and cross-surface security hardening](DG-64-security-hardening/) - Browse managed threat model and cross-surface security hardening.
+* [Database roles on Neon: plaintext password literal](DG-649-neon-db-roles-plaintext/) - Browse database roles on neon: plaintext password literal.
 * [Data lifecycle, deletion recovery, and approved retention](DG-65-data-classification-retention/) - Browse data lifecycle, deletion recovery, and approved retention.
+* [Owner sign-in form hidden until asked for](DG-650-owner-sign-in-hidden/) - Browse owner sign-in form hidden until asked for.
 * [Shell polish: one title on screen, title block at reading size with description, examples carry descriptions](DG-68-shell-polish-title/) - Browse shell polish: one title on screen, title block at reading size with description, examples carry descriptions.
 * [catalog_update creates entries that have no icon (and new vendors) — the MCP can extend the catalog, not only fill it](DG-69-catalog-update-new-entries/) - Browse catalog_update creates entries that have no icon (and new vendors) — the mcp can extend the catalog, not only fill it.
 * [Live view URL: a chrome-less, read-only `#v/<path>` that redraws as the MCP session writes — returned by every writing tool](DG-70-live-view-url/) - Browse live view url: a chrome-less, read-only `#v/<path>` that redraws as the mcp session writes — returned by every writing tool.

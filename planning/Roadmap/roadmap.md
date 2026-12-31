@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-12-31T10:29:27Z"
+timestamp: "2026-12-31T11:41:00Z"
 status: "active"
 ---
 
@@ -99,8 +99,6 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-646-project-picture](DG-646-project-picture/item.md) — Project picture from a planning folder · `planned`
 * [DG-647-project-picture-trial](DG-647-project-picture-trial/item.md) — Two-week trial of the project picture · `planned`
 * [DG-648-atlas-sites](DG-648-atlas-sites/item.md) — Atlas Sites: websites composed from owned assets and approved blocks · `planned`
-* [DG-649-neon-db-roles-plaintext](DG-649-neon-db-roles-plaintext/item.md) — Database roles on Neon: plaintext password literal · `active`
-* [DG-650-owner-sign-in-hidden](DG-650-owner-sign-in-hidden/item.md) — Owner sign-in form hidden until asked for · `active`
 
 ## Completed Roadmap Items
 
@@ -644,7 +642,9 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-623-design-system-layout-document-usage](completed/DG-623-design-system-layout-document-usage/item.md) — Measure layout and document usage on design system pages · `done`
 * [DG-626-insert-previews-name-a](completed/DG-626-insert-previews-name-a/item.md) — Insert previews name a linked scene or route of another story · `done`
 * [DG-64-security-hardening](completed/DG-64-security-hardening/item.md) — Managed threat model and cross-surface security hardening · `done`
+* [DG-649-neon-db-roles-plaintext](completed/DG-649-neon-db-roles-plaintext/item.md) — Database roles on Neon: plaintext password literal · `done`
 * [DG-65-data-classification-retention](completed/DG-65-data-classification-retention/item.md) — Data lifecycle, deletion recovery, and approved retention · `done`
+* [DG-650-owner-sign-in-hidden](completed/DG-650-owner-sign-in-hidden/item.md) — Owner sign-in form hidden until asked for · `done`
 * [DG-68-shell-polish-title](completed/DG-68-shell-polish-title/item.md) — Shell polish: one title on screen, title block at reading size with description, examples carry descriptions · `done`
 * [DG-69-catalog-update-new-entries](completed/DG-69-catalog-update-new-entries/item.md) — catalog_update creates entries that have no icon (and new vendors) — the MCP can extend the catalog, not only fill it · `done`
 * [DG-70-live-view-url](completed/DG-70-live-view-url/item.md) — Live view URL: a chrome-less, read-only `#v/<path>` that redraws as the MCP session writes — returned by every writing tool · `done`

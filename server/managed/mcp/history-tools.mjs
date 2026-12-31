@@ -155,7 +155,7 @@ export function historyFacade({ historyTimeline, maxBodyBytes }) {
       compare: {
         hint: "read",
         summary:
-          "Compares two revisions of the document (fromRevisionId the earlier, toRevisionId the later, ids from list): a summary of element and line counts, structured changes with plain labels (at most 1,000), unified text hunks (at most 2,000 lines), the changed element ids per side and the comment threads resolved in between. Both must be revisions of this document you may read.",
+          "Compares two revisions of the document (fromRevisionId the earlier, toRevisionId the later, ids from list): a summary of element and line counts, structured changes with plain labels (at most 1,000), unified hunks of the texts as revision reads answer them (at most 2,000 lines), the changed element ids per side and the comment threads resolved in between. Both must be revisions of this document you may read.",
         properties: {
           documentId: DOCUMENT,
           fromRevisionId: uuid("The earlier revision (an id from list)."),

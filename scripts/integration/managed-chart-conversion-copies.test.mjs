@@ -23,10 +23,13 @@ import {
   CONVERSION_SUMMARY,
   createChartConversionServices,
 } from "../../server/managed/chart-conversion-services.mjs";
+import { placeholderChartId } from "../../server/managed/chart-conversion.mjs";
+import { PLACEHOLDER_MESSAGE } from "../../server/managed/chart-history.mjs";
 import { createContentServices } from "../../server/managed/content-services.mjs";
 import { createContentCompatibility } from "../../server/managed/content-compatibility.mjs";
 import { createCatalogCompatibility } from "../../server/managed/catalog-compatibility.mjs";
 import { createFolderServices } from "../../server/managed/folder-services.mjs";
+import { createManagedReadServices } from "../../server/managed/read-services.mjs";
 import { createReviewServices } from "../../server/managed/review-services.mjs";
 import {
   createStatsServices,
@@ -56,6 +59,8 @@ import { unsafeThenAuthenticate } from "../tests/helpers/unsafe-identity.mjs";
  *   history names it, Recents, Home and the statistics pass over it.
  * - Running it again changes nothing; old text that comes back finds the
  *   chart it became; a busy or trashed document is left alone.
+ * - An earlier version is read, compared and shown as published with its charts
+ *   converted, and restored as a converted head; what is stored stays.
  * - A comment on a chart stays on it: on the new chart in the draft, on the old
  *   text for readers until the next publication.
  * - The operator command over all documents, as the app's own role: the preview
@@ -225,7 +230,8 @@ test("DG-557 on PostgreSQL: converted charts of documents, copies and Public", a
   });
   const logged = [];
   let content = null,
-    review = null;
+    review = null,
+    reads = null;
   const composed = composeManagedServices({
     services: { store: null, identity: configInput, cursorKeys },
     logger: (entry) => logged.push(entry),
@@ -242,6 +248,8 @@ test("DG-557 on PostgreSQL: converted charts of documents, copies and Public", a
         if (typeof config.publishPublic === "function") content = made;
         return made;
       },
+      createReadServices: (config) =>
+        (reads = createManagedReadServices(config)),
       createReviewServices: (config) =>
         (review = createReviewServices({
           ...config,
@@ -828,17 +836,8 @@ test("DG-557 on PostgreSQL: converted charts of documents, copies and Public", a
       const [before, charts] = [await row(again), await chartsOf(again)];
       assert.equal((await convert(again)).status, "unchanged");
       assert.deepEqual(await row(again), before);
-      ok(
-        await http(bob, "POST", `/api/v1/documents/${again}/restore`, {
-          ifMatch: await etagOf("document", again),
-          body: {
-            revisionId: old1,
-            expectedRevisionId: before.head_revision_id,
-            summary: "Back",
-          },
-        }),
-        201,
-      );
+      // The text as an older editor saves it back.
+      await save(bob, again, await textOf(old1));
       assert.match(await headText(again), /:::chart\{type=bar/);
       await converted(again);
       assert.deepEqual(await chartsOf(again), charts);
@@ -848,6 +847,277 @@ test("DG-557 on PostgreSQL: converted charts of documents, copies and Public", a
       );
       // Every version keeps the text it had.
       assert.match(await textOf(old1), /:::chart\{type=bar/);
+    },
+  );
+
+  /** Restores `revisionId` of document `id` as `who`; the revision it answers. */
+  const restoreRevision = async (who, id, revisionId) =>
+    ok(
+      await http(who, "POST", `/api/v1/documents/${id}/restore`, {
+        ifMatch: await etagOf("document", id),
+        body: {
+          revisionId,
+          expectedRevisionId: (await row(id)).head_revision_id,
+          summary: "Back",
+        },
+      }),
+      201,
+    );
+
+  await t.test(
+    "an earlier version is read with its charts converted, and stays as it was stored",
+    async () => {
+      const past = await create(
+        bob,
+        team,
+        "Past",
+        "doc",
+        doc("Past", revenue, costs),
+      );
+      const old1 = (await row(past)).head_revision_id;
+      const publicationId = await publish(past);
+      const changed = await save(bob, past, doc("Past", revenue, costsChanged));
+      const path = `documents/${past}/revisions/${old1}`;
+      // Before the conversion: the stored text.
+      const plain = ok(await get(bob, path));
+      assert.equal("convertedCharts" in plain, false);
+      const { revisionId: head } = await converted(past);
+      const charts = await chartsOf(past);
+      const before = await counts("revisions", "documents");
+      const stored = await textOf(old1);
+
+      const read = ok(await get(bob, path));
+      assert.equal(read.id, old1);
+      assert.equal(read.contentHash, `sha256:${sha(stored)}`);
+      assert.equal(placedIn(read.yaml)[0], charts.Revenue.id);
+      // The costs changed before the conversion: a chart nobody has.
+      assert.notEqual(placedIn(read.yaml)[1], charts.Costs.id);
+      assert.deepEqual(
+        read.convertedCharts.map((chart) => chart.reference),
+        placedIn(read.yaml).map((id) => `ws/${id}`),
+      );
+      assert.match(read.convertedCharts[1].yaml, /211/);
+      const { items } = ok(await get(bob, `documents/${past}/revisions`));
+      assert.deepEqual(
+        items.map((item) => [item.id, item.convertedCharts?.length ?? 0]),
+        [
+          [head, 0],
+          [changed, 2],
+          [old1, 2],
+        ],
+      );
+      assert.equal(items[2].yaml, read.yaml);
+
+      const snapshot = ok(await get(bob, `${path}/snapshot`));
+      assert.equal(snapshot.root.yaml, read.yaml);
+      assert.deepEqual(snapshot.root.convertedCharts, read.convertedCharts);
+      assert.equal(snapshot.root.contentHash, read.contentHash);
+      const latest = ok(
+        await get(bob, `documents/${past}/revisions/${head}/snapshot`),
+      );
+      assert.equal("convertedCharts" in latest.root, false);
+
+      // Both sides are compared as they are read.
+      const compared = ok(
+        await get(
+          bob,
+          `documents/${past}/compare?baseRevisionId=${old1}&targetRevisionId=${changed}`,
+        ),
+      );
+      assert.ok(!compared.exactYamlDiff.includes(":::chart"));
+      const history = ok(
+        await get(
+          bob,
+          `documents/${past}/history/compare?from=${old1}&to=${changed}`,
+        ),
+      );
+      assert.ok(
+        !history.hunks.some((h) => h.lines.some((l) => l.includes(":::"))),
+      );
+
+      // The published version: Alice, who only reads, sees what it said and
+      // cannot open the chart it became.
+      const publication = (options) =>
+        reads.publicationSnapshot({
+          actor: alice.actor,
+          publicationId,
+          ...options,
+        });
+      const asked = await publication({ convertCharts: true });
+      const root = asked.snapshot.root;
+      // The same charts, but never the asset one became: a publication says
+      // nothing of what the draft held when it was converted.
+      const shown = [placeholderChartId(1), placeholderChartId(2)];
+      assert.deepEqual(placedIn(root.yaml), shown);
+      assert.deepEqual(
+        root.convertedCharts,
+        read.convertedCharts.map((chart, i) => ({
+          ...chart,
+          reference: `ws/${shown[i]}`,
+        })),
+      );
+      assert.ok(!JSON.stringify(asked).includes(charts.Revenue.id));
+      const published = await reads.publishedDocument({
+        actor: alice.actor,
+        documentId: past,
+        convertCharts: true,
+      });
+      assert.equal(published.snapshot.root.yaml, root.yaml);
+      assert.equal(
+        (await get(alice, `documents/${charts.Revenue.id}/published`)).status,
+        404,
+      );
+      // Whoever saves or merges a published text gets the stored one.
+      assert.equal((await publication()).snapshot.root.yaml, stored);
+      await assert.rejects(
+        publication({ convertCharts: "yes" }),
+        (error) => error.code === "invalid-input",
+      );
+      // Who may not read the history gets nothing of it.
+      assert.equal(
+        (await get(alice, `documents/${past}/revisions/${changed}`)).status,
+        404,
+      );
+
+      // None of these reads wrote anything.
+      assert.deepEqual(await counts("revisions", "documents"), before);
+      // A later version of the chart never shows in the old text.
+      await save(
+        bob,
+        charts.Revenue.id,
+        (await headText(charts.Revenue.id)).replace("111", "119"),
+      );
+      const again = ok(await get(bob, path));
+      assert.deepEqual(again.convertedCharts, read.convertedCharts);
+      assert.equal(await textOf(old1), stored);
+    },
+  );
+
+  await t.test(
+    "an earlier version's converted text is not saved back, and a copy of a publication takes the stored one",
+    async () => {
+      const shown = await create(
+        bob,
+        team,
+        "Shown",
+        "doc",
+        doc("Shown", revenue, costs),
+      );
+      await publish(shown);
+      const stored = await publishedText(shown);
+      await converted(shown);
+      // The converted text of the publication names charts that exist nowhere.
+      const { snapshot } = await reads.publishedDocument({
+        actor: carol.actor,
+        documentId: shown,
+        convertCharts: true,
+      });
+      assert.deepEqual(placedIn(snapshot.root.yaml), [
+        placeholderChartId(1),
+        placeholderChartId(2),
+      ]);
+      // A copy is made of what is stored: its charts are its own.
+      const copy = await copyOf(carol, shown);
+      assert.equal(await headText(copy), stored);
+      await converted(copy);
+      assert.deepEqual(placedIn(await headText(copy)), [
+        (await chartsOf(copy)).Revenue.id,
+        (await chartsOf(copy)).Costs.id,
+      ]);
+      // Neither the shared document nor the private draft takes the shown text.
+      for (const [who, id] of [
+        [bob, shown],
+        [carol, copy],
+      ]) {
+        const before = await row(id);
+        await assert.rejects(
+          save(who, id, snapshot.root.yaml, await baseOf(id)),
+          (error) =>
+            error.code === "invalid-content" &&
+            error.diagnostics.filter((d) => d.message === PLACEHOLDER_MESSAGE)
+              .length === 2,
+        );
+        assert.equal((await row(id)).head_revision_id, before.head_revision_id);
+      }
+    },
+  );
+
+  await t.test(
+    "a restored version's charts are converted with it, and an unchanged chart is placed again",
+    async () => {
+      const back = await create(
+        bob,
+        team,
+        "Back",
+        "doc",
+        doc("Back", revenue, costs),
+      );
+      const old1 = (await row(back)).head_revision_id;
+      await converted(back);
+      const charts = await chartsOf(back);
+      const answered = await restoreRevision(bob, back, old1);
+      const head = await row(back);
+      assert.equal(answered.id, head.head_revision_id);
+      assert.deepEqual(placedIn(await headText(back)), [
+        charts.Revenue.id,
+        charts.Costs.id,
+      ]);
+      assert.deepEqual(await chartsOf(back), charts);
+      assert.deepEqual(
+        (await pinsOf(head.head_revision_id)).sort(),
+        [charts.Revenue, charts.Costs].map((c) => c.head_revision_id).sort(),
+      );
+      // The restored text is the version before it, and names where it is from.
+      const between = await revision(answered.parentRevisionId);
+      assert.equal(between.restoredFromRevisionId, old1);
+      assert.equal(await textOf(between.id), await textOf(old1));
+
+      // A chart somebody changed since keeps its change; the old one is new.
+      await save(
+        bob,
+        charts.Costs.id,
+        (await headText(charts.Costs.id)).replace("211", "219"),
+      );
+      const edited = await headText(charts.Costs.id);
+      await restoreRevision(bob, back, old1);
+      const [first, second] = placedIn(await headText(back));
+      assert.equal(first, charts.Revenue.id);
+      assert.notEqual(second, charts.Costs.id);
+      assert.match(await headText(second), /211/);
+      assert.equal(await headText(charts.Costs.id), edited);
+    },
+  );
+
+  await t.test(
+    "a restore the conversion refuses, or of a document never converted, brings back the stored text",
+    async () => {
+      const waits = await create(
+        bob,
+        team,
+        "Waits",
+        "doc",
+        doc("Waits", revenue),
+      );
+      const old1 = (await row(waits)).head_revision_id;
+      await converted(waits);
+      await propose(bob, waits);
+      const kept = await restoreRevision(bob, waits, old1);
+      assert.equal(kept.restoredFromRevisionId, old1);
+      assert.equal(await headText(waits), await textOf(old1));
+
+      const never = await create(
+        bob,
+        team,
+        "Never",
+        "doc",
+        doc("Never", revenue),
+      );
+      const first = (await row(never)).head_revision_id;
+      await save(bob, never, doc("Never", costs));
+      const restored = await restoreRevision(bob, never, first);
+      assert.equal(restored.restoredFromRevisionId, first);
+      assert.equal(await headText(never), await textOf(first));
+      assert.deepEqual(await chartsOf(never), {});
     },
   );
 

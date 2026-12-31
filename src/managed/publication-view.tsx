@@ -151,7 +151,11 @@ export function ManagedPublicationPage({ id }: { id: string }) {
         <RevisionBody
           key={publication.id}
           title={publication.title}
-          revision={{ yaml: snapshot.root.yaml, diagnostics: [] }}
+          revision={{
+            yaml: snapshot.root.yaml,
+            diagnostics: [],
+            convertedCharts: snapshot.root.convertedCharts,
+          }}
           components={snapshotComponentFiles(snapshot)}
           catalog={snapshotCatalog(snapshot)}
           kind={kind}

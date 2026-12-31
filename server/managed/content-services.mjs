@@ -120,6 +120,12 @@ import {
 } from "../../src/spec/table-workbook.mjs";
 import { requireYamlBounds } from "./safe-yaml.mjs";
 import { createDocumentResolution } from "./document-resolution.mjs";
+import { mayHoldOldChart, refusedPlaceholders } from "./chart-history.mjs";
+import {
+  createChartConversionServices,
+  leavesRestoredText,
+  settled as settledRows,
+} from "./chart-conversion-services.mjs";
 import { applyProfileSave, planProfileSave } from "./profile-save.mjs";
 import { isProfileKind, profileRule } from "./profile-checks.mjs";
 import { profilesPlaceable } from "./profile-placement.mjs";
@@ -367,6 +373,7 @@ export const inDesignArea = (doc) =>
 
 export function createContentServices(config) {
   const c = createServiceContext(config),
+    chartConversion = createChartConversionServices({ store: c.store }),
     preconditions = config.preconditions ?? tags,
     sources = createSourceSelection({ ...config, context: c }),
     resolution = createDocumentResolution({ ...config, context: c, sources }),
@@ -1277,6 +1284,18 @@ export function createContentServices(config) {
         h.d.kind,
         input.yaml,
       );
+      // DG-557: a text with the placeholder charts of an earlier version's read is no text to
+      // save, a private draft's neither; a restore's text is a stored one.
+      const placeholders = options.restoreId
+        ? null
+        : await refusedPlaceholders(tx, {
+            documentId,
+            kind: h.d.kind,
+            text: input.yaml,
+            diagnostics: captured.referenceDiagnostics,
+          });
+      if (placeholders)
+        captured.referenceDiagnostics = placeholders.diagnostics;
       // DG-136, DG-137: a document's client sends no assetIds (400).
       if (follows && Array.isArray(input.assetIds) && input.assetIds.length > 0)
         throw new StoreError("invalid-input");
@@ -1440,7 +1459,16 @@ export function createContentServices(config) {
           format === "whiteboard" && derived.diagnostics.length > 0,
         blockImageIds,
         blockViewTargets: blockFacts.viewTargets,
+        placeholderProblems: placeholders?.problems ?? [],
         restore: options.restoreId ? inherited.r : null,
+        // DG-557: what the conversion of the restored text will hold, locked with the document.
+        conversionRows: options.restoreId
+          ? await chartConversion.restoredRows(tx, {
+              documentId,
+              kind: h.d.kind,
+              text: input.yaml,
+            })
+          : [],
         baseDocumentIds,
         assetDocumentIds,
         retiredIds: retiredIds.filter((id) => !returnedIds.includes(id)),
@@ -1477,9 +1505,11 @@ export function createContentServices(config) {
     // DG-587: so is a workbook: its tables read their shared choices from it.
     // DG-536: so is a whiteboard naming a picture it does not own, with one sentence whether
     // or not that picture exists elsewhere.
+    // DG-557: so is a text placing a chart that only an earlier version's read shows.
     if (
       (initial.h.d.visibility === "shared" ||
         initial.imagesRefused ||
+        initial.placeholderProblems.length > 0 ||
         ["chart", "table", "workbook"].includes(
           assetKind(initial.h.d.kind)?.format,
         ) ||
@@ -1487,11 +1517,16 @@ export function createContentServices(config) {
           ["capacity-exceeded", "reused-id"].includes(issue.code),
         )) &&
       !inspection.valid
-    )
-      throw refusedInSent(
-        invalidContent(initial.h.d.kind, inspection),
-        insertions,
-      );
+    ) {
+      const error = invalidContent(initial.h.d.kind, inspection);
+      // DG-557: the reason in the refusal's message too, each line first.
+      if (initial.placeholderProblems.length)
+        error.storyProblems = [
+          ...initial.placeholderProblems,
+          ...(error.storyProblems ?? []),
+        ];
+      throw refusedInSent(error, insertions);
+    }
     if (
       input.schemaVersion !==
       (initial.restore?.schemaVersion ?? input.schemaVersion)
@@ -1971,6 +2006,7 @@ export function createContentServices(config) {
           ? [p.initial.h.d.parentDocumentId]
           : []),
         ...p.initial.listTableIds,
+        ...(p.initial.conversionRows ?? []),
       ],
       actor,
       state,
@@ -4737,31 +4773,75 @@ export function createContentServices(config) {
       requestId,
     }) {
       const input = structuredClone(validateRequest("RestoreRequest", request));
-      const r = await c.store.read(async (tx) => {
+      const { r, kind } = await c.store.read(async (tx) => {
         const state = await c.authenticate(tx, actor),
           f = await authorized(tx, actor, state, "history.restore", {
             kind: "document",
             id: documentId,
             revisionId: input.revisionId,
           });
-        return f.revisions[input.revisionId];
+        return {
+          r: f.revisions[input.revisionId],
+          kind: f.documents[documentId].kind,
+        };
       });
-      const handle = await prepareSave(
-        {
-          actor,
-          documentId,
-          input: {
-            expectedRevisionId: input.expectedRevisionId,
-            yaml: r.yaml,
-            schemaVersion: r.schemaVersion,
-            summary: input.summary,
+      // DG-557: in a document whose old charts were converted, the restored text's are
+      // converted too, before anyone reads it. Not possible, the restored text stays as it was.
+      const after = (rows, last) => async (tx, saved) => {
+        let converted;
+        try {
+          converted = await tx.attempt(() =>
+            chartConversion.convertRestored(tx, {
+              documentId,
+              kind,
+              text: r.yaml,
+              requestId,
+              rows,
+            }),
+          );
+        } catch (error) {
+          if (!leavesRestoredText(error, last)) throw error;
+        }
+        if (converted?.status !== "converted") return;
+        const state = await c.authenticate(tx, actor),
+          { d, r: head } = await prove(tx, actor, state, {
+            id: documentId,
+            headRevisionId: converted.revisionId,
+          });
+        saved.value = await savedRevision(tx, d, head);
+        saved.etag = tags.aggregateEtag({
+          tenantId: c.settings.tenantId,
+          kind: "document",
+          id: documentId,
+          version: String(d.version),
+        });
+      };
+      return settledRows(async (last) => {
+        const handle = await prepareSave(
+          {
+            actor,
+            documentId,
+            input: {
+              expectedRevisionId: input.expectedRevisionId,
+              yaml: r.yaml,
+              schemaVersion: r.schemaVersion,
+              summary: input.summary,
+            },
+            ifMatch,
+            requestId,
           },
-          ifMatch,
-          requestId,
-        },
-        { action: "history.restore", restoreId: r.id },
-      );
-      return run(actor, handle);
+          { action: "history.restore", restoreId: r.id },
+        );
+        return run(
+          actor,
+          handle,
+          mayHoldOldChart(kind, r.yaml)
+            ? {
+                after: after(prepared.get(handle).initial.conversionRows, last),
+              }
+            : {},
+        );
+      });
     },
   };
   return services;

@@ -23,6 +23,7 @@ import type {
 } from "../../illustration/figure/display.mjs";
 import type { ComponentFiles } from "../../spec/compose/resolver";
 import type { CatalogLookup } from "../../spec/dialect/catalog-refs";
+import type { ConvertedChart } from "../guards";
 import type { FigureStepAddress, FigureStory } from "./story-figure-model";
 import {
   contentThemeKey,
@@ -243,6 +244,8 @@ export interface FigureSource {
   yaml: string;
   files: ComponentFiles;
   catalog: CatalogLookup;
+  /** DG-557: the converted charts of `yaml` (`converted-charts.tsx`). */
+  convertedCharts?: ConvertedChart[];
 }
 
 /** A serialised picture (`io/export.ts` `Picture`). */

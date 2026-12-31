@@ -109,6 +109,7 @@ export async function loadFigureSource(
     yaml: snapshot.root.yaml,
     files: snapshotComponentFiles(snapshot),
     catalog: snapshotCatalog(snapshot),
+    convertedCharts: snapshot.root.convertedCharts,
   };
 }
 

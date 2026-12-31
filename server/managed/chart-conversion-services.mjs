@@ -8,12 +8,13 @@ import {
   matchCharts,
 } from "./chart-conversion.mjs";
 import { chartAnchorMover } from "./chart-comment-anchors.mjs";
+import { mayHoldOldChart, pinnedChartBlocks } from "./chart-history.mjs";
 import { MAX_DOCUMENT_PINS } from "./document-pins.mjs";
 import { MAX_OWNED_CHARTS, MAX_TOGETHER, OWNED_KIND } from "./owned-charts.mjs";
 import { emptyPlan, publicRevision } from "./public-copies.mjs";
 import { commandAudit } from "./service-context.mjs";
 import { CONTENT_RENDERER } from "./source-selection.mjs";
-import { StoreError } from "./store-errors.mjs";
+import { isRefusal, StoreError } from "./store-errors.mjs";
 
 /**
  * DG-557: converts the older charts one document or story holds in its own
@@ -77,8 +78,32 @@ const readOnly = (store, fn) =>
     return fn(tx);
   });
 
-/** The rows a conversion read changed before it held them; it starts again. */
-class Moved extends Error {}
+/**
+ * The rows a conversion read changed before it held them; it starts again. An
+ * error of the store's own, which hands on no other as it is; its code is no
+ * refusal, and `settled` never lets it out.
+ */
+class Moved extends StoreError {
+  constructor() {
+    super("rows-moved");
+  }
+}
+const ATTEMPTS = 3;
+/** A limit of the store a converted text would pass, and the stored one does not. */
+const LIMITS = ["capacity-exceeded", "content-too-large"];
+/** The most rows a restore holds for the conversion after it; past them it converts nothing. */
+const MAX_RESTORE_ROWS = 1000;
+
+/**
+ * Whether the conversion after a restore that failed with `error` leaves the
+ * restored text as it is stored: refused, past a limit, or, in the `last`
+ * attempt, with rows that keep moving. A fault of the store or of the program
+ * is none of these, and takes the restore back.
+ */
+export const leavesRestoredText = (error, last) =>
+  isRefusal(error) ||
+  (error instanceof StoreError && LIMITS.includes(error.code)) ||
+  (last && error instanceof Moved);
 
 /**
  * One conversion run at a time on a server, even with several replicas: each
@@ -90,14 +115,14 @@ class Moved extends Error {}
 const CONVERSION_LOCK =
   "SELECT pg_try_advisory_xact_lock(hashtextextended('atlas.chart-conversion',0)) AS locked";
 
-/** `work`'s answer, started again up to twice when its rows moved. */
-async function settled(work) {
+/** `work(last)`'s answer, started again up to twice when its rows moved. */
+export async function settled(work) {
   for (let attempt = 1; ; attempt++)
     try {
-      return await work();
+      return await work(attempt >= ATTEMPTS);
     } catch (error) {
       if (!(error instanceof Moved)) throw error;
-      if (attempt >= 3) throw new StoreError("conflict");
+      if (attempt >= ATTEMPTS) throw new StoreError("conflict");
     }
 }
 
@@ -134,11 +159,7 @@ export function createChartConversionServices({ store }) {
       return [];
     }
     const blocks =
-      kind === "doc"
-        ? (await tx.documentBlocks.pinned(r.documentId, r.id)).filter(
-            (block) => block.kind === "chart",
-          )
-        : [];
+      kind === "doc" ? await pinnedChartBlocks(tx, r.documentId, r.id) : [];
     return inventoryCharts({ kind, text, blocks }).charts;
   }
 
@@ -235,16 +256,53 @@ export function createChartConversionServices({ store }) {
     });
   }
 
-  /** `preview`: every decision up to the first write, on a read transaction without locks. */
+  /** The charts of the copies of `documentId` that may get a link to one of its charts. */
+  async function unlinkedCharts(tx, documentId) {
+    const charts = [];
+    for (const id of await tx.chartConversions.counterparts(documentId))
+      charts.push(
+        ...(await tx.chartConversions.list(id)).filter(
+          (record) => live(record) && (record.publishedAs ?? null) === null,
+        ),
+      );
+    return charts;
+  }
+  /**
+   * The rows a conversion of `doc` holds: its own, its charts', its
+   * original's and those of the charts on either side that a link may join (a
+   * link holds the chart it names too). All are taken at once, in the order
+   * of their ids, as a chart's save takes the chart and its document.
+   */
+  async function rowsOf(tx, doc, original) {
+    const linked = [
+      ...(original ? await tx.chartConversions.list(original.id) : []),
+      ...(await unlinkedCharts(tx, doc.id)),
+    ];
+    return new Set([
+      doc.id,
+      ...(original ? [original.id] : []),
+      ...(await tx.documents.ownedChartIds(doc.id)),
+      ...linked.map((record) => record.chartId),
+    ]);
+  }
+
+  /**
+   * `preview`: every decision up to the first write, on a read transaction without locks.
+   * `held`: the head was written earlier in this transaction, by a restore, which holds these
+   * rows; one more that is needed is not waited for out of order: the restore starts again. It
+   * takes no conversion lock: that one only keeps two runs from doing the same work, and
+   * a run at another document must not stop it. The writer's own editing lock does not count.
+   */
   async function convertIn(
     tx,
     documentId,
     requestId,
-    { preview = false } = {},
+    { preview = false, held = null } = {},
   ) {
+    const restored = held !== null;
     if (!preview) {
       tx.write();
-      if (!(await tx.query(CONVERSION_LOCK, [])).rows[0].locked)
+      if (!restored && !(await tx.query(CONVERSION_LOCK, [])).rows[0].locked)
         return { status: "busy", reason: null, charts: [] };
     }
     const first = await tx.documents.get(documentId);
@@ -253,25 +311,10 @@ export function createChartConversionServices({ store }) {
     const linkedId =
       first.lineage?.sourceDocumentId ?? first.publishedAs ?? null;
     const original0 = await originalOf(tx, first);
-    // The copies whose charts may get a link, and those charts.
-    const unlinked = async () => {
-      const charts = [];
-      for (const id of await tx.chartConversions.counterparts(documentId))
-        charts.push(
-          ...(await tx.chartConversions.list(id)).filter(
-            (record) => live(record) && (record.publishedAs ?? null) === null,
-          ),
-        );
-      return charts;
-    };
-    const own0 = await tx.documents.ownedChartIds(documentId),
-      locked = new Set([
-        documentId,
-        ...(original0 ? [original0.id] : []),
-        ...own0,
-        ...(await unlinked()).map((record) => record.chartId),
-      ]);
-    if (!preview) await tx.documents.lockMany([...locked]);
+    const locked = await rowsOf(tx, first, original0);
+    if (restored) {
+      for (const id of locked) if (!held.has(id)) throw new Moved();
+    } else if (!preview) await tx.documents.lockMany([...locked]);
 
     const doc = await tx.documents.get(documentId),
       skipped = (reason, charts = []) => ({
@@ -290,7 +333,10 @@ export function createChartConversionServices({ store }) {
     }
     const blocks =
       doc.kind === "doc"
-        ? ((await tx.chartConversions.blocks([doc.id])).get(doc.id) ?? [])
+        ? restored
+          ? // A restored version shows the blocks of that version, not their newest.
+            await pinnedChartBlocks(tx, doc.id, head.id)
+          : ((await tx.chartConversions.blocks([doc.id])).get(doc.id) ?? [])
         : [];
     const inventory = (chartId) =>
       inventoryCharts({
@@ -305,7 +351,7 @@ export function createChartConversionServices({ store }) {
     if (!wanted.length)
       return { status: "unchanged", reason: null, charts: before.charts };
     if (doc.deletedAt) return skipped("trash", before.charts);
-    const busy = await tx.chartConversions.busy(doc.id);
+    const busy = await tx.chartConversions.busy(doc.id, { editing: !restored });
     if (busy) return skipped(busy, before.charts);
     if (
       tx.folderPublications &&
@@ -499,7 +545,7 @@ export function createChartConversionServices({ store }) {
     // The copies converted before this document: their charts, by copy.
     if (doc.visibility === "shared") {
       const copies = new Map();
-      for (const record of await unlinked()) {
+      for (const record of await unlinkedCharts(tx, doc.id)) {
         if (!locked.has(record.chartId)) throw new Moved();
         copies.set(record.documentId, [
           ...(copies.get(record.documentId) ?? []),
@@ -534,6 +580,35 @@ export function createChartConversionServices({ store }) {
           convertIn(tx, documentId, `chart-conversion:${randomUUID()}`),
         ),
       ),
+    /**
+     * The rows `convertRestored` needs beside the document's own when `text`
+     * is restored in it, for the restore to take with its first locks; none
+     * for a document that was never converted, null when they are too many.
+     */
+    async restoredRows(tx, { documentId, kind, text }) {
+      if (!mayHoldOldChart(kind, text)) return [];
+      if (!(await tx.chartConversions?.list(documentId))?.length) return [];
+      const doc = await tx.documents.get(documentId),
+        rows = await rowsOf(tx, doc, await originalOf(tx, doc));
+      return rows.size > MAX_RESTORE_ROWS
+        ? null
+        : [...rows].filter((id) => id !== documentId);
+    },
+    /**
+     * The same as `convertDocument` for a head that this transaction has just
+     * written by restoring an earlier version, as the person who restored it.
+     * A chart the document had before is placed again when nobody changed it
+     * since. A document that was never converted is left alone (null). `rows`
+     * are those `restoredRows` named, which the transaction holds. Its caller
+     * runs the whole restore in `settled`.
+     */
+    async convertRestored(tx, { documentId, kind, text, requestId, rows }) {
+      if (rows === null || !mayHoldOldChart(kind, text)) return null;
+      if (!(await tx.chartConversions?.list(documentId))?.length) return null;
+      return convertIn(tx, documentId, requestId, {
+        held: new Set([documentId, ...rows]),
+      });
+    },
     /**
      * What `convertDocument` would answer now, `would-convert` in place of
      * `converted`. Writes nothing and locks nothing.

@@ -42,6 +42,8 @@ import { toHash } from "../routes/use-hash";
 import { managedPath } from "../state/managed-path";
 import { DialogShell } from "../shell/dialog-shell";
 import { isAbort, type ManagedClient } from "./client";
+import { ConvertedChartsProvider } from "./converted-charts";
+import type { ConvertedChart } from "./guards";
 import type { ResolvedEmbed } from "./document-embeds";
 import { readDocumentOrPublished } from "./published-read";
 import { managedClient } from "./store";
@@ -72,6 +74,8 @@ export type DocumentSectionState =
       href: string;
       markdown: string;
       extensions: readonly MarkdownExtension[];
+      /** DG-557: the converted charts of the text the section was cut from. */
+      convertedCharts?: ConvertedChart[];
     };
 
 export type DocumentSectionClient = Pick<
@@ -141,20 +145,19 @@ export async function loadDocumentSection(
   signal?: AbortSignal,
 ): Promise<Exclude<DocumentSectionState, { status: "loading" }>> {
   let kind: string, title: string, text: string;
+  let convertedCharts: ConvertedChart[] | undefined;
   try {
     const read = await readDocumentOrPublished(client, link.documentId, signal);
     if (read.source === "head") {
       ({ kind, title } = read.document);
-      text = (
-        await client.getRevision(
-          link.documentId,
-          read.document.headRevisionId,
-          signal,
-        )
-      ).yaml;
+      ({ yaml: text, convertedCharts } = await client.getRevision(
+        link.documentId,
+        read.document.headRevisionId,
+        signal,
+      ));
     } else {
       ({ kind, title } = read.published.document);
-      text = read.published.snapshot.root.yaml;
+      ({ yaml: text, convertedCharts } = read.published.snapshot.root);
     }
   } catch (error) {
     if (isAbort(error) || signal?.aborted) throw error;
@@ -171,6 +174,7 @@ export async function loadDocumentSection(
     href: documentSectionHref(link),
     markdown,
     extensions: bodyExtensionsOf(markdown, null, { images: null }),
+    ...(convertedCharts ? { convertedCharts } : {}),
   };
 }
 
@@ -191,10 +195,12 @@ export function DocumentSectionBody({
       return <StatePanel kind="empty" title={L.missing} />;
     case "ready":
       return (
-        <DocumentationMarkdown
-          text={state.markdown}
-          extensions={state.extensions}
-        />
+        <ConvertedChartsProvider charts={state.convertedCharts}>
+          <DocumentationMarkdown
+            text={state.markdown}
+            extensions={state.extensions}
+          />
+        </ConvertedChartsProvider>
       );
   }
 }

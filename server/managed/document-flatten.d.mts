@@ -252,6 +252,17 @@ export function planFlatten(
     readPart?: FlattenPartReader | null;
     /** The root's own id: an include of it below is a cycle. */
     documentId?: string | null;
+    /**
+     * DG-557: the target of a chart whose source came with the text holding
+     * the directive (`convertedCharts`), else null. `reference` is as written;
+     * `source` is the included document, null for the root.
+     */
+    givenChart?:
+      | ((
+          reference: string,
+          source: IncludeReadTarget | null,
+        ) => FlattenTarget | null)
+      | null;
   },
 ): Promise<FlattenPlan>;
 /** DG-540: a whiteboard figure as the Markdown export writes it; never any board text. */

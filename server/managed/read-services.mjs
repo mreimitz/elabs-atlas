@@ -111,8 +111,16 @@ import {
 import {
   assembleRenderSnapshot,
   scopedRenderMembers,
+  compareExactTexts,
   compareScopedSnapshots,
 } from "./snapshot-assembly.mjs";
+import {
+  createChartHistory,
+  placedIn,
+  PLACEHOLDERS,
+  RECORDED,
+  withConvertedCharts,
+} from "./chart-history.mjs";
 import {
   EXCLUDE_IDS_MAX,
   READ_BUDGET_COUNTERS,
@@ -633,6 +641,8 @@ export function createManagedReadServices(config) {
     // leaves them out, as before; tests compare the two.
     searchComments = true,
     commentSearchService,
+    // Replaces the facts loader in tests, as in `createServiceContext`.
+    factsLoader,
     // DG-337: the tree and role map cache of the process (composition).
     roleMaps = roleMapsFor(config.store),
     // DG-510: where a failed sharing names read is logged.
@@ -777,12 +787,15 @@ export function createManagedReadServices(config) {
     // set; without the cached tree read (`folders.accessTree`) each folder
     // is walked and read on its own (the differential suite compares the
     // two).
-    const facts = await createFactsLoader({
-      ...settings,
-      readBudget,
-      sharedReads: true,
-      treeCache: roleMaps,
-    }).load(tx, { actor, now, action, resource, operation });
+    const facts = await (
+      factsLoader ??
+      createFactsLoader({
+        ...settings,
+        readBudget,
+        sharedReads: true,
+        treeCache: roleMaps,
+      })
+    ).load(tx, { actor, now, action, resource, operation });
     await bindPublicAreaAdministrator(tx, facts, actor, now, action);
     return facts;
   }
@@ -857,6 +870,105 @@ export function createManagedReadServices(config) {
       componentSource: componentSource(facts, actor, now),
       unavailable,
     });
+  /**
+   * DG-557: `projected`, the `RenderSnapshot` of `scope`, with the old charts
+   * of an earlier revision converted. After the projection, whose checks of
+   * the text against its hash are on the stored text. A publication's reader
+   * may not know the document's present title, so its own stands for it; a
+   * proposal's text has the title it was submitted with, where one is recorded.
+   * Only a revision read by its own history's reader names the recorded
+   * charts: who reads a publication or a proposal may not read the draft.
+   */
+  const convertedOf = (
+    facts,
+    scope,
+    charts,
+    keep = scope.type === "revision" ? RECORDED : PLACEHOLDERS,
+  ) => {
+    const root = rootFor(facts, scope),
+      p =
+        scope.type === "publication"
+          ? facts.publications[scope.publicationId]
+          : null,
+      d = facts.documents[p?.documentId ?? root.documentId],
+      submitted =
+        scope.type === "proposal"
+          ? facts.proposals[scope.proposalId].displayMetadata?.title
+          : null;
+    return charts.convert(
+      p
+        ? { ...d, title: p.displayMetadata?.title ?? "" }
+        : submitted
+          ? { ...d, title: submitted }
+          : d,
+      root,
+      keep,
+    );
+  };
+  const withCharts = async (tx, facts, scope, projected) =>
+    withConvertedCharts(
+      "RenderSnapshot",
+      projected,
+      await convertedOf(facts, scope, createChartHistory(tx)),
+    );
+  /**
+   * DG-557: a review with its earlier version's charts converted, and the
+   * comparison made of the texts as answered. Each side by itself, as a
+   * comparison of two revisions. A chart of the published side is named as
+   * the recorded one only where the proposed text places that same chart: a
+   * chart nobody changed then reads as unchanged, and the published side says
+   * nothing about the draft that the proposed side does not.
+   */
+  async function reviewWithCharts(tx, facts, review, kind) {
+    const charts = createChartHistory(tx),
+      side = async (name, scope, keep) =>
+        withConvertedCharts(
+          "RenderSnapshot",
+          review[name],
+          await convertedOf(facts, scope, charts, keep),
+        );
+    const submitted = await side(
+      "submitted",
+      { type: "proposal", proposalId: review.proposal.id },
+      PLACEHOLDERS,
+    );
+    const base =
+      review.base &&
+      (await side(
+        "base",
+        {
+          type: "publication",
+          publicationId: review.proposal.expectedPublicationId,
+        },
+        placedIn(kind, submitted.root.yaml),
+      ));
+    if (submitted === review.submitted && base === review.base) return review;
+    try {
+      return project.validateManagedModel("Review", {
+        ...review,
+        submitted,
+        ...(base && { base }),
+        comparison: {
+          ...review.comparison,
+          ...compareExactTexts({
+            before: base?.root.yaml ?? null,
+            after: submitted.root.yaml,
+            kind,
+          }),
+        },
+      });
+    } catch (error) {
+      // Both sides and their difference past the bound of an answer: all three as stored.
+      if (error instanceof project.ProjectionValidationError) return review;
+      throw error;
+    }
+  }
+  /** The opt-in of the reads whose text a caller may save (`convertCharts`). */
+  const convertsCharts = ({ convertCharts }) => {
+    if (convertCharts !== undefined && typeof convertCharts !== "boolean")
+      factFailure("invalid-input");
+    return convertCharts === true;
+  };
   function pageArguments(position, limit) {
     if (
       !Number.isSafeInteger(limit) ||
@@ -1519,20 +1631,19 @@ export function createManagedReadServices(config) {
           const documentId = requireUuid(input.documentId),
             revisionId = requireUuid(input.revisionId),
             partial = input.partial === true,
-            resource = { kind: "document", id: documentId, revisionId };
+            resource = { kind: "document", id: documentId, revisionId },
+            scope = { type: "revision", documentId, revisionId };
           if (input.partial !== undefined && typeof input.partial !== "boolean")
             factFailure("invalid-input");
           if (!partial) {
             const facts = await load(tx, actor, now, "history.read", resource, {
               render: true,
             });
-            return project.projectRenderSnapshot(
-              snapshot(
-                facts,
-                { type: "revision", documentId, revisionId },
-                actor,
-                now,
-              ),
+            return withCharts(
+              tx,
+              facts,
+              scope,
+              project.projectRenderSnapshot(snapshot(facts, scope, actor, now)),
             );
           }
           const facts = await factsFor(
@@ -1552,13 +1663,18 @@ export function createManagedReadServices(config) {
               { render: true, partial: true },
             );
           requireAllowed(decision);
-          return project.projectRenderSnapshot(
-            snapshot(
-              facts,
-              { type: "revision", documentId, revisionId },
-              actor,
-              now,
-              decision.unavailableParts ?? [],
+          return withCharts(
+            tx,
+            facts,
+            scope,
+            project.projectRenderSnapshot(
+              snapshot(
+                facts,
+                scope,
+                actor,
+                now,
+                decision.unavailableParts ?? [],
+              ),
             ),
           );
         },
@@ -1633,12 +1749,19 @@ export function createManagedReadServices(config) {
         },
       );
     },
+    /**
+     * With `convertCharts: true` (DG-557) an earlier revision's old charts are
+     * answered converted, as in `publishedDocument` and `review`. Only for an
+     * answer a person reads: without it the text is the stored one, which a
+     * caller that saves or merges it (reconcile-services.mjs) needs.
+     */
     publicationSnapshot(input) {
       return execute(
         input,
-        ["actor", "publicationId"],
+        ["actor", "publicationId", "convertCharts"],
         async (tx, actor, now) => {
           const id = requireUuid(input.publicationId),
+            convertCharts = convertsCharts(input),
             facts = await load(
               tx,
               actor,
@@ -1665,14 +1788,24 @@ export function createManagedReadServices(config) {
               ["publication.read", "copy.create"],
             ),
           });
+          if (convertCharts)
+            result.snapshot = await withCharts(
+              tx,
+              facts,
+              { type: "publication", publicationId: id },
+              result.snapshot,
+            );
           await attachPackages(tx, [result.publication]);
           return result;
         },
       );
     },
+    /** `convertCharts` as for `publicationSnapshot`. */
     publishedDocument(input) {
-      return execute(input, ["actor", "documentId"], async (tx, actor, now) => {
-        const id = requireUuid(input.documentId);
+      const keys = ["actor", "documentId", "convertCharts"];
+      return execute(input, keys, async (tx, actor, now) => {
+        const id = requireUuid(input.documentId),
+          convertCharts = convertsCharts(input);
         const heads = tx.readModels.withMetadataBudget({
           maxBytes: budgetFor(tx).metadataBytes,
         });
@@ -1726,6 +1859,13 @@ export function createManagedReadServices(config) {
             ["publication.read"],
           ),
         });
+        if (convertCharts)
+          result.snapshot = await withCharts(
+            tx,
+            facts,
+            { type: "publication", publicationId: p.id },
+            result.snapshot,
+          );
         await attachPackages(tx, [result.publication]);
         return result;
       });
@@ -1745,9 +1885,12 @@ export function createManagedReadServices(config) {
         );
       });
     },
+    /** `convertCharts` as for `publicationSnapshot`. */
     review(input) {
-      return execute(input, ["actor", "proposalId"], async (tx, actor, now) => {
+      const keys = ["actor", "proposalId", "convertCharts"];
+      return execute(input, keys, async (tx, actor, now) => {
         const id = requireUuid(input.proposalId),
+          convertCharts = convertsCharts(input),
           facts = await load(
             tx,
             actor,
@@ -1802,7 +1945,7 @@ export function createManagedReadServices(config) {
                 }
               })
             : [];
-        const review = project.projectReview({
+        let review = project.projectReview({
           proposal: reviewProposal(p, facts, actor, now),
           submitted,
           base,
@@ -1818,6 +1961,8 @@ export function createManagedReadServices(config) {
             ["proposal.read", "publication.approve"],
           ),
         });
+        if (convertCharts)
+          review = await reviewWithCharts(tx, facts, review, kind);
         await withPackageMembers(tx, review.proposal);
         // Added to the projected proposal, as `GET /proposals/{id}` adds it: the projection
         // model has no field for it (present only when there is one).

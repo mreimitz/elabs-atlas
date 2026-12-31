@@ -64,7 +64,10 @@ export interface FirstPage {
 }
 
 /** DG-552: what a preview of a stored document sets besides its text. */
-export type PageChoice = Pick<PrintDocumentInput, "design" | "images">;
+export type PageChoice = Pick<
+  PrintDocumentInput,
+  "design" | "images" | "convertedCharts"
+>;
 
 async function layOut(
   text: string,

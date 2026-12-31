@@ -174,3 +174,37 @@ test("an inaccessible comparison baseline shows no substituted text and offers a
     await mounted.close();
   }
 });
+// DG-557: a converted original's placeholder references are not the proposer's changes.
+test("a converted original says so above the comparison, and only then", async () => {
+  const note = () => document.querySelector('[role="note"]');
+  const plain = await mount({
+    getPublicationSnapshot: async () => baseline,
+  });
+  try {
+    assert.ok(document.querySelector("[data-original]"));
+    assert.equal(note(), null);
+  } finally {
+    await plain.close();
+  }
+  const converted = await mount({
+    getPublicationSnapshot: async () => ({
+      ...baseline,
+      snapshot: {
+        root: {
+          ...baseline.snapshot.root,
+          convertedCharts: [{ reference: "ws/any", yaml: "chart: 1" }],
+        },
+      },
+    }),
+  });
+  try {
+    assert.match(note().textContent, /shown converted. This is not the stored/);
+    assert.ok(
+      note().compareDocumentPosition(
+        document.querySelector("[data-original]"),
+      ) & window.Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+  } finally {
+    await converted.close();
+  }
+});

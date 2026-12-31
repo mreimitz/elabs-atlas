@@ -1691,7 +1691,7 @@ export function createManagedTools({
         appOrigin
           ? " It also returns viewUrl and canvasUrl: the document in the Atlas web app and its read-only drawing."
           : ""
-      } With revisionId: that historical revision only. A document of kind "doc" is Markdown: revision.yaml holds its exact text${
+      } With revisionId: that revision only. A document of kind "doc" is Markdown: revision.yaml holds its text as in document_read${
         appOrigin ? " (viewUrl only, no canvasUrl)" : ""
       }; change it with document_write, never diagram_write. Kinds "doc", "theme", "document-design" and "design-package" add hint, naming their tools. An Image asset (kind "image"), a story (kind "story"), a story template (kind "story-template"), a project file (kind "project": project_get) and a product file (kind "product") are refused, with that hint.`,
       properties: {
@@ -2812,7 +2812,7 @@ export function createManagedTools({
       },
       title: "Compare revisions",
       description:
-        'Exact YAML diff and structural changes between two revisions of one document, a chart or whiteboard included. For a document of kind "doc" (Markdown): the exact text diff only (files before.md and after.md), with semanticStatus "unavailable".',
+        'Exact YAML diff and structural changes between two revisions of one document, a chart or whiteboard included. For a document of kind "doc" (Markdown): only the exact diff of the texts document_read answers (files before.md and after.md), with semanticStatus "unavailable".',
       properties: {
         documentId: ids.document,
         baseRevisionId: uuid("The older revision."),
@@ -2839,7 +2839,7 @@ export function createManagedTools({
       },
       title: "Revision snapshot",
       description:
-        'A revision\'s render snapshot: its YAML plus the exact pinned components and catalog entries it uses. A document of kind "doc" carries its Markdown in root.yaml, an Image asset (kind "image") its descriptor YAML; neither has components or catalog entries.',
+        'A revision\'s render snapshot: its YAML plus the exact pinned components and catalog entries it uses. A document of kind "doc" carries its Markdown in root.yaml (with root.convertedCharts as document_read answers it), an Image asset (kind "image") its descriptor YAML; neither has components or catalog entries.',
       properties: { documentId: ids.document, revisionId: ids.revision },
       required: ["documentId", "revisionId"],
       run: ({ actor, args }) =>
@@ -2872,7 +2872,7 @@ export function createManagedTools({
       },
       title: "Restore revision",
       description:
-        'Make an old revision the new head by appending it as a new revision (later revisions stay in history; nothing is published). Needs the document etag and the current head revision id. Takes charts, whiteboards, tables and Markdown documents (kind "doc") too.',
+        'Make an old revision the new head by appending it as a new revision (later revisions stay in history; nothing is published). Needs the document etag and the current head revision id. Takes charts, whiteboards, tables and Markdown documents (kind "doc") too. Old charts may be converted in one more revision: go on from the returned etag and revision.',
       kind: "write",
       maxBodyBytes: withEnvelope(HISTORY_RESTORE_BODY_BYTES),
       properties: {

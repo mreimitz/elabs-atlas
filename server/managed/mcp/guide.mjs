@@ -456,7 +456,7 @@ const READ = {
     "spec_compile (diagrams group) returns the resolved model as JSON: what talks to what, and the ids compose_set takes.",
   ],
   [DOCUMENT_GUIDE_KIND]: [
-    "document_read {documentId} returns the exact Markdown with its etag, revisionId and publicationId; document_read_flattened (documents group) writes each embedded part out as text.",
+    "document_read {documentId} returns the exact Markdown with its etag, revisionId and publicationId (an earlier version with revision.convertedCharts is for reading only: history_restore brings it back); document_read_flattened (documents group) writes each embedded part out as text.",
   ],
   [PROJECT_GUIDE_KIND]: [
     "project_get {documentId} returns the resolved project, its etag and a viewUrl (projects group).",

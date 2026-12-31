@@ -27,6 +27,7 @@ import { managedClient } from "./store";
 import {
   isCompareDenied,
   latestPublicationYaml,
+  ConvertedSourceError,
   readPublications,
   SOURCE_LABELS,
   sourceUpdateFor,
@@ -229,7 +230,10 @@ function ReconcileDialog({
       onReconciled();
     } catch (error) {
       toast.error(SOURCE_LABELS.failed, {
-        description: managedErrorMessage(error),
+        description:
+          error instanceof ConvertedSourceError
+            ? error.message
+            : managedErrorMessage(error),
       });
     } finally {
       setBusy(false);

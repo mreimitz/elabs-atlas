@@ -312,12 +312,16 @@ export function storySaveProblems(inspection) {
   return out;
 }
 
-/** The 422's `error` text: the first problems, and how many more there are. */
+/**
+ * The 422's `error` text: the first problems, each sentence once, and how many
+ * more there are.
+ */
 export function storyRefusalMessage(problems) {
   if (!problems?.length) return `${REFUSED_SAVE_PREFIX}.`;
-  const shown = problems.slice(0, SHOWN_PROBLEMS);
-  const more = problems.length - shown.length;
-  return `${REFUSED_SAVE_PREFIX}: ${shown.map((p) => p.message).join(" ")}${
+  const messages = [...new Set(problems.map((p) => p.message))];
+  const shown = messages.slice(0, SHOWN_PROBLEMS);
+  const more = messages.length - shown.length;
+  return `${REFUSED_SAVE_PREFIX}: ${shown.join(" ")}${
     more
       ? ` And ${more} more problem${more === 1 ? "" : "s"}; the first ones may hide them.`
       : ""

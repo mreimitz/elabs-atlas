@@ -61,6 +61,8 @@ import {
   type ParsedDocumentBody,
 } from "../../../server/managed/document-references.mjs";
 import { includedAssetSource } from "../document-asset-images-extension";
+import { ConvertedChartsProvider } from "../converted-charts";
+import type { ConvertedChart } from "../guards";
 import type { AssetSource } from "../document-assets";
 import type {
   DocumentReferences,
@@ -556,6 +558,7 @@ export function DocumentInclude({
           entry={entry}
           part={include.part!}
           text={outcome.text}
+          charts={content?.convertedCharts}
           under={under}
           scope={scope}
           passage={target}
@@ -589,6 +592,7 @@ function IncludedBody({
   entry,
   part,
   text,
+  charts,
   under,
   scope,
   passage,
@@ -598,6 +602,8 @@ function IncludedBody({
   /** The include target's part: the same object while the include reads the same part. */
   part: EmbedPartIdentity;
   text: IncludedText;
+  /** DG-557: the converted charts of the included part's text. */
+  charts?: ConvertedChart[];
   under: number;
   scope: IncludeScope;
   passage: RefObject<HTMLDivElement | null>;
@@ -661,7 +667,10 @@ function IncludedBody({
           ref={passage}
           newPage={startsNewPage(entry)}
         >
-          {body}
+          {/* DG-557: the included text's own list, never the host's. */}
+          <ConvertedChartsProvider charts={charts}>
+            {body}
+          </ConvertedChartsProvider>
         </IncludedPassage>
       </WebIncludeRulesContext.Provider>
     </Scope.Provider>

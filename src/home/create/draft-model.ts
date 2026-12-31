@@ -270,7 +270,10 @@ export const documentStarts = (
     loaded.files,
   );
 
-/** The document start in force: a start that is no longer offered is the outline. */
+/**
+ * The document start in force: a start that is no longer offered is the outline. A refused one
+ * that something chose anyway stays, so Create says why instead of making another text.
+ */
 export function documentStart(
   draft: Draft,
   loaded: Loaded,
@@ -278,7 +281,9 @@ export function documentStart(
   const starts = documentStarts(draft, loaded);
   return (
     starts.find(
-      (entry) => entry.id === draft.document.startId && !entry.disabled,
+      (entry) =>
+        entry.id === draft.document.startId &&
+        (!entry.disabled || entry.refusal !== undefined),
     ) ?? starts[0]!
   );
 }

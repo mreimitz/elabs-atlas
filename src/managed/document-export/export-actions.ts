@@ -39,6 +39,7 @@ import {
 } from "../../../server/managed/export-record-parts.mjs";
 import { createStore } from "../../state/create-store";
 import type { CreateExportRecordInput, ManagedClient } from "../client";
+import { convertedChartMap, type ConvertedCharts } from "../converted-charts";
 import { isManagedApiError, managedErrorMessage } from "../client";
 import type {
   DocumentReferences,
@@ -48,6 +49,7 @@ import type {
   RevisionView,
 } from "../document-embeds";
 import { readFrontMatter } from "../document-front-matter";
+import type { ConvertedChart } from "../guards";
 import { linkedImage } from "../image-asset-page";
 import type { ImageRequest } from "./attached-images";
 import { exportSource } from "./bundle-export";
@@ -97,6 +99,8 @@ export interface PublishedExportView {
   references: DocumentReferences | null;
   /** The saved text the view shows (the head revision's, or the publication's). */
   text: string;
+  /** DG-557: the converted charts of `text`; `liveExportDeps` draws them into the files. */
+  convertedCharts?: ReadonlyMap<string, string>;
 }
 
 export interface DocumentExportSource extends Omit<
@@ -459,14 +463,26 @@ const REFUSED = new Set(["not-found", "forbidden"]);
 
 /**
  * A part's text, read as the person with exactly the table's ids (as the MCP flatten tool reads
- * it): undefined when the person may not read it; any other failure rejects.
+ * it): undefined when the person may not read it; any other failure rejects. DG-557: `listed`
+ * receives the converted charts that came with that text.
  */
 function partReader(client: ExportClient, signal?: AbortSignal) {
-  return async (target: {
-    documentId: string;
-    revisionId: string;
-    publicationId?: string | null;
-  }): Promise<string | undefined> => {
+  return async (
+    target: {
+      documentId: string;
+      revisionId: string;
+      publicationId?: string | null;
+    },
+    listed?: (charts: ConvertedCharts) => void,
+  ): Promise<string | undefined> => {
+    const answer = (text: {
+      yaml: string;
+      convertedCharts?: ConvertedChart[];
+    }) => {
+      if (text.convertedCharts)
+        listed?.(convertedChartMap(text.convertedCharts));
+      return text.yaml;
+    };
     try {
       if (target.publicationId) {
         const read = await client.getPublicationSnapshot(
@@ -474,14 +490,14 @@ function partReader(client: ExportClient, signal?: AbortSignal) {
           signal,
         );
         if (read.publication.documentId !== target.documentId) return undefined;
-        return read.snapshot.root.yaml;
+        return answer(read.snapshot.root);
       }
       const revision = await client.getRevision(
         target.documentId,
         target.revisionId,
         signal,
       );
-      return revision.yaml;
+      return answer(revision);
     } catch (error) {
       if (isManagedApiError(error) && REFUSED.has(error.code)) return undefined;
       throw error;
@@ -580,6 +596,10 @@ export function referencedImageReader(
 export function liveExportDeps(env: LiveExportEnv): DocumentExportDeps {
   const { client } = env;
   const exportDate = (env.now ?? (() => new Date()))();
+  // DG-557: from the page's own published view, taken when the run is asked for.
+  const shown = exportViewStore.get().shown;
+  const convertedCharts =
+    shown?.path === env.path ? shown.convertedCharts : undefined;
   // The publication's number: the cover's version when the front matter has none.
   const publicationNumber = async (signal?: AbortSignal) =>
     "publicationId" in env.view
@@ -607,18 +627,29 @@ export function liveExportDeps(env: LiveExportEnv): DocumentExportDeps {
     started: env.started,
     saveBlob: env.saveBlob,
     buildMarkdown: async (input, signal) => {
-      const [{ planFlatten, catalogLookup }, markdown, cover, images, front] =
-        await Promise.all([
-          import("../../../server/managed/document-flatten.mjs"),
-          import("./markdown-export"),
-          import("./cover-fields"),
-          import("../document-asset-images-extension"),
-          import("../document-front-matter"),
-        ]);
-      const read = partReader(client, signal);
-      const plan = await planFlatten(input.text, input.references, {
-        readPart: read,
-        documentId: env.documentId,
+      const [
+        { planFlatten, catalogLookup },
+        { planConverted },
+        markdown,
+        cover,
+        images,
+        front,
+      ] = await Promise.all([
+        import("../../../server/managed/document-flatten.mjs"),
+        import("./converted-export"),
+        import("./markdown-export"),
+        import("./cover-fields"),
+        import("../document-asset-images-extension"),
+        import("../document-front-matter"),
+      ]);
+      const { plan, read } = await planConverted({
+        charts: convertedCharts,
+        read: partReader(client, signal),
+        plan: (lists) =>
+          planFlatten(input.text, input.references, {
+            ...lists,
+            documentId: env.documentId,
+          }),
       });
       const fields = cover.coverFields({
         frontMatter: front.readFrontMatter(input.text).value,
@@ -658,6 +689,7 @@ export function liveExportDeps(env: LiveExportEnv): DocumentExportDeps {
         name: env.name,
         references: input.references,
         images: images.assetSourceOf(input.references),
+        convertedCharts,
         ownerName: env.ownerName,
         publicationNumber: await publicationNumber(signal),
         exportDate,

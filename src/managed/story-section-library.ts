@@ -29,6 +29,7 @@ import {
 import type { StoryScene } from "../../server/managed/story-envelope.mjs";
 import { normalizeText, queryWords } from "../spec/search-fields";
 import type { ManagedClient } from "./client";
+import { ConvertedSourceError } from "./source-update-model";
 import type {
   DocumentKind,
   SearchHit,
@@ -217,6 +218,8 @@ type SourceRead =
       parts: readonly ReusableSectionEntry[];
       /** Read through a current publication; a head draft is read only for its own link. */
       published: boolean;
+      /** DG-557: `text` is shown converted: it is listed from, never copied from. */
+      converted?: boolean;
     }
   | { state: "refused" };
 
@@ -282,6 +285,7 @@ export function createHostedSectionLibrary({
     title: string;
     owner?: SubjectDisplay;
     published: boolean;
+    converted?: boolean;
   }> => {
     try {
       const published = await reads.getPublishedDocument(documentId);
@@ -290,6 +294,7 @@ export function createHostedSectionLibrary({
         title: published.document.title,
         owner: published.document.owner,
         published: true,
+        ...(published.snapshot.root.convertedCharts ? { converted: true } : {}),
       };
     } catch (error) {
       if (!isMissing(error)) throw error;
@@ -308,8 +313,9 @@ export function createHostedSectionLibrary({
     const known = sources.get(documentId);
     if (known) return known;
     const read = readText(documentId)
-      .then(({ text, title, owner, published }): SourceRead => ({
+      .then(({ text, title, owner, published, converted }): SourceRead => ({
         state: "read",
+        ...(converted ? { converted } : {}),
         text,
         title,
         ...(owner ? { owner } : {}),
@@ -523,6 +529,8 @@ export function createHostedSectionLibrary({
       const ref = parseWorkspaceRef(link);
       const read = ref ? await readSource(ref.documentId) : null;
       if (read?.state !== "read") throw new Error("The source cannot be read.");
+      // DG-557: a copy would carry chart references no story may hold.
+      if (read.converted) throw new ConvertedSourceError();
       return { text: read.text, title: read.title };
     },
     update(text, manifest) {

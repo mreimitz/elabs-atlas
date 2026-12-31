@@ -3,6 +3,7 @@ import {
   DOCUMENT_BUDGETS,
   EMBED_DIRECTIVES,
   STORY_PART_DIRECTIVES as STORY_PARTS,
+  decodeDirectiveValue,
   documentBodyStart,
   parseDocumentBody,
 } from "./document-references.mjs";
@@ -683,6 +684,13 @@ const overBudget = (entry) =>
  * `FLATTEN_NOTES.unavailable`. `documentId` is the root's own id, so an
  * include of it is a cycle.
  *
+ * DG-557: `givenChart(reference, source)` returns the target of a chart whose
+ * source came with the text holding the directive (`convertedCharts`), else
+ * null; `source` is the included document's `{ documentId, revisionId,
+ * publicationId }`, null for the root. Such a chart is written out as a
+ * published one, whatever the table says: it has no entry there. It counts
+ * against no embed budget, as the resolver counts it against none.
+ *
  * Returns `{ text, slots, truncated }`: `text` is the root with its includes
  * expanded (included text neutralized, `neutralizeIncluded`), each slot is
  * `{ span, under, directive, body?, state, ... }` in document order, one per
@@ -695,7 +703,7 @@ const overBudget = (entry) =>
 export async function planFlatten(
   text,
   references,
-  { readPart = null, documentId = null } = {},
+  { readPart = null, documentId = null, givenChart = null } = {},
 ) {
   const root = wellFormed(typeof text === "string" ? text : "");
   const embeds = tagged(references?.embeds);
@@ -783,7 +791,20 @@ export async function planFlatten(
     embed: ({ directive, entry, under, depth, source }) => {
       if (!EMBED_DIRECTIVES.includes(directive.name)) return null;
       const body = bodyOf(directive, entry, depth, source);
-      captured.push({ directive, entry, under, body, inside: embedsIn(body) });
+      const given =
+        directive.name === "chart-asset" && typeof givenChart === "function"
+          ? givenChart(directive.attributes.ref ?? "", source ?? null)
+          : null;
+      captured.push({
+        directive,
+        entry: given
+          ? { name: directive.name, status: "published", target: given }
+          : entry,
+        given: Boolean(given),
+        under,
+        body,
+        inside: embedsIn(body),
+      });
       return `${MARK_OPEN}${captured.length - 1}${MARK_CLOSE}`;
     },
   });
@@ -810,7 +831,7 @@ export async function planFlatten(
   for (const event of events) {
     // Every embed directive counts, as the resolver counts them (those inside
     // a replaced container too).
-    count += 1 + (event.captured?.inside ?? 0);
+    if (!event.captured?.given) count += 1 + (event.captured?.inside ?? 0);
     if (event.source) continue;
     if (event.placeholder) {
       const { status, path, start, end } = event.placeholder;
@@ -1168,19 +1189,23 @@ export function productLine(slot, digest) {
 
 /**
  * DG-554: a placed chart (`::chart-asset`) as the Markdown export writes it:
- * a heading with its title, `<Form> chart.` and the status line, its data
+ * a heading with its title (the placement's own, else the chart's, else
+ * "Chart"), `<Form> chart.` and the status line, its data
  * as a table (every cell escaped as one line, `inlineText`; rows and columns
  * past `FLATTEN_LIMITS` counted), its source note, and the placement's
  * caption. A text that does not read as a chart is its title and a note.
  */
 export function chartBlock(slot, digest) {
+  const named = inlineText(
+    decodeDirectiveValue(slot.directive.attributes.title ?? ""),
+  );
   const fallback = inlineText(slot.target?.title) || "Chart";
   if (!digest?.ok || digest.chart !== true)
     return paragraphs(
-      heading(slot.under, fallback),
+      heading(slot.under, named || fallback),
       "> [Its contents could not be read as a chart.]",
     );
-  const title = inlineText(digest.title) || fallback;
+  const title = named || inlineText(digest.title) || fallback;
   const form = digest.form
     ? `${inlineText(digest.form[0].toUpperCase() + digest.form.slice(1))} chart.`
     : "Chart.";

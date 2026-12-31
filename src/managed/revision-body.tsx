@@ -21,6 +21,12 @@ import type { AssetSource } from "./document-assets";
 import { assetImagesExtension } from "./document-asset-images-extension";
 import { maskPartHeads } from "./bundle-parts-extension";
 import { structureExtension } from "./document-embeds-extension";
+import {
+  CONVERTED_SOURCE_NOTE,
+  convertedChartMap,
+  ConvertedChartsProvider,
+  ConvertedSourceNote,
+} from "./converted-charts";
 import { DOCUMENT_BODY_EXTENSIONS } from "./document-guidance-extension";
 import { footnotesExtension } from "./document-footnotes-extension";
 import { DiagramFrameDefaultContext } from "./figures/diagram-frame";
@@ -41,6 +47,7 @@ export const REVISION_LABELS = {
   markdownSourceLabel: (title: string) => `Markdown source of ${title}`,
   document: "Document",
   markdownSource: "Markdown",
+  convertedSource: CONVERTED_SOURCE_NOTE,
   notDrawn: "This revision cannot be drawn.",
   problems: "Problems the server found in this revision",
 } as const;
@@ -58,7 +65,7 @@ export function RevisionBody({
   images,
 }: {
   title: string;
-  revision: Pick<ManagedRevision, "yaml" | "diagnostics">;
+  revision: Pick<ManagedRevision, "yaml" | "diagnostics" | "convertedCharts">;
   /** Where a document's attached images come from; absent: they stay alt text. */
   images?: AssetSource | null;
   /** Pinned component texts from the render snapshot; absent ones show as diagnostics. */
@@ -175,7 +182,7 @@ function MarkdownBody({
 }: {
   images?: AssetSource | null;
   title: string;
-  revision: Pick<ManagedRevision, "yaml" | "diagnostics">;
+  revision: Pick<ManagedRevision, "yaml" | "diagnostics" | "convertedCharts">;
 }) {
   const [tab, setTab] = useState("document");
   // DG-146: a part's marker and front matter draw nothing (`maskPartHeads`).
@@ -183,14 +190,18 @@ function MarkdownBody({
     () => markdownBody(maskPartHeads(revision.yaml)),
     [revision.yaml],
   );
+  const charts = useMemo(
+    () => convertedChartMap(revision.convertedCharts),
+    [revision.convertedCharts],
+  );
   const extensions = useMemo(
     () => [
       ...DOCUMENT_BODY_EXTENSIONS,
-      structureExtension(body),
+      structureExtension(body, charts),
       ...(images ? [assetImagesExtension(images)] : []),
       footnotesExtension,
     ],
-    [body, images],
+    [body, charts, images],
   );
   return (
     <Tabs
@@ -211,14 +222,22 @@ function MarkdownBody({
       <ProblemList diagnostics={revision.diagnostics} />
       <TabsContent value="document" className="mt-2 min-h-0 flex-1">
         <RevisionFrameDefault text={revision.yaml}>
-          <MarkdownPreview text={body} extensions={extensions} />
+          <ConvertedChartsProvider charts={charts}>
+            <MarkdownPreview text={body} extensions={extensions} />
+          </ConvertedChartsProvider>
         </RevisionFrameDefault>
       </TabsContent>
-      <TabsContent value="source" className="mt-2 min-h-0 flex-1 px-4 pb-4">
-        <SourceText
-          label={REVISION_LABELS.markdownSourceLabel(title)}
-          text={revision.yaml}
-        />
+      <TabsContent
+        value="source"
+        className="mt-2 flex min-h-0 flex-1 flex-col gap-2 px-4 pb-4 data-[state=inactive]:hidden"
+      >
+        {revision.convertedCharts ? <ConvertedSourceNote /> : null}
+        <div className="min-h-0 flex-1">
+          <SourceText
+            label={REVISION_LABELS.markdownSourceLabel(title)}
+            text={revision.yaml}
+          />
+        </div>
       </TabsContent>
     </Tabs>
   );
@@ -274,7 +293,7 @@ function DiagramBody({
   catalog,
 }: {
   title: string;
-  revision: Pick<ManagedRevision, "yaml" | "diagnostics">;
+  revision: Pick<ManagedRevision, "yaml" | "diagnostics" | "convertedCharts">;
   components?: ComponentFiles;
   catalog?: CatalogLookup;
 }) {
@@ -323,11 +342,17 @@ function DiagramBody({
           </div>
         )}
       </TabsContent>
-      <TabsContent value="source" className="mt-2 min-h-0 flex-1 px-4 pb-4">
-        <SourceText
-          label={REVISION_LABELS.sourceLabel(title)}
-          text={revision.yaml}
-        />
+      <TabsContent
+        value="source"
+        className="mt-2 flex min-h-0 flex-1 flex-col gap-2 px-4 pb-4 data-[state=inactive]:hidden"
+      >
+        {revision.convertedCharts ? <ConvertedSourceNote /> : null}
+        <div className="min-h-0 flex-1">
+          <SourceText
+            label={REVISION_LABELS.sourceLabel(title)}
+            text={revision.yaml}
+          />
+        </div>
       </TabsContent>
     </Tabs>
   );

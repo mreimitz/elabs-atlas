@@ -6,6 +6,7 @@ import { useNestedDialogEscape } from "../shell/layer-stack";
 import { isAbort, managedErrorMessage } from "./client";
 import { managedClient } from "./store";
 import { YamlDiff } from "./yaml-diff";
+import { ConvertedSourceNote } from "./converted-charts";
 import type { ManagedRevision, PublicationSnapshot } from "./guards";
 import { formatWhen } from "./session";
 
@@ -92,6 +93,9 @@ export function ProposalComparePreview({
                   {head.summary || "No change summary"}
                 </Text>
               </div>
+              {baseline.snapshot.root.convertedCharts ? (
+                <ConvertedSourceNote className="mb-3" />
+              ) : null}
               <YamlDiff
                 before={baseline.snapshot.root.yaml}
                 after={head.yaml}

@@ -317,6 +317,14 @@ export interface Diagnostic {
   range?: [number, number];
 }
 
+/** DG-557: one converted chart of the text it comes with (`converted-charts.tsx`). */
+export interface ConvertedChart {
+  /** `ws/<id>`, as the text writes it; no saved chart need exist behind it. */
+  reference: string;
+  /** The chart source, with its own inline rows. */
+  yaml: string;
+}
+
 export interface ManagedRevision {
   id: string;
   documentId: string;
@@ -339,6 +347,12 @@ export interface ManagedRevision {
    * restoreRevision); new IDs are numbered above them.
    */
   highestRetiredIds?: string[];
+  /**
+   * DG-557: the charts of an earlier revision's old forms, converted when it was read: `yaml`
+   * then places them by these references (`contentHash` stays the stored text's). Absent when
+   * nothing was converted.
+   */
+  convertedCharts?: ConvertedChart[];
 }
 
 export interface CompareChange {
@@ -862,7 +876,7 @@ export const PLANNED_OPTIONAL = {
     // DG-611-c: the item's design (folder and document list responses).
     "design",
   ],
-  Revision: ["author", "highestRetiredIds"],
+  Revision: ["author", "highestRetiredIds", "convertedCharts"],
   DeletedDocumentItem: ["updatedAt"],
   PublishedDocumentItem: ["createdAt", "updatedAt", "tags"],
   SearchHit: [
@@ -1450,6 +1464,11 @@ export function parseRevision(
       `${where}.highestRetiredIds`,
       16,
       (id, at) => string(id, at, { min: 1, max: 64 }),
+    );
+  if ("convertedCharts" in v)
+    revision.convertedCharts = parseConvertedCharts(
+      v.convertedCharts,
+      `${where}.convertedCharts`,
     );
   return revision;
 }
@@ -4737,19 +4756,48 @@ export interface SnapshotText {
   contentHash: string;
   valid: boolean;
   diagnostics: Diagnostic[];
+  /** DG-557: `ManagedRevision.convertedCharts`, on a render snapshot's root only. */
+  convertedCharts?: ConvertedChart[];
+}
+
+/**
+ * DG-557: `convertedCharts`: 1 to 200 closed items, each reference named once. The field is
+ * absent when nothing was converted, so an empty list is refused like any other wrong value.
+ */
+function parseConvertedCharts(value: unknown, where: string): ConvertedChart[] {
+  const seen = new Set<string>();
+  const charts = array(value, where, 200, (item, at) => {
+    const v = shape(item, at, ["reference", "yaml"]);
+    const reference = string(v.reference, `${at}.reference`, { max: 39 });
+    if (!reference.startsWith("ws/") || !UUID.test(reference.slice(3)))
+      fail(`${at}.reference`);
+    if (seen.has(reference)) fail(`${at}.reference`);
+    seen.add(reference);
+    return {
+      reference,
+      yaml: string(v.yaml, `${at}.yaml`, { min: 1, max: 1_000_000 }),
+    };
+  });
+  if (charts.length === 0) fail(where);
+  return charts;
 }
 
 function parseSnapshotText(value: unknown, where: string): SnapshotText {
-  const v = shape(value, where, [
-    "snapshotId",
-    "revisionId",
-    "yaml",
-    "schemaVersion",
-    "contentHash",
-    "valid",
-    "diagnostics",
-  ]);
-  return {
+  const v = shape(
+    value,
+    where,
+    [
+      "snapshotId",
+      "revisionId",
+      "yaml",
+      "schemaVersion",
+      "contentHash",
+      "valid",
+      "diagnostics",
+    ],
+    ["convertedCharts"],
+  );
+  const text: SnapshotText = {
     snapshotId: snapshotId(v.snapshotId, `${where}.snapshotId`),
     revisionId: shortUuid(v.revisionId, `${where}.revisionId`),
     yaml: string(v.yaml, `${where}.yaml`, { max: 2_000_000 }),
@@ -4766,6 +4814,12 @@ function parseSnapshotText(value: unknown, where: string): SnapshotText {
       parseDiagnostic,
     ),
   };
+  if ("convertedCharts" in v)
+    text.convertedCharts = parseConvertedCharts(
+      v.convertedCharts,
+      `${where}.convertedCharts`,
+    );
+  return text;
 }
 
 /** `SafeCatalogEntry`: checked exactly; the review UI does not use its values. */

@@ -145,6 +145,7 @@ import {
   exportViewOf,
   publishExportView,
 } from "./document-export/export-actions";
+import { useConvertedCharts } from "./converted-charts";
 import type { ApprovalSource } from "./document-export/designs/zones";
 import {
   markdownTextActions,
@@ -832,44 +833,52 @@ export function documentProblems(
 }
 
 /**
- * A story's refused save as a problem of the list on Done, so the reason shows from every view
- * and on a phone. The server's words name the slide; the entry reveals that slide's first line.
+ * A refused save as problems of the list on Done, so the reason shows from every view and on a
+ * phone. The first entry says the whole reason at the first named place; every further place the
+ * server names has an entry of its own, with its own sentence. An entry reveals its line, or the
+ * first line of its slide.
  */
-function refusedSaveIssue(
+function refusedSaveIssues(
   message: string,
   text: string,
   problems: readonly RefusedProblem[],
-): DiagramIssue {
-  const first = problems.find((p) => p.sceneId !== null || p.line !== null);
+): DiagramIssue[] {
+  const placed = problems.filter((p) => p.sceneId !== null || p.line !== null);
   // The slide by its id where it has one: typing since the refusal may have moved it.
-  const line =
-    (first?.sceneId
-      ? parsePresentation(text).slides?.find(
-          (slide) => slide.attributes?.id === first.sceneId,
-        )?.line
+  const slides = placed.some((p) => p.sceneId)
+    ? parsePresentation(text).slides
+    : undefined;
+  const lineOf = (p: RefusedProblem | undefined) =>
+    (p?.sceneId
+      ? slides?.find((slide) => slide.attributes?.id === p.sceneId)?.line
       : undefined) ??
-    first?.line ??
+    p?.line ??
     undefined;
-  return {
-    stage: "dialect",
-    path: "",
-    code: "save-refused",
-    severity: "error",
-    message,
-    ...(line
-      ? {
-          range: {
-            start: { line, col: 1 },
-            end: { line, col: 1 },
-            offset: [0, 0],
-          },
-        }
-      : {}),
-  } as DiagramIssue;
+  const issue = (said: string, line: number | undefined) =>
+    ({
+      stage: "dialect",
+      path: "",
+      code: "save-refused",
+      severity: "error",
+      message: said,
+      ...(line
+        ? {
+            range: {
+              start: { line, col: 1 },
+              end: { line, col: 1 },
+              offset: [0, 0],
+            },
+          }
+        : {}),
+    }) as DiagramIssue;
+  return [
+    issue(message, lineOf(placed[0])),
+    ...placed.slice(1).map((p) => issue(p.message, lineOf(p))),
+  ];
 }
 
 /** The document's problems, published for the top bar's Done button while it is edited. */
-function PublishedProblems({
+export function PublishedProblems({
   path,
   savedIssues,
   descriptor,
@@ -892,9 +901,10 @@ function PublishedProblems({
   const approval = approvalSourceOf(useShownManagedDocument(path));
   const designArt = useDocumentDesignArt(text, !descriptor && !story, approval);
   const rules = useStoryKindRules(text, story);
+  // A story's refused save, and a document's when the server names what it refused.
   const refusal = useManagedEditing((s) =>
-    story &&
     s.status.kind === "invalid" &&
+    (story || s.status.problems) &&
     s.documentId !== null &&
     managedPath(s.documentId) === path
       ? s.status
@@ -903,7 +913,7 @@ function PublishedProblems({
   const issues = useMemo(
     () => [
       ...(refusal
-        ? [refusedSaveIssue(refusal.message, text, refusal.problems ?? [])]
+        ? refusedSaveIssues(refusal.message, text, refusal.problems ?? [])
         : []),
       ...documentProblems(
         text,
@@ -1654,6 +1664,8 @@ function PagedInputBridge({
   const { references } = useContext(PreviewReferencesContext);
   const paged = useContext(PagedInputContext);
   const reading = useReadingPlace();
+  // DG-557: the pages are drawn in their own React root, so the charts go with the input.
+  const convertedCharts = useConvertedCharts();
   const input = useMemo(
     () => ({
       text,
@@ -1671,6 +1683,7 @@ function PagedInputBridge({
       ownerName: paged?.ownerName,
       publicationNumber: paged?.publicationNumber,
       approval: paged?.approval ?? null,
+      convertedCharts,
       // DG-178: the page view moves and removes the document's own decorations through the
       // same path as typing, so the edit saves and the editor follows.
       edit: paged?.editable
@@ -1681,7 +1694,7 @@ function PagedInputBridge({
         : null,
       reading,
     }),
-    [text, references, paged, reading],
+    [text, references, paged, reading, convertedCharts],
   );
   // Owner report 2026-11-03: a picture on the pages opens in the lightbox.
   return (
@@ -2294,6 +2307,8 @@ export function MarkdownDocumentWorkspace({
     referencesSource && "revisionId" in referencesSource
       ? referencesSource.revisionId
       : null;
+  // DG-557: the converted charts of the publication's text, for its export.
+  const convertedCharts = useConvertedCharts();
   // DG-469: the shown revision's stale pins reach the document bar (`stale-pins.ts`).
   const referencesDocumentId =
     referencesSource && "documentId" in referencesSource
@@ -2320,8 +2335,17 @@ export function MarkdownDocumentWorkspace({
       view: shown,
       references,
       text: savedText,
+      ...(convertedCharts.size > 0 ? { convertedCharts } : {}),
     });
-  }, [path, publicationId, revisionId, view, references, savedText]);
+  }, [
+    path,
+    publicationId,
+    revisionId,
+    view,
+    references,
+    savedText,
+    convertedCharts,
+  ]);
   const preview = useMemo(
     () => ({
       references,

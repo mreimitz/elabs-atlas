@@ -225,11 +225,15 @@ export function chartConversionRepositories(tx) {
           next: rows.length === limit ? rows.at(-1).id : null,
         };
       },
-      /** Why `documentId` must be left alone now: `editing`, `proposal`, or null. */
-      async busy(documentId) {
+      /**
+       * Why `documentId` must be left alone now: `editing`, `proposal`, or null.
+       * `editing: false` does not ask who edits it.
+       */
+      async busy(documentId, { editing = true } = {}) {
         requireUuid(documentId);
         const schema = await historySchema(tx);
         if (
+          editing &&
           schema.editingLocks &&
           (
             await tx.query(

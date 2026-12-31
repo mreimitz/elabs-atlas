@@ -140,6 +140,16 @@ export function sourceUpdateFor(
   );
 }
 
+/** DG-557: the publication's text is shown converted, so it may not be saved anywhere. */
+export class ConvertedSourceError extends Error {
+  override readonly name = "ConvertedSourceError";
+  constructor() {
+    super(
+      "The original has to be published again before its text can be used: its published charts are still in the old form.",
+    );
+  }
+}
+
 /**
  * The text of the original's newest publication. Read through the publication, which anyone
  * who can read the publication may do; the original's own revisions need authoring access.
@@ -149,8 +159,11 @@ export async function latestPublicationYaml(
   publicationId: string,
   signal?: AbortSignal,
 ): Promise<string> {
-  return (await client.getPublicationSnapshot(publicationId, signal)).snapshot
-    .root.yaml;
+  const { root } = (await client.getPublicationSnapshot(publicationId, signal))
+    .snapshot;
+  // DG-557: a converted text holds chart references that no save may carry over.
+  if (root.convertedCharts) throw new ConvertedSourceError();
+  return root.yaml;
 }
 
 /** The server compare of the original's revisions is for its authors; others get none. */

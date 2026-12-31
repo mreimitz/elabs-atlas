@@ -423,6 +423,18 @@ function refusalDiagnosis(error, text, designNames) {
 }
 
 /**
+ * DG-557: `writeError`, but a reason the refusal's diagnostics already say, at
+ * its place, is not said a second time in the message.
+ */
+function documentWriteError(error) {
+  const said = new Set(error?.diagnostics?.map?.(({ message }) => message));
+  return error?.code === "invalid-content" &&
+    error.storyProblems?.every(({ message }) => said.has(message))
+    ? writeError({ name: error.name, code: error.code })
+    : writeError(error);
+}
+
+/**
  * The placeholders of `text`, each with where it stands (bounded) and the
  * top-level front-matter fields whose value holds it. DG-443: a front matter
  * past the YAML write bounds (document-inspection.mjs `boundedYaml`) is
@@ -881,6 +893,7 @@ function documentWriteTools({
         idempotencyKey: idempotencyKeyProperty(),
       },
       required: ["documentId", "etag", "expectedRevisionId"],
+      mapError: documentWriteError,
       errorExtra: (state) => ({ ...errorExtra(state), ...keyExtra(state) }),
       // DG-315: the text budget is refused before the Public guard reads.
       precheck: ({ args }) => {
@@ -1087,7 +1100,7 @@ function documentWriteTools({
       properties: {
         documentId: uuid("Document ID of a Markdown document."),
         revisionId: uuid(
-          "List the placeholders of this revision instead of the head. Not with values.",
+          "List the placeholders of this revision, as document_read answers it, instead of the head. Not with values.",
         ),
         values: {
           type: "object",

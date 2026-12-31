@@ -1372,6 +1372,46 @@ test("a chart's save messages name a chart, not an image", () => {
   }
 });
 
+// DG-557: a private draft is refused too, so its note may not speak of shared documents.
+test("the note of a refused save speaks of a shared document only where that is the reason", () => {
+  const { store } = ui.managedEditing();
+  const before = store.get();
+  const id = "document-being-edited";
+  const noteFor = (kind, visibility, problems) => {
+    store.set({
+      documentId: id,
+      loaded: { document: { id, kind, visibility, title: "Report" } },
+      status: { kind: "invalid", message: "Refused.", problems },
+    });
+    return renderToStaticMarkup(
+      h(ui.InvalidSaveNote, { documentId: id, title: "Report" }),
+    );
+  };
+  const listed = /Not saved\. Fix the problems in this list/;
+  const problems = [{ message: "Remove this line.", sceneId: null, line: 3 }];
+  try {
+    for (const kind of ["doc", "story", "diagram"]) {
+      assert.match(noteFor(kind, "private", problems), listed, kind);
+      assert.doesNotMatch(noteFor(kind, "private", problems), /shared/, kind);
+    }
+    // With nothing named there is no list to point at; a diagram's list is the browser's own.
+    for (const kind of ["doc", "story"]) {
+      const note = noteFor(kind, "private", undefined);
+      assert.match(note, /Not saved\. The server refused this version\./, kind);
+      assert.doesNotMatch(note, /shared|in this list/, kind);
+    }
+    assert.match(noteFor("diagram", "private", undefined), listed);
+    // A shared document refused for named lines is not told about its front matter.
+    assert.match(noteFor("doc", "shared", problems), listed);
+    assert.match(noteFor("doc", "shared", undefined), /front matter/);
+    assert.match(noteFor("story", "shared", problems), /A shared story/);
+    // A note that never spoke of sharing stays.
+    assert.match(noteFor("chart", "private", undefined), /A chart is saved/);
+  } finally {
+    store.set(before);
+  }
+});
+
 // Owner decision of 2026-10-06: a managed document has the local top bar; the server's actions
 // sit in the File menu on its name, and its save state shows like a workspace file's.
 test("the File menu offers the server's actions the session allows, in a fixed order", () => {

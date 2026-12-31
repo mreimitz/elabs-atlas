@@ -200,6 +200,12 @@ export function starterRefusal(
       badge: STORY_CREATE_LABELS.notSeeded,
       reason: STORY_CREATE_LABELS.unavailable,
     };
+  // DG-557: listed, and nothing is made from it.
+  if (template.blocked)
+    return {
+      badge: STORY_CREATE_LABELS.notSeeded,
+      reason: template.blocked,
+    };
   const brand = design ? set.brands[design] : undefined;
   const reason = brand ? designGap(brand, template.text) : null;
   return reason ? { badge: STORY_CREATE_LABELS.notInDesign, reason } : null;

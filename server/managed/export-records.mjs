@@ -312,12 +312,16 @@ export function createExportRecords(config) {
             actor,
             publicationId: request.publicationId,
             view: request.partsView,
+            // DG-557: the parts of the text the browser was answered.
+            convertCharts: true,
           })
         : await resolution.revisionReferences({
             actor,
             documentId,
             revisionId: request.revisionId,
             view: request.partsView,
+            // DG-557: the parts of the text the browser was answered.
+            convertCharts: true,
           });
     if (references.documentId !== documentId) throw new StoreError("not-found");
     return references;

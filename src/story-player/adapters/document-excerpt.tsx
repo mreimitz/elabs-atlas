@@ -32,6 +32,7 @@ import {
   documentSectionHref,
   type DocumentSectionState,
 } from "../../managed/document-section-link";
+import type { ConvertedChart } from "../../managed/guards";
 import {
   docsSectionLink,
   type DocsSectionLink,
@@ -106,6 +107,7 @@ async function stateFromText(
   text: string,
   link: DocsSectionLink,
   references: DocumentReferences | null,
+  convertedCharts?: ConvertedChart[],
 ): Promise<Loaded> {
   const cut = cutDocumentSectionPart(text, link, references?.embeds ?? []);
   if (cut === null) return { status: "missing", title };
@@ -120,6 +122,7 @@ async function stateFromText(
     href: documentSectionHref(link),
     markdown: cut.markdown,
     extensions: bodyExtensionsOf(cut.markdown, resolved, { images: null }),
+    ...(convertedCharts ? { convertedCharts } : {}),
   };
 }
 
@@ -237,6 +240,7 @@ function createExcerptAdapter(
           read.snapshot.root.yaml,
           link,
           references,
+          read.snapshot.root.convertedCharts,
         );
       } else {
         const [revision, references] = await Promise.all([
@@ -257,6 +261,7 @@ function createExcerptAdapter(
           revision.yaml,
           link,
           references,
+          revision.convertedCharts,
         );
       }
     },

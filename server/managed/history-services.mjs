@@ -21,6 +21,11 @@ import {
   validateManagedModel,
 } from "./projections.mjs";
 import { compareExactTexts } from "./snapshot-assembly.mjs";
+import {
+  createChartHistory,
+  RECORDED,
+  withConvertedCharts,
+} from "./chart-history.mjs";
 import { assetKind } from "./asset-kinds.mjs";
 import { highestRetiredIds } from "./whiteboard-ids.mjs";
 import {
@@ -83,6 +88,32 @@ export function createHistoryServices(config) {
     requireAuthoring(f, actor, state.now, documentId);
     return f;
   }
+  /** An authorized revision of `facts`, an earlier one with its old charts converted (DG-557). */
+  async function answered(charts, facts, documentId, revisionId) {
+    const r = facts.revisions[revisionId];
+    return withConvertedCharts(
+      "Revision",
+      revisionDto(r),
+      await charts.convert(facts.documents[documentId], r, RECORDED),
+    );
+  }
+  /** Both texts of a comparison as `answered` gives them, with the hashes of the stored ones. */
+  async function compared(tx, facts, documentId, beforeId, afterId) {
+    const charts = createChartHistory(tx),
+      document = facts.documents[documentId],
+      [before, after] = [facts.revisions[beforeId], facts.revisions[afterId]];
+    return {
+      // DG-136: the document's kind picks the compare mode (a Markdown
+      // document is never parsed as YAML).
+      kind: document.kind,
+      before:
+        (await charts.convert(document, before, RECORDED))?.yaml ?? before.yaml,
+      after:
+        (await charts.convert(document, after, RECORDED))?.yaml ?? after.yaml,
+      beforeHash: before.contentHash,
+      afterHash: after.contentHash,
+    };
+  }
   return {
     revision(args) {
       closedInput(args, ["actor", "documentId", "revisionId"]);
@@ -95,7 +126,12 @@ export function createHistoryServices(config) {
             args.documentId,
             args.revisionId,
           );
-        return revisionDto(f.revisions[args.revisionId]);
+        return answered(
+          createChartHistory(tx),
+          f,
+          args.documentId,
+          args.revisionId,
+        );
       });
     },
     /**
@@ -121,7 +157,12 @@ export function createHistoryServices(config) {
               args.documentId,
               args.revisionId,
             ),
-            revision = revisionDto(f.revisions[args.revisionId]);
+            revision = await answered(
+              createChartHistory(tx),
+              f,
+              args.documentId,
+              args.revisionId,
+            );
           projecting = true;
           let author;
           try {
@@ -184,10 +225,11 @@ export function createHistoryServices(config) {
             limit,
           }),
         );
-        const items = [];
+        const items = [],
+          charts = createChartHistory(tx);
         for (const id of page.ids) {
           const f = await read(tx, actor, state, documentId, id);
-          items.push(revisionDto(f.revisions[id]));
+          items.push(await answered(charts, f, documentId, id));
         }
         return {
           items,
@@ -216,15 +258,13 @@ export function createHistoryServices(config) {
             targetRevisionId,
             baseRevisionId,
           );
-        return {
-          // DG-136: the document's kind picks the compare mode (a Markdown
-          // document is never parsed as YAML).
-          kind: facts.documents[documentId].kind,
-          before: facts.revisions[baseRevisionId].yaml,
-          after: facts.revisions[targetRevisionId].yaml,
-          beforeHash: facts.revisions[baseRevisionId].contentHash,
-          afterHash: facts.revisions[targetRevisionId].contentHash,
-        };
+        return compared(
+          tx,
+          facts,
+          documentId,
+          baseRevisionId,
+          targetRevisionId,
+        );
       });
       const comparison = compareExactTexts({
         before: captured.before,
@@ -449,13 +489,7 @@ export function createHistoryServices(config) {
             toRevisionId,
             fromRevisionId,
           );
-        return {
-          kind: facts.documents[documentId].kind,
-          before: facts.revisions[fromRevisionId].yaml,
-          after: facts.revisions[toRevisionId].yaml,
-          beforeHash: facts.revisions[fromRevisionId].contentHash,
-          afterHash: facts.revisions[toRevisionId].contentHash,
-        };
+        return compared(tx, facts, documentId, fromRevisionId, toRevisionId);
       });
       const exact = compareExactTexts({
         before: captured.before,

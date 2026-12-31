@@ -24,10 +24,29 @@ export function referencesAdapter({ resolution } = {}) {
   if (ADAPTER_METHODS.some((name) => typeof resolution?.[name] !== "function"))
     throw new Error("Reference routes require the resolution services.");
   return Object.freeze({
-    revisionReferences: ({ actor, documentId, revisionId, view }) =>
-      resolution.revisionReferences({ actor, documentId, revisionId, view }),
-    publicationReferences: ({ actor, publicationId, view }) =>
-      resolution.publicationReferences({ actor, publicationId, view }),
+    // `convertCharts` (DG-557) from the routes, whose reader gets a
+    // publication's text converted too; an MCP tool reads the stored one.
+    revisionReferences: ({
+      actor,
+      documentId,
+      revisionId,
+      view,
+      convertCharts,
+    }) =>
+      resolution.revisionReferences({
+        actor,
+        documentId,
+        revisionId,
+        view,
+        ...(convertCharts === true ? { convertCharts } : {}),
+      }),
+    publicationReferences: ({ actor, publicationId, view, convertCharts }) =>
+      resolution.publicationReferences({
+        actor,
+        publicationId,
+        view,
+        ...(convertCharts === true ? { convertCharts } : {}),
+      }),
   });
 }
 
@@ -62,6 +81,7 @@ const getRevisionReferences = withReferences(
         documentId: params.documentId,
         revisionId: params.revisionId,
         view: query.view ?? "live",
+        convertCharts: true,
       }),
     }),
   ),
@@ -80,6 +100,7 @@ const getPublicationReferences = withReferences(
         actor,
         publicationId: params.publicationId,
         view: query.view ?? "live",
+        convertCharts: true,
       }),
     }),
   ),

@@ -16,6 +16,7 @@ import {
 } from "@elabs-ai/components-ui";
 import { prefersReducedMotion } from "../../motion";
 import { isAbort, managedErrorMessage } from "../../managed/client";
+import { ConvertedSourceNote } from "../../managed/converted-charts";
 import type { ManagedDocument, ManagedRevision } from "../../managed/guards";
 import { managedClient } from "../../managed/store";
 import type { ComparePair } from "./compare-link";
@@ -218,6 +219,9 @@ export function CompareReviewBody({
             onSwap={onSwap}
             onRestore={onRestore}
           />
+          {ready.before.convertedCharts || ready.after.convertedCharts ? (
+            <ConvertedSourceNote />
+          ) : null}
           <SummaryTiles
             counts={counts}
             filter={filter}

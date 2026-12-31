@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Atlas managed platform target API",
-    "version": "1.153.0",
+    "version": "1.154.0",
     "description": "Internal V1 target contract. An operation is an implemented capability only when its x-status is \"implemented\"; every other domain route is target-only and refused by the managed server. Foundation health/version/anonymous-session refusal can be implemented independently; managed readiness must fail until identity, policy and store are configured and healthy. Existing local API/session v1 is unchanged."
   },
   "jsonSchemaDialect": "https://json-schema.org/draft/2020-12/schema",
@@ -46185,6 +46185,26 @@
         "required": ["severity", "message"],
         "additionalProperties": false
       },
+      "ConvertedChart": {
+        "type": "object",
+        "properties": {
+          "reference": {
+            "type": "string",
+            "maxLength": 39,
+            "pattern": "^ws/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "description": "The reference the text places; unique in its list. It names the chart asset made from this chart, or no asset at all."
+          },
+          "yaml": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1000000,
+            "description": "The chart's source as this text had it, with its rows. Never read from the chart asset."
+          }
+        },
+        "required": ["reference", "yaml"],
+        "additionalProperties": false,
+        "description": "One chart of an earlier text, converted for reading (DG-557)."
+      },
       "Revision": {
         "type": "object",
         "properties": {
@@ -46301,6 +46321,15 @@
             "uniqueItems": true,
             "maxItems": 16,
             "description": "DG-534 (1.73.0): how far a whiteboard's deleted IDs were numbered, sorted: for each prefix the editor makes IDs with (n for a sticky, s for a shape, ...) the highest-numbered ID its board's revision chain ever declared and this revision's text no longer declares, counting only IDs of exactly the generated form (the prefix and a safe integer without leading zeros; a deleted layout cell l3c1 counts as l3). New IDs are numbered above them. The deleted IDs themselves are never answered; a save checks the whole stored set and refuses a board that brings one back (reused-id) unless SaveRevision.returnedFromRevisionIds proves it is the same thing. A copy continues its source's numbering, so here a copy's reader can learn how high the source's numbering went, drafts included, and nothing else of them. Present on getRevision of a whiteboard and on the revision its saveRevision and restoreRevision answer; absent for every other kind and on listRevisions."
+          },
+          "convertedCharts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ConvertedChart"
+            },
+            "minItems": 1,
+            "maxItems": 200,
+            "description": "DG-557: the source of each chart that `yaml` places in the stead of an old chart. Present only on an earlier revision (never the head) of a Markdown document or story whose old charts were converted, on getRevision and listRevisions; absent, never empty, otherwise. `yaml`, `valid` and `diagnostics` are then those of the converted text, worked out for this answer and never stored, while `id` and `contentHash` stay those of the stored text: never hash `yaml` against `contentHash`. The list belongs to this one text; another revision may name the same reference with another source."
           }
         },
         "required": [
@@ -46320,7 +46349,7 @@
           "reviewBasePublicationId"
         ],
         "additionalProperties": false,
-        "description": "Exact YAML, including comments, whitespace and newline style. Every acknowledged content-changing save creates an immutable revision. Invalid YAML may be retained only as a private draft and never published. A changed review base also creates a distinct immutable revision when YAML bytes are unchanged."
+        "description": "`yaml` is the exact stored text, including comments, whitespace and newline style, except when `convertedCharts` is present (see Earlier revisions of a converted document). Every acknowledged content-changing save creates an immutable revision. Invalid YAML may be retained only as a private draft and never published. A changed review base also creates a distinct immutable revision when YAML bytes are unchanged."
       },
       "RestoreRequest": {
         "type": "object",
@@ -53437,6 +53466,15 @@
             },
             "maxItems": 1000,
             "minItems": 0
+          },
+          "convertedCharts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ConvertedChart"
+            },
+            "minItems": 1,
+            "maxItems": 200,
+            "description": "As `Revision.convertedCharts` (DG-557), on the root of a snapshot of an earlier revision or publication."
           }
         },
         "required": [
@@ -70343,7 +70381,7 @@
     "serverInfo": {
       "name": "atlas-managed",
       "title": "Atlas",
-      "version": "5.57.0"
+      "version": "5.58.0"
     },
     "limits": {
       "bodyBytes": 4259840,

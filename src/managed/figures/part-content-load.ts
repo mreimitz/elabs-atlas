@@ -25,6 +25,9 @@ export function partContentOf(source: FigureSource): PartContent {
     get text() {
       return typeof source.yaml === "string" ? source.yaml : null;
     },
+    get convertedCharts() {
+      return source.convertedCharts;
+    },
     get diagram() {
       if (diagram === undefined) diagram = readOverrideSource(source.yaml);
       return diagram;

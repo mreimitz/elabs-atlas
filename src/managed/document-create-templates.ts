@@ -21,7 +21,7 @@ import type {
   PublishedDocumentItem,
   RenderSnapshot,
 } from "./guards";
-import type { DocumentTemplate } from "./document-kinds";
+import { TEMPLATE_REPUBLISH, type DocumentTemplate } from "./document-kinds";
 
 /** A diagram of Public/Templates: its published text and the pins a copy of it needs. */
 export interface DiagramTemplate extends DocumentTemplate {
@@ -285,6 +285,10 @@ async function loadTemplatesIn<T extends DocumentTemplate>(
             id: item.id,
             title: item.title,
             text: published.snapshot.root.yaml,
+            // DG-557: a converted text may not become a new document's text.
+            ...(published.snapshot.root.convertedCharts
+              ? { blocked: TEMPLATE_REPUBLISH }
+              : {}),
           },
           published.snapshot,
         );

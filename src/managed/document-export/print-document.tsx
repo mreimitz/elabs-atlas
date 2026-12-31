@@ -86,6 +86,10 @@ import {
   type PrintHeading,
 } from "./print-view";
 import { authoredContentsOf, type AuthoredContents } from "./contents";
+import {
+  ConvertedChartsProvider,
+  type ConvertedCharts,
+} from "../converted-charts";
 import { LIGHT_THEME } from "../../themes/app-theme";
 
 export { PrintBusyError } from "./print-dialog";
@@ -94,6 +98,8 @@ export interface PrintDocumentInput {
   text: string;
   name: string;
   references: DocumentReferences | null;
+  /** DG-557: the converted charts of `text` (`converted-charts.tsx`). */
+  convertedCharts?: ConvertedCharts;
   images?: AssetSource | null;
   ownerName?: string | null;
   publicationNumber?: number | null;
@@ -351,18 +357,22 @@ export async function layoutPrintDocument(
       authoredContents: AuthoredContents = {},
     ) =>
       paperTree(
-        createElement(PrintView, {
-          text: shown.text,
-          references: shown.references,
-          images: input.images ?? null,
-          cover,
-          audience,
-          contents,
-          authoredContents,
-          track: tracker.track,
-          refuse,
-          design,
-        }),
+        createElement(
+          ConvertedChartsProvider,
+          { charts: input.convertedCharts },
+          createElement(PrintView, {
+            text: shown.text,
+            references: shown.references,
+            images: input.images ?? null,
+            cover,
+            audience,
+            contents,
+            authoredContents,
+            track: tracker.track,
+            refuse,
+            design,
+          }),
+        ),
         surface,
       );
     flushSync(() => root.render(view([])));

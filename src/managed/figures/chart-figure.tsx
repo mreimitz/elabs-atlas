@@ -15,22 +15,35 @@
  * or does not hold a valid chart keeps it with a short note. A restricted, unresolved or
  * wrong-kind reference never reaches this component: the embed keeps the neutral placeholder.
  *
+ * DG-557: a converted chart of an earlier revision (`converted-charts.tsx`) is drawn here too,
+ * from the text given with the document (`ConvertedChartFigure`): it has no part, so nothing is
+ * read and nothing links to a saved chart.
+ *
  * A newer revision of the chart is shown to the person who may save the document by the
  * document bar's notice (DG-469 `stale-pins.ts`), whose Update pins re-saves the document and
  * pins the head. Readers keep the pinned revision.
  */
 import { cn } from "@elabs-ai/components-ui";
-import { lazy, Suspense, useEffect, type RefObject } from "react";
+import {
+  lazy,
+  Suspense,
+  useEffect,
+  useMemo,
+  useRef,
+  type RefObject,
+} from "react";
+import { loadChart } from "../../spec/chart-source.mjs";
 import { embedDataProps, type EmbedEntry } from "../document-embeds";
 import { UpdatedMarker } from "../reader-marks-view";
 import {
   EmbedPlaceholder,
   NotedPlaceholder,
   embedLabel,
+  DOCUMENT_EMBED_LABELS,
 } from "./embed-placeholder";
 import { useFigureDisplay } from "./figure-display";
 import { cardFrameProps, frameStyles, framingOf } from "./framing";
-import type { PartContentState } from "./part-content";
+import type { PartContent, PartContentState } from "./part-content";
 import { ReferenceFooter, ReferenceHeading } from "./reference-text";
 
 export const CHART_FIGURE_LABELS = {
@@ -49,16 +62,25 @@ export function ChartFigure({
   entry,
   state,
   target,
+  converted = false,
 }: {
   entry: EmbedEntry;
   state: PartContentState;
   target: RefObject<HTMLDivElement | null>;
+  /** DG-557: drawn from the document's own list, with no saved chart behind it. */
+  converted?: boolean;
 }) {
   const { paper = false, track } = useFigureDisplay();
   const attributes = entry.attributes;
   const framing = framingOf(attributes ?? {});
   const text = state.status === "ready" ? state.content.text : null;
   // A print view waits for the chart's code as for a figure's drawing.
+  // DG-557: a converted chart has no saved chart to name it, so its own title does.
+  const ownTitle = useMemo(
+    () =>
+      converted && text !== null ? loadChart(text).chart?.title : undefined,
+    [converted, text],
+  );
   useEffect(() => {
     if (text === null || !track) return;
     track(loadSheet().then((sheet) => sheet.preloadChart(text)));
@@ -74,11 +96,17 @@ export function ChartFigure({
   return (
     <figure
       role="group"
-      aria-label={embedLabel(entry)}
+      aria-label={
+        converted
+          ? (attributes?.title ??
+            (ownTitle || DOCUMENT_EMBED_LABELS.names["chart-asset"]))
+          : embedLabel(entry)
+      }
       data-slot="document-embed"
       data-state={entry.state}
       data-figure="chart"
       {...embedDataProps(entry)}
+      {...(converted ? { "data-embed-document": "" } : {})}
       data-align={framing.align}
       {...cardFrameProps(framing)}
       className={cn(
@@ -112,4 +140,24 @@ export function ChartFigure({
       <ReferenceFooter>{attributes?.caption || null}</ReferenceFooter>
     </figure>
   );
+}
+
+/**
+ * DG-557: the chart listed for this placement, from `text`, under the placement's own title,
+ * caption and framing. `data-embed-document=""` names no document: a comment on the drawing
+ * stays a comment on the block, never on a saved chart.
+ */
+export function ConvertedChartFigure({
+  entry,
+  text,
+}: {
+  entry: EmbedEntry;
+  text: string;
+}) {
+  const target = useRef<HTMLDivElement>(null);
+  const state = useMemo<PartContentState>(
+    () => ({ status: "ready", content: { text } as PartContent }),
+    [text],
+  );
+  return <ChartFigure entry={entry} state={state} target={target} converted />;
 }

@@ -12,6 +12,7 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
 import type { Node } from "../../compat/flow";
 import type { ArchDiagram } from "../../spec/dialect/types";
+import type { ConvertedChart } from "../guards";
 import { partKey, type FigurePart } from "./figure-renderer";
 import { startNear, useFigureDisplay } from "./figure-display";
 
@@ -21,6 +22,8 @@ export interface PartContent {
    * Markdown); null when the snapshot holds none.
    */
   readonly text: string | null;
+  /** DG-557: the converted charts of `text`, when the part's snapshot lists them. */
+  readonly convertedCharts?: ConvertedChart[];
   /** The part's diagram as authored; null when its text does not read as one. */
   readonly diagram: ArchDiagram | null;
   /** The part's documentation Markdown ("" when it has none); null when it cannot be read. */

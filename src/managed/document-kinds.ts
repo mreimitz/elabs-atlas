@@ -78,7 +78,16 @@ export interface DocumentTemplate {
   id: string;
   title: string;
   text: string;
+  /**
+   * DG-557: why nothing may be made from this template, in one sentence. It stays listed; `text`
+   * only says what kind it is and is never copied.
+   */
+  blocked?: string;
 }
+
+/** DG-557: a template whose publication is shown converted. */
+export const TEMPLATE_REPUBLISH =
+  "This template has to be published again before it can be used.";
 
 /** The templates listed under a choice: by front-matter kind; kindless or unknown kinds are blank. */
 export function templatesForKind<T extends DocumentTemplate>(

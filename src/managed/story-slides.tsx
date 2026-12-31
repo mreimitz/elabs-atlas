@@ -9,6 +9,7 @@ import { useCallback, useMemo } from "react";
 import { managedClient } from "./store";
 import { slideAssetFinder } from "./story-slide-assets";
 import type { DocumentReferences } from "./document-embeds";
+import { useConvertedCharts } from "./converted-charts";
 import type { DrawSlideEmbeds } from "../story-player/page/scene-sources";
 import { drawResolvedSlideEmbeds } from "./hosted-slide-embeds";
 import { usePageTheme } from "./figures/render-figure";
@@ -74,6 +75,8 @@ export default function StorySlides({
     [thumbnailDocument, thumbnailRevision],
   );
   const theme = usePageTheme();
+  // DG-557: the converted charts of the text a reader of a publication is shown.
+  const converted = useConvertedCharts();
   const drawEmbeds = useCallback<DrawSlideEmbeds>(
     (slides, signal, contentTheme) =>
       drawResolvedSlideEmbeds(
@@ -83,8 +86,10 @@ export default function StorySlides({
         contentTheme,
         undefined,
         theme,
+        false,
+        converted,
       ),
-    [references, theme],
+    [references, theme, converted],
   );
   // DG-365: the Insert menu offers the person's pictures and diagrams by name.
   const findAssets = useMemo(() => slideAssetFinder(managedClient()), []);

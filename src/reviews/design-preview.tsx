@@ -54,7 +54,9 @@ import {
   FigureDisplayContext,
   READING_DISPLAY,
 } from "../managed/figures/figure-display";
+import { convertedChartMap } from "../managed/converted-charts";
 import type {
+  ConvertedChart,
   DesignPreview,
   DesignPreviewDesign,
   DesignPreviewSample,
@@ -116,13 +118,17 @@ function Near({
   );
 }
 
-/** A sample's stored text, read once; null until then. */
-function useSampleText(sample: DesignPreviewSample): {
+/** A sample's text as it was read, with the converted charts it places (DG-557). */
+interface SampleText {
   text: string | null;
+  charts?: ConvertedChart[] | undefined;
   failed: boolean;
-} {
+}
+
+/** A sample's stored text, read once; null until then. */
+function useSampleText(sample: DesignPreviewSample): SampleText {
   const { documentId, publicationId, revisionId } = sample;
-  const [state, setState] = useState<{ text: string | null; failed: boolean }>({
+  const [state, setState] = useState<SampleText>({
     text: null,
     failed: false,
   });
@@ -134,13 +140,16 @@ function useSampleText(sample: DesignPreviewSample): {
     (publicationId
       ? client
           .getPublicationSnapshot(publicationId, signal)
-          .then((read) => read.snapshot.root.yaml)
-      : client
-          .getRevision(documentId, revisionId, signal)
-          .then((read) => read.yaml)
+          .then((read) => read.snapshot.root)
+      : client.getRevision(documentId, revisionId, signal)
     ).then(
-      (text) => {
-        if (!signal.aborted) setState({ text, failed: false });
+      (read) => {
+        if (!signal.aborted)
+          setState({
+            text: read.yaml,
+            charts: read.convertedCharts,
+            failed: false,
+          });
       },
       (error: unknown) => {
         if (!signal.aborted && !isAbort(error))
@@ -285,7 +294,8 @@ function DocumentPages({
   theme,
   sample,
   text,
-}: SampleProps & { text: string }) {
+  charts,
+}: SampleProps & { text: string; charts: ConvertedChart[] | undefined }) {
   const [pages, setPages] = useState<FirstPage[] | "failed" | null>(null);
   const { publicationId, revisionId, title } = sample;
   useEffect(() => {
@@ -301,6 +311,7 @@ function DocumentPages({
       images: publicationId
         ? { kind: "publication", publicationId }
         : { kind: "document", revisionId },
+      convertedCharts: convertedChartMap(charts),
     }).then(
       (laidOut) => {
         if (!signal.aborted) setPages(laidOut);
@@ -310,7 +321,7 @@ function DocumentPages({
       },
     );
     return () => controller.abort();
-  }, [design, theme, text, title, publicationId, revisionId]);
+  }, [design, theme, text, charts, title, publicationId, revisionId]);
   if (pages === "failed") return <SampleNote>{LABELS.sampleFailed}</SampleNote>;
   if (!pages)
     return <Waiting count={SAMPLE_PAGES} className="aspect-210/297" />;
@@ -374,7 +385,7 @@ function Figure({ sample, scheme }: Pick<SampleProps, "sample" | "scheme">) {
 }
 
 function TextSample(props: SampleProps) {
-  const { text, failed } = useSampleText(props.sample);
+  const { text, charts, failed } = useSampleText(props.sample);
   const story = props.design.kind === "story-template";
   if (failed) return <SampleNote>{LABELS.sampleUnread}</SampleNote>;
   if (text === null)
@@ -387,7 +398,7 @@ function TextSample(props: SampleProps) {
   return story ? (
     <StorySlides {...props} text={text} />
   ) : (
-    <DocumentPages {...props} text={text} />
+    <DocumentPages {...props} text={text} charts={charts} />
   );
 }
 

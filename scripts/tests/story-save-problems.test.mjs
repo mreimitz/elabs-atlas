@@ -235,6 +235,22 @@ test("the 422 stays validation-failed and grows the sentences; other kinds read 
     storyRefusalMessage(["A.", "B.", "C.", "D."].map(said)),
     "Content failed validation: A. B. C. And 1 more problem; the first ones may hide them.",
   );
+  // DG-557: one problem at several lines is said once, and each line answered.
+  const at = (message, line) => ({ message, sceneId: null, line });
+  const twice = writeError(
+    Object.assign(new Error(), {
+      name: "StoreError",
+      code: "invalid-content",
+      storyProblems: [at("A.", 3), at("A.", 7)],
+    }),
+  );
+  assert.equal(twice.message, "Content failed validation: A.");
+  assert.deepEqual(twice.problems, [at("A.", 3), at("A.", 7)]);
+  // The rest is counted by its sentences too.
+  assert.equal(
+    storyRefusalMessage(["A.", "A.", "B.", "C.", "D.", "D.", "E."].map(said)),
+    "Content failed validation: A. B. C. And 2 more problems; the first ones may hide them.",
+  );
 });
 
 test("the client shows the server's reason, and never the front matter sentence for a story", () => {

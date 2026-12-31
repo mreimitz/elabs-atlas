@@ -48,6 +48,12 @@ const { managedEditing } = await server.ssrLoadModule(
 const { PublicLiveStrip } = await server.ssrLoadModule(
   "/src/managed/public-edit-dialog.tsx",
 );
+const { PublishedProblems } = await server.ssrLoadModule(
+  "/src/managed/markdown-document-workspace.tsx",
+);
+const { usePublishedProblems } = await server.ssrLoadModule(
+  "/src/shell/edit-problems-store.ts",
+);
 const { managedPath } = await server.ssrLoadModule(
   "/src/state/managed-path.ts",
 );
@@ -521,4 +527,53 @@ test("a shared section whose source is on its way reads as reading, never as no 
     linked({ id: "in-b", kind: "linked", link: "ws/b#se" }).title,
     "Brief",
   );
+});
+
+test("a document's refused save that names its problems is in the problem list at its line", async () => {
+  let shown = null;
+  function Probe() {
+    shown = usePublishedProblems(PATH);
+    return null;
+  }
+  const message = "Remove this line. It saves again once that is fixed.";
+  setRefusal({
+    kind: "invalid",
+    message,
+    // The server's list: one entry for each refused line.
+    problems: [3, 5, 7].map((line) => ({
+      message: "Remove this line.",
+      sceneId: null,
+      line,
+    })),
+  });
+  const view = await mount(
+    h(
+      "div",
+      null,
+      h(Probe),
+      h(PublishedProblems, {
+        path: PATH,
+        savedIssues: [],
+        descriptor: false,
+        sourceOnly: false,
+        story: false,
+      }),
+    ),
+  );
+  const refused = () =>
+    (shown?.issues ?? []).filter((issue) => issue.code === "save-refused");
+  assert.deepEqual(
+    refused().map((issue) => [issue.range.start.line, issue.message]),
+    [
+      [3, message],
+      [5, "Remove this line."],
+      [7, "Remove this line."],
+    ],
+  );
+  // A refusal that names nothing stays the status line's sentence alone.
+  await act(async () => setRefusal({ kind: "invalid", message: "Refused." }));
+  await settle();
+  assert.equal(refused().length, 0);
+  await view.close();
+  await act(async () => setRefusal(null));
 });

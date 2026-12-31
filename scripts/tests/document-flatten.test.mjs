@@ -1501,6 +1501,7 @@ function world({
   headless = false,
   root = ROOT,
   texts = {},
+  charts = {},
 } = {}) {
   const calls = [];
   const docs = {
@@ -1534,7 +1535,15 @@ function world({
       if (documentId === DOC && revisionId === ID(1002))
         return { id: revisionId, documentId, yaml: root };
       if (texts[documentId] !== undefined)
-        return { id: revisionId, documentId, yaml: texts[documentId] };
+        return {
+          id: revisionId,
+          documentId,
+          yaml: texts[documentId],
+          // DG-557: the charts an earlier revision is answered with.
+          ...(charts[documentId]
+            ? { convertedCharts: charts[documentId] }
+            : {}),
+        };
       if (documentId === DRAFT && revisionId === target(DRAFT).revisionId)
         return {
           id: revisionId,
@@ -2440,6 +2449,24 @@ test("DG-554: digestChart reads title, form, source and a bounded table; anythin
     assert.deepEqual(digestChart(text), { ok: false, chart: true });
 });
 
+test("DG-557: a chart's title in its directive is headed as the screen shows it", async () => {
+  const text = `::chart-asset{ref="ws/${CHART}" title="Q &amp; A &quot;now&quot;"}\n`;
+  const parts = new Map([[partKey(chartTarget()), digestChart(CHART_YAML)]]);
+  const heading = async (options) =>
+    (await flattenDocument(options)).markdown.split("\n")[0];
+  const saved = await heading({
+    text,
+    references: tableOf([chartEntry(0)]),
+    parts,
+  });
+  assert.equal(saved, '## Q \\& A \\"now\\"');
+  // A chart whose source came with the text too.
+  const plan = await planFlatten(text, null, {
+    givenChart: () => chartTarget(),
+  });
+  assert.equal(await heading({ plan, parts }), saved);
+});
+
 test("DG-554: a ::chart-asset is its title, form, table, source and caption, escaped", async () => {
   const text = `# Doc\n\n::chart-asset{ref="ws/${CHART}" caption="Two regions"}\n\nAfter.\n`;
   const { markdown, truncated } = await flattenDocument({
@@ -2832,4 +2859,151 @@ test("DG-296: readPlan digests a story part's text as a story whatever digest th
     digest: () => assert.fail("a story part is never given to digest"),
   });
   assert.deepEqual(parts.get(partKey(tourTarget())), digestStory(TOUR_TEXT));
+});
+
+// DG-557: an earlier revision's old charts are answered as placed charts whose sources
+// come beside the text (convertedCharts). No asset need exist for them, so the table has
+// no entry, and the flattened read writes each from the source that came with its own text.
+const GIVEN = ID(600);
+const given = (title, reference = `ws/${GIVEN}`, more = "") => ({
+  reference,
+  yaml: `chart: 1\ntitle: ${title}\nform: bar\ndata:\n  columns:\n    - { key: name, label: Name, type: text }\n    - { key: value, label: Value, type: number }\n  rows:\n    - [North, 7]\n${more}`,
+});
+const EARLIER = ID(1001);
+const placed = (n, more = "") => `::chart-asset{ref="ws/${n}"${more}}`;
+const flattened = (title) =>
+  `${title}\n\nBar chart.\n\n| Name | Value |\n| --- | --- |\n| North | 7 |`;
+
+test("DG-557: an earlier revision's converted charts are written from the sources that came with it", async () => {
+  const chart = given("Revenue");
+  const adapters = world({
+    texts: {
+      [DOC]: `# Doc\n\n${placed(GIVEN, ' caption="Per region"')}\n\n${placed(CHART)}\n\nAfter.\n`,
+    },
+    charts: { [DOC]: [chart] },
+    table: [chartEntry(1, "restricted")],
+  });
+  const read = await caller(adapters)({
+    documentId: DOC,
+    revisionId: EARLIER,
+  });
+  assert.equal(read.ok, true, JSON.stringify(read.value));
+  // As a saved chart in the same place; the saved one beside it keeps its own answer.
+  assert.equal(
+    read.value.markdown,
+    `# Doc\n\n## ${flattened("Revenue")}\n\n> Per region\n\n${FLATTEN_NOTES.unavailable}\n\nAfter.\n`,
+  );
+  assert.equal(read.value.truncated, false);
+  // Never looked up.
+  assert.ok(!JSON.stringify(adapters.calls).includes(GIVEN));
+});
+
+test("DG-557: an included document at an earlier revision brings its own converted charts", async () => {
+  const adapters = world({
+    texts: {
+      [DOC]: `# Doc\n\n::include{ref="ws/${GUIDE}"}\n`,
+      [GUIDE]: `# Guide\n\n${placed(GIVEN)}\n`,
+    },
+    charts: { [GUIDE]: [given("Costs")] },
+    table: [includeEntry(0, GUIDE, "draft", { embeds: [] })],
+  });
+  const read = await caller(adapters)({
+    documentId: DOC,
+    revisionId: EARLIER,
+    view: "pinned",
+  });
+  assert.equal(read.ok, true, JSON.stringify(read.value));
+  assert.equal(
+    read.value.markdown,
+    `# Doc\n\n::pagebreak\n\n## Guide\n\n### ${flattened("Costs")}\n`,
+  );
+  assert.ok(!JSON.stringify(adapters.calls).includes(GIVEN));
+});
+
+test("DG-557: one reference with two sources is each text's own chart; a text without a list has none", async () => {
+  const adapters = world({
+    texts: {
+      [DOC]: `# Doc\n\n${placed(GIVEN)}\n\n::include{ref="ws/${GUIDE}"}\n\n::include{ref="ws/${CHAIN(1)}"}\n`,
+      [GUIDE]: `# Guide\n\n${placed(GIVEN)}\n`,
+      [CHAIN(1)]: `# Guide\n\n${placed(GIVEN)}\n`,
+    },
+    charts: { [DOC]: [given("Outer")], [GUIDE]: [given("Inner")] },
+    table: [
+      includeEntry(1, GUIDE, "draft", { embeds: [] }),
+      includeEntry(2, CHAIN(1), "draft", { embeds: [] }),
+    ],
+  });
+  const read = await caller(adapters)({ documentId: DOC, revisionId: EARLIER });
+  assert.equal(read.ok, true, JSON.stringify(read.value));
+  assert.equal(
+    read.value.markdown,
+    `# Doc\n\n## ${flattened("Outer")}\n\n::pagebreak\n\n## Guide\n\n### ${flattened("Inner")}\n\n::pagebreak\n\n## Guide\n\n${FLATTEN_NOTES.unavailable}\n`,
+  );
+});
+
+test("DG-557: a converted chart's source counts against the read budget as a saved one's does", async () => {
+  // Three sources of 900 KB: the third would pass the 2 MB.
+  const refs = [GIVEN, ID(601), ID(602)];
+  const adapters = world({
+    texts: { [DOC]: refs.map((n) => placed(n)).join("\n\n") + "\n" },
+    charts: {
+      [DOC]: refs.map((n, i) =>
+        given(`Part ${i}`, `ws/${n}`, `# ${"x".repeat(900_000)}\n`),
+      ),
+    },
+    table: [],
+  });
+  const read = await caller(adapters)({ documentId: DOC, revisionId: EARLIER });
+  assert.equal(read.ok, true, JSON.stringify(read.value).slice(0, 500));
+  assert.equal(
+    read.value.markdown,
+    `## ${flattened("Part 0")}\n\n## ${flattened("Part 1")}\n\n${FLATTEN_NOTES["over-budget"]}\n`,
+  );
+  assert.equal(read.value.truncated, true);
+});
+
+test("DG-557: a person who reads only the publication gets the stored text with its old chart", async () => {
+  const stored = `# Doc\n\n:::chart{type=bar title="Old"}\nName,Value\nNorth,7\n:::\n\nAfter.\n`;
+  const adapters = world({ headless: true, root: stored, table: [] });
+  const read = await caller(adapters)({ documentId: DOC });
+  assert.equal(read.ok, true, JSON.stringify(read.value));
+  assert.equal(read.value.source, "publication");
+  assert.equal(read.value.markdown, stored);
+});
+
+test('a placed chart is titled by its placement, else by the chart, else "Chart"', async () => {
+  // The second converted chart's source has no title, the third does not read as a chart.
+  const untitled = given("", `ws/${ID(601)}`);
+  untitled.yaml = untitled.yaml.replace("title: \n", "");
+  const unread = { reference: `ws/${ID(602)}`, yaml: "- not a chart\n" };
+  const adapters = world({
+    texts: {
+      [DOC]:
+        [
+          placed(GIVEN),
+          placed(GIVEN, ' title="Sales *2026*"'),
+          placed(ID(601)),
+          placed(ID(601), ' title="Placed"'),
+          placed(ID(602)),
+          placed(ID(602), ' title="Placed"'),
+          placed(CHART),
+          placed(CHART, ' title="Placed"'),
+        ].join("\n\n") + "\n",
+      [CHART]: CHART_YAML,
+    },
+    charts: { [DOC]: [given("Revenue"), untitled, unread] },
+    table: [chartEntry(6, "draft"), chartEntry(7, "draft")],
+  });
+  const read = await caller(adapters)({ documentId: DOC, revisionId: EARLIER });
+  assert.equal(read.ok, true, JSON.stringify(read.value));
+  assert.deepEqual(read.value.markdown.match(/^#+ .*$/gm), [
+    "## Revenue",
+    "## Sales \\*2026\\*",
+    "## Chart",
+    "## Placed",
+    "## Chart",
+    "## Placed",
+    "## On\\-time delivery 2026",
+    "## Placed",
+  ]);
 });

@@ -167,8 +167,8 @@ function world({
     },
   };
   const proposals = {
-    getPublishedDocument: async ({ actor, documentId }) => {
-      calls.reads.push(["published", documentId, actor]);
+    getPublishedDocument: async ({ actor, documentId, ...rest }) => {
+      calls.reads.push(["published", documentId, actor, rest]);
       const entry = published[documentId];
       if (!entry) throw notFound();
       return {
@@ -535,6 +535,30 @@ test("document_write attaches the refusal's diagnostics to a shared invalid save
   assert.match(result.value.hint, /private document/);
 });
 
+test("document_write says once why a chart of an earlier version is refused, with its line", async () => {
+  const message = "This chart comes from an earlier version.";
+  const text = "# A {#s-a}\n\n::chart-asset{ref=x}\n";
+  const adapters = world({
+    saveError: Object.assign(new StoreError("invalid-content"), {
+      diagnostics: [
+        {
+          severity: "error",
+          stage: "dependency",
+          code: "ref-missing",
+          message,
+          range: [text.indexOf("::chart"), text.length - 1],
+        },
+      ],
+      storyProblems: [{ message, sceneId: null, line: 3 }],
+    }),
+  });
+  const { value } = await caller(adapters)("document_write", writeArgs(text));
+  assert.equal(value.code, "validation-failed");
+  assert.equal(JSON.stringify(value).split(message).length - 1, 1);
+  const said = value.diagnostics.find((d) => d.message === message);
+  assert.equal(said.line, 3);
+});
+
 test("document_write input checks: required arguments, ids and the text budget before any read", async () => {
   const adapters = world();
   const call = caller(adapters);
@@ -725,6 +749,9 @@ test("document_create from a template copies its current publication with {{titl
       ["folder", TEMPLATES, true],
     ],
   );
+  // DG-557: the stored text, never one with its old charts converted for
+  // reading (`convertCharts`): those charts exist nowhere.
+  assert.deepEqual(adapters.calls.reads[1][3], {});
 });
 
 test("document_create refuses every id that is not a readable published template identically", async () => {

@@ -446,7 +446,7 @@ test("guards pin each object's exact key set to the contract", () => {
       // DG-611-c: the item's design (folder and document list responses).
       "design",
     ],
-    Revision: ["author", "highestRetiredIds"],
+    Revision: ["author", "highestRetiredIds", "convertedCharts"],
     DeletedDocumentItem: ["updatedAt"],
     PublishedDocumentItem: ["createdAt", "updatedAt", "tags"],
     SearchHit: [

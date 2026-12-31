@@ -111,10 +111,11 @@ function cellsOf(draft: Draft, loaded: Loaded): Cell[] {
         value: start.label,
         current: start.id,
         choices: documentStarts(draft, loaded)
-          .filter((option) => !option.disabled)
-          .map(({ id, label }) => ({
+          .filter((option) => !option.disabled || option.refusal)
+          .map(({ id, label, refusal }) => ({
             id,
             label,
+            ...(refusal ? { line: refusal, disabled: true } : {}),
             group:
               id === OUTLINE_OPTION
                 ? undefined

@@ -1183,6 +1183,13 @@ function InstanceInternals({
   );
 }
 
+/** DG-557: a converted source's refusal carries its own sentence; any other failure the fixed one. */
+export function copyRefusal(error: unknown): string {
+  return error instanceof Error && error.name === "ConvertedSourceError"
+    ? error.message
+    : SECTION_STUDIO_LABELS.copyFailed;
+}
+
 function MakeCopy({
   context,
   library,
@@ -1221,8 +1228,8 @@ function MakeCopy({
         SECTION_STUDIO_LABELS.copyConfirm,
       );
       if (ok) context.announce(SECTION_STUDIO_LABELS.copied(title));
-    } catch {
-      studioRefusedToast(context, SECTION_STUDIO_LABELS.copyFailed);
+    } catch (error) {
+      studioRefusedToast(context, copyRefusal(error));
     } finally {
       setBusy(false);
       setOpen(false);

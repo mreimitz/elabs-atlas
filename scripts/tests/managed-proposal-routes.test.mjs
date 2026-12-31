@@ -449,6 +449,13 @@ test("reads: proposal ETag and review ETag read first; snapshots carry their bod
   assert.deepEqual(review.json, { proposal: { id }, submitted: { root: 1 } });
   // ETag before body, so the ETag is never newer than the shown state.
   assert.deepEqual(state.events, ["authenticate", "proposal", "review"]);
+  // DG-557: a person reads it with its old charts converted.
+  assert.deepEqual(state.calls.at(-1), {
+    name: "review",
+    actor,
+    proposalId: id,
+    convertCharts: true,
+  });
 
   state.events.length = 0;
   const snapshot = await read(port, `/api/v1/proposals/${id}/snapshot`);
@@ -457,6 +464,13 @@ test("reads: proposal ETag and review ETag read first; snapshots carry their bod
   assert.equal(snapshot.headers.etag, bodyTag(snapshot.body));
   assert.deepEqual(snapshot.json, { root: 1 });
   assert.deepEqual(state.events, ["authenticate", "proposal", "review"]);
+  // DG-557: a person reads it with its old charts converted.
+  assert.deepEqual(state.calls.at(-1), {
+    name: "review",
+    actor,
+    proposalId: id,
+    convertCharts: true,
+  });
 
   for (const [path, name, body, args, conditional] of [
     [
@@ -470,14 +484,14 @@ test("reads: proposal ETag and review ETag read first; snapshots carry their bod
       `/api/v1/publications/${id}/snapshot`,
       "publicationSnapshot",
       { snapshot: id },
-      { publicationId: id },
+      { publicationId: id, convertCharts: true },
       true,
     ],
     [
       `/api/v1/documents/${id}/published`,
       "publishedDocument",
       { document: id },
-      { documentId: id },
+      { documentId: id, convertCharts: true },
       true,
     ],
   ]) {

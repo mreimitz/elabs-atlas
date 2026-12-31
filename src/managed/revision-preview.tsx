@@ -24,6 +24,7 @@ import { structureExtension } from "./document-embeds-extension";
 import { DOCUMENT_BODY_EXTENSIONS } from "./document-guidance-extension";
 import { footnotesExtension } from "./document-footnotes-extension";
 import { snapshotCatalog, snapshotComponentFiles } from "./component-files";
+import { convertedChartMap, ConvertedChartsProvider } from "./converted-charts";
 import type { DocumentKind, ManagedRevision, RenderSnapshot } from "./guards";
 import { ImageAssetPicture } from "./image-asset-preview";
 import { markdownBody } from "./markdown-source";
@@ -233,14 +234,19 @@ function MarkdownRevisionPreview({
     () => markdownBody(maskPartHeads(revision.yaml)),
     [revision.yaml],
   );
+  // DG-557: this revision's own converted charts; a compare draws each side with its own.
+  const charts = useMemo(
+    () => convertedChartMap(revision.convertedCharts),
+    [revision.convertedCharts],
+  );
   const extensions = useMemo(
     () => [
       ...DOCUMENT_BODY_EXTENSIONS,
-      structureExtension(body),
+      structureExtension(body, charts),
       assetImagesExtension({ kind: "document", revisionId: revision.id }),
       footnotesExtension,
     ],
-    [body, revision.id],
+    [body, charts, revision.id],
   );
   if (bare)
     return (
@@ -257,11 +263,13 @@ function MarkdownRevisionPreview({
             text={revision.yaml}
             documentId={revision.documentId}
           >
-            <DocumentationMarkdown
-              text={body}
-              extensions={extensions}
-              variant="document"
-            />
+            <ConvertedChartsProvider charts={charts}>
+              <DocumentationMarkdown
+                text={body}
+                extensions={extensions}
+                variant="document"
+              />
+            </ConvertedChartsProvider>
           </RevisionFrameDefault>
         </PreviewBoundary>
       </section>
@@ -292,11 +300,13 @@ function MarkdownRevisionPreview({
             text={revision.yaml}
             documentId={revision.documentId}
           >
-            <DocumentationMarkdown
-              text={body}
-              extensions={extensions}
-              variant="document"
-            />
+            <ConvertedChartsProvider charts={charts}>
+              <DocumentationMarkdown
+                text={body}
+                extensions={extensions}
+                variant="document"
+              />
+            </ConvertedChartsProvider>
           </RevisionFrameDefault>
         </PreviewBoundary>
       </div>

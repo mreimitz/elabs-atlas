@@ -47,6 +47,7 @@ export function pagedInputsOf(
     ownerName?: string | null;
     publicationNumber?: number | null;
     approval?: ApprovalSource | null;
+    convertedCharts?: ReadonlyMap<string, string>;
   },
   designVersion: number,
 ): PagedInputs {
@@ -60,6 +61,8 @@ export function pagedInputsOf(
       designVersion,
       // DG-326: another approval record may hold the design on another major.
       input.approval ?? null,
+      // DG-557: two revisions can share a converted text and differ only in a chart's text.
+      ...(input.convertedCharts?.size ? [[...input.convertedCharts]] : []),
     ]),
   };
 }

@@ -240,6 +240,9 @@ export function placeholderChartId(n) {
     throw new RangeError("n is a whole number from 1.");
   return `00000000-0000-4000-8000-${n.toString(16).padStart(12, "0")}`;
 }
+/** Whether `id` has the form of `placeholderChartId`: no chart has such an id. */
+export const isPlaceholderChartId = (id) =>
+  typeof id === "string" && /^00000000-0000-4000-8000-[0-9a-f]{12}$/i.test(id);
 
 /** The most characters of a chart's name or title `source` keeps (migration 148). */
 const SOURCE_TEXT_LIMIT = 200;

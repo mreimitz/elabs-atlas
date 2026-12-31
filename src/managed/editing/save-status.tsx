@@ -41,6 +41,11 @@ export const SAVE_LABELS = {
   readOnly: "Editing stopped.",
   retry: "Try again",
   download: "Download a copy",
+  /** A refusal that names its places, or a diagram's own check: the list above says what is wrong. */
+  listedInvalidNote:
+    "Not saved. Fix the problems in this list and it saves again.",
+  /** A private document or story refused with nothing named. */
+  unnamedInvalidNote: "Not saved. The server refused this version.",
   invalidNote:
     "Not saved. A shared diagram is saved only while it has no errors; fix them and it saves again.",
   conflictTitle: "Someone else saved this diagram while you were editing",
@@ -363,11 +368,27 @@ export function InvalidSaveNote({
   documentId: string;
   title: string;
 }) {
-  const invalid = useManagedEditing(
-    (s) => s.documentId === documentId && s.status.kind === "invalid",
+  const invalid = useManagedEditing((s) =>
+    s.documentId === documentId && s.status.kind === "invalid"
+      ? s.status
+      : null,
   );
-  const labels = saveLabels(useHeldMarkdown());
+  const own = useManagedEditing(
+    (s) => s.loaded?.document.visibility === "private",
+  );
+  const markdown = useHeldMarkdown();
+  const labels = saveLabels(markdown);
   if (!invalid) return null;
+  // DG-557: a private draft can be refused too, and is never told about shared documents. A
+  // document's named lines are not its front matter. A diagram's list is the browser's own check.
+  const named = !!invalid.problems;
+  let note = labels.invalidNote;
+  if (markdown === false && own) note = SAVE_LABELS.listedInvalidNote;
+  else if (markdown === true && named) note = SAVE_LABELS.listedInvalidNote;
+  else if (own && (markdown === true || markdown === "story"))
+    note = named
+      ? SAVE_LABELS.listedInvalidNote
+      : SAVE_LABELS.unnamedInvalidNote;
   return (
     <div
       data-slot="managed-invalid-note"
@@ -375,7 +396,7 @@ export function InvalidSaveNote({
     >
       <Text variant="meta" className="inline-flex items-start gap-1.5">
         <AlertTriangle aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
-        <span>{labels.invalidNote}</span>
+        <span>{note}</span>
       </Text>
       <Button size="sm" variant="ghost" onClick={() => downloadCurrent(title)}>
         <Download aria-hidden="true" />

@@ -18,7 +18,9 @@
  */
 import { useEffect, useMemo, useState } from "react";
 import type { DesignPictureAddress } from "../routes/use-hash";
+import { convertedChartMap } from "../managed/converted-charts";
 import type {
+  ConvertedChart,
   DesignDraftPreview,
   DesignPreviewDesign,
   DesignPreviewSample,
@@ -95,16 +97,16 @@ const messageOf = (error: unknown) =>
     ? error.message
     : DESIGN_PICTURE_LABELS.failed;
 
-/** The stored text of the version the preview named. */
+/** The text of the version the preview named, with the converted charts it places (DG-557). */
 async function sampleText(
   client: Pick<ManagedClient, "getPublicationSnapshot" | "getRevision">,
   { documentId, publicationId, revisionId }: DesignPreviewSample,
   signal: AbortSignal,
-): Promise<string> {
-  if (publicationId)
-    return (await client.getPublicationSnapshot(publicationId, signal)).snapshot
-      .root.yaml;
-  return (await client.getRevision(documentId, revisionId, signal)).yaml;
+): Promise<{ text: string; charts?: ConvertedChart[] | undefined }> {
+  const read = publicationId
+    ? (await client.getPublicationSnapshot(publicationId, signal)).snapshot.root
+    : await client.getRevision(documentId, revisionId, signal);
+  return { text: read.yaml, charts: read.convertedCharts };
 }
 
 export function DesignPictureRoute({
@@ -172,28 +174,33 @@ export function DesignPictureRoute({
           return;
         }
         if (sample.kind === "doc") {
-          const [text, references, { layoutPrintDocument }, images] =
-            await Promise.all([
-              sampleText(client, sample, signal),
-              sample.publicationId
-                ? client.publicationReferences(
-                    sample.publicationId,
-                    "live",
-                    signal,
-                  )
-                : client.documentReferences(
-                    sample.documentId,
-                    sample.revisionId,
-                    "live",
-                    signal,
-                  ),
-              import("../managed/document-export/print-document"),
-              import("../managed/document-asset-images-extension"),
-            ]);
+          const [
+            { text, charts },
+            references,
+            { layoutPrintDocument },
+            images,
+          ] = await Promise.all([
+            sampleText(client, sample, signal),
+            sample.publicationId
+              ? client.publicationReferences(
+                  sample.publicationId,
+                  "live",
+                  signal,
+                )
+              : client.documentReferences(
+                  sample.documentId,
+                  sample.revisionId,
+                  "live",
+                  signal,
+                ),
+            import("../managed/document-export/print-document"),
+            import("../managed/document-asset-images-extension"),
+          ]);
           const layout = await layoutPrintDocument({
             text,
             name: sample.title,
             references,
+            convertedCharts: convertedChartMap(charts),
             images: images.assetSourceOf(references),
             design: printDesignOf(
               design.name,

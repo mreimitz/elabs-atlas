@@ -13,6 +13,7 @@ import {
 } from "../story-player/slide/slide-embeds";
 import { drawSlideEmbeds } from "../story-player/slide/slide-embed-figures";
 import type { FigureRenderer, FigureTheme } from "./figures/figure-renderer";
+import { NO_CONVERTED_CHARTS, type ConvertedCharts } from "./converted-charts";
 import {
   STORY_PLACEHOLDER_STATUSES,
   type DocumentReferences,
@@ -145,6 +146,7 @@ export async function drawResolvedSlideEmbeds(
   renderer?: FigureRenderer,
   theme?: FigureTheme,
   strict = false,
+  converted: ConvertedCharts = NO_CONVERTED_CHARTS,
 ) {
   signal?.throwIfAborted();
   const parts = new Map(
@@ -164,8 +166,12 @@ export async function drawResolvedSlideEmbeds(
   const hasScenes = (references?.embeds ?? []).some(
     (entry) => entry.name === "scene" || entry.name === "slide",
   );
+  // DG-557: a listed chart needs no references answer.
   const hasCharts =
-    (references?.embeds ?? []).some((entry) => entry.name === "chart-asset") &&
+    (converted.size > 0 ||
+      (references?.embeds ?? []).some(
+        (entry) => entry.name === "chart-asset",
+      )) &&
     slides.some((slide) =>
       slideNodes(slide).some((node) => isChartEmbed(node as EmbedNode)),
     );
@@ -179,7 +185,14 @@ export async function drawResolvedSlideEmbeds(
   const charts = hasCharts
     ? await (
         await import("./figures/slide-charts")
-      ).drawSlideCharts(slides, references?.embeds ?? [], signal, theme, strict)
+      ).drawSlideCharts(
+        slides,
+        references?.embeds ?? [],
+        signal,
+        theme,
+        strict,
+        converted,
+      )
     : null;
   if (parts.size === 0 && !hasScenes)
     return {
@@ -256,6 +269,7 @@ const hostedSlideEmbeds =
       undefined,
       theme,
       strict,
+      source?.convertedCharts,
     );
   };
 

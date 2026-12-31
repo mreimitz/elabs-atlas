@@ -1069,3 +1069,40 @@ test("DG-151: a Cmd/Ctrl+S during an image upload goes out only after the upload
     /!\[Shot\]\(asset:11111111-1111-4111-8111-111111111111\)$/,
   );
 });
+
+test("a private document's save refused with its problems: reason and line shown, text kept, not sent again until the next change", async () => {
+  const message =
+    "This chart comes from an earlier version of this document. Restore that version to get it back, or remove this line.";
+  const { editing, text, timers, saves, answers } = setup({
+    kind: "doc",
+    visibility: "private",
+  });
+  const problems = [{ message, sceneId: null, line: 3 }];
+  const refuse = () =>
+    respond(422, {
+      ...errorBody(
+        "validation-failed",
+        `Content failed validation: ${message}`,
+      ),
+      problems,
+    });
+  answers.push(refuse, refuse);
+  const typed = "Plan\n\n::chart{ref=ws/gone}\n";
+  text.type(typed);
+  await editing.saveNow();
+  assert.deepEqual(editing.store.get().status, {
+    kind: "invalid",
+    message: `${message} It saves again once that is fixed.`,
+    problems,
+  });
+  assert.equal(text.get().text, typed);
+  assert.equal(timers.size(), 0, "autosave does not repeat the refused text");
+  assert.equal(saves.length, 1);
+  assert.equal(editing.dirty(), true, "closing or reloading the tab asks");
+  // Leaving the document tries once more and names it as unsaved.
+  assert.equal((await editing.settle()).status.kind, "invalid");
+  assert.equal(saves.length, 2);
+  assert.equal(text.get().text, typed);
+  text.type("Plan\n");
+  assert.equal(timers.size(), 1, "the next change tries again");
+});

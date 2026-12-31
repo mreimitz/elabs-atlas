@@ -30,6 +30,11 @@ import {
 import { documentWorkspaceImages } from "./document-assets.mjs";
 import { revisionBlockViews } from "./block-pins.mjs";
 import {
+  createChartHistory,
+  PLACEHOLDERS,
+  RECORDED,
+} from "./chart-history.mjs";
+import {
   IMAGE_DESCRIPTOR_TEXT_LIMITS,
   inspectImageDescriptor,
 } from "./image-descriptor.mjs";
@@ -300,6 +305,12 @@ const flagged = (hit, changed) => ({
  * `revisionId`), a resolved override container (`overrideContainers`) also
  * carries what that returns, `revisionId` being the revision whose text holds
  * the container (the root, or the included document's resolved revision).
+ *
+ * DG-557: `given` (a Set of references, or null) are the charts that come with
+ * the root text itself (`convertedCharts`), as a hit's `given` are those of an
+ * included one. A given chart needs no asset, so it is no part: it has no
+ * entry, is not looked up and counts against no budget. The entries after it
+ * keep their directive's index in the text as answered.
  */
 export async function resolveEmbeds({
   text,
@@ -313,6 +324,7 @@ export async function resolveEmbeds({
   storyPart = null,
   blockViews = null,
   story = false,
+  given = null,
 }) {
   const limits = budgetsOf(budgets);
   // DG-145: the image lists to fill once every embed is walked, in walk order.
@@ -361,7 +373,7 @@ export async function resolveEmbeds({
     return loaded;
   };
   const root = {};
-  const embeds = await walk(text, pins, path, 0, revisionId, null, root);
+  const embeds = await walk(text, pins, path, 0, revisionId, null, root, given);
   for (const job of imageJobs) job.holder.images = await images(job);
   const blocks = blockViews?.length ? await views(blockViews) : [];
   return {
@@ -447,6 +459,7 @@ export async function resolveEmbeds({
     sourceRevisionId,
     ranges = null,
     holder = null,
+    listed = null,
   ) {
     const own = parseOf(source, sourceRevisionId),
       parsed = own.parsed,
@@ -464,6 +477,11 @@ export async function resolveEmbeds({
       // DG-142/146: only the directives inside the included stretches.
       const at = directive.range[0];
       if (ranges && !ranges.some(([start, end]) => at >= start && at < end))
+        continue;
+      if (
+        directive.name === "chart-asset" &&
+        listed?.has(directive.attributes.ref)
+      )
         continue;
       // Every embed directive counts, as in the parser's own per-document limit.
       totals.embeds++;
@@ -635,6 +653,7 @@ export async function resolveEmbeds({
           // Only the stretches shown; a text without `::part` is walked whole.
           stretches,
           resolved,
+          hit.given,
         );
     }
     return out;
@@ -755,6 +774,17 @@ export function createDocumentResolution(config) {
       // DG-145: the image objects the revision links (an Image asset links one).
       assetIds: r.assetIds ?? [],
       path: [...new Set([row.id, r.documentId])],
+      // DG-557: what the chart history converts the text of; the title a
+      // reader of the publication knows, as read-services.mjs gives it.
+      source: {
+        document: {
+          id: row.id,
+          kind: row.kind,
+          title: p ? (p.displayMetadata?.title ?? "") : displayTitle,
+          headRevisionId: row.headRevisionId,
+        },
+        revision: r,
+      },
       provenance() {
         const owner = facts.subjects[facts.documents[row.id]?.ownerId];
         if (!owner || typeof owner.displayName !== "string") factFailure();
@@ -775,8 +805,39 @@ export function createDocumentResolution(config) {
     return Number(value);
   }
 
-  /** The probes of `partStatus` for one reader, transaction and request. */
-  function probes(tx, actor, state) {
+  /**
+   * DG-557: `{ text, given }` of an authorized revision as its own read answers
+   * it: an earlier one with its old charts converted, `given` the references of
+   * those charts; else the stored text and null. `keep` as `convert` takes it:
+   * a publication is answered with `PLACEHOLDERS`, as read-services.mjs does.
+   */
+  async function answered(charts, document, revision, keep) {
+    const converted = await charts.convert(document, revision, keep);
+    return converted
+      ? {
+          text: converted.yaml,
+          given: new Set(converted.convertedCharts.map((c) => c.reference)),
+        }
+      : { text: revision.yaml, given: null };
+  }
+  /** The opt-in of `convertCharts`, as read-services.mjs reads it. */
+  const convertsCharts = (convertCharts) => {
+    if (convertCharts !== undefined && typeof convertCharts !== "boolean")
+      throw new StoreError("invalid-input");
+    return convertCharts === true;
+  };
+
+  /**
+   * The probes of `partStatus` for one reader, transaction and request. With
+   * `charts` (DG-557) the text of an included document is the one its own read
+   * answers: a revision's always, a publication's with `publications`.
+   */
+  function probes(
+    tx,
+    actor,
+    state,
+    { charts = null, publications = false } = {},
+  ) {
     const memo = new Map();
     const once = (key, fn) => {
       if (!memo.has(key)) memo.set(key, fn());
@@ -908,11 +969,25 @@ export function createDocumentResolution(config) {
         // and publication number; every other target is left as it is. The
         // memoized hit is shared across directives, so it is copied, never
         // changed. A restricted part (null) carries nothing.
-        return found &&
-          directive?.name === "include" &&
-          found.target.kind === "doc"
-          ? { ...found, target: { ...found.target, ...found.provenance() } }
-          : found;
+        if (
+          !found ||
+          directive?.name !== "include" ||
+          found.target.kind !== "doc"
+        )
+          return found;
+        const { document, revision } = found.source;
+        return {
+          ...found,
+          ...(charts && (publications || found.target.publicationId === null)
+            ? await answered(
+                charts,
+                document,
+                revision,
+                found.target.publicationId === null ? RECORDED : PLACEHOLDERS,
+              )
+            : {}),
+          target: { ...found.target, ...found.provenance() },
+        };
       };
     /**
      * DG-224: the `storyPart` hook of `resolveEmbeds` in `view`, over these same probes
@@ -1215,13 +1290,19 @@ export function createDocumentResolution(config) {
       ? revisionBlockViews(tx, { revisionId: r.id, text: r.yaml })
       : null;
 
-  /** The references of one revision; `answer(model, document, revision)` shapes the result. */
+  /**
+   * The references of one revision; `answer(model, document, text)` shapes the result. DG-557:
+   * they are those of the text the revision's own read answers (history-services.mjs): an earlier
+   * one with its old charts converted. `convertCharts: true` says the caller reads publications
+   * converted too (read-services.mjs), for the documents it includes.
+   */
   function readRevision(
-    { actor, documentId, revisionId, view = "live" },
+    { actor, documentId, revisionId, view = "live", convertCharts },
     answer = respond,
   ) {
     requireUuid(documentId);
     requireUuid(revisionId);
+    const publications = convertsCharts(convertCharts);
     if (!VIEWS.revision.includes(view)) throw new StoreError("invalid-input");
     return guard(() =>
       c.store.read(async (tx) => {
@@ -1243,9 +1324,12 @@ export function createDocumentResolution(config) {
         if (!d || !r || r.documentId !== documentId)
           throw new StoreError("not-found");
         requireFollows(d.kind);
-        const probe = probes(tx, actor, state);
+        const charts = createChartHistory(tx),
+          { text, given } = await answered(charts, d, r, RECORDED),
+          probe = probes(tx, actor, state, { charts, publications });
         const resolved = await resolveEmbeds({
-          text: d.kind === "story" ? storyInlineReferenceText(r.yaml) : r.yaml,
+          text: d.kind === "story" ? storyInlineReferenceText(text) : text,
+          given,
           pins: r.dependencies ?? [],
           path: [documentId],
           lookup: probe(`revision-${view}`, documentId),
@@ -1281,17 +1365,21 @@ export function createDocumentResolution(config) {
             ...(stalePins ? { stalePins } : {}),
           },
           d,
-          r,
+          text,
         );
       }),
     );
   }
-  /** The references of one publication; `answer` as in `readRevision`. */
+  /**
+   * The references of one publication; `answer` as in `readRevision`. DG-557: of the stored text,
+   * and with `convertCharts: true` of the text the publication's reads answer under that option.
+   */
   function readPublication(
-    { actor, publicationId, view = "live" },
+    { actor, publicationId, view = "live", convertCharts },
     answer = respond,
   ) {
     requireUuid(publicationId);
+    const publications = convertsCharts(convertCharts);
     if (!VIEWS.publication.includes(view))
       throw new StoreError("invalid-input");
     return guard(() =>
@@ -1312,9 +1400,19 @@ export function createDocumentResolution(config) {
         requireFollows(d.kind);
         // The sealed pins: approval copies the published revision's pins
         // unchanged into publication_dependencies (repositories/platform.mjs).
-        const probe = probes(tx, actor, state);
+        const charts = createChartHistory(tx),
+          { text, given } = publications
+            ? await answered(
+                charts,
+                { ...d, title: p.displayMetadata?.title ?? "" },
+                r,
+                PLACEHOLDERS,
+              )
+            : { text: r.yaml, given: null },
+          probe = probes(tx, actor, state, { charts, publications });
         const resolved = await resolveEmbeds({
-          text: d.kind === "story" ? storyInlineReferenceText(r.yaml) : r.yaml,
+          text: d.kind === "story" ? storyInlineReferenceText(text) : text,
+          given,
           pins: r.dependencies ?? [],
           path: [...new Set([p.documentId, p.revisionDocumentId])],
           lookup: probe(`publication-${view}`),
@@ -1336,18 +1434,18 @@ export function createDocumentResolution(config) {
             images: resolved.images,
           },
           d,
-          r,
+          text,
         );
       }),
     );
   }
   /** A story's embeds with the slide each stands on; any other kind is not-found. */
-  function onSlides(model, d, r) {
+  function onSlides(model, d, source) {
     respond(model);
     if (d.kind !== "story") throw new StoreError("not-found");
-    const text = storyInlineReferenceText(r.yaml),
+    const text = storyInlineReferenceText(source),
       slides = storyDirectiveSlides(
-        r.yaml,
+        source,
         parseDocumentBody(text, documentBodyStart(text)).directives,
       );
     return model.embeds.map((embed) => ({

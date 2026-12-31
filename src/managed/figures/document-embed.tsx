@@ -53,7 +53,8 @@ import type {
 import { useWebBlock } from "../document-web/web-block-context";
 import { useFigureDisplay } from "./figure-display";
 import { CatalogCard } from "./catalog-card";
-import { ChartFigure } from "./chart-figure";
+import { ChartFigure, ConvertedChartFigure } from "./chart-figure";
+import { useConvertedCharts } from "../converted-charts";
 import { DiagramFigure } from "./diagram-figure";
 import { DocumentInclude, isDocumentInclude } from "./document-include";
 import { DocumentationPart } from "./documentation-part";
@@ -227,12 +228,35 @@ export function DocumentEmbed({
   body?: ReactNode;
   under?: number;
 }) {
-  const shown = (
-    <>
-      <EmbedContent entry={entry} request={request} body={body} under={under} />
-      {entry.override?.sourceChanged ? <OverrideNote entry={entry} /> : null}
-    </>
-  );
+  // DG-557: a listed chart is drawn from the text's own list: nothing is asked for it, and the
+  // answer about the reference (unresolved, restricted or a saved chart) changes nothing.
+  const charts = useConvertedCharts();
+  const converted =
+    entry.directive === "chart-asset" && request
+      ? charts.get(request.ref)
+      : undefined;
+  const shown =
+    converted !== undefined ? (
+      <ConvertedChartFigure
+        entry={{
+          offset: entry.offset,
+          directive: entry.directive,
+          state: "published",
+          attributes: request!.attributes,
+        }}
+        text={converted}
+      />
+    ) : (
+      <>
+        <EmbedContent
+          entry={entry}
+          request={request}
+          body={body}
+          under={under}
+        />
+        {entry.override?.sourceChanged ? <OverrideNote entry={entry} /> : null}
+      </>
+    );
   return entry.internal ? <InternalEmbed>{shown}</InternalEmbed> : shown;
 }
 

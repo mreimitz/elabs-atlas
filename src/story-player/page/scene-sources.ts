@@ -50,6 +50,7 @@ import type { LoadedSlide } from "../slide/slide-adapter";
 import type { LiveEmbedMount } from "../slide/slide-live-embed";
 import type { DocumentReferences } from "../../managed/document-embeds";
 import type { ManagedClient } from "../../managed/client";
+import type { ConvertedChart } from "../../managed/guards";
 import type { ManifestView } from "./manifest-client";
 import { StoryVersionChangedError } from "./story-version";
 import {
@@ -76,13 +77,13 @@ export interface SceneSourceClient {
     documentId: string,
     revisionId: string,
     signal?: AbortSignal,
-  ): Promise<{ yaml: string }>;
+  ): Promise<{ yaml: string; convertedCharts?: ConvertedChart[] }>;
   getPublicationSnapshot(
     publicationId: string,
     signal?: AbortSignal,
   ): Promise<{
     publication: { documentId: string; createdAt?: string };
-    snapshot: { root: { yaml: string } };
+    snapshot: { root: { yaml: string; convertedCharts?: ConvertedChart[] } };
   }>;
 }
 
@@ -97,6 +98,8 @@ export type DrawSlideEmbeds = (
     publicationId?: string;
     view: ManifestView;
     references: DocumentReferences | null;
+    /** DG-557: the converted charts of the story's own text (`converted-charts.tsx`). */
+    convertedCharts?: ReadonlyMap<string, string>;
   },
 ) => Promise<{
   embed(node: PresentationTreeNode): string | null;
@@ -331,10 +334,21 @@ export function createHostedSceneSources(
    */
   // DG-596: the day each publication read here was published (its slides' `TODAY()`).
   const publishedDays = new Map<string, number>();
+  // DG-557: the converted charts that came with each text read here, under the text's own key.
+  const convertedCharts = new Map<string, ReadonlyMap<string, string>>();
+  const textKey = (at: Readable) =>
+    `${at.documentId}@${at.revisionId}@${at.publicationId ?? ""}`;
+  const keepCharts = (key: string, list: ConvertedChart[] | undefined) => {
+    if (list)
+      convertedCharts.set(
+        key,
+        new Map(list.map((chart) => [chart.reference, chart.yaml])),
+      );
+  };
   const text = (at: Readable, signal?: AbortSignal): Promise<string> => {
     // An already aborted caller starts no shared read that nobody would wait for.
     if (signal?.aborted) return Promise.reject(signal.reason);
-    const key = `${at.documentId}@${at.revisionId}@${at.publicationId ?? ""}`;
+    const key = textKey(at);
     let read = texts.get(key);
     if (!read) {
       read = at.publicationId
@@ -344,11 +358,13 @@ export function createHostedSceneSources(
             const day = publicationDay(r.publication.createdAt);
             if (at.publicationId && day !== undefined)
               publishedDays.set(at.publicationId, day);
+            keepCharts(key, r.snapshot.root.convertedCharts);
             return r.snapshot.root.yaml;
           })
-        : options.client
-            .getRevision(at.documentId, at.revisionId)
-            .then((r) => r.yaml);
+        : options.client.getRevision(at.documentId, at.revisionId).then((r) => {
+            keepCharts(key, r.convertedCharts);
+            return r.yaml;
+          });
       read.catch(() => texts.delete(key));
       texts.set(key, read);
     }
@@ -734,6 +750,7 @@ export function createHostedSceneSources(
             ...scene,
             view,
             references: places ? await embedReferences(scene, signal) : null,
+            convertedCharts: convertedCharts.get(textKey(scene)),
           })
         : null;
       if (signal?.aborted) {

@@ -100,6 +100,10 @@ export function publishedDocumentView(published: PublishedDocument): {
       schemaVersion: root.schemaVersion,
       valid: root.valid,
       diagnostics: root.diagnostics,
+      // DG-557: the publication's text may place converted charts; they are drawn from here.
+      ...(root.convertedCharts
+        ? { convertedCharts: root.convertedCharts }
+        : {}),
       lineage: null,
       reviewBasePublicationId: null,
       author: publication.author,

@@ -67,17 +67,17 @@ const ROUTES = [
   {
     name: "getPublishedDocument",
     path: `/api/v1/documents/${documentId}/published`,
-    args: { documentId },
+    args: { documentId, convertCharts: true },
   },
   {
     name: "getPublicationSnapshot",
     path: `/api/v1/publications/${publicationId}/snapshot`,
-    args: { publicationId },
+    args: { publicationId, convertCharts: true },
   },
   {
     name: "getProposalSnapshot",
     path: `/api/v1/proposals/${proposalId}/snapshot`,
-    args: { proposalId },
+    args: { proposalId, convertCharts: true },
   },
 ];
 

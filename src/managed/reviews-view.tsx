@@ -39,6 +39,7 @@ import {
 import { refusalDetail } from "./client";
 import { pinTime, STALE_PINS_LABELS } from "./stale-pins";
 import { ReviewTableRows } from "./tables/review-table";
+import { ConvertedSourceNote } from "./converted-charts";
 import { CompareResult } from "./history-panel";
 import { snapshotCatalog, snapshotComponentFiles } from "./component-files";
 import type { AssetSource } from "./document-assets";
@@ -305,6 +306,10 @@ export function ReviewBody({ review }: { review: Review }) {
         <ReviewStalePins pins={review.stalePins} />
         {kind === "table" || kind === "workbook" ? (
           <ReviewTableRows proposalId={proposalId} />
+        ) : null}
+        {review.submitted.root.convertedCharts ||
+        review.base?.root.convertedCharts ? (
+          <ConvertedSourceNote className="mb-3" />
         ) : null}
         <CompareResult compare={review.comparison} />
       </TabsContent>

@@ -13,6 +13,8 @@ import { Component, useContext, useMemo, type ReactNode } from "react";
 import { Button, StatePanel, Text } from "@elabs-ai/components-ui";
 import { DocumentationMarkdown } from "../../documentation/documentation-markdown";
 import type { AssetSource } from "../document-assets";
+import { ConvertedChartsProvider } from "../converted-charts";
+import type { ConvertedChart } from "../guards";
 import { maskPartHeads } from "../bundle-parts-extension";
 import { markdownBody } from "../markdown-source";
 import { usePageRead } from "../page-cache";
@@ -45,6 +47,8 @@ interface Read {
   source: AssetSource;
   /** The publication, or the document's head revision, its references are read for. */
   at: AssetVersion;
+  /** DG-557: the converted charts of `text`. */
+  convertedCharts?: ConvertedChart[];
 }
 
 /** The older two-step read, for an asset the resolve named no version for. */
@@ -63,6 +67,7 @@ async function load(
         publicationId: publication.publication.id,
       },
       at: { publicationId: publication.publication.id },
+      convertedCharts: publication.snapshot.root.convertedCharts,
     };
   }
   const { value: document } = await client.getDocument(documentId, signal);
@@ -75,6 +80,7 @@ async function load(
     text: revision.yaml,
     source: { kind: "document", revisionId: revision.id },
     at: { documentId: document.id, revisionId: revision.id },
+    convertedCharts: revision.convertedCharts,
   };
 }
 
@@ -173,11 +179,13 @@ export function InlineDocument({
   return (
     <div data-slot="profile-inline-document" className="min-w-0">
       <Boundary>
-        <DocumentationMarkdown
-          text={body}
-          extensions={extensions}
-          variant="document"
-        />
+        <ConvertedChartsProvider charts={read?.convertedCharts}>
+          <DocumentationMarkdown
+            text={body}
+            extensions={extensions}
+            variant="document"
+          />
+        </ConvertedChartsProvider>
       </Boundary>
     </div>
   );

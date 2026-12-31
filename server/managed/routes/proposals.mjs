@@ -70,6 +70,10 @@ const ADAPTER_METHODS = Object.freeze([
   "searchDocuments",
 ]);
 
+/** The read services' `convertCharts` option, present only when asked for. */
+const converting = (convertCharts) =>
+  convertCharts === true ? { convertCharts } : {};
+
 /**
  * Transport-facing adapter over the policy-checked services.
  *
@@ -259,14 +263,24 @@ export function proposalAdapter({
           },
         }
       : {}),
-    getProposalSnapshot: async ({ actor, proposalId }) => {
+    // `convertCharts` (DG-557) from the routes a person reads through; a
+    // caller that saves what it reads leaves it out and gets the stored text.
+    getProposalSnapshot: async ({ actor, proposalId, convertCharts }) => {
       const etag = await proposalEtag({ actor, proposalId });
-      const review = await readServices.review({ actor, proposalId });
+      const review = await readServices.review({
+        actor,
+        proposalId,
+        ...converting(convertCharts),
+      });
       return { value: review.submitted, etag };
     },
-    getReview: async ({ actor, proposalId }) => {
+    getReview: async ({ actor, proposalId, convertCharts }) => {
       const etag = await proposalEtag({ actor, proposalId });
-      const value = await readServices.review({ actor, proposalId });
+      const value = await readServices.review({
+        actor,
+        proposalId,
+        ...converting(convertCharts),
+      });
       // DG-469: a document proposal's pins older than their head, as this reader reads them
       // (document-resolution.mjs `proposalStalePins`, authorized as the review). Optional: an
       // adapter without the resolution lists none.
@@ -288,10 +302,18 @@ export function proposalAdapter({
       }),
     getPublication: ({ actor, publicationId }) =>
       readServices.publication({ actor, publicationId }),
-    getPublishedDocument: ({ actor, documentId }) =>
-      readServices.publishedDocument({ actor, documentId }),
-    getPublicationSnapshot: ({ actor, publicationId }) =>
-      readServices.publicationSnapshot({ actor, publicationId }),
+    getPublishedDocument: ({ actor, documentId, convertCharts }) =>
+      readServices.publishedDocument({
+        actor,
+        documentId,
+        ...converting(convertCharts),
+      }),
+    getPublicationSnapshot: ({ actor, publicationId, convertCharts }) =>
+      readServices.publicationSnapshot({
+        actor,
+        publicationId,
+        ...converting(convertCharts),
+      }),
     // `filters`: optional `folderId` (a folder read first) and `query`
     // (title text); see listLibrary below.
     listLibrary: ({ actor, filters = {}, position, limit }) =>
@@ -786,6 +808,7 @@ const getProposalSnapshot = withProposals(
       const { value } = await proposals.getProposalSnapshot({
         actor,
         proposalId: params.proposalId,
+        convertCharts: true,
       });
       return { body: value };
     },
@@ -802,6 +825,7 @@ const getReview = withProposals(
     const { value, etag } = await proposals.getReview({
       actor,
       proposalId: params.proposalId,
+      convertCharts: true,
     });
     return { body: value, etag };
   }),
@@ -888,6 +912,7 @@ const getPublicationSnapshot = withProposals(
       body: await proposals.getPublicationSnapshot({
         actor,
         publicationId: params.publicationId,
+        convertCharts: true,
       }),
     }),
   ),
@@ -907,6 +932,7 @@ const getPublishedDocument = withProposals(
       body: await proposals.getPublishedDocument({
         actor,
         documentId: params.documentId,
+        convertCharts: true,
       }),
     }),
   ),

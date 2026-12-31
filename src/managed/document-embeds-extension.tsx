@@ -496,12 +496,19 @@ function embedsExtension(
     under: start = 0,
     include = null,
     embeds = true,
-  }: BodyExtensionOptions = {},
+    charts,
+  }: BodyExtensionOptions & { charts?: ReadonlyMap<string, string> } = {},
 ): MarkdownExtension {
   const model = documentBodyModel(text, references);
-  const entries = new Map(
-    embeds ? model.embeds.map((entry) => [entry.offset, entry]) : [],
-  );
+  // DG-557: without the embeds, the placed charts the text's own list draws are still drawn.
+  const drawnAsEmbeds = embeds
+    ? model.embeds
+    : model.embeds.filter(
+        (entry) =>
+          entry.directive === "chart-asset" &&
+          charts?.has(model.requests.get(entry.offset)?.ref ?? ""),
+      );
+  const entries = new Map(drawnAsEmbeds.map((entry) => [entry.offset, entry]));
   const internal = new Set(internalBlocks ? model.internalBlocks : []);
   // DG-159: page breaks, grids and columns, drawn by `StructureBlock`.
   const structure = model.structure;
@@ -871,10 +878,14 @@ export function documentBodyExtension(
 /**
  * DG-159/DG-161: the structure directives alone (page breaks, column grids, framed `::image`
  * pictures) for a view that resolves no references (a revision's preview, a proposal's
- * review): the embeds keep the renderer's own drawing there.
+ * review): the embeds keep the renderer's own drawing there. DG-557: but not the placed charts
+ * in `charts`, the text's converted charts (`converted-charts.tsx`), which need no references.
  */
-export function structureExtension(text: string): MarkdownExtension {
-  return embedsExtension(text, null, false, { embeds: false });
+export function structureExtension(
+  text: string,
+  charts?: ReadonlyMap<string, string>,
+): MarkdownExtension {
+  return embedsExtension(text, null, false, { embeds: false, charts });
 }
 
 /**

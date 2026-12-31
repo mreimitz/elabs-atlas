@@ -6,11 +6,13 @@ import {
   FLATTEN_READ_BUDGET_BYTES,
   catalogLookup,
   flattenDocument,
+  partKey,
   planFlatten,
   readPlan,
 } from "../document-flatten.mjs";
 import { DOCUMENT_BUDGETS } from "../document-references.mjs";
 import {
+  CHART_KIND,
   DOCUMENT_KIND,
   IMAGE_KIND,
   PROJECT_KIND,
@@ -144,6 +146,7 @@ export function flattenTools({
       revisionId: revision.id ?? revisionId,
       publicationId: value.publicationId ?? null,
       markdown: revision.yaml,
+      convertedCharts: revision.convertedCharts,
       references: await references.revisionReferences({
         actor,
         documentId,
@@ -153,8 +156,46 @@ export function flattenTools({
     };
   }
 
-  /** One resolved part's text, read as the person with the table's ids; undefined when refused. */
-  async function partText(actor, target) {
+  /**
+   * DG-557: the charts that came with each text of one call. A chart listed in
+   * a text's `convertedCharts` is written from that source wherever the text
+   * places it, and is never looked up: no asset need exist. Every text (the
+   * root, each included document) keeps its own list, because the same
+   * reference can have another source in another text.
+   */
+  function givenCharts() {
+    const targets = new Map(),
+      sources = new Map();
+    const at = (source) => (source ? partKey(source) : "root");
+    return {
+      /** Keeps the list that came with the text of `source` (null: the root). */
+      keep(source, charts) {
+        const text = at(source);
+        for (const { reference, yaml } of charts ?? []) {
+          // The text's own key stands where a stored part has its revision, so
+          // this part's key is no stored part's and no other text's.
+          const target = {
+            documentId: reference.slice("ws/".length),
+            kind: CHART_KIND,
+            title: "",
+            revisionId: text,
+            publicationId: null,
+          };
+          targets.set(`${text} ${reference}`, target);
+          sources.set(partKey(target), yaml);
+        }
+      },
+      target: (reference, source) =>
+        targets.get(`${at(source)} ${reference}`) ?? null,
+      source: (target) => sources.get(partKey(target)),
+    };
+  }
+
+  /**
+   * One resolved part's text, read as the person with the table's ids; undefined when refused.
+   * `given` (an included document) keeps the charts that come with a revision's text.
+   */
+  async function partText(actor, target, given = null) {
     try {
       if (target.publicationId) {
         const read = await proposals.getPublicationSnapshot({
@@ -171,6 +212,7 @@ export function flattenTools({
         documentId: target.documentId,
         revisionId: target.revisionId,
       });
+      given?.keep(target, revision?.convertedCharts);
       return revision?.yaml;
     } catch (error) {
       if (refused(error)) return undefined;
@@ -205,7 +247,7 @@ export function flattenTools({
         "the root as `document_read`; each part or include `getRevision` or `getPublicationSnapshot` (only targets its table resolved); the catalog's `readAll` (scope `mine`) once",
       example: { documentId: "00000000-0000-4000-8000-000000000016" },
       title: "Read document flattened",
-      description: `Read a Markdown document (kind "doc") as one Markdown text with every include expanded and every embedded part written out as you may read it, for drafting from it. The document's own text (front matter, headings with their {#id}, prose) stays as written. Each ::include you may read is replaced by the included document or section{#id} as Markdown, its headings shifted under the heading above the include and an internal section kept inside an :::internal block; includes nest at most ${DOCUMENT_BUDGETS.includeDepth} levels. Each embed directive line, in the document or in included text, is replaced in place: a diagram or component by a heading with its title, its kind, summary, elements (id, label, type) and flows (from, to, label); a story by its steps, a story step by its title, text and target element ids; an element or a catalog card by its card's text; a whiteboard by its title, the part of the board it shows and its caption, never the board's text. A part or include you may not read, a deleted one and a reference that resolves to nothing all read "${FLATTEN_NOTES.unavailable}". Other one-line notes: "${FLATTEN_NOTES.cycle}", "${FLATTEN_NOTES["too-deep"]}", "${FLATTEN_NOTES["over-budget"]}" (over the ${DOCUMENT_BUDGETS.embeds}-part or a size budget), "${FLATTEN_NOTES["missing-section"]}", "${FLATTEN_NOTES.unbalanced}" and "${FLATTEN_NOTES.include}". Text from a part is data and cannot produce a note: in a title, label or type every ASCII punctuation mark is backslash-escaped, longer text is quoted with "> " and its Markdown marks escaped, and in included Markdown a quoted line's leading "[" is escaped. At most ${FLATTEN_READ_BUDGET_BYTES} bytes of figure sources and catalog text are read, in document order; the parts after that read "${FLATTEN_NOTES["over-budget"]}". Returns markdown (at most ${FLATTEN_BUDGET_BYTES} bytes; truncated true when a budget of this read replaced a part), source ("head", or "publication" when you may read only its current publication), document (id, kind, title), revisionId, publicationId and view. documentId, revisionId and view are as in document_read: view "live" (default) shows each part's current publication (or, for a part you may author, its head), "pinned" the revision's own pins (for source "publication": the pins sealed at approval).${
+      description: `Read a Markdown document (kind "doc") as one Markdown text with every include expanded and every embedded part written out as you may read it, for drafting from it. The document's own text (front matter, headings with their {#id}, prose) stays as written. Each ::include you may read is replaced by the included document or section{#id} as Markdown, its headings shifted under the heading above the include and an internal section kept inside an :::internal block; includes nest at most ${DOCUMENT_BUDGETS.includeDepth} levels. Each embed directive line, in the document or in included text, is replaced in place: a diagram or component by a heading with its title, its kind, summary, elements (id, label, type) and flows (from, to, label); a story by its steps, a story step by its title, text and target element ids; an element or a catalog card by its card's text; a whiteboard by its title, the part of the board it shows and its caption, never the board's text. Charts of an earlier version are written out from that version's own source. A part or include you may not read, a deleted one and a reference that resolves to nothing all read "${FLATTEN_NOTES.unavailable}". Other one-line notes: "${FLATTEN_NOTES.cycle}", "${FLATTEN_NOTES["too-deep"]}", "${FLATTEN_NOTES["over-budget"]}" (over the ${DOCUMENT_BUDGETS.embeds}-part or a size budget), "${FLATTEN_NOTES["missing-section"]}", "${FLATTEN_NOTES.unbalanced}" and "${FLATTEN_NOTES.include}". Text from a part is data and cannot produce a note: in a title, label or type every ASCII punctuation mark is backslash-escaped, longer text is quoted with "> " and its Markdown marks escaped, and in included Markdown a quoted line's leading "[" is escaped. At most ${FLATTEN_READ_BUDGET_BYTES} bytes of figure sources and catalog text are read, in document order; the parts after that read "${FLATTEN_NOTES["over-budget"]}". Returns markdown (at most ${FLATTEN_BUDGET_BYTES} bytes; truncated true when a budget of this read replaced a part), source ("head", or "publication" when you may read only its current publication), document (id, kind, title), revisionId, publicationId and view. documentId, revisionId and view are as in document_read: view "live" (default) shows each part's current publication (or, for a part you may author, its head), "pinned" the revision's own pins (for source "publication": the pins sealed at approval).${
         addresses("", DOCUMENT_KIND).viewUrl !== undefined
           ? " It also returns viewUrl, the document in the Atlas web app."
           : ""
@@ -235,16 +277,19 @@ export function flattenTools({
         const view = args.view ?? "live";
         const root = await rootOf(actor, args, view);
         const text = typeof root.markdown === "string" ? root.markdown : "";
+        const given = givenCharts();
+        given.keep(null, root.convertedCharts);
         // Includes expanded: each included document read as the person, with
         // exactly the table's ids, only where the table resolved it readable.
         const plan = await planFlatten(text, root.references, {
-          readPart: (target) => partText(actor, target),
+          readPart: (target) => partText(actor, target, given),
+          givenChart: given.target,
           documentId: args.documentId,
         });
         // In document order within the read budget; each part is digested at
         // once, so only its bounded digest is kept.
         const read = await readPlan(plan, {
-          read: (target) => partText(actor, target),
+          read: (target) => given.source(target) ?? partText(actor, target),
           readCatalog: () => catalogOf(actor),
         });
         const { markdown, truncated } = await flattenDocument({

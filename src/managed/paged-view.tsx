@@ -150,6 +150,8 @@ export interface PagedViewInput {
   edit?: DecorationTextEdit | null;
   /** DG-326: where the document's approval record is read (`PrintDocumentInput.approval`). */
   approval?: ApprovalSource | null;
+  /** DG-557: the converted charts of `text` (`PrintDocumentInput.convertedCharts`). */
+  convertedCharts?: ReadonlyMap<string, string>;
   /** DG-284: whose reading place the pages keep (`reading-anchor.ts`); absent: none is kept. */
   reading?: {
     documentId: string;
@@ -270,6 +272,7 @@ export function PagedView({
             ownerName: input.ownerName,
             publicationNumber: input.publicationNumber,
             approval: input.approval ?? null,
+            convertedCharts: input.convertedCharts,
             signal: controller.signal,
           });
           if (!live) {
@@ -318,6 +321,7 @@ export function PagedView({
     input.images,
     input.ownerName,
     input.publicationNumber,
+    input.convertedCharts,
     designVersion,
   ]);
 

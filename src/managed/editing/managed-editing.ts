@@ -690,8 +690,9 @@ function isConflict(error: unknown): boolean {
 }
 
 /**
- * What the server says is wrong with a refused story or whiteboard (`storyRefusalMessage` on the
- * server: "Content failed validation: ..."), or null when its answer names nothing.
+ * What the server says is wrong with a refused story or whiteboard, or a document whose refusal
+ * names its problems (`storyRefusalMessage` on the server: "Content failed validation: ..."), or
+ * null when its answer names nothing.
  */
 export function refusedStoryReason(message: string): string | null {
   const reason = /^Content failed validation: (.+)$/s
@@ -715,7 +716,9 @@ function failure(
     return {
       kind: "invalid",
       message:
-        (labels === STORY_EDITING_LABELS || labels === WHITEBOARD_EDITING_LABELS
+        (labels === STORY_EDITING_LABELS ||
+        labels === WHITEBOARD_EDITING_LABELS ||
+        (labels === DOCUMENT_EDITING_LABELS && error.problems.length)
           ? refusedStoryReason(error.message)
           : null) ?? labels.refused,
       ...(error.problems.length ? { problems: error.problems } : {}),

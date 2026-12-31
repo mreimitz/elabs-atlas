@@ -22,6 +22,7 @@ import {
   type AssetVersion,
 } from "../profile/version-picture";
 import type { AssetSource } from "../document-assets";
+import type { ConvertedChart } from "../guards";
 import { managedClient } from "../store";
 
 export {
@@ -62,6 +63,8 @@ export interface AssetText {
   text: string;
   source: AssetSource;
   at: AssetVersion;
+  /** DG-557: the converted charts of `text`. */
+  convertedCharts?: ConvertedChart[];
 }
 
 /** One request: the publication's snapshot, or the head revision. */
@@ -76,6 +79,7 @@ export async function readAssetText(
       text: read.snapshot.root.yaml,
       source: { kind: "publication", publicationId: at.publicationId },
       at,
+      convertedCharts: read.snapshot.root.convertedCharts,
     };
   }
   const revision = await client.getRevision(
@@ -87,6 +91,7 @@ export async function readAssetText(
     text: revision.yaml,
     source: { kind: "document", revisionId: revision.id },
     at,
+    convertedCharts: revision.convertedCharts,
   };
 }
 

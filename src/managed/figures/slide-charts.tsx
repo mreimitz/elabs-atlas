@@ -25,7 +25,9 @@ import { createRoot, type Root } from "react-dom/client";
 import { lazy, Suspense } from "react";
 import { resolveThemeIsDark, ThemeProvider } from "@elabs-ai/components-tokens";
 import type { ResolvedEmbed } from "../document-embeds";
+import { NO_CONVERTED_CHARTS, type ConvertedCharts } from "../converted-charts";
 import { appThemes, themeName } from "../../themes/app-theme";
+import { loadChart } from "../../spec/chart-source.mjs";
 import { placeholderCard } from "../../story-player/placeholder-adapter";
 import { slideNodes } from "../../story-player/slide/slide-steps";
 import {
@@ -76,6 +78,7 @@ export async function drawSlideCharts(
   signal?: AbortSignal,
   theme?: FigureTheme,
   strict = false,
+  converted: ConvertedCharts = NO_CONVERTED_CHARTS,
 ): Promise<SlideCharts> {
   defineSlideChartElement();
   const drawn = new Map<string, DrawnChart>();
@@ -90,32 +93,49 @@ export async function drawSlideCharts(
   for (const node of nodes) {
     const ref = attributesOf(node).ref;
     if (!ref || drawn.has(ref)) continue;
+    // DG-557: a chart of the story's own list is drawn from its text; nothing is asked for it,
+    // whatever the references answer about its id.
+    const listed = converted.get(ref);
     const entry = entries.find((candidate) => candidate.reference === ref);
-    if (!entry) continue;
-    const target = entry.target;
-    if (!READABLE.has(entry.status) || !target || target.kind !== "chart") {
+    if (listed === undefined && !entry) continue;
+    const target = entry?.target;
+    if (
+      listed === undefined &&
+      (!READABLE.has(entry!.status) || !target || target.kind !== "chart")
+    ) {
       drawn.set(ref, {
         kind: "placeholder",
-        status: entry.status,
-        card: placeholderCard(NAME, refusalText(entry.status)),
+        status: entry!.status,
+        card: placeholderCard(NAME, refusalText(entry!.status)),
       });
       continue;
     }
     try {
-      const content = await readPart(
-        {
-          documentId: target.documentId,
-          revisionId: target.revisionId,
-          publicationId: target.publicationId ?? null,
-        },
-        signal,
-      );
-      if (content.text === null) throw new Error("no chart text");
-      await (await loadSheet()).preloadChart(content.text);
+      const text =
+        listed ??
+        (
+          await readPart(
+            {
+              documentId: target!.documentId,
+              revisionId: target!.revisionId,
+              publicationId: target!.publicationId ?? null,
+            },
+            signal,
+          )
+        ).text;
+      if (text === null) throw new Error("no chart text");
+      await (await loadSheet()).preloadChart(text);
       const key = `chart-${++keys}`;
-      texts.set(key, { text: content.text, theme: theme ?? null });
+      texts.set(key, { text, theme: theme ?? null });
       own.push(key);
-      drawn.set(ref, { kind: "chart", key, title: target.title });
+      drawn.set(ref, {
+        kind: "chart",
+        key,
+        title:
+          listed === undefined
+            ? target!.title
+            : loadChart(text).chart?.title || NAME,
+      });
     } catch (error) {
       if (signal?.aborted) {
         release();

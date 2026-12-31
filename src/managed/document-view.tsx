@@ -229,6 +229,7 @@ import { ManagedWhiteboard } from "../whiteboard/editor/managed-whiteboard"; // 
 import { TileProvider } from "../whiteboard/tiles/tile-provider"; // DG-537
 import { WHITEBOARD_LABELS } from "../whiteboard/labels";
 import { ChartAssetView } from "./charts/chart-asset-view"; // DG-554
+import { ConvertedChartsProvider } from "./converted-charts";
 import { TableAssetView } from "./tables/table-asset-view"; // DG-585
 import { tableCanEdit } from "./tables/table-client"; // DG-585
 import { heldTableKind } from "./tables/table-family"; // DG-587
@@ -1663,62 +1664,65 @@ export function ManagedDocumentPage({
         ) : document && head && workspaceFor(document.kind) === "markdown" ? (
           // DG-218: an Image asset's picture draws and takes its comments.
           <MaybePictureComments on={document.kind === "image"}>
-            <MarkdownDocumentWorkspace
-              path={path}
-              editable={!published && Boolean(permissions?.edit)}
-              diagnostics={head.diagnostics}
-              savedText={head.yaml}
-              references={references}
-              presentation={presentation}
-              canvasOnly={canvasOnly}
-              loading={!shownHere}
-              busy={state.kind === "loading"}
-              overlay={overlay}
-              readingOverlay={
-                document.kind !== "doc"
-                  ? undefined
-                  : presentation
-                    ? presentedComments
-                    : readingComments
-              }
-              place={place}
-              onPlace={onPlace}
-              template={document.kind === "story-template" && !designDraft}
-              // DG-260: a project's file is drawn as its page (Form, Source beside); DG-256 a
-              // product's file shows alone until its page is redesigned.
-              profile={
-                document.kind === "project"
-                  ? PROJECT_PROFILE
-                  : document.kind === "product"
-                    ? PRODUCT_PROFILE
-                    : document.kind === "theme"
-                      ? designDraft
-                        ? THEME_DRAFT_PROFILE
-                        : THEME_FILE_PROFILE
-                      : document.kind === "story-template" && designDraft
-                        ? STORY_DESIGN_DRAFT_PROFILE
-                        : document.kind === "document-design"
-                          ? designDraft
-                            ? DOCUMENT_DESIGN_DRAFT_PROFILE
-                            : DOCUMENT_DESIGN_FILE_PROFILE
-                          : document.kind === "design-package"
+            {/* DG-557: the converted charts of the text a reader of a publication is shown. */}
+            <ConvertedChartsProvider charts={head.convertedCharts}>
+              <MarkdownDocumentWorkspace
+                path={path}
+                editable={!published && Boolean(permissions?.edit)}
+                diagnostics={head.diagnostics}
+                savedText={head.yaml}
+                references={references}
+                presentation={presentation}
+                canvasOnly={canvasOnly}
+                loading={!shownHere}
+                busy={state.kind === "loading"}
+                overlay={overlay}
+                readingOverlay={
+                  document.kind !== "doc"
+                    ? undefined
+                    : presentation
+                      ? presentedComments
+                      : readingComments
+                }
+                place={place}
+                onPlace={onPlace}
+                template={document.kind === "story-template" && !designDraft}
+                // DG-260: a project's file is drawn as its page (Form, Source beside); DG-256 a
+                // product's file shows alone until its page is redesigned.
+                profile={
+                  document.kind === "project"
+                    ? PROJECT_PROFILE
+                    : document.kind === "product"
+                      ? PRODUCT_PROFILE
+                      : document.kind === "theme"
+                        ? designDraft
+                          ? THEME_DRAFT_PROFILE
+                          : THEME_FILE_PROFILE
+                        : document.kind === "story-template" && designDraft
+                          ? STORY_DESIGN_DRAFT_PROFILE
+                          : document.kind === "document-design"
                             ? designDraft
-                              ? DESIGN_PACKAGE_DRAFT_PROFILE
-                              : DESIGN_PACKAGE_FILE_PROFILE
-                            : null
-              }
-              picture={
-                document.kind === "image"
-                  ? published
-                    ? { kind: "publication", publicationId: published.id }
-                    : {
-                        kind: "revision",
-                        documentId: document.id,
-                        revisionId: head.id,
-                      }
-                  : null
-              }
-            />
+                              ? DOCUMENT_DESIGN_DRAFT_PROFILE
+                              : DOCUMENT_DESIGN_FILE_PROFILE
+                            : document.kind === "design-package"
+                              ? designDraft
+                                ? DESIGN_PACKAGE_DRAFT_PROFILE
+                                : DESIGN_PACKAGE_FILE_PROFILE
+                              : null
+                }
+                picture={
+                  document.kind === "image"
+                    ? published
+                      ? { kind: "publication", publicationId: published.id }
+                      : {
+                          kind: "revision",
+                          documentId: document.id,
+                          revisionId: head.id,
+                        }
+                    : null
+                }
+              />
+            </ConvertedChartsProvider>
           </MaybePictureComments>
         ) : (
           // DG-207: the canvas draws the comment marks of the bound diagram.

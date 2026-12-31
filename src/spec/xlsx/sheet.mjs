@@ -60,7 +60,9 @@ function numberCell(number, format, date1904) {
       kind === "datetime"
         ? `${day} ${time.slice(0, 5)}`
         : serialText(serial, kind === "date" ? "day" : kind, date1904);
-    return { type: "date", value, shown, serial: number };
+    // A time of day says nothing of the days behind it, so they are handed on.
+    const more = kind === "time" && serial >= 1 ? { day } : {};
+    return { type: "date", value, shown, serial: number, ...more };
   }
   return { type: "number", value: number, shown: showNumber(number, format) };
 }
@@ -69,8 +71,11 @@ function numberCell(number, format, date1904) {
 function savedValue(attrs, inner, book, format) {
   const { t = "n" } = attrs;
   const textCell = (text) => ({ type: "text", value: text, shown: text });
-  if (t === "inlineStr")
-    return textCell(stringText(first(inner, "is")?.inner ?? ""));
+  if (t === "inlineStr") {
+    // Without its `<is>` the cell holds nothing; an empty one holds "".
+    const own = first(inner, "is");
+    return own ? textCell(stringText(own.inner)) : null;
+  }
   const value = first(inner, "v")?.inner;
   // An empty saved text is a formula's "" and is a value; an empty number is none.
   if (value === undefined || (value === "" && t !== "str")) return null;

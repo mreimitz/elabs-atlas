@@ -287,7 +287,8 @@ export function showNumber(value, format) {
     /^general$/i.test(code)
   )
     return plainNumber(value);
-  const parts = sections(code);
+  // A section with the text placeholder "@" is for text, never for a number.
+  const parts = sections(code).filter((part) => !bareCode(part).includes("@"));
   let section = chosen(parts, value);
   let amount = value;
   // An empty section is one that is there, and shows nothing.

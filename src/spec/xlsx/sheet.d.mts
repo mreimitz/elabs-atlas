@@ -27,8 +27,11 @@ export type Cell = CellBase &
     | { type: "number"; value: number }
     | { type: "text"; value: string }
     | { type: "boolean"; value: boolean }
-    /** `value` is ISO: a day, a day with `T` and a time, or a time. */
-    | { type: "date"; value: string; serial?: number }
+    /**
+     * `value` is ISO: a day, a day with `T` and a time, or a time. `day` is the day a time
+     * of one day or more also holds.
+     */
+    | { type: "date"; value: string; serial?: number; day?: string }
     /** `value` is the code (`#DIV/0!`). */
     | { type: "error"; value: string }
     /** A formula saved without a result. */

@@ -287,6 +287,38 @@ test("macros, pivot tables, pictures, links and threaded comments are named", as
   );
 });
 
+test("an inline text cell without its text holds no value", async () => {
+  const book = await readWorkbook(
+    small(
+      worksheet(
+        '<row r="1"><c r="A1" t="inlineStr"><f>1</f></c><c r="B1" t="inlineStr"/><c r="C1" t="inlineStr"><is/></c><c r="D1" t="inlineStr"><is><t></t></is></c></row>',
+      ),
+    ),
+  );
+  assert.equal(book.error, null);
+  const [one] = book.sheets;
+  // A formula without a saved result.
+  assert.deepEqual(
+    [at(one, "A1").type, at(one, "A1").value, at(one, "A1").formula.text],
+    ["empty", null, "1"],
+  );
+  // A plain cell of this kind is no cell at all.
+  assert.equal(at(one, "B1"), undefined);
+  for (const ref of ["C1", "D1"])
+    assert.deepEqual([at(one, ref).type, at(one, ref).value], ["text", ""]);
+});
+
+test("a text section is never the section of a negative number", () => {
+  const shows = (code, value) => showNumber(value, describeFormat(164, code));
+  assert.equal(shows('#,##0 "h";@', -5_000_000), "-5,000,000 h");
+  assert.equal(shows('#,##0 "h";@', 5_000_000), "5,000,000 h");
+  assert.equal(shows('#,##0 "h";@', 0), "0 h");
+  assert.equal(shows('0 "a";"minus "0;@', -3), "minus 3");
+  assert.equal(shows('0 "a";"minus "0;@', 0), "0 a");
+  assert.equal(shows('0;"@"0', -3), "@3");
+  assert.equal(shows("0;\\@0", -3), "@3");
+});
+
 const UNREADABLE = "The file is not a readable Excel file.";
 const TOO_LARGE = "The workbook is too large to read.";
 const row1 = '<row r="1"><c r="A1"><v>1</v></c></row>';

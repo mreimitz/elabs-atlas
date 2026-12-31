@@ -1,0 +1,243 @@
+---
+type: "Research Output"
+title: "Atlas Sites: decision record of 31 December 2026"
+description: "Every owner decision on Atlas Sites taken on 31 December 2026, in one place: one block system, YAML block definitions as the stored page, the page-builder canvas, the launch scope with 19 block kinds, publishing, technology, and the programme. The product spec, the library RFC, the launch kit and DG-648 are to be rewritten from this record; where they differ, this record wins."
+tags: ["research", "output", "RS-52"]
+timestamp: "2026-12-31T21:36:51Z"
+status: "review"
+---
+
+# Atlas Sites: decision record of 31 December 2026
+
+Manuel, 31 December 2026. Taken in eight rounds of questions after the [review](../notes/2026-12-31-concept-review.md), the [market comparison](../notes/2026-12-31-governed-composition-market.md) and the [code, format and static drawing note](../notes/2026-12-31-code-format-and-static-drawing.md). Each line names what was decided and, in brackets, what was offered and not chosen. **Section 10 was added later the same day and changes D20, D21 and D25 to D29: the launch is for signed-in readers, and the snapshot on the web moves to v1.**
+
+This record is the source for rewriting the [product spec](2026-12-29-sites-prd.md), the [library RFC](2026-12-29-elabs-components-rfc.md), the [launch kit](2026-12-29-launch-kit.md) and [DG-648](/Roadmap/DG-648-atlas-sites/item.md). Until they are rewritten, this record wins where they differ. Nothing here is built.
+
+## 1. Blocks and the page language
+
+| # | Decision |
+| --- | --- |
+| D1 | **Elabs blocks only, for now.** A company's own component library is not accepted. (Not chosen: registered customer components; deciding after interviews.) |
+| D2 | **One block system.** Document Blocks (DG-165) and the blocks of a site are one catalog with one set of editor parts. (Not chosen: separate systems, renamed or not.) |
+| D3 | **The stored page is YAML block definitions; the library tree is generated for drawing only.** Rewords RS-44 of 17 December: no HTML, style sheet or script and always on theme stay; the stored form changes. (Not chosen: the library tree as stored; YAML with the tree allowed inside.) |
+| D4 | **A page is its own kind**, a YAML list of blocks. (Not chosen: a document with a page layout.) |
+| D5 | **Blocks live inline in the page and can be shared by reference.** (Not chosen: every block its own asset; inline only.) |
+| D6 | **A shared block lives in the workspace and any site may use it**, with "Used in", review, and one change reaching every site. (Not chosen: shared inside one site only.) |
+| D7 | **A page is a list of sections; each section picks a layout by name** (one column, two columns, grid). (Not chosen: free nesting; a flat list only.) |
+| D8 | **Every asset is a potential block.** Charts, diagrams, illustrations and whiteboards are shown. Documents and stories appear as link cards, not fully shown (owner's own wording). |
+| D9 | **A table asset on a page comes in v1**, with the live data rules. (Not chosen: at launch with rows fixed at saving.) |
+
+## 2. The editor for people
+
+| # | Decision |
+| --- | --- |
+| D10 | **A new page-builder canvas** with drag and drop. (Not chosen: the document editor reused; source with preview first.) |
+| D11 | **On the canvas a person arranges, fills, picks named variants, and sets spacing and alignment steps.** (Not chosen: without the steps; free positioning.) |
+| D12 | **The steps are set per section only**: spacing (compact, normal, roomy) and alignment (start, centre), named steps of the design system, written to the YAML only when they differ from the default. (Not chosen: per block too.) |
+| D13 | **Text is edited in place; everything else in a dialog** opened by a double-click, with proper controls. No side panel. (Not chosen: a side panel; dialog only.) |
+| D14 | **The canvas serves pages now and documents later.** Shared parts (insert dialog, per-kind forms, asset picker) are built once for both. (Not chosen: pages only for good; both from the start.) |
+| D15 | **The YAML source is shown as a toggle next to the canvas**, editable. (Not chosen: read-only; canvas only.) |
+| D16 | **Live editing from the start.** Pages are built on the live-editing contract (DG-659), so the Sites build cannot start before that contract is done. (Not chosen: one editor at a time first.) |
+| D17 | **Comments at launch, anchored to blocks**, readable and resolvable over MCP. (Not chosen: in v1.) |
+
+## 3. Launch scope
+
+| # | Decision |
+| --- | --- |
+| D18 | **One complete launch.** Page and site kinds, one catalog, canvas, static drawing, snapshots, search basics and visitor numbers ship together. (Not chosen: assistants first; canvas first.) |
+| D19 | **All 19 block kinds at launch.** Frame: site header with navigation, site footer. Content: hero, pricing, comparison, data table (these four exist), text, image, cards, key figures, call to action, FAQ, logo strip, quote. Assets shown: chart, diagram view (these two exist), illustration, whiteboard. Assets linked: asset card. Six exist as Document Blocks; thirteen are new. (Not chosen: 16 without logo strip, quote and whiteboard; a minimum of 12.) |
+| D20 | **Search basics in the launch**: sitemap, robots rules, social cards, canonical address. |
+| D21 | **Visitor numbers in the launch.** |
+| D22 | **An own domain and several languages come later.** |
+| D23 | **Navigation may be any depth.** (Not chosen: two levels; one level.) |
+
+## 4. Publishing
+
+| # | Decision |
+| --- | --- |
+| D24 | **A snapshot draws interactive blocks in static forms**: accordions as native `details` elements, tabs with all panels in order. No script on a published site. (Not chosen: shipping the library's script; leaving them out.) |
+| D25 | **One content host, a path per site**, until own domains arrive. (Not chosen: a subdomain per site.) |
+| D26 | **A new snapshot is hidden from search engines until the owner switches it on**, per site, in the release check. (Not chosen: findable by default.) |
+| D27 | **Visitors are counted on the server, without cookies**: page views per page and day and the referring site, by the content host; no script, no stored addresses. (Not chosen: an analytics snippet, also not as an admin option.) |
+| D28 | **A snapshot starts at an unlisted address; a password comes in v1.** (Not chosen: password at launch; neither.) |
+| D29 | **A link card to a document or story leads to Atlas with sign-in at launch; a published copy comes in v1.** The release check warns about cards a web visitor cannot open. (Not chosen: PDF at launch; a published copy at launch.) |
+| D30 | **The four human-only actions are always confirmed by a person in Atlas**, whatever way an assistant signed in, OAuth included. This settles the question left open in LB-1. (Not chosen: allowed with an explicit permission.) |
+
+## 5. Technology
+
+| # | Decision |
+| --- | --- |
+| D31 | **Static HTML is drawn on the server**, not by the render service's browser. Needs a build step for the library and a parity test against the canvas. (Not chosen: the render service browser.) |
+| D32 | **The drawn proof runs on library, theme and template changes**, not per preview or per release. (Not chosen: on every publish and export; on every preview.) |
+
+## 6. Programme
+
+| # | Decision |
+| --- | --- |
+| D33 | **Contract and spikes now, build later.** Three spikes: the YAML compiler with budget fixtures, server-side drawing with its style sheet build, the canvas mockup. (Not chosen: build now as a parallel track; a fixed place after Presentations v1 and live documents.) |
+| D34 | **No interviews; learn from testers.** The validation steps V-1 and V-2 of the spec fall away. (Not chosen: five interviews before the lock; alongside the build.) |
+| D35 | **The claim leads with the asset graph.** Direction chosen; wording still to approve (section 8). (Not chosen: cost and control; the claim of 29 December.) |
+| D36 | **The product-owner decisions of 29 December are approved**: "on the web" as the term; minor design changes roll out automatically and major ones wait for each owner of a site on the web; saved block patterns in v1; hosted edition deferred; static ZIP and full archive count as releases with the same checks; scoped API keys before any outside tester. |
+
+## 7. Approved defaults
+
+Approved as a set on 31 December 2026.
+
+1. Text blocks use a Markdown subset in the document grammar.
+2. Images come from Atlas image assets only; no outside image addresses.
+3. No outside embeds (video, frames) at launch. Outside links are allowed; the release check lists them.
+4. A document or story is a link card. Document sections are not embedded at launch (the spec of 29 December had them in the launch).
+5. The hero's `tone: teal` becomes a role name. Every content block also works in documents; site header and footer are site-only. No migration of existing documents.
+6. Asset blocks are pinned when the page is saved, with a stale notice and **Update pins**, as in documents. Pin or follow per reference comes in v1 (DG-632). A snapshot is frozen at publishing.
+7. Key figures hold typed values at launch and bind to tables in v1.
+8. One language per site at launch.
+9. A published site follows the visitor's light or dark setting unless the owner fixes one.
+10. Page addresses come from titles, can be edited, and old addresses redirect. Withdrawing a snapshot keeps its address reserved.
+11. Each page has a title, a description and a social picture, taken from the hero unless chosen.
+12. Two templates at launch: product page and partner microsite.
+13. Static ZIP and full archive stay in the launch. No print or PDF of a page.
+14. Visitor numbers are seen by the site's owner and editors, next to Atlas views; daily totals are kept 13 months. The privacy and legal check is the owner's.
+15. Accessibility by construction at launch (page metadata, alt text, heading order, landmarks); the full audit comes in v1.
+16. Atlas calls no model, so the canvas has no prompt box. Assistants work over MCP and appear live on the canvas.
+17. The MCP tool stays `site`: a two-level catalog, create, read (outline, then one page or block), write (a whole page or a patch of one block), repin, preview, check, export, publish-snapshot, and a logging-only request for a missing block.
+18. The kinds are `page` and `site`. Where "page" could be confused with a document's Pages view, the interface says "site page".
+19. The work that starts now is the contract and the three spikes of D33.
+
+## 8. Still open
+
+| Item | Owner |
+| --- | --- |
+| The wording of the claim. Draft: "Websites made of your assets. Change one, every site follows. Any assistant, your server." | Manuel |
+| The privacy and legal check for visitor numbers | Manuel |
+| The release plan of the library for the Sites work (LB-0), now for thirteen new block kinds with static forms | Manuel |
+| The sign-in for outside testers (LB-5); recommended: GitHub sign-in | Manuel |
+| How the six Document Block kinds and the thirteen new kinds become one catalog, kind by kind | Contract work |
+| How navigation of any depth behaves on a phone | Contract work |
+| The canvas concept and its mockup | Spike |
+| Dashboards (v1): where a shared metric definition lives and who may change it | Before the v1 work |
+
+## 9. Tensions to keep in view
+
+Recorded so they are not rediscovered late. None reopens a decision.
+
+- **The launch is large for one library maintainer.** One complete launch (D18) with thirteen new block kinds (D19), a canvas (D10), live editing (D16) and comments (D17) depends on a library whose last commit on `main` was 7 October 2026. The release plan (LB-0) is the first thing the contract needs.
+- **The lead persona stays an assumption** until testers arrive (D34). The tester round is then the only check of who would run Atlas; the measures V-3 (reuse on a second site) and V-4 (blind test) carry it.
+- **Live from the start (D16) puts the live-editing contract on the path of Sites.**
+- **Any depth of navigation (D23) and short YAML pull against each other**; the contract needs a compact form for the menu and a rule for phones.
+- **Spacing and alignment steps (D11, D12) add keys.** They stay cheap only because a default is never written.
+
+## 10. After the concept challenge
+
+Taken later on 31 December 2026, in two rounds of questions after the [concept challenge](../notes/2026-12-31-concept-challenge.md). Where a line here differs from sections 3, 4 and 6, this section wins.
+
+| | Decision |
+| --- | --- |
+| D37 | **Sites is built and launched first for hubs for a known audience**: customer, partner, product and team hubs made of Atlas assets. Marketing sites are not the target. (Not chosen: public websites; both, as decided before.) |
+| D38 | **The launch is for signed-in readers only; the snapshot on the web moves to v1.** (Not chosen: a published copy of linked documents at launch; keeping the sign-in card of D29 with a web snapshot.) |
+| D39 | **One complete launch stays** (D18), with the scope as D38 and D40 to D43 change it. (Not chosen: a first slice to five testers; interviews first.) |
+| D40 | **Internal hubs first**: team, product, project and account-team deal hubs. Partner and customer readers arrive in v1 with the snapshot on the web. (Not chosen: guest sign-in for outside readers at launch.) |
+| D41 | **At launch a hub owner sees Atlas's own view statistics**: views of signed-in readers per page, under the existing "seen by" rules. Changes D21. (Not chosen: nothing until v1.) |
+| D42 | **A site exports as a full archive and as a static HTML ZIP at launch.** Server-side drawing (D31), the static forms (D24) and the drawn proof (D32) therefore stay in the launch. (Not chosen: full archive only; no export.) |
+| D43 | **"No outsiders for now"** (the owner's words, typed instead of an offered option): at launch nobody outside the installation tries Sites. (Offered and not chosen: a sandbox with tester sign-in; invited testers only with the public launch in v1.) |
+
+### What these move
+
+| Part | Was | Now |
+| --- | --- | --- |
+| Publish snapshot on the web, the content host (D25), the unlisted address and password (D28) | Launch | v1 |
+| The switch that hides a site from search engines (D26), search basics (D20) | Launch | v1, with the snapshot on the web |
+| Counting by the content host (D27) | Launch | v1; at launch D41 |
+| Published copy of a linked document or story (D29) | v1 | v1, unchanged; in a static ZIP the card leads to Atlas with sign-in |
+| Server-side drawing, static forms, drawn proof (D31, D24, D32) | Launch | Launch, for the static ZIP |
+| Release check and confirmation by a person (D30, D36) | Launch | Launch, for the two exports |
+
+### Follows from D43, not ruled on one by one
+
+- The tester sign-in (LB-5), the private invite form (LB-11) and the public demo sites (LB-12) are not needed for this launch.
+- "Learn from testers" (D34) means people inside the installation.
+- The launch kit and its public launch wait.
+
+### Opened by these decisions
+
+- **The name and the claim.** "Sites" and the draft claim "Websites made of your assets" promise the public web. The claim of D35 needs new wording for hubs read by signed-in people.
+- **A rule for page versus document** (proposed: a document is read from start to end and can be printed; a page is an entry point that leads elsewhere).
+- **The kill criteria and acceptance** in the spec and in DG-648 were written for outside testers.
+- **The prototype**: its "On the web" screen and tab show v1; at launch that tab is the export.
+
+## 11. Records on a page
+
+Taken on 31 December 2026 after the owner asked whether the concept covers tables, a CRUD application, and list and detail to edit records. As written until then it did not: pages read tables from v1 (D9), a row could be added only through forms "later" (DG-590), and changing or deleting a row from a page was not planned. The page rule of 17 December ([RS-44](/Research/RS-44-artifact-type-coverage/outputs/2026-12-17-pages-always-on-theme.md)) had said "the tables it reads and writes"; the spec of 29 December narrowed it to reading.
+
+| | Decision |
+| --- | --- |
+| D44 | **A page can change table rows, in v1 together with table bindings.** Three blocks bound to an Atlas table: a list (a table view), a record (one row, editable where the table's rules allow) and a form (adds a row). No code on the page; permissions come from the table. The page language reserves the three in the contract now. Extends D9. (Not chosen: at launch; reading only; reading in v1 and deciding on changes later.) |
+| D45 | **A record opens in a modal over the page** (the owner's words: "I'm thinking more about a modal", typed instead of an offered option). (Offered and not chosen: a page per record; both.) |
+| D46 | **Atlas builds applications without code.** Asked what "also this" covers: pages plus Atlas tables as the database, with lists, records, forms, buttons that set fields, and a page made from a table. No server code, database or build per site. (Not chosen: declared steps that run a short workflow; custom code per site.) |
+| D47 | **The record modal is designed on the canvas, and its design belongs to the table.** The same canvas as for pages, with the table's fields as blocks; every list on every page, the table's own editor and assistants open the same modal. (Not chosen: a design per list; the table's design with an override per list.) |
+| D48 | **Inside Atlas a site is shown with one bar; a Full view is opened on demand.** The site's name, menu and main button are data of the site and the host draws them: in Atlas the tab's toolbar, in an export and on the web the page's header. The Full view hides the Atlas shell for presenting. Changes the frame blocks of D19: site header and site footer stay kinds, drawn by the host. (Not chosen: one bar only; a tree beside the rail; full view only.) |
+
+The plan and the prototype for D44 to D46 are in the [records on a page plan](2026-12-31-records-on-a-page-plan.md). To settle in the contract: what an export shows of a list (the rows as they were), whether a record in a modal gets an address that can be linked, and the order against DG-593 (tables in other assets) and DG-590 (forms and polls).
+
+## 12. After the five reviews
+
+Taken on 31 December 2026 after [five independent reviews](../notes/2026-12-31-five-reviews.md) of the concept and the prototype. Where a line here differs from earlier sections, this section wins.
+
+| | Decision |
+| --- | --- |
+| D49 | **Every section and block carries a short id in the stored YAML, and there is one spelling.** The short form (a default section with one block written as the block alone) is dropped. Comments, pins, live edits and one-block patches address a block by its id. Rewords D3 and the rules of the page language; the character budgets are measured again. (Not chosen: ids with the short form kept; no ids in the YAML.) |
+| D50 | **Edits are a draft; a person releases the page.** Only editors see a draft. A new page starts hidden. Live editing (D16) happens on the draft. (Not chosen: hidden until switched on and then live; always live.) |
+| D51 | **Inside Atlas a page follows its assets; an export fixes what it shows.** A page shows each asset's latest published version. Changes the approved default 6 (pinned on save) and makes "change one, every page follows" true at launch. (Not chosen: follow by default with a pin the author may set; pinned on save.) |
+| D52 | **The launch has 21 block kinds.** People, link list, updates and dates come in for hubs; logo strip and quote move to later. Changes D19. (Not chosen: adding the four and keeping all 23; the 19 as decided.) |
+
+### What follows from these, not ruled on one by one
+
+- **D50:** releasing a page is done by a person, so it joins the actions a person confirms in Atlas (D30). The site's page list shows "since the last release" instead of "since the last snapshot". An assistant's work stays in the draft until a person releases it.
+- **D51 with D50:** a released page changes when one of its assets is published anew, without a new release of the page. The owner chose this knowingly; the release check of an export is where versions are fixed. The item for pin or follow per reference (DG-632, v1) needs a new scope.
+- **D52:** fifteen kinds are new for the library instead of thirteen (LB-0).
+- **The form** on a page uses the right to answer a form (`form.answer` of the tables contract), not the right to change rows. This was a mistake of the prototype, corrected the same evening; it is not a new decision.
+
+### Raised by the reviews and still open
+
+- One bar: a mark for the current page, one name across tab, bar and page, and a rule for a menu that does not fit.
+- The record modal: a select and a people picker instead of pills as input; records with many fields; an address for one record.
+- Links from "set on the table" and "set in the site" to those places, and what a change there reaches. An owner and access on the site's own page.
+- A reader's undo, and what happens to a row that leaves the view it was opened from.
+- A focus contract for dialogs and keyboard reach on the canvas.
+- Lists at scale: page size, counts per reader, search, and rows in an export.
+- The words: site, page, hub, application; data table, list, table.
+
+## 13. After the second review round
+
+Taken on 31 December 2026 after [six further independent reviews](../notes/2026-12-31-second-review-round.md) of the reworked concept and prototype. Where a line here differs from earlier sections, this section wins.
+
+| | Decision |
+| --- | --- |
+| D53 | **One rule for changes that reach other people's pages: preview, release, record.** A record design and a table's buttons get a draft and a release like a page. Every such change, and a change to a shared block, shows what it reaches before it is made. One record for the whole installation holds every release, every followed change and every export, with the person, the assistant session where there is one, and the pages reached, and offers a way back. (Not chosen: record only; approval by each page owner.) |
+| D54 | **A table's owner is told when a page reads the table, and asked for more.** The page is listed on the table. A form that writes into it, an audience wider than the table's readers, and an export of its rows need the owner's yes. (Not chosen: notice for everything and consent for nothing; the table's rights alone.) |
+| D55 | **All data blocks ship at launch**: the list, the record modal, the form, key figures that read a table, and the record modal designer. Changes D44 and D9, which placed them in v1. (Not chosen: reading at launch and changing in v1; v1 as decided.) |
+| D56 | **Accessibility: WCAG 2.2 AA for reading and for editing, every canvas action also as a named command, and an audit before launch.** Dragging is a shortcut for a command (move, add after, settings) on the block or section. Changes the approved default 15. (Not chosen: AA for reading at launch and editing in v1; by construction with an audit in v1.) |
+
+### What follows from these, not ruled on one by one
+
+- **D55:** tables in other assets (DG-593) and forms and polls (DG-590) are on the launch path, and the nine work packages of the records plan belong to the launch. The launch is the largest considered so far; D18 and D39 (one complete launch) stand. The marks "v1" on the data blocks in the prototype are out of date.
+- **D55 with D54:** a page made from someone else's table reads at once and tells the owner; its form waits for the owner's yes.
+- **D53 with D51:** an asset published anew still shows on every page at once; what D53 adds is the preview before publishing, the record afterwards and the way back.
+- **D56:** the editable YAML pane (D15) is a second path for editing, not the answer to it.
+
+### Raised in the second round and still open
+
+- The changes an assistant makes, as a contract: written form, a revision per block, who allots an id, identity for the items of a block, every refusal with its remedy; the YAML version and quoting rules; a version key on a page.
+- Marking text written by other people (form answers, comments, shared blocks) as data when an assistant reads a page.
+- "Maintained by, updated on" on blocks, and a typed number that looks like a live one. Blocks for people, dates and updates that read a table, so that a front page fills itself.
+- Notices to people: on assignment, before a due date, "changed since your last visit"; a comment on a record.
+- What an export names: linked rows from other tables, person columns, figures.
+- Limits (page size of a list, pages made from tables, assistant sessions) and an administrator's screen.
+- Alternative text for charts, diagrams, illustrations and whiteboards; heading levels built by Atlas.
+- A reader's words: "owner" of a table beside a field named Owner; a question instead of "ask for access"; "sent by me".
+- The customer as a reader who can act (the account lead's finding); D40 stands.
+
+# Citations
+
+- This topic: [review](../notes/2026-12-31-concept-review.md), [market comparison](../notes/2026-12-31-governed-composition-market.md), [code, format and static drawing note](../notes/2026-12-31-code-format-and-static-drawing.md), [product spec](2026-12-29-sites-prd.md), [library RFC](2026-12-29-elabs-components-rfc.md), [launch kit](2026-12-29-launch-kit.md).
+- [DG-648 Atlas Sites](/Roadmap/DG-648-atlas-sites/item.md), [DG-659 live editing contract](/Roadmap/DG-659-live-editing-contract/item.md), [DG-632 reference pins](/Roadmap/DG-632-reference-pins/item.md).
+- [Pages always on theme](/Research/RS-44-artifact-type-coverage/outputs/2026-12-17-pages-always-on-theme.md), the decision D3 rewords.

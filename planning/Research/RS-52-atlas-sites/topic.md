@@ -3,7 +3,7 @@ type: "Research Topic"
 title: "Atlas Sites"
 description: "Decide whether and how Atlas lets any AI assistant build a website from assets the workspace owns and approved elabs blocks, and keep the research, the product spec, the component proposal and the launch material behind that decision in one place."
 tags: ["research", "RS-52"]
-timestamp: "2026-12-29T16:16:40Z"
+timestamp: "2026-12-31T21:36:51Z"
 status: "active"
 ---
 
@@ -58,6 +58,28 @@ These eleven notes informed the Atlas Sites spec. They are filed as written on 2
 - [Atlas Sites: final strategy](notes/2026-12-29-fable-synthesis-2.md) (`fable-synthesis-2.md`): Final strategy: sites are composed from owned assets and approved components, not generated. Ten reuse scenarios, the component library, the MCP tools, safety, positioning, a phased plan and the decisions that remain.
 - [Atlas Sites: review round 3](notes/2026-12-29-fable-review-3.md) (`fable-review-3.md`): Third review of the Sites documents: the ten problems ranked by launch impact, a sharper 45-second storyboard, three changes to raise tester sign-ups, and the scope of the component RFC.
 
+### Review and market comparison, 2026-12-31
+
+Asked for by the owner on 31 December 2026. Both are notes; neither changes the product spec, the RFC or the launch kit.
+
+- [Atlas Sites: review of the concept and its research](notes/2026-12-31-concept-review.md): The landscape notes compared Atlas with tools that publish finished HTML and never surveyed the products that already assemble pages from approved components. Seven places where Sites would fall short, what still sets it apart, and where the research needs more work.
+- [Atlas Sites: market comparison for pages built from approved parts](notes/2026-12-31-governed-composition-market.md): Sites as planned against nineteen open-source and closed rivals on ten fixed criteria, with the threats ranked and every fact graded and sourced.
+
+- [Atlas Sites: what the code already has, the page format against A2UI 1.0, and the static drawing probe](notes/2026-12-31-code-format-and-static-drawing.md): Atlas already ships Document Blocks with editor parts; nothing in the app draws the surface format; that format shares only its name with A2UI 1.0; a page tree draws to static HTML in milliseconds, but tabs, accordions and collapsibles lose hidden content without script.
+
+- [Atlas Sites: canvas concept and prototype](outputs/2026-12-31-canvas-concept.md), with the click-through [prototype](outputs/prototype/sites-canvas.html): the page-builder canvas, the site's own page and the published page, built on the decision record. Seven choices in it are proposals the owner has not ruled on.
+
+- [Atlas Sites: the concept challenged, and what it is good for](notes/2026-12-31-concept-challenge.md): strong as a front page for living assets read by a known audience, weak as a website builder; eight use cases ranked; six contradictions; the seven decisions that followed.
+
+- [Atlas Sites: records on a page, plan and prototype](outputs/2026-12-31-records-on-a-page-plan.md): working pages over Atlas tables in v1 (key figures, list, record in a modal, form), a page made from a table, rights from the table; nine proposed work packages, not allocated; six proposals awaiting the owner. D46: applications without code. D47: the record modal is designed on the canvas and belongs to the table. D48: a site in Atlas is shown with one bar, Full view on demand. D49 to D52, after the five reviews (section 12): ids in the YAML and one spelling; draft, then release by a person; a page follows its assets inside Atlas and an export fixes them; 21 block kinds with people, link list, updates and dates. D53 to D56, after the second round (section 13): preview, release and one record for changes that reach other pages; a table's owner is told on reading and asked for a form, a wider audience and an export; all data blocks at launch; WCAG 2.2 AA with named commands and an audit before launch. The [prototype](outputs/prototype/sites-canvas.html) now has a Requests page, a Read screen and "New page, from a table".
+
+- [Atlas Sites: five independent reviews of the concept and prototype](notes/2026-12-31-five-reviews.md): reader, creator, designer, builder and head of digital workplace, each after operating the prototype. Twelve findings they share, four mistakes of the prototype and plan, and the five reports as written.
+
+- [Atlas Sites: rework after the first review round](outputs/2026-12-31-rework-after-reviews.md): what was strengthened, each finding with what was done, and what is still open; the [prototype](outputs/prototype/sites-canvas.html) carries it.
+- [Atlas Sites: page language, draft 0.2](outputs/2026-12-31-page-language-draft.md): the stored form with ids and one spelling, the 21 launch kinds and the data kinds with their keys, the record design, a proposed site file and changes by id, three examples read from the prototype.
+
+- [Atlas Sites: second round, six independent reviews with other profiles](notes/2026-12-31-second-review-round.md): first-day employee, account team lead, an assistant as author, accessibility specialist, table owner, administrator. Twelve shared findings, eight corrections made in the prototype afterwards, and the six reports as written.
+
 ### Owner decisions, 2026-12-29
 
 Manuel, 29 December 2026:
@@ -69,10 +91,33 @@ Manuel, 29 December 2026:
 - Dashboards are v1, not launch. A dashboard is a Sites page layout, not a separate asset. It needs table bindings (v1), shared metric definitions (like a master measure in a business-intelligence tool) and filter blocks with one shared selection across all charts on the page.
 - Messaging rule, kept: never frame anything as files versus database. What matters is that the user owns the assets.
 
+### Owner decisions, 2026-12-31
+
+Manuel, 31 December 2026. The complete list, 36 decisions and 19 approved defaults, is the [decision record](outputs/2026-12-31-sites-decision-record.md); it wins where the spec, the RFC, the launch kit or DG-648 differ. The lines below are the first of them, kept as taken.
+
+- Sites builds from elabs blocks only, for now. A company's own component library is not accepted. Asked after the [review](notes/2026-12-31-concept-review.md) showed that eight rivals take a company's own components; the other options were registered customer components under the same closed rules, and deciding after the interviews.
+
+- One block system: Document Blocks (DG-165) and the blocks of a site are one catalog with one set of editor parts.
+- The editor for people is a new page-builder canvas, with drag and drop.
+- Search basics (sitemap, robots rules, social cards, canonical address) and visitor numbers are in the launch. An own domain and several languages stay later.
+- The stored page is short YAML block definitions, like Document Blocks; the library tree is generated for drawing only. This rewords the RS-44 decision of 17 December ("a page is a tree of catalog components"); no HTML and always on theme stay.
+- A snapshot draws interactive blocks in static forms: accordions as native `details` elements, tabs with all panels in order. No script on a published site.
+
+### Owner decisions after the concept challenge, 2026-12-31
+
+D37 to D43 in [section 10 of the decision record](outputs/2026-12-31-sites-decision-record.md): hubs for a known audience; signed-in readers only at launch, the snapshot on the web in v1; one complete launch; internal hubs first; Atlas's own view statistics; full archive and static HTML ZIP; no outsiders for now. D44 and D45 in section 11: a page can change table rows in v1 through list, record and form blocks bound to a table, and a record opens in a modal.
+
 ### Open questions
+
+- The name and the claim, now that the launch serves hubs for signed-in readers; a rule for page versus document.
+
+- The owner's verdict on the [canvas prototype](outputs/2026-12-31-canvas-concept.md) and the seven proposals in its section 3.
 
 - The sign-in for outside testers. Recommended: GitHub sign-in.
 - The release plan for elabs-components for the Sites work (precondition before Phase 0).
 - How the human-only actions, written as "refused from API-key sessions", apply to assistant sessions signed in through OAuth. To settle in the OAuth blocker item (LB-1).
 - Where shared metric definitions for dashboards live, and who may change them.
+- How the six Document Block kinds and the launch blocks become one catalog, kind by kind.
+- Where static drawing runs: a server-side drawing path, or the render service's browser.
+- The privacy position for visitor numbers.
 - The remaining open questions are in section 14 of the product spec.

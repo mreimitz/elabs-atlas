@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Atlas Sites: websites composed from owned assets and approved blocks"
 description: "Any AI assistant builds a website from assets the workspace owns and approved elabs blocks: a page kind holding a block tree, a site kind holding the pages and the frame, embedded assets, one reviewed brand change that reaches every following site, a static export, a basic full archive, and publish snapshot on a separate content origin. Table bindings and dashboards follow in v1."
 tags: ["roadmap", "DG-648"]
-timestamp: "2026-12-29T16:01:27Z"
+timestamp: "2026-12-31T21:36:51Z"
 status: "planned"
 depends_on: []
 mcp: "in-item"
@@ -201,6 +201,30 @@ Manuel, 29 December 2026. Where older wording in this item differs, these win.
 - **Messaging rule, kept.** Never frame anything as files versus database. What matters is that the user owns the assets.
 - **Noted at filing, not decided.** The human-only actions are written as "refused from API-key sessions". LB-1 settles how that rule applies to assistant sessions signed in through OAuth.
 
+## Owner decisions (2026-12-31)
+
+Manuel, 31 December 2026.
+
+- **Blocks.** Sites builds from elabs blocks only, for now. A company's own component library is not accepted. This confirms the scope above ("Out: one-off blocks") after the [review](/Research/RS-52-atlas-sites/notes/2026-12-31-concept-review.md) and the [market comparison](/Research/RS-52-atlas-sites/notes/2026-12-31-governed-composition-market.md) showed that eight rivals take a company's own components. A customer's brand reaches Sites through the design system and its import ([DG-609](/Roadmap/completed/DG-609-design-system-import/item.md)).
+
+- **One block system.** Document Blocks ([contract](../../../docs/managed-platform-contract.md), DG-165) and the blocks of a site are one catalog with one set of editor parts. The term "blocks" was confirmed on 29 December before this collision was on the table; it now means one thing.
+- **Editor for people.** A new page-builder canvas with drag and drop. Not the document editor reused, and not source with preview first.
+- **Website basics in the launch.** Search basics (sitemap, robots rules, social cards, canonical address) and visitor numbers (privacy-friendly page counts for a snapshot). An own domain and several languages stay later.
+- **Page language.** The stored page is short YAML block definitions, like Document Blocks; the library tree is generated for drawing only. This rewords the RS-44 decision quoted under "Goal" ("a page is a tree of catalog blocks"): no HTML, style sheet or script and always on theme stay; the stored form changes.
+- **Snapshots without script.** A snapshot draws interactive blocks in static forms: accordions as native `details` elements, tabs with all panels in order.
+- **Decision record.** All decisions of this day, 36 with 19 approved defaults, are in the [decision record](/Research/RS-52-atlas-sites/outputs/2026-12-31-sites-decision-record.md). Among them: a page is its own kind; blocks inline and shareable from the workspace; sections with named layouts; every asset a potential block, documents and stories as link cards; all 19 block kinds and one complete launch; live editing and comments from the start; server-side drawing; an unlisted address first; human-only actions always confirmed in Atlas; no interviews; contract and spikes now, build later.
+- **Not yet applied.** The milestones, scope and acceptance above do not carry the decisions of this day yet; until they are rewritten, the decision record wins. The code findings behind them are in the [code, format and static drawing note](/Research/RS-52-atlas-sites/notes/2026-12-31-code-format-and-static-drawing.md).
+
+- **After the concept challenge (D37 to D43):** Sites is built first for hubs for a known audience. The launch is for signed-in readers only; publishing a snapshot on the web, its content host, the search switch and counting by that host move to v1. One complete launch stays. Internal hubs first. A hub owner sees Atlas's own view statistics. A site exports as a full archive and as a static HTML ZIP, so server-side drawing stays in the launch. No outsiders for now, so LB-5, LB-11 and LB-12 are not needed for this launch. Milestones, scope and acceptance below are not yet rewritten for this. See [section 10 of the decision record](/Research/RS-52-atlas-sites/outputs/2026-12-31-sites-decision-record.md).
+
+- **Records on a page (D44, D45):** in v1, with table bindings, a page can change table rows through list, record and form blocks bound to an Atlas table; a record opens in a modal over the page. Permissions come from the table. The v1 milestone below does not carry this yet. See [section 11 of the decision record](/Research/RS-52-atlas-sites/outputs/2026-12-31-sites-decision-record.md).
+
+- **Site inside Atlas (D48) and the record modal (D46, D47):** inside Atlas a site is shown with one bar (the tab's toolbar carries the site's name, menu and main button) and a Full view on demand; the header is drawn as part of the page only in an export and, from v1, on the web. Applications are built without code. The record modal is designed on the canvas and its design belongs to the table. Milestones below do not carry this yet. See [section 11 of the decision record](/Research/RS-52-atlas-sites/outputs/2026-12-31-sites-decision-record.md) and the [records plan](/Research/RS-52-atlas-sites/outputs/2026-12-31-records-on-a-page-plan.md).
+
+- **After the five reviews (D49 to D52):** every section and block carries a short id in the stored YAML, with one spelling; edits are a draft and a person releases the page; inside Atlas a page follows its assets and an export fixes them; the launch has 21 block kinds (people, link list, updates and dates in; logo strip and quote later). Milestones below do not carry this yet. See [section 12 of the decision record](/Research/RS-52-atlas-sites/outputs/2026-12-31-sites-decision-record.md) and the [five reviews](/Research/RS-52-atlas-sites/notes/2026-12-31-five-reviews.md).
+
+- **After the second review round (D53 to D56):** changes that reach other people's pages are previewed, released and recorded in one installation-wide record with a way back; a table's owner is told when a page reads the table and asked for a form, a wider audience and an export; all data blocks (list, record modal, form, key figures from a table, modal designer) ship at launch, which puts DG-593 and DG-590 on the launch path; WCAG 2.2 AA for reading and editing, every canvas action as a named command, an audit before launch. Milestones below do not carry this yet. See [section 13 of the decision record](/Research/RS-52-atlas-sites/outputs/2026-12-31-sites-decision-record.md) and the [second round](/Research/RS-52-atlas-sites/notes/2026-12-31-second-review-round.md).
+
 ## Test / gate
 
 `pnpm gate`, `pnpm gate --db` (sites suite), walk steps `sites-compose`, `sites-brand-rollout`, `sites-export`, `sites-publish-snapshot`.
@@ -216,6 +240,7 @@ Manuel, 29 December 2026. Where older wording in this item differs, these win.
 | OAuth for MCP | Decided by the owner (2026-12-29): OAuth "Sign in to Atlas" is the general way every MCP client connects (P0); personal API keys stay as the fallback | 2026-12-29 | Manuel |
 | Outside tester sign-in | Open; recommended: GitHub sign-in | TBD | Manuel |
 | Full design mockup before any public proposal | Required by the owner (2026-12-29); not made yet | Before any public proposal | Manuel |
+| A company's own component library in Sites | Decided by the owner (2026-12-31): elabs blocks only, for now | 2026-12-31 | Manuel |
 | Where shared metric definitions for dashboards live, and who may change them | Open; v1 (see "Dashboards (v1)") | Before the v1 work starts | TBD |
 | How the human-only actions apply to assistant sessions signed in through OAuth | Open; settle in LB-1 | TBD | TBD |
 
@@ -228,4 +253,5 @@ The `site` facade and its verbs; sites in `activity` (Used in), the design impac
 - [RS-52](/Research/RS-52-atlas-sites/topic.md)
 - [RS-44](/Research/RS-44-artifact-type-coverage/topic.md)
 - RS-52 outputs: the [product spec (PRD)](/Research/RS-52-atlas-sites/outputs/2026-12-29-sites-prd.md), the [elabs-components RFC](/Research/RS-52-atlas-sites/outputs/2026-12-29-elabs-components-rfc.md) and the [launch kit](/Research/RS-52-atlas-sites/outputs/2026-12-29-launch-kit.md). The strategy and research notes behind them are listed in the RS-52 topic.
+- RS-52 notes of 31 December 2026: the [review](/Research/RS-52-atlas-sites/notes/2026-12-31-concept-review.md) and the [market comparison](/Research/RS-52-atlas-sites/notes/2026-12-31-governed-composition-market.md).
 - RS-44 output: [Pages always on theme](/Research/RS-44-artifact-type-coverage/outputs/2026-12-17-pages-always-on-theme.md)

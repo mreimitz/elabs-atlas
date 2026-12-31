@@ -1,5 +1,25 @@
 # Atlas Sites: websites composed from owned assets and approved blocks Update Log
 
+## 2026-12-31
+
+* **Decision (D53 to D56, after a second round of six independent reviews)**: preview, release and record for changes that reach other pages; consent of a table's owner for a form, a wider audience and an export; all data blocks at launch; WCAG 2.2 AA with named commands and an audit before launch. Added to the item's owner decisions; milestones are not yet rewritten.
+
+* **Decision (D49 to D52, after five independent reviews)**: ids in the stored YAML and one spelling; draft, then release by a person; a page follows its assets inside Atlas; 21 block kinds for hubs. Added to the item's owner decisions; milestones are not yet rewritten.
+
+* **Decision (D46 to D48)**: applications without code; the record modal is designed on the canvas and belongs to the table; inside Atlas a site is shown with one bar, Full view on demand. Added to the item's owner decisions; milestones are not yet rewritten.
+
+* **Decision (records on a page)**: D44 and D45 of the [decision record](/Research/RS-52-atlas-sites/outputs/2026-12-31-sites-decision-record.md), section 11. In v1 a page can change table rows through list, record and form blocks bound to a table; a record opens in a modal. Added to the item's owner decisions; the v1 milestone is not yet rewritten.
+
+* **Decision (after the concept challenge)**: D37 to D43 of the [decision record](/Research/RS-52-atlas-sites/outputs/2026-12-31-sites-decision-record.md), section 10. Sites is built first for hubs for a known audience; the launch is for signed-in readers only and the snapshot on the web moves to v1; one complete launch stays; a site exports as a full archive and a static HTML ZIP; no outsiders for now. Added to the item's owner decisions; milestones, scope and acceptance are not yet rewritten.
+
+* **Decision**: the owner decided on 31 December 2026 that Sites builds from elabs blocks only, for now; a company's own component library is not accepted. Added to the item as "Owner decisions (2026-12-31)" and to "To settle at the start". The [review](/Research/RS-52-atlas-sites/notes/2026-12-31-concept-review.md) and the [market comparison](/Research/RS-52-atlas-sites/notes/2026-12-31-governed-composition-market.md) behind it are filed under RS-52. Milestones, scope and acceptance are unchanged.
+
+* **Decisions**: the owner decided on 31 December 2026: one block system for documents and sites (Document Blocks of DG-165 and site blocks as one catalog); a new page-builder canvas as the editor for people; search basics and visitor numbers in the launch. Added to "Owner decisions (2026-12-31)". Milestones, scope and acceptance are not rewritten yet; a static drawing [probe](/Research/RS-52-atlas-sites/notes/evidence/2026-12-31-static-drawing-probe.mjs) shows the acceptance line "visible without JavaScript" fails today for tabs, accordions and collapsibles.
+
+* **Decisions**: the owner decided on 31 December 2026 that the stored page is YAML block definitions with the library tree generated for drawing only (rewords RS-44), and that a snapshot draws interactive blocks in static forms without script. Added to "Owner decisions (2026-12-31)"; not applied to the milestones yet.
+
+* **Decision record**: the owner settled the remaining questions in eight rounds on 31 December 2026; the [decision record](/Research/RS-52-atlas-sites/outputs/2026-12-31-sites-decision-record.md) holds 36 decisions and 19 approved defaults and wins until this item is rewritten from it. Launch scope grew (canvas, 19 block kinds, live editing, comments, search basics, visitor numbers) and now depends on the live-editing contract (DG-659).
+
 ## 2026-12-29
 
 * **Initialization**: Created roadmap item [item.md](item.md).

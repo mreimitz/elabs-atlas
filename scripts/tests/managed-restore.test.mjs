@@ -26,6 +26,8 @@ import {
   selectBackupItems,
   soleReader,
 } from "../../server/managed/restore-services.mjs";
+import { storeError } from "../../server/managed/store-errors.mjs";
+import { CliError } from "../managed-output.mjs";
 import { CHART_TABLE_REFUSED } from "../../server/managed/import-references.mjs";
 import {
   referencedIds,
@@ -1178,6 +1180,8 @@ async function stubbedRestore(
     fields = {},
     preview = () => ({ mode: "preview", items: [] }),
     recordTest = () => {},
+    apply = async () => assert.fail("nothing was applied"),
+    writeRows = null,
     ...rest
   },
 ) {
@@ -1205,6 +1209,7 @@ async function stubbedRestore(
         },
         transaction: async (fn) =>
           fn({
+            ...(writeRows && { write() {}, query: writeRows }),
             sessions: {
               getValid: async (input) => {
                 calls.sessions.push(input);
@@ -1227,7 +1232,7 @@ async function stubbedRestore(
           calls.previews++;
           return preview();
         },
-        apply: async () => assert.fail("nothing was applied"),
+        apply,
         recordTest: async ({ actor, requestId, test }) => {
           assert.equal(actor.id, A);
           assert.match(requestId, /^restore-/);
@@ -1520,7 +1525,10 @@ test("the report ends with what was not restored, each with its reason", () => {
 // DG-594: a table comes back with its rows from the nightly row dump.
 const TABLE = "00000000-0000-4000-8000-0000000000cc",
   STORE = "00000000-0000-4000-8000-0000000000dd";
-/** A row dump file as the nightly job writes it: one store of `rows` rows (no row lines). */
+/**
+ * A row dump file as the nightly job writes it: one store of `rows` rows. Only `lines` puts rows
+ * and entries of answers in it, after the store.
+ */
 function writeDump(
   dir,
   {
@@ -1528,13 +1536,15 @@ function writeDump(
     name = "table-rows-2026-12-01.dump",
     rows = "3",
     damage = false,
+    version = 1,
+    lines: more = [],
   } = {},
 ) {
   const lines = [
     {
       t: "header",
       format: "atlas-table-rows",
-      version: 1,
+      version,
       tenantId,
       takenAt: "2026-12-01T02:00:00.000Z",
     },
@@ -1548,12 +1558,20 @@ function writeDump(
       tail: "0",
       createdAt: "2026-11-01 00:00:00+00",
     },
+    ...more,
   ].map((o) => `${JSON.stringify(o)}\n`);
+  const count = (t) => more.filter((o) => o.t === t).length;
   const hash = createHash("sha256");
   for (const l of lines) hash.update(l);
   const end = {
     t: "end",
-    counts: { stores: 1, rows: 0, links: 0, changes: 0 },
+    counts: {
+      stores: 1,
+      rows: count("row"),
+      links: 0,
+      changes: 0,
+      ...(version > 3 && { answers: count("answer") }),
+    },
     sha256: damage ? DIGEST : `sha256:${hash.digest("hex")}`,
   };
   const path = join(dir, name);
@@ -1701,5 +1719,208 @@ test("the report names each table's rows by document ID, and a failed row step f
   assert.match(
     formatRestoreReport({ ...base, tableRows: failed }),
     /failed \(table-rows-dump-invalid\); the documents above are written, no row is/,
+  );
+});
+
+test("an answer the same person already gave ends the row step with its own plain sentence, without the person (DG-590)", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "atlas-restore-clash-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const item = {
+    kind: "table",
+    sourceDocumentId: TABLE,
+    documentId: TABLE,
+    action: "create",
+    path: "team/t.yaml",
+    title: "T",
+  };
+  // As the store of server/managed/postgres.mjs hands on what its callback throws.
+  const { run } = await stubbedRestore(t, {
+    createdAt: AT,
+    at: AT,
+    backup: { "team/t.yaml": "table: 1\n" },
+    fields: { "team/t.yaml": { kind: "table", documentId: TABLE } },
+    args: (b) => [
+      ...["--backup", b, "--actor", A, "--all"],
+      ...["--table-rows", writeDump(dir), "--apply", "--expect-plan", DIGEST],
+    ],
+    apply: async () => ({
+      mode: "apply",
+      manifestHash: DIGEST,
+      planDigest: DIGEST,
+      scope: { notRestored: [] },
+      results: { created: 1 },
+      items: [{ ...item, result: "created" }],
+    }),
+    writeRows: async () => {
+      throw storeError(
+        new CliError("table-rows-answer-clash", "not shown here"),
+        "callback",
+      );
+    },
+  });
+  const report = await run;
+  assert.equal(report.tableRows.result, "failed");
+  assert.equal(report.tableRows.code, "table-rows-answer-clash");
+  assert.equal(restoreFailed(report), true);
+  const text = formatRestoreReport(report);
+  assert.match(
+    text,
+    /: failed \(table-rows-answer-clash\); the documents above are written, no row is\. This form already has an answer from the same person in another table\.\n/,
+  );
+  assert.doesNotMatch(text, /Run the same restore again/);
+});
+
+test("a preview and a restore say how many answers come back without a known author, never whose or which (DG-590)", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "atlas-restore-authors-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const row = (n) => `00000000-0000-4000-8000-0000000001${n}`;
+  const answer = (n, over = {}) => ({
+    t: "row",
+    storeId: STORE,
+    id: row(n),
+    position: "1",
+    cells: '{"Name":"Said in private"}',
+    version: 1,
+    createdBy: F,
+    createdAt: "2026-11-01 00:00:00+00",
+    updatedBy: F,
+    updatedAt: "2026-11-01 00:00:00+00",
+    viaForm: F,
+    privateAnswer: true,
+    ...over,
+  });
+  // Two answers nobody can be named for, one that names its author, one plain row.
+  const rows = [
+    answer("01"),
+    answer("02"),
+    answer("03", { createdBy: B }),
+    answer("04", { createdBy: B, viaForm: null }),
+  ];
+  const entry = (n) => ({
+    t: "answer",
+    storeId: STORE,
+    rowId: row(n),
+    formId: F,
+    respondent: B,
+    once: true,
+    at: "2026-11-01 00:00:00+00",
+    goneAt: null,
+  });
+  const known = [entry("01"), entry("02"), entry("03")];
+  const item = {
+    kind: "table",
+    sourceDocumentId: TABLE,
+    targetDocumentId: TABLE,
+    action: "create",
+    path: "team/t.yaml",
+    title: "T",
+  };
+  const base = {
+    manifestHash: DIGEST,
+    planDigest: DIGEST,
+    scope: { notRestored: [] },
+    results: { created: 1 },
+  };
+  const asked = [];
+  let files = 0;
+  const restore = async (
+    dump,
+    { apply = false, over = {}, found = 0 } = {},
+  ) => {
+    asked.length = 0;
+    const path = writeDump(dir, {
+      name: `table-rows-2026-12-${String(++files).padStart(2, "0")}.dump`,
+      ...dump,
+    });
+    const { run } = await stubbedRestore(t, {
+      createdAt: AT,
+      at: AT,
+      backup: { "team/t.yaml": "table: 1\n" },
+      fields: { "team/t.yaml": { kind: "table", documentId: TABLE } },
+      args: (b) => [
+        ...["--backup", b, "--actor", A, "--all", "--table-rows", path],
+        ...(apply ? ["--apply", "--expect-plan", DIGEST] : []),
+      ],
+      preview: () => ({
+        ...base,
+        mode: "preview",
+        items: [{ ...item, ...over }],
+      }),
+      apply: async () => ({
+        ...base,
+        mode: "apply",
+        items: [{ ...item, documentId: TABLE, result: "created" }],
+      }),
+      // A database with the document and no store of it; `found` is what either count answers.
+      writeRows: async (sql, values) => {
+        if (sql.includes("AS without_author")) {
+          asked.push({ sql, values });
+          return { rowCount: 1, rows: [{ without_author: found }] };
+        }
+        if (sql.includes("reapply_table_erasures("))
+          return { rowCount: 1, rows: [{ erased: 0 }] };
+        if (sql.startsWith("INSERT INTO public.form_answers("))
+          return { rowCount: JSON.parse(values[0]).length, rows: [] };
+        return {
+          rowCount: sql.includes("FROM public.documents d") ? 1 : 0,
+          rows: [],
+        };
+      },
+    });
+    const report = await run;
+    return { tableRows: report.tableRows, text: formatRestoreReport(report) };
+  };
+  const silent = ({ tableRows, text }) => {
+    assert.equal("answersWithoutAuthor" in tableRows, false);
+    assert.doesNotMatch(text, /without a known author/);
+  };
+  const nameless = ({ tableRows, text }) =>
+    assert.doesNotMatch(
+      JSON.stringify(tableRows) + text,
+      new RegExp([row("0"), F, B, STORE, "Said in private"].join("|")),
+    );
+
+  // The preview asks the database about the two, by id, and shows only its number.
+  for (const version of [2, 3, 4]) {
+    const preview = await restore({ version, lines: rows }, { found: 2 });
+    assert.equal(preview.tableRows.answersWithoutAuthor, 2);
+    assert.match(
+      preview.text,
+      /\n {2}2 answers will come back without a known author(\n|$)/,
+    );
+    nameless(preview);
+    assert.equal(asked.length, 1);
+    assert.deepEqual(JSON.parse(asked[0].values[0]), [
+      { store_id: STORE, row_id: row("01"), document_id: TABLE },
+      { store_id: STORE, row_id: row("02"), document_id: TABLE },
+    ]);
+    assert.equal(asked[0].values[1], T);
+  }
+  // Every one erased since, or its table in use: nothing to say.
+  silent(await restore({ version: 3, lines: rows }));
+  assert.equal(asked.length, 1);
+  // With their entries, or for a table that does not come back under its own ID: not even asked.
+  silent(
+    await restore({ version: 4, lines: [...rows, ...known] }, { found: 2 }),
+  );
+  assert.equal(asked.length, 0);
+  for (const over of [{ targetDocumentId: null }, { action: "rejected" }]) {
+    silent(await restore({ version: 3, lines: rows }, { over, found: 2 }));
+    assert.equal(asked.length, 0);
+  }
+
+  const applied = await restore(
+    { version: 3, lines: rows },
+    { apply: true, found: 1 },
+  );
+  assert.equal(applied.tableRows.result, "applied");
+  assert.equal(applied.tableRows.answersWithoutAuthor, 1);
+  assert.match(
+    applied.text,
+    /\n {2}1 answer came back without a known author(\n|$)/,
+  );
+  nameless(applied);
+  silent(
+    await restore({ version: 4, lines: [...rows, ...known] }, { apply: true }),
   );
 });

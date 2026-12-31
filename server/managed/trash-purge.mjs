@@ -446,12 +446,18 @@ export const PURGE_SOFT_COLUMNS = Object.freeze({
   // document it is shown in (`shown_in`) and outlives that table; it holds
   // plain values and reads nothing through this id.
   "table_stores.source_document_id": { use: "ignore" },
+  // DG-590: whose answer of a form a row is goes with the row's store. It has
+  // no foreign key; the triggers of migration 178 then find nothing to do.
+  "form_answers.store_id": { use: "owner", target: ["table_stores"] },
+  // DG-615: the receipts of erased rows outlive their table.
+  "table_erasures.store_id": { use: "ignore" },
+  "table_erasure_runs.store_id": { use: "ignore" },
   "event_outbox.resource_id": { use: "ignore" },
   "asset_objects.object_key": { use: "ignore" },
 });
 
 const SOFT_COLUMN_PATTERN =
-  "(document_id|folder_id|revision_id|asset_id|publication_id)$|^resource_id$|^object_key$";
+  "(document_id|folder_id|revision_id|asset_id|publication_id)$|^resource_id$|^object_key$|^store_id$";
 
 const quote = (name) => `"${String(name).replaceAll('"', '""')}"`;
 const table = (name) => `public.${quote(name)}`;

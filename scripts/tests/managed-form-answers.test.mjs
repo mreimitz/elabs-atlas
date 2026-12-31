@@ -2,7 +2,7 @@
 // store and what it lets the person who answers hear, against a database that only records. The
 // proof on PostgreSQL is scripts/integration/managed-form-answers.test.mjs.
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import test from "node:test";
 import {
   answerTotals,
@@ -1233,7 +1233,19 @@ test("the migration's triggers alone mark, revive and remove an entry", () => {
   );
   const keep = bodyOf("keep_form_answers");
   assert.match(keep, NO_CHANGE);
-  assert.match(keep, /SET gone_at=clock_timestamp\(\) FROM removed r/);
+  // Never before "at", which a restore may have brought from a clock ahead.
+  assert.match(
+    MIGRATION,
+    /CONSTRAINT form_answers_gone_after_sent CHECK \(gone_at IS NULL OR gone_at >= at\)/,
+  );
+  assert.match(
+    keep,
+    /SET gone_at=greatest\(clock_timestamp\(\), a\.at\) FROM removed r/,
+  );
+  assert.match(
+    keep,
+    /r\.created_at,\s+greatest\(clock_timestamp\(\), r\.created_at\)\s+FROM removed r/,
+  );
   assert.match(keep, /ON CONFLICT \(store_id, row_id\) DO NOTHING/);
   // Added again: living, and no longer one of the form's "once".
   assert.match(
@@ -1263,4 +1275,45 @@ test("the migration's triggers alone mark, revive and remove an entry", () => {
       /SECURITY DEFINER SET search_path=pg_catalog,public/,
       name,
     );
+});
+
+test("only the row dump restore names the time or the mark in an insert of an entry", () => {
+  const root = new URL("../../", import.meta.url);
+  const RESTORE = "scripts/restore-table-rows.mjs";
+  const skipped = [
+    "server/managed/migrations/",
+    "scripts/tests/",
+    "scripts/integration/",
+  ];
+  const files = ["server/", "scripts/"].flatMap(function walk(dir) {
+    return readdirSync(new URL(dir, root), { withFileTypes: true }).flatMap(
+      (entry) => {
+        const path = `${dir}${entry.name}`;
+        if (entry.isDirectory())
+          return entry.name === "node_modules" || skipped.includes(`${path}/`)
+            ? []
+            : walk(`${path}/`);
+        return /\.(mjs|cjs|js|ts|tsx|sql|sh)$/.test(entry.name) ? [path] : [];
+      },
+    );
+  });
+  const found = files.flatMap((path) =>
+    [
+      ...readFileSync(new URL(path, root), "utf8").matchAll(
+        /INSERT\s+INTO\s+(?:public\.)?"?form_answers\b"?\s*(?:\(([^)]*)\))?/gi,
+      ),
+    ].map(([, columns = "no columns named"]) => [
+      path,
+      columns.split(",").map((name) => name.trim()),
+    ]),
+  );
+  const own = ["store_id", "row_id", "form_id", "respondent", "once"];
+  assert.deepEqual(
+    found.filter(([path]) => path !== RESTORE),
+    [["server/managed/table-rows.mjs", own]],
+  );
+  assert.deepEqual(
+    found.filter(([path]) => path === RESTORE),
+    [[RESTORE, [...own, "at", "gone_at"]]],
+  );
 });

@@ -16,8 +16,8 @@ import { CliError } from "./managed-output.mjs";
  * (`table-rows-<date>.dump`, scripts/backup-table-rows.mjs) into a running
  * database. It never overwrites and never deletes: a table whose document
  * exists and has no store yet (or has this store, still empty) gets its
- * store, rows, links and change log back; any other store is left as it is
- * and named in the report. Restore the documents first
+ * store, rows, links, change log and form answers' entries back; any other
+ * store is left as it is and named in the report. Restore the documents first
  * (docs/managed-runbooks.md, 8a or 8b).
  *
  *   ATLAS_RESTORE_DATABASE_URL=postgresql://... ATLAS_RESTORE_TENANT_ID=<tenant uuid> \
@@ -26,9 +26,10 @@ import { CliError } from "./managed-output.mjs";
  * Without --apply the dump is verified and applied in a transaction that is
  * rolled back, so the report is exactly what --apply would write; with it the
  * rows are written in one transaction. ATLAS_RESTORE_DATABASE_URL names a
- * role with SELECT and INSERT on the four row-store tables, UPDATE on
- * table_stores, and SELECT on documents and subjects: `atlas_runtime`
- * (infra/azure/sql/20-runtime-grants.sql) holds exactly what it needs;
+ * role with SELECT and INSERT on the four row-store tables and form_answers,
+ * UPDATE on table_stores, and SELECT on documents, subjects and
+ * table_erasures: `atlas_runtime` (infra/azure/sql/20-runtime-grants.sql) holds
+ * exactly what it needs;
  * ATLAS_RESTORE_DATABASE_TLS is verify (default) or disable,
  * ATLAS_RESTORE_DATABASE_CA a CA file.
  *
@@ -47,6 +48,11 @@ import { CliError } from "./managed-output.mjs";
  * name, in one transaction, rolled back without --apply. A receipt is a
  * promise already made, and it must hold even if the switch is later turned
  * off: neither mode reads ATLAS_TABLE_ERASURE.
+ *
+ * DG-590: `answersWithoutAuthor` in the report, there only when it is not 0,
+ * counts the answers that came back to a form that hides names without the
+ * entry that says whose they are: nobody finds them under "My answers" or
+ * erases them as their own.
  */
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const USAGE =
@@ -68,6 +74,13 @@ export function parseRestoreArgs(argv) {
   return { file, apply };
 }
 
+/** DG-590: why a restore stops at an answer; it names neither the person nor an id. */
+export const ANSWER_CLASH = Object.freeze({
+  code: "table-rows-answer-clash",
+  reason:
+    "This form already has an answer from the same person in another table",
+});
+
 const RESTORE_BATCH = 500;
 const flush = async (tx, sql, batch) => {
   if (batch.length) await tx.query(sql, [JSON.stringify(batch)]);
@@ -83,6 +96,76 @@ const INSERT_LINKS = `INSERT INTO public.table_links(store_id, row_id, column_ke
 const INSERT_CHANGES = `INSERT INTO public.table_row_changes(store_id, seq, row_id, actor, via, before, after, at)
   SELECT x.store_id, x.seq, x.row_id, x.actor, x.via, x.before::jsonb, x.after::jsonb, x.at
     FROM jsonb_to_recordset($1::jsonb) AS x(store_id uuid, seq bigint, row_id uuid, actor uuid, via text, before text, after text, at timestamptz)`;
+const INSERT_ANSWERS = `INSERT INTO public.form_answers(store_id, row_id, form_id, respondent, once, at, gone_at)
+  SELECT x.store_id, x.row_id, x.form_id, x.respondent, x.once, x.at, x.gone_at
+    FROM jsonb_to_recordset($1::jsonb) AS x(store_id uuid, row_id uuid, form_id uuid, respondent uuid, once boolean, at timestamptz, gone_at timestamptz)
+  ON CONFLICT (form_id, respondent) WHERE once AND gone_at IS NULL DO NOTHING`;
+const WRONG_ANSWERS = `SELECT 1 FROM jsonb_to_recordset($1::jsonb) AS x(store_id uuid, row_id uuid, form_id uuid, respondent uuid, once boolean, at timestamptz, gone_at timestamptz)
+  WHERE x.gone_at < x.at OR num_nulls(x.store_id, x.row_id, x.form_id, x.respondent, x.once, x.at) > 0 LIMIT 1`;
+const RECEIPTED = `SELECT x.store_id, x.row_id
+    FROM jsonb_to_recordset($1::jsonb) AS x(store_id uuid, row_id uuid)
+    JOIN public.table_erasures e ON e.store_id = x.store_id AND e.row_id = x.row_id
+   WHERE e.tenant_id = $2`;
+/**
+ * DG-590: puts entries of answers back. PostgreSQL's own refusal of an entry
+ * (a check, a missing value, the index form_answers_once) quotes the person's
+ * id, in the error and in the server's log. So nothing is left for it to
+ * refuse: a wrong entry is found first, and a person's second living answer to
+ * a form that takes one is left out by the statement and seen in its count.
+ * Either ends the restore, and with it the transaction.
+ *
+ * An entry whose row was erased after the dump (it has a receipt) is left out:
+ * its person may have answered again since, and the re-erase, which takes the
+ * row in this same transaction, would remove the entry anyway.
+ */
+const insertAnswers = async (tx, batch, tenantId) => {
+  if (!batch.length) return;
+  const values = [JSON.stringify(batch)];
+  if ((await tx.query(WRONG_ANSWERS, values)).rowCount) throw dumpInvalid();
+  const { rows: erased } = await tx.query(RECEIPTED, [...values, tenantId]);
+  const gone = new Set(erased.map((e) => `${e.store_id}|${e.row_id}`));
+  const kept = batch.filter((a) => !gone.has(`${a.store_id}|${a.row_id}`));
+  const { rowCount } = await tx.query(INSERT_ANSWERS, [JSON.stringify(kept)]);
+  if (rowCount !== kept.length)
+    throw new CliError(
+      ANSWER_CLASH.code,
+      `${ANSWER_CLASH.reason}; nothing was restored.`,
+    );
+  batch.length = 0;
+};
+
+/**
+ * DG-590: living answers of the stores just written whose person nobody knows:
+ * the form hides names, so the row names the form (created_by = via_form), and
+ * no entry says whose it is. A dump from before version 4 leaves every such
+ * answer so. A count only.
+ */
+const countWithoutAuthor = async (tx, stores) =>
+  (
+    await tx.query(
+      "SELECT count(*)::int AS without_author FROM public.table_rows r WHERE r.store_id = ANY($1::uuid[]) AND r.created_by = r.via_form AND NOT EXISTS (SELECT 1 FROM public.form_answers a WHERE a.store_id = r.store_id AND a.row_id = r.id)",
+      [stores],
+    )
+  ).rows[0].without_author;
+
+/**
+ * DG-590: how many of the dump's `answers` without a known author
+ * (`{store_id, row_id, document_id}`) a restore would bring back, asked before
+ * it runs. Left out are those erased since, by their receipt, and those of a
+ * table that has another store or one in use, which a restore leaves alone.
+ */
+export const countWithoutAuthorAhead = async (tx, answers, tenantId) =>
+  (
+    await tx.query(
+      `SELECT count(*)::int AS without_author
+    FROM jsonb_to_recordset($1::jsonb) AS x(store_id uuid, row_id uuid, document_id uuid)
+   WHERE NOT EXISTS (SELECT 1 FROM public.table_erasures e WHERE e.store_id = x.store_id AND e.row_id = x.row_id AND e.tenant_id = $2::uuid)
+     AND NOT EXISTS (SELECT 1 FROM public.table_stores s
+           WHERE (s.id = x.store_id OR s.document_id = x.document_id)
+             AND (s.id <> x.store_id OR s.document_id IS DISTINCT FROM x.document_id OR s.row_count <> 0 OR s.change_seq <> 0))`,
+      [JSON.stringify(answers), tenantId],
+    )
+  ).rows[0].without_author;
 
 /**
  * Applies a verified dump (`lines` yields it again) inside the transaction
@@ -101,11 +184,24 @@ const INSERT_CHANGES = `INSERT INTO public.table_row_changes(store_id, seq, row_
  * exactly the rows its counters say. Concurrency: the store row is locked
  * (FOR UPDATE, the lock every row write of table-rows.mjs waits for) before
  * it is checked, the fill is conditional on the store still being unused,
- * and no insert ignores a clash, so any race aborts the whole transaction.
+ * and no clash is passed over, so any race aborts the whole transaction.
  *
  * DG-588: a copy a publication shows comes back the same way, for the
  * document it goes with (`shownIn`). DG-593: a publication that already has a
  * fixed copy of the same view of a table under another id keeps it (`store-differs`).
+ *
+ * DG-590: whose answer of a form a row is comes back with it, and a deleted
+ * answer's entry comes back marked. The entries are only inserted, after the
+ * rows (a row that is added clears the mark of an entry already there) and
+ * before the erasure receipts, whose deletes remove an entry as any erase does.
+ * A dump from before version 4 has no entries. An entry marked before it was
+ * sent is a damaged dump, and a person's second living answer to a form that
+ * takes one (the first is in a table not from this dump) stops the restore
+ * (`table-rows-answer-clash`). An entry whose row has an erasure receipt is not
+ * written and is no such second answer; `restored.answers` counts it all the
+ * same, as `restored.rows` counts its row, and `reErased` says what went again.
+ * `answersWithoutAuthor`, only when it is not 0, counts the answers left after
+ * that whose person nobody knows, whatever the dump's version.
  *
  * DG-594: `documentIds` (a Set), when given, restores only the stores of
  * those documents; every other store line is passed over, neither written nor
@@ -116,7 +212,7 @@ export async function applyTableRowsDump(
   tx,
   { lines, tenantId, documentIds = null },
 ) {
-  const done = { stores: 0, rows: 0, links: 0, changes: 0 };
+  const done = { stores: 0, rows: 0, links: 0, changes: 0, answers: 0 };
   const skipped = [];
   const documents = [];
   const rowsOf = new Map();
@@ -124,7 +220,8 @@ export async function applyTableRowsDump(
   const seen = new Set();
   const rows = [],
     links = [],
-    changes = [];
+    changes = [],
+    answers = [];
   // Timestamps travel as text: read them in the format they were written in.
   await tx.query("SELECT set_config('DateStyle', 'ISO, MDY', true)");
   await readDumpLines(lines, async (o) => {
@@ -284,18 +381,37 @@ export async function applyTableRowsDump(
       done.changes++;
       if (changes.length >= RESTORE_BATCH)
         await flush(tx, INSERT_CHANGES, changes);
+    } else if (o.t === "answer" && take.has(o.storeId)) {
+      // The rows still waiting go first: their trigger would clear the mark of
+      // an entry it finds.
+      if (!done.answers) await flush(tx, INSERT_ROWS, rows);
+      answers.push({
+        store_id: o.storeId,
+        row_id: o.rowId,
+        form_id: o.formId,
+        respondent: o.respondent,
+        once: o.once,
+        at: o.at,
+        gone_at: o.goneAt,
+      });
+      done.answers++;
+      if (answers.length >= RESTORE_BATCH)
+        await insertAnswers(tx, answers, tenantId);
     }
   });
   await flush(tx, INSERT_ROWS, rows);
   await flush(tx, INSERT_LINKS, links);
   await flush(tx, INSERT_CHANGES, changes);
+  await insertAnswers(tx, answers, tenantId);
   // Every store written holds what its counters say (rows, changes, tail and
   // bytes, counted as the row store counts them): its limits are checked
-  // against them, and a low byte count would refuse a later delete. A dump
-  // that disagrees writes nothing.
+  // against them, and a low byte count would refuse a later delete. An entry of
+  // a form's answer has its row, or is marked and has a change left: one that
+  // had neither would never go, and could keep its person from answering. A
+  // dump that disagrees writes nothing.
   if (take.size) {
     const wrong = await tx.query(
-      "SELECT s.id FROM public.table_stores s WHERE s.id = ANY($1::uuid[]) AND (s.row_count <> (SELECT count(*) FROM public.table_rows r WHERE r.store_id = s.id) OR s.change_seq < (SELECT COALESCE(max(c.seq), 0) FROM public.table_row_changes c WHERE c.store_id = s.id) OR s.tail < (SELECT COALESCE(max(r.position), 0) FROM public.table_rows r WHERE r.store_id = s.id) OR s.bytes <> (SELECT COALESCE(sum(octet_length(r.cells::text)), 0) FROM public.table_rows r WHERE r.store_id = s.id)) LIMIT 1",
+      "SELECT s.id FROM public.table_stores s WHERE s.id = ANY($1::uuid[]) AND (s.row_count <> (SELECT count(*) FROM public.table_rows r WHERE r.store_id = s.id) OR s.change_seq < (SELECT COALESCE(max(c.seq), 0) FROM public.table_row_changes c WHERE c.store_id = s.id) OR s.tail < (SELECT COALESCE(max(r.position), 0) FROM public.table_rows r WHERE r.store_id = s.id) OR s.bytes <> (SELECT COALESCE(sum(octet_length(r.cells::text)), 0) FROM public.table_rows r WHERE r.store_id = s.id) OR EXISTS (SELECT 1 FROM public.form_answers a WHERE a.store_id = s.id AND NOT EXISTS (SELECT 1 FROM public.table_rows r WHERE r.store_id = s.id AND r.id = a.row_id) AND (a.gone_at IS NULL OR NOT EXISTS (SELECT 1 FROM public.table_row_changes c WHERE c.store_id = s.id AND c.row_id = a.row_id)))) LIMIT 1",
       [[...take]],
     );
     if (wrong.rowCount) throw dumpInvalid();
@@ -306,7 +422,16 @@ export async function applyTableRowsDump(
   // promise already made, and it must hold even if the switch is later turned
   // off.
   const reErased = take.size ? await reapplyErasures(tx, tenantId) : 0;
-  return { restored: done, skipped, documents, reErased };
+  const answersWithoutAuthor = take.size
+    ? await countWithoutAuthor(tx, [...take])
+    : 0;
+  return {
+    restored: done,
+    skipped,
+    documents,
+    reErased,
+    ...(answersWithoutAuthor ? { answersWithoutAuthor } : {}),
+  };
 }
 
 const COUNTER = /^\d{1,19}$/;

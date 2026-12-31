@@ -18,6 +18,7 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { inspect } from "node:util";
 import { gunzipSync, gzipSync } from "node:zlib";
 import {
   DUMP_FILE,
@@ -46,8 +47,14 @@ const tenant = "33333333-3333-4333-8333-333333333333";
 const id = (n) =>
   `${String(n).padStart(8, "0")}-0000-4000-8000-${String(n).padStart(12, "0")}`;
 
-/** A fake snapshot over arrays, answering the dump's four keyset statements. */
-function fakeTx({ stores = [], rows = [], links = [], changes = [] } = {}) {
+/** A fake snapshot over arrays, answering the dump's five keyset statements. */
+function fakeTx({
+  stores = [],
+  rows = [],
+  links = [],
+  changes = [],
+  answers = [],
+} = {}) {
   const page = (all, after, limit) => all.slice(after, after + limit);
   const calls = [];
   return {
@@ -103,6 +110,18 @@ function fakeTx({ stores = [], rows = [], links = [], changes = [] } = {}) {
             limit,
           ),
         };
+      if (sql.includes("FROM form_answers a"))
+        return {
+          rows: page(
+            answers,
+            values[1] === null
+              ? 0
+              : answers.findIndex(
+                  (a) => a.store_id === values[1] && a.row_id === values[2],
+                ) + 1,
+            limit,
+          ),
+        };
       throw new Error(`unexpected statement ${sql}`);
     },
   };
@@ -148,6 +167,17 @@ const aChange = (store, seq) => ({
   after: '{"Name": "x"}',
   at: "2026-12-18 10:00:00.5+00",
 });
+/** Whose answer row `n` is; `over` marks it as deleted. */
+const anAnswer = (store, n, over = {}) => ({
+  store_id: id(store),
+  row_id: id(5000 + n),
+  form_id: id(70),
+  respondent: id(9),
+  once: true,
+  at: "2026-12-18 10:00:00.000003+00",
+  gone_at: null,
+  ...over,
+});
 
 const dumpOf = async (tx) => {
   const lines = [];
@@ -169,7 +199,7 @@ const read = async (lines) => {
   return { result, taken };
 };
 
-test("the dump carries stores, rows, links and the change log, in pages, with exact text values", async () => {
+test("the dump carries stores, rows, links, the change log and whose answer a row is, in pages, with exact text values", async () => {
   const n = ROW_DUMP_PAGE + 5;
   const tx = fakeTx({
     stores: [aStore(1), aStore(2)],
@@ -184,6 +214,15 @@ test("the dump carries stores, rows, links and the change log, in pages, with ex
       },
     ],
     changes: [aChange(1, 1), aChange(1, 2), aChange(2, 1)],
+    answers: Array.from({ length: n }, (_, i) =>
+      anAnswer(
+        1,
+        i,
+        i === n - 1
+          ? { once: false, gone_at: "2026-12-18 11:00:00.000004+00" }
+          : {},
+      ),
+    ),
   });
   const { lines, written } = await dumpOf(tx);
   assert.deepEqual(written.counts, {
@@ -191,20 +230,35 @@ test("the dump carries stores, rows, links and the change log, in pages, with ex
     rows: n,
     links: 1,
     changes: 3,
+    answers: n,
   });
   // Timestamps are written in ISO, whatever the server's default, before any read.
   assert.equal(tx.calls[0], "SELECT set_config('DateStyle', 'ISO, MDY', true)");
   // Two row statements: the keyset paged past one full page.
   assert.equal(tx.calls.filter((s) => s.includes("table_rows r")).length, 2);
+  assert.equal(tx.calls.filter((s) => s.includes("form_answers a")).length, 2);
   const objects = lines.map((l) => JSON.parse(l));
   assert.deepEqual(
     [...new Set(objects.map((o) => o.t))],
-    ["header", "store", "row", "link", "change", "end"],
+    ["header", "store", "row", "link", "change", "answer", "end"],
   );
   assert.equal(objects[0].tenantId, tenant);
   assert.equal(objects[1].createdAt, "2026-12-18 10:00:00.123456+00");
   assert.equal(objects[1].tail, "2.5");
   assert.equal(objects[3].cells, '{"Name": "Row 0"}');
+  // A deleted answer's entry is carried with its mark.
+  assert.deepEqual(objects.at(-2), {
+    t: "answer",
+    storeId: id(1),
+    rowId: id(5000 + n - 1),
+    formId: id(70),
+    respondent: id(9),
+    once: false,
+    at: "2026-12-18 10:00:00.000003+00",
+    goneAt: "2026-12-18 11:00:00.000004+00",
+  });
+  assert.equal(objects.at(-3).goneAt, null);
+  assert.equal(objects.at(-3).once, true);
   assert.equal(objects.at(-1).sha256, written.sha256);
   const { result, taken } = await read(lines);
   assert.deepEqual(result.counts, written.counts);
@@ -218,6 +272,7 @@ test("an empty database still writes a valid dump", async () => {
     rows: 0,
     links: 0,
     changes: 0,
+    answers: 0,
   });
   assert.equal(lines.length, 2);
   await read(lines);
@@ -347,6 +402,7 @@ test("the dump job writes one private verified file, replaces the day's file, an
       stores: [aStore(1)],
       rows: [aRow(1, 1)],
       changes: [aChange(1, 1)],
+      answers: [anAnswer(1, 1)],
     });
     let closed = 0;
     const deps = {
@@ -365,8 +421,14 @@ test("the dump job writes one private verified file, replaces the day's file, an
     assert.equal(report.tableRowsDump, "written");
     assert.equal(report.file, "table-rows-2026-12-18.dump");
     assert.deepEqual(
-      [report.stores, report.rows, report.links, report.changes],
-      [1, 1, 0, 1],
+      [
+        report.stores,
+        report.rows,
+        report.links,
+        report.changes,
+        report.answers,
+      ],
+      [1, 1, 0, 1, 1],
     );
     assert.deepEqual(await readdir(dir), ["table-rows-2026-12-18.dump"]);
     const path = join(dir, report.file);
@@ -375,7 +437,7 @@ test("the dump job writes one private verified file, replaces the day's file, an
       gunzipSync(await readFile(path))
         .toString()
         .split("\n").length,
-      6,
+      7,
     );
     assert.equal((await verifyDumpFile(path)).header.tenantId, tenant);
     assert.equal(closed, 1);
@@ -466,7 +528,10 @@ const other = "44444444-4444-4444-8444-444444444444";
  * A fake restore transaction over a database of `documents` (live tables of a tenant, as
  * "document|tenant") and `stores`. `fill` is the row count the conditional fill answers (0: the
  * store was used between the check and the write); `wrong` makes the counter check find a store;
- * `reErased` is what applying the erasure receipts again answers (DG-615).
+ * `reErased` is what applying the erasure receipts again answers (DG-615); `wrongAnswer` and
+ * `clash` make the database find a wrong entry, or leave one out, and `receipts` are the erased
+ * rows it knows, as "store|row"; `withoutAuthor` is how many answers it finds without a known
+ * author (DG-590).
  */
 function restoreTx({
   documents = [],
@@ -474,6 +539,10 @@ function restoreTx({
   fill = 1,
   wrong = false,
   reErased = 0,
+  wrongAnswer = false,
+  clash = false,
+  receipts = [],
+  withoutAuthor = 0,
 } = {}) {
   const calls = [];
   const isWrite = (sql) => /^\s*(INSERT|UPDATE|DELETE)\b/.test(sql);
@@ -517,8 +586,25 @@ function restoreTx({
         return { rowCount: wrong ? 1 : 0, rows: wrong ? [{ id: id(1) }] : [] };
       if (sql.startsWith("INSERT INTO public.table_"))
         return { rowCount: 1, rows: [] };
+      if (sql.startsWith("SELECT 1 FROM jsonb_to_recordset"))
+        return { rowCount: wrongAnswer ? 1 : 0, rows: [] };
+      if (sql.includes("JOIN public.table_erasures e")) {
+        const rows = JSON.parse(values[0]).filter(
+          (a) =>
+            values[1] === tenant &&
+            receipts.includes(`${a.store_id}|${a.row_id}`),
+        );
+        return { rowCount: rows.length, rows };
+      }
+      if (sql.startsWith("INSERT INTO public.form_answers("))
+        return {
+          rowCount: JSON.parse(values[0]).length - (clash ? 1 : 0),
+          rows: [],
+        };
       if (sql.includes("public.reapply_table_erasures("))
         return { rowCount: 1, rows: [{ erased: reErased }] };
+      if (sql.includes("AS without_author FROM public.table_rows r"))
+        return { rowCount: 1, rows: [{ without_author: withoutAuthor }] };
       throw new Error(`unexpected statement ${sql}`);
     },
   };
@@ -557,7 +643,13 @@ const emptyStore = (n, over = {}) => ({
   change_seq: "0",
   ...over,
 });
-const nothingRestored = { stores: 0, rows: 0, links: 0, changes: 0 };
+const nothingRestored = {
+  stores: 0,
+  rows: 0,
+  links: 0,
+  changes: 0,
+  answers: 0,
+};
 
 test("a restore sets ISO dates, writes a new store with its tail, and never inserts past a clash", async () => {
   const { lines } = await aDump();
@@ -567,7 +659,7 @@ test("a restore sets ISO dates, writes a new store with its tail, and never inse
     tenantId: tenant,
   });
   assert.deepEqual(report, {
-    restored: { stores: 2, rows: 2, links: 0, changes: 2 },
+    restored: { stores: 2, rows: 2, links: 0, changes: 2, answers: 0 },
     skipped: [],
     documents: [
       { documentId: id(1001), storeId: id(1), rows: 2 },
@@ -613,7 +705,7 @@ test("a restore limited to some documents passes every other store over, unwritt
     documentIds: new Set([id(1002)]),
   });
   assert.deepEqual(report, {
-    restored: { stores: 1, rows: 0, links: 0, changes: 0 },
+    restored: { stores: 1, rows: 0, links: 0, changes: 0, answers: 0 },
     skipped: [],
     documents: [{ documentId: id(1002), storeId: id(2), rows: 0 }],
     reErased: 0,
@@ -787,6 +879,7 @@ test("a version 1 dump, from before copies existed, is still restored", async ()
     return `${JSON.stringify(o)}\n`;
   });
   const end = JSON.parse(lines.at(-1));
+  delete end.counts.answers;
   end.sha256 = `sha256:${createHash("sha256").update(old.join("")).digest("hex")}`;
   const tx = restoreTx({ documents: [ours(1), ours(2)] });
   const report = await applyTableRowsDump(tx, {
@@ -838,7 +931,7 @@ test("a document's fixed copies come back, each for its own view of a table", as
       ],
     }),
   );
-  assert.equal(JSON.parse(lines[0]).version, 3);
+  assert.equal(JSON.parse(lines[0]).version, 4);
   const { report, sources } = await restored(lines);
   assert.equal(report.restored.stores, 3);
   assert.deepEqual(sources, [
@@ -899,10 +992,252 @@ test("a version 2 dump, from before fixed copies named their table, is still res
     return `${JSON.stringify(o)}\n`;
   });
   const end = JSON.parse(lines.at(-1));
+  delete end.counts.answers;
   end.sha256 = `sha256:${createHash("sha256").update(old.join("")).digest("hex")}`;
   const { report, sources } = await restored([...old, JSON.stringify(end)]);
   assert.equal(report.restored.stores, 1);
   assert.deepEqual(sources, [[null, null]]);
+});
+
+// DG-590: whose answer of a form a row is.
+/** `lines` as `edit` leaves them, with the digest an editor could write. */
+const rewritten = (lines, edit) => {
+  const objects = edit(lines.map((l) => JSON.parse(l)));
+  const body = objects.slice(0, -1).map((o) => `${JSON.stringify(o)}\n`);
+  const sha256 = `sha256:${createHash("sha256").update(body.join("")).digest("hex")}`;
+  return [...body, `${JSON.stringify({ ...objects.at(-1), sha256 })}\n`];
+};
+const inserts = (tx, table) =>
+  tx.calls.flatMap((c, at) =>
+    c.sql.startsWith(`INSERT INTO public.${table}(`)
+      ? [{ at, rows: JSON.parse(c.values[0]) }]
+      : [],
+  );
+
+test("whose answer a row is comes back after the rows and before the erasure receipts, a deleted answer still marked (DG-590)", async () => {
+  // More entries than one batch, so the first go in while the dump is read.
+  const gone = "2026-12-18 11:00:00.000004+00";
+  const { lines } = await dumpOf(
+    fakeTx({
+      stores: [aStore(1), aStore(2)],
+      rows: [aRow(1, 1)],
+      changes: [aChange(1, 1), aChange(1, 2)],
+      answers: [
+        anAnswer(1, 1),
+        ...Array.from({ length: 500 }, (_, i) =>
+          anAnswer(1, 2 + i, { once: false, gone_at: gone }),
+        ),
+        anAnswer(2, 1),
+      ],
+    }),
+  );
+  const tx = restoreTx({ documents: [ours(1)] });
+  const report = await applyTableRowsDump(tx, {
+    lines: linesOf(lines),
+    tenantId: tenant,
+  });
+  // Store 2 did not come back, so its entry does not either.
+  assert.equal(report.restored.answers, 501);
+  const written = inserts(tx, "form_answers");
+  assert.deepEqual(
+    written.map((w) => w.rows.length),
+    [500, 1],
+  );
+  assert.deepEqual(written[0].rows.slice(0, 2), [
+    anAnswer(1, 1),
+    anAnswer(1, 2, { once: false, gone_at: gone }),
+  ]);
+  const rows = inserts(tx, "table_rows");
+  assert.equal(rows.length, 1);
+  assert.ok(rows[0].at < written[0].at);
+  const check = tx.calls.findIndex((c) => c.sql.includes("s.id = ANY"));
+  const receipts = tx.calls.findIndex((c) =>
+    c.sql.includes("public.reapply_table_erasures("),
+  );
+  assert.ok(written[1].at < check && check < receipts);
+  // The restore's role may add an entry, never change or remove one.
+  assert.ok(
+    tx.writes().every((c) => !/(UPDATE|DELETE FROM) public\.form_/.test(c.sql)),
+  );
+});
+
+test("a wrong entry and a person's second answer end the restore, and neither is left for PostgreSQL to refuse (DG-590)", async () => {
+  const { lines } = await dumpOf(
+    fakeTx({
+      stores: [aStore(1)],
+      rows: [aRow(1, 1)],
+      changes: [aChange(1, 1)],
+      answers: [anAnswer(1, 1)],
+    }),
+  );
+  const refused = async (over) => {
+    const tx = restoreTx({ documents: [ours(1)], ...over });
+    const error = await applyTableRowsDump(tx, {
+      lines: linesOf(lines),
+      tenantId: tenant,
+    }).then(
+      () => assert.fail("it was restored"),
+      (e) => e,
+    );
+    return { tx, error };
+  };
+  const wrong = await refused({ wrongAnswer: true });
+  assert.equal(wrong.error.code, "table-rows-dump-invalid");
+  assert.deepEqual(inserts(wrong.tx, "form_answers"), []);
+
+  const { tx, error } = await refused({ clash: true });
+  assert.equal(error.code, "table-rows-answer-clash");
+  assert.equal(
+    error.message,
+    "This form already has an answer from the same person in another table; nothing was restored.",
+  );
+  assert.equal(error.cause, undefined);
+  assert.doesNotMatch(inspect(error, { depth: 9 }), new RegExp(id(9)));
+  // PostgreSQL's own words for the clash hold the person's id, also in its log: the statement
+  // passes over exactly that clash, by the index's columns and condition, and the count tells.
+  const insert = tx.calls.find((c) =>
+    c.sql.startsWith("INSERT INTO public.form_answers("),
+  );
+  assert.match(
+    insert.sql,
+    /ON CONFLICT \(form_id, respondent\) WHERE once AND gone_at IS NULL DO NOTHING$/,
+  );
+  // Nothing follows it: the transaction ends there.
+  assert.equal(tx.calls.at(-1), insert);
+});
+
+test("an entry whose row was erased after the dump is left out and is no clash; any other clash still ends the restore (DG-590)", async () => {
+  const { lines } = await dumpOf(
+    fakeTx({
+      stores: [aStore(1)],
+      rows: [aRow(1, 1), aRow(1, 2)],
+      changes: [aChange(1, 1), aChange(1, 2)],
+      answers: [anAnswer(1, 1), anAnswer(1, 2, { form_id: id(71) })],
+    }),
+  );
+  const receipts = [`${id(1)}|${id(5001)}`];
+  const restore = (tx) =>
+    applyTableRowsDump(tx, { lines: linesOf(lines), tenantId: tenant });
+  const tx = restoreTx({ documents: [ours(1)], receipts, reErased: 1 });
+  const report = await restore(tx);
+  // PostgreSQL is not offered the erased answer, so it can find no clash in it.
+  assert.deepEqual(
+    inserts(tx, "form_answers").map((w) => w.rows),
+    [[anAnswer(1, 2, { form_id: id(71) })]],
+  );
+  // Its row goes the way every erased row goes: in with the others, and out by its receipt.
+  assert.deepEqual(
+    inserts(tx, "table_rows").flatMap((w) => w.rows.map((r) => r.id)),
+    [id(5001), id(5002)],
+  );
+  assert.match(tx.calls.at(-2).sql, /public\.reapply_table_erasures\(/);
+  assert.equal(report.reErased, 1);
+  assert.equal(report.restored.answers, 2);
+  // Only the receipts of this workspace, for the same table and row, as the re-erase reads them.
+  const asked = tx.calls.find((c) => c.sql.includes("public.table_erasures e"));
+  assert.match(
+    asked.sql,
+    /ON e\.store_id = x\.store_id AND e\.row_id = x\.row_id\s+WHERE e\.tenant_id = \$2$/,
+  );
+  assert.equal(asked.values[1], tenant);
+
+  const stopped = restoreTx({ documents: [ours(1)], receipts, clash: true });
+  await assert.rejects(
+    restore(stopped),
+    (e) => e.code === "table-rows-answer-clash",
+  );
+  assert.match(stopped.calls.at(-1).sql, /^INSERT INTO public\.form_answers\(/);
+});
+
+test("a restore counts the answers that came back without a known author, after the re-erase, and says nothing at none (DG-590)", async () => {
+  const form = id(70);
+  const { lines } = await dumpOf(
+    fakeTx({
+      stores: [aStore(1), aStore(2)],
+      rows: [
+        { ...aRow(1, 1), created_by: form, via_form: form },
+        { ...aRow(1, 2), created_by: form, via_form: form },
+      ],
+      changes: [aChange(1, 1), aChange(1, 2)],
+    }),
+  );
+  const older = rewritten(lines, (objects) =>
+    objects.map((o) => {
+      if (o.t === "header") return { ...o, version: 3 };
+      if (o.t !== "end") return o;
+      const { answers: _, ...counts } = o.counts;
+      return { ...o, counts };
+    }),
+  );
+  for (const dump of [lines, older]) {
+    const restore = async (over) => {
+      const tx = restoreTx({ documents: [ours(1)], ...over });
+      const report = await applyTableRowsDump(tx, {
+        lines: linesOf(dump),
+        tenantId: tenant,
+      });
+      return { tx, report };
+    };
+    const { tx, report } = await restore({ reErased: 1, withoutAuthor: 1 });
+    // The rows of the dump less the erased one; a plain number, beside what the report always says.
+    const { answersWithoutAuthor, ...rest } = report;
+    assert.equal(answersWithoutAuthor, 1);
+    assert.deepEqual(rest, (await restore({ reErased: 1 })).report);
+    assert.doesNotMatch(
+      JSON.stringify(report),
+      new RegExp([form, id(5001), id(5002), id(9), "Row "].join("|")),
+    );
+    // Asked last, once the erased rows are gone, and only of the store that came back.
+    const asked = tx.calls.at(-1);
+    assert.match(tx.calls.at(-2).sql, /public\.reapply_table_erasures\(/);
+    assert.match(
+      asked.sql,
+      /r\.created_by = r\.via_form AND NOT EXISTS \(SELECT 1 FROM public\.form_answers a WHERE a\.store_id = r\.store_id AND a\.row_id = r\.id\)$/,
+    );
+    assert.deepEqual(asked.values, [[id(1)]]);
+  }
+});
+
+test("a version 3 dump, from before answers were carried, is still restored; it can hold none, and a version 4 dump counts them", async () => {
+  const { lines } = await dumpOf(
+    fakeTx({
+      stores: [aStore(1)],
+      rows: [aRow(1, 1)],
+      changes: [aChange(1, 1)],
+      answers: [anAnswer(1, 1)],
+    }),
+  );
+  const uncounted = (o) => {
+    const { answers: _, ...counts } = o.counts;
+    return { ...o, counts };
+  };
+  const older = (objects) =>
+    objects.map((o) =>
+      o.t === "header"
+        ? { ...o, version: 3 }
+        : o.t === "end"
+          ? uncounted(o)
+          : o,
+    );
+  const { report } = await restored(
+    rewritten(lines, (all) => older(all.filter((o) => o.t !== "answer"))),
+  );
+  assert.deepEqual(report.restored, {
+    stores: 1,
+    rows: 1,
+    links: 0,
+    changes: 1,
+    answers: 0,
+  });
+  for (const edit of [
+    older,
+    (all) => all.map((o) => (o.t === "end" ? uncounted(o) : o)),
+    (all) => all.filter((o) => o.t !== "answer"),
+  ])
+    await assert.rejects(
+      read(rewritten(lines, edit)),
+      (e) => e.code === "table-rows-dump-invalid",
+    );
 });
 
 test("a link targets only a store of this tenant", async () => {
@@ -995,7 +1330,10 @@ test("a restore applies the erasure receipts again, last, for its tenant, and on
   );
   // After every write and after the counter check, so the counters it lowers
   // are the ones the check proved.
-  assert.equal(at, tx.calls.length - 1);
+  assert.ok(tx.writes().every((w) => tx.calls.indexOf(w) < at));
+  // Only the count of answers without a known author follows, and it reads (DG-590).
+  assert.equal(at, tx.calls.length - 2);
+  assert.match(tx.calls.at(-1).sql, /^SELECT count\(\*\)/);
   assert.ok(tx.calls.slice(0, at).some((c) => c.sql.includes("s.id = ANY")));
   assert.deepEqual(tx.calls[at].values, [tenant]);
   // It reads no switch and names no person: the receipt is the authority.

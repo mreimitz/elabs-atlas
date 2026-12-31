@@ -1142,6 +1142,54 @@ test("the answers of a form", async (t) => {
     );
 
     await t.test(
+      "an answer sent by a clock that was ahead can be deleted; its mark is never earlier than its time",
+      async () => {
+        const form = await newForm({ once: false });
+        const { storeId } = form;
+        const ids = [];
+        for (const wish of ["with an entry", "without one"])
+          ids.push((await form.send(alice, { wish })).answer.id);
+        // As a restore onto a machine whose clock is behind leaves them; the second came from a
+        // dump from before entries.
+        await silently(async (tx) => {
+          await tx.query(
+            "UPDATE form_answers SET at=at + interval '1 day' WHERE store_id=$1 AND row_id=$2",
+            [storeId, ids[0]],
+          );
+          await tx.query(
+            "DELETE FROM form_answers WHERE store_id=$1 AND row_id=$2",
+            [storeId, ids[1]],
+          );
+          await tx.query(
+            "UPDATE table_rows SET created_at=created_at + interval '1 day' WHERE store_id=$1 AND id=$2",
+            [storeId, ids[1]],
+          );
+        });
+        await drop(storeId, ...ids);
+        assert.deepEqual(
+          await all(
+            "SELECT row_id, gone_at = at AS same, at > clock_timestamp() AS ahead FROM form_answers WHERE store_id=$1 ORDER BY row_id",
+            [storeId],
+          ),
+          [...ids]
+            .sort()
+            .map((row_id) => ({ row_id, same: true, ahead: true })),
+        );
+        await entriesHold();
+        // The check itself.
+        await assert.rejects(
+          pool.query(
+            "UPDATE form_answers SET gone_at=at - interval '1 microsecond' WHERE store_id=$1",
+            [storeId],
+          ),
+          (e) =>
+            e.code === "23514" &&
+            e.constraint === "form_answers_gone_after_sent",
+        );
+      },
+    );
+
+    await t.test(
       "the Trash purge of a table takes its answers' entries along",
       async () => {
         const form = await newForm();

@@ -542,6 +542,7 @@ test("a restore brings back every kind of content, readable by the same people",
       rows: 3,
       links: 1,
       changes: 3,
+      answers: 0,
     });
     assert.deepEqual(await rowStore(), rowsBefore, "the rows as they were");
     assert.deepEqual(

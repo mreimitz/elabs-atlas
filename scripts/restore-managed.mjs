@@ -23,7 +23,12 @@ import {
 } from "../server/managed/table-rows-dump.mjs";
 import { readBoundedFile, terminalJson } from "./import-managed.mjs";
 import { dumpFileLines } from "./backup-table-rows.mjs";
-import { applyTableRowsDump } from "./restore-table-rows.mjs";
+import { CliError } from "./managed-output.mjs";
+import {
+  ANSWER_CLASH,
+  applyTableRowsDump,
+  countWithoutAuthorAhead,
+} from "./restore-table-rows.mjs";
 import {
   restoreTestFailure,
   restoreTestLine,
@@ -731,8 +736,13 @@ const TABLE_ROWS_WORDS = Object.freeze({
 
 /** DG-594: the row dump's part of a report, by document ID only. */
 function tableRowsWords(t) {
+  // The same restore again would meet the same answer.
+  const next =
+    t.code === ANSWER_CLASH.code
+      ? `${ANSWER_CLASH.reason}.`
+      : "Run the same restore again.";
   return [
-    `Table rows from ${printable(t.dump)} (${t.sha256})${t.result === "failed" ? `: failed (${t.code}); the documents above are written, no row is. Run the same restore again.` : ":"}`,
+    `Table rows from ${printable(t.dump)} (${t.sha256})${t.result === "failed" ? `: failed (${t.code}); the documents above are written, no row is. ${next}` : ":"}`,
     ...t.tables.map((table) => {
       const result =
         table.result ?? (table.inDump && table.rows ? "planned" : "no-rows");
@@ -748,6 +758,12 @@ function tableRowsWords(t) {
     ...(t.reErased
       ? [
           `  ${t.reErased} erased ${t.reErased === 1 ? "row" : "rows"} erased again from their receipts`,
+        ]
+      : []),
+    // DG-590: a count, never whose or which.
+    ...(t.answersWithoutAuthor
+      ? [
+          `  ${t.answersWithoutAuthor} ${t.answersWithoutAuthor === 1 ? "answer" : "answers"} ${t.result ? "came" : "will come"} back without a known author`,
         ]
       : []),
   ];
@@ -827,7 +843,9 @@ const dumpUnusable = () =>
  * DG-594: the row dump of --table-rows, read and verified whole (digest,
  * counts, order) before the database is opened. A regular file named as the
  * nightly job names it, never a symlink, of the backup's own installation.
- * Answers its name, hash, tenant and, per table document, its store's rows.
+ * Answers its name, hash and, per table document, its store's rows, and the
+ * answers nobody can be named for (DG-590: the row names the form, and the
+ * dump has no entry for it).
  */
 export async function readTableRowsDump(path, { cwd, tenantId }) {
   const file = resolve(cwd, path);
@@ -844,9 +862,19 @@ export async function readTableRowsDump(path, { cwd, tenantId }) {
       "--table-rows must name a row dump file (table-rows-<YYYY-MM-DD>.dump), not a link or a folder.",
     );
   const stores = new Map();
+  const documentOf = new Map();
+  const withoutAuthor = new Map();
   let header;
   try {
     ({ header } = await readDumpLines(dumpFileLines(file), (o) => {
+      // Entries follow the rows in a dump.
+      if (o.t === "row" && o.viaForm && o.viaForm === o.createdBy)
+        withoutAuthor.set(`${o.storeId}|${o.id}`, {
+          store_id: o.storeId,
+          row_id: o.id,
+          document_id: documentOf.get(o.storeId),
+        });
+      if (o.t === "answer") withoutAuthor.delete(`${o.storeId}|${o.rowId}`);
       if (o.t !== "store") return;
       if (
         typeof o.documentId !== "string" ||
@@ -855,6 +883,7 @@ export async function readTableRowsDump(path, { cwd, tenantId }) {
       )
         throw dumpUnusable();
       stores.set(o.documentId, { rows: o.rowCount, changes: o.changeSeq });
+      documentOf.set(o.id, o.documentId);
     }));
   } catch (error) {
     if (error instanceof RestoreCliError) throw error;
@@ -865,7 +894,41 @@ export async function readTableRowsDump(path, { cwd, tenantId }) {
       "table-rows-dump-tenant-mismatch",
       "The row dump belongs to another installation than the backup.",
     );
-  return { file, name, sha256: await hashFile(file), stores };
+  return {
+    file,
+    name,
+    sha256: await hashFile(file),
+    stores,
+    withoutAuthor: [...withoutAuthor.values()],
+  };
+}
+
+/**
+ * The row dump's part of a preview: what the dump holds for each table and,
+ * when there are any, how many answers will come back without a known author.
+ * No row is written in a preview, so these are counted from the dump, for the
+ * tables that come back under their own ID, less what the database already
+ * says will not stay or not come.
+ */
+async function previewTableRows(report, dump, { store, tenantId }) {
+  const plan = tableRowsPlan(dump, report.items);
+  const own = new Set(
+    report.items
+      .filter(
+        (i) =>
+          i.kind === "table" &&
+          ["create", "append", "skip-identical"].includes(i.action) &&
+          i.targetDocumentId === i.sourceDocumentId,
+      )
+      .map((i) => i.sourceDocumentId),
+  );
+  const answers = dump.withoutAuthor.filter((a) => own.has(a.document_id));
+  const answersWithoutAuthor = answers.length
+    ? await store.transaction((tx) =>
+        countWithoutAuthorAhead(tx, answers, tenantId),
+      )
+    : 0;
+  return { ...plan, ...(answersWithoutAuthor ? { answersWithoutAuthor } : {}) };
 }
 
 /** What the row dump holds for each selected table, as a preview shows it. */
@@ -923,7 +986,10 @@ async function restoreTableRows(report, dump, { store, tenantId }) {
           documentIds: ids,
         });
       });
-    } catch (error) {
+    } catch (thrown) {
+      // The store answers its own code for an error it does not know, with
+      // the restore's refusal as the cause.
+      const error = thrown?.cause instanceof CliError ? thrown.cause : thrown;
       for (const table of plan.tables)
         if (ids.has(table.sourceDocumentId)) table.result = "failed";
       return {
@@ -950,9 +1016,18 @@ async function restoreTableRows(report, dump, { store, tenantId }) {
   return {
     ...plan,
     result: "applied",
-    restored: applied?.restored ?? { stores: 0, rows: 0, links: 0, changes: 0 },
+    restored: applied?.restored ?? {
+      stores: 0,
+      rows: 0,
+      links: 0,
+      changes: 0,
+      answers: 0,
+    },
     // DG-615: rows erased after the dump was taken, erased again.
     reErased: applied?.reErased ?? 0,
+    ...(applied?.answersWithoutAuthor
+      ? { answersWithoutAuthor: applied.answersWithoutAuthor }
+      : {}),
   };
 }
 
@@ -1137,7 +1212,10 @@ export async function runRestoreCli({
     if (!args.apply) {
       const report = await restores.preview({ ...request, ...who });
       return dump
-        ? { ...report, tableRows: tableRowsPlan(dump, report.items) }
+        ? {
+            ...report,
+            tableRows: await previewTableRows(report, dump, database),
+          }
         : report;
     }
     const report = await restores.apply({

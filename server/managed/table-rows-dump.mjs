@@ -8,7 +8,7 @@ import { StoreError } from "./store-errors.mjs";
  * the operator's restore credential; no route, composition or MCP module
  * imports it. No file access: the scripts pass lines in and out.
  *
- * Format `atlas-table-rows` version 3: one JSON object per line, in this
+ * Format `atlas-table-rows` version 4: one JSON object per line, in this
  * order. Every value is carried as text where JSON or the JavaScript driver
  * would lose digits (bigint counters, numeric positions, microsecond
  * timestamps, the jsonb of cells and changes), so a restore gives back the
@@ -21,7 +21,8 @@ import { StoreError } from "./store-errors.mjs";
  *   row*     {t:"row", storeId, id, position, cells, version, createdBy, ...}
  *   link*    {t:"link", storeId, rowId, columnKey, targetStoreId, targetRowId}
  *   change*  {t:"change", storeId, seq, rowId, actor, via, before, after, at}
- *   end      {t:"end", counts: {stores, rows, links, changes}, sha256}
+ *   answer*  {t:"answer", storeId, rowId, formId, respondent, once, at, goneAt}
+ *   end      {t:"end", counts: {stores, rows, links, changes, answers}, sha256}
  *
  * Version 2 (DG-588) carries the copies a publication shows: `kind` says
  * whether a store holds a table's own rows or a copy, and `documentId` is null
@@ -29,7 +30,10 @@ import { StoreError } from "./store-errors.mjs";
  * 174) holds only tables' own rows and is still read. Version 3 (DG-593) adds
  * `sourceDocumentId` and `sourceView`, the table and its view a published
  * document's fixed copy shows (null for every other store); a version 2 dump
- * has neither and is read.
+ * has neither and is read. Version 4 (DG-590) adds the `answer` lines and their
+ * count: whose answer of a form a row is, also of a deleted answer whose
+ * changes are still kept (`goneAt` is then the time it was deleted). An older
+ * dump has none and is read.
  *
  * `sha256` covers every byte of the lines before `end` (each with its line
  * feed). It finds damage only: it has no key, so the restore checks tenant,
@@ -37,8 +41,8 @@ import { StoreError } from "./store-errors.mjs";
  * REPEATABLE READ snapshot, in keyset pages, with DateStyle ISO.
  */
 export const ROW_DUMP_FORMAT = "atlas-table-rows";
-export const ROW_DUMP_VERSION = 3;
-const READ_VERSIONS = [1, 2, ROW_DUMP_VERSION];
+export const ROW_DUMP_VERSION = 4;
+const READ_VERSIONS = [1, 2, 3, ROW_DUMP_VERSION];
 export const ROW_DUMP_PAGE = 1000;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -84,7 +88,7 @@ export async function writeTableRowsDump(tx, { tenantId, takenAt, emit }) {
   // is SET LOCAL as a SELECT, the only statement the backup store runs.
   await tx.query("SELECT set_config('DateStyle', 'ISO, MDY', true)");
   const out = lineWriter(emit);
-  const counts = { stores: 0, rows: 0, links: 0, changes: 0 };
+  const counts = { stores: 0, rows: 0, links: 0, changes: 0, answers: 0 };
   await out.put({
     t: "header",
     format: ROW_DUMP_FORMAT,
@@ -204,6 +208,35 @@ export async function writeTableRowsDump(tx, { tenantId, takenAt, emit }) {
     cursor = rows.at(-1);
   }
 
+  // Whose answer of a form a row is, entries of deleted answers included.
+  // Keyset on the primary key.
+  for (let cursor = null; ;) {
+    const { rows } = await tx.query(
+      "SELECT a.store_id, a.row_id, a.form_id, a.respondent, a.once, a.at::text, a.gone_at::text FROM form_answers a JOIN table_stores s ON s.id = a.store_id WHERE s.tenant_id = $1::uuid AND ($2::uuid IS NULL OR (a.store_id, a.row_id) > ($2::uuid, $3::uuid)) ORDER BY a.store_id, a.row_id LIMIT $4",
+      [
+        tenantId,
+        cursor?.store_id ?? null,
+        cursor?.row_id ?? null,
+        ROW_DUMP_PAGE,
+      ],
+    );
+    for (const r of rows) {
+      await out.put({
+        t: "answer",
+        storeId: idOf(r.store_id),
+        rowId: idOf(r.row_id),
+        formId: idOf(r.form_id),
+        respondent: idOf(r.respondent),
+        once: r.once === true,
+        at: textOf(r.at),
+        goneAt: textOrNull(r.gone_at),
+      });
+      counts.answers++;
+    }
+    if (rows.length < ROW_DUMP_PAGE) break;
+    cursor = rows.at(-1);
+  }
+
   const sha256 = out.digest();
   const end = `${JSON.stringify({ t: "end", counts, sha256 })}\n`;
   await emit(end);
@@ -220,8 +253,8 @@ export async function readDumpLines(lines, take) {
   let header = null,
     end = null,
     seen = 0;
-  const counts = { stores: 0, rows: 0, links: 0, changes: 0 };
-  const order = ["header", "store", "row", "link", "change", "end"];
+  const counts = { stores: 0, rows: 0, links: 0, changes: 0, answers: 0 };
+  const order = ["header", "store", "row", "link", "change", "answer", "end"];
   let stage = 0;
   for await (const line of lines) {
     if (end) throw dumpInvalid();
@@ -251,13 +284,16 @@ export async function readDumpLines(lines, take) {
     hash.update(`${line}\n`);
     await take(object);
   }
+  // A dump from before version 4 counts no answers, and may hold none.
+  const said =
+    header && header.version < 4
+      ? { ...end?.counts, answers: 0 }
+      : (end?.counts ?? {});
   if (
     !header ||
     !end ||
     end.sha256 !== `sha256:${hash.digest("hex")}` ||
-    ["stores", "rows", "links", "changes"].some(
-      (k) => end.counts?.[k] !== counts[k],
-    )
+    Object.keys(counts).some((k) => said[k] !== counts[k])
   )
     throw dumpInvalid();
   return { header, counts };

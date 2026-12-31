@@ -145,6 +145,27 @@ function backupStatementUses() {
   return { statements, uses };
 }
 
+/**
+ * The columns each INSERT statement names, by table (read only for tables
+ * granted INSERT column by column).
+ */
+function insertedColumns(text) {
+  const inserted = {};
+  for (const m of text.matchAll(
+    /\bINSERT INTO\s+(?:public\.)?([a-z_]+)\s*\(([a-z_, ]+)\)/g,
+  ))
+    for (const column of m[2].split(",").map((c) => c.trim()))
+      (inserted[m[1]] ??= new Set()).add(column);
+  return inserted;
+}
+
+/**
+ * DG-590: columns the runtime role may insert for the row dump restore alone,
+ * which runs as that role (scripts/restore-table-rows.mjs): when an answer was
+ * sent and when it was deleted. The server itself never names them.
+ */
+const RESTORE_ONLY = ["form_answers.at", "form_answers.gone_at"];
+
 /** Statements the server code runs, by table and kind. */
 function codeUses() {
   const uses = {
@@ -157,14 +178,7 @@ function codeUses() {
     if (known.has(m[1])) uses.SELECT.add(m[1]);
   for (const m of code.matchAll(/\bINSERT INTO\s+(?:public\.)?([a-z_]+)/g))
     uses.INSERT.add(m[1]);
-  // The columns each INSERT statement names (read only for tables granted
-  // INSERT column by column).
-  uses.inserted = {};
-  for (const m of code.matchAll(
-    /\bINSERT INTO\s+(?:public\.)?([a-z_]+)\s*\(([a-z_, ]+)\)/g,
-  ))
-    for (const column of m[2].split(",").map((c) => c.trim()))
-      (uses.inserted[m[1]] ??= new Set()).add(column);
+  uses.inserted = insertedColumns(code);
   for (const m of code.matchAll(/\bUPDATE\s+(?:public\.)?([a-z_]+)\s+SET\b/g))
     uses.UPDATE.add(m[1]);
   for (const m of code.matchAll(/\bDELETE FROM\s+(?:public\.)?([a-z_]+)/g))
@@ -632,9 +646,11 @@ test("seals, receipts and migration records are read-only; nothing is truncatabl
       ["INSERT", "SELECT"],
       table,
     );
-  // DG-590 (schema 178): whose answer a row is. INSERT is granted for five
-  // columns (pinned below), never for the mark; an entry is marked, revived
-  // and removed only by the SECURITY DEFINER triggers of 178.
+  // DG-590 (schema 178): whose answer a row is. INSERT is granted by
+  // column (pinned below), UPDATE and DELETE never: an existing entry is
+  // changed only by the SECURITY DEFINER functions; an entry may be inserted
+  // already marked, by the restore, or by keep_form_answers for a deleted
+  // answer that has none.
   assert.deepEqual([...grants.tables.form_answers], ["SELECT"]);
   // DG-339 (schema 90): access marks are inserted and pruned, never updated;
   // the database refuses to delete the newest mark of a group.
@@ -887,6 +903,9 @@ test("row locks: reviewed sites, each with UPDATE on the locked table", () => {
 test("no privilege beyond what the server and its triggers use", () => {
   const uses = codeUses();
   const writes = invokerTriggerWrites();
+  const restored = insertedColumns(
+    readFileSync(join(root, "scripts/restore-table-rows.mjs"), "utf8"),
+  );
   for (const [table, privileges] of Object.entries(grants.tables))
     for (const privilege of privileges) {
       if (privilege === "SELECT") continue;
@@ -901,12 +920,22 @@ test("no privilege beyond what the server and its triggers use", () => {
   const lockTables = new Set(Object.values(LOCK_SITES).flat());
   for (const [column, privileges] of Object.entries(grants.columns)) {
     const [table, name] = column.split(".");
-    // Column INSERT only for a column an INSERT statement names.
-    if (privileges.has("INSERT"))
-      assert.ok(
-        uses.inserted[table]?.has(name),
-        `column INSERT ${column} is granted but unused`,
+    // Column INSERT only for a column an INSERT statement names; for the two
+    // of RESTORE_ONLY that statement is the row dump restore's, never the
+    // server's.
+    if (privileges.has("INSERT")) {
+      const restoreOnly = RESTORE_ONLY.includes(column);
+      assert.equal(
+        uses.inserted[table]?.has(name) === true,
+        !restoreOnly,
+        `column INSERT ${column} is granted ${restoreOnly ? "for the restore only" : "but unused"}`,
       );
+      if (restoreOnly)
+        assert.ok(
+          restored[table]?.has(name),
+          `column INSERT ${column} is granted but the restore does not use it`,
+        );
+    }
     if (!privileges.has("UPDATE")) continue;
     const upsert = new RegExp(
       `INSERT INTO\\s+(?:public\\.)?${table}\\b[^"'\`]*?DO UPDATE SET [^"'\`]*\\b${name}\\s*=`,
@@ -1093,8 +1122,11 @@ test("comparable privilege strings, as the PostgreSQL suite reads them", () => {
     "file_import_jobs.state": "UPDATE",
     // DG-403: a daily job's last day moves forward in its upsert only.
     "scheduled_job_days.last_day": "UPDATE",
-    // DG-590: whose answer a row is, without the mark of a deleted one.
+    // DG-590: whose answer a row is; its time and the mark of a deleted one
+    // only for the row dump restore.
+    "form_answers.at": "INSERT",
     "form_answers.form_id": "INSERT",
+    "form_answers.gone_at": "INSERT",
     "form_answers.once": "INSERT",
     "form_answers.respondent": "INSERT",
     "form_answers.row_id": "INSERT",

@@ -130,13 +130,16 @@ GRANT SELECT (tenant_id, revision, media_type, image_bytes) ON public.hosted_des
 GRANT SELECT (tenant_id, content_hash, media_type, font_bytes) ON public.theme_fonts TO atlas_backup;
 -- Row store of user tables (schema 149, DG-584, contract RS-45 section 4.6):
 -- the nightly row dump outside git (scripts/backup-table-rows.mjs) reads every
--- column of the four tables, the change log included, so history survives a
--- restore. table_rows is partitioned: the grant on the parent covers a read
--- through the parent, which is the only way the dump reads.
+-- column of the five tables, the change log included, so history survives a
+-- restore, and whose answer of a form a row is (form_answers, schema 178,
+-- DG-590), deleted answers' entries included. table_rows is partitioned: the
+-- grant on the parent covers a read through the parent, which is the only way
+-- the dump reads.
 GRANT SELECT (id, tenant_id, document_id, change_seq, row_count, bytes, tail, created_at, kind, shown_in, source_store_id, proposal_id, shown_columns, history_from, source_document_id, source_view) ON public.table_stores TO atlas_backup;
 GRANT SELECT (store_id, id, position, cells, version, created_by, created_at, updated_by, updated_at, via_form, private_answer) ON public.table_rows TO atlas_backup;
 GRANT SELECT (store_id, seq, row_id, actor, via, before, after, at) ON public.table_row_changes TO atlas_backup;
 GRANT SELECT (store_id, row_id, column_key, target_store_id, target_row_id) ON public.table_links TO atlas_backup;
+GRANT SELECT (store_id, row_id, form_id, respondent, once, at, gone_at) ON public.form_answers TO atlas_backup;
 -- public.asset_views (schema 41): no access. View rows are per-person
 -- activity that only points at documents and publications; the backup does
 -- not read them.

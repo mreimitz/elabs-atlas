@@ -19,12 +19,18 @@
 --   lets such a form take one living answer a person, also when two are sent
 --   at the same moment.
 --
--- Three triggers alone set, clear and remove a mark; the runtime holds neither
--- UPDATE nor DELETE on form_answers:
+-- An existing entry is changed only by the SECURITY DEFINER functions; an entry
+-- may be inserted already marked, by the restore
+-- (scripts/restore-table-rows.mjs, as the runtime), or by keep_form_answers for
+-- a deleted answer that has none. So the runtime holds INSERT, gone_at included,
+-- but neither UPDATE nor DELETE on form_answers. The functions, each run by a
+-- trigger:
 --   keep_form_answers: rows are deleted. Changes of a row are left: its entry is
 --     marked. None are left (an erase, the purge): its entry goes. An answer
 --     without an entry (restored from a dump from before this migration) gets a
---     marked one from its created_by; it cannot be a hidden name.
+--     marked one from its created_by; it cannot be a hidden name. A mark is
+--     never earlier than "at", also where a restore brought an "at" that this
+--     server's clock has not reached: the delete must not fail on the check.
 --   revive_form_answer: an answer's row is added again under its id (undelete,
 --     table restore): the mark is cleared, and once becomes false, since the
 --     person may have answered again meanwhile. Both answers then stay.
@@ -54,7 +60,8 @@ CREATE TABLE public.form_answers (
   once boolean NOT NULL,
   at timestamptz NOT NULL DEFAULT clock_timestamp(),
   gone_at timestamptz,
-  PRIMARY KEY (store_id, row_id)
+  PRIMARY KEY (store_id, row_id),
+  CONSTRAINT form_answers_gone_after_sent CHECK (gone_at IS NULL OR gone_at >= at)
 );
 CREATE UNIQUE INDEX form_answers_once ON public.form_answers (form_id, respondent)
   WHERE once AND gone_at IS NULL;
@@ -72,10 +79,11 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public AS $$ BEGIN
   WHERE a.store_id=r.store_id AND a.row_id=r.id
     AND NOT EXISTS (SELECT 1 FROM public.table_row_changes c
                     WHERE c.store_id=a.store_id AND c.row_id=a.row_id);
- UPDATE public.form_answers a SET gone_at=clock_timestamp() FROM removed r
+ UPDATE public.form_answers a SET gone_at=greatest(clock_timestamp(), a.at) FROM removed r
   WHERE a.store_id=r.store_id AND a.row_id=r.id AND a.gone_at IS NULL;
  INSERT INTO public.form_answers(store_id, row_id, form_id, respondent, once, at, gone_at)
-  SELECT r.store_id, r.id, r.via_form, r.created_by, false, r.created_at, clock_timestamp()
+  SELECT r.store_id, r.id, r.via_form, r.created_by, false, r.created_at,
+         greatest(clock_timestamp(), r.created_at)
   FROM removed r
   WHERE r.via_form IS NOT NULL AND r.created_by <> r.via_form
     AND EXISTS (SELECT 1 FROM public.table_row_changes c

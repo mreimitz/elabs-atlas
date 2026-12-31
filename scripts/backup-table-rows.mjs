@@ -162,7 +162,7 @@ export async function runTableRowsDump({
     const back = await verifyDumpFile(partial);
     if (
       back.header.tenantId !== config.tenantId ||
-      ["stores", "rows", "links", "changes"].some(
+      Object.keys(written.counts).some(
         (k) => back.counts[k] !== written.counts[k],
       )
     )

@@ -11,6 +11,7 @@
 // the server or come from an exported file.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import {
   mkdir,
@@ -24,6 +25,8 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
+import { fileURLToPath } from "node:url";
+import { inspect } from "node:util";
 import { gunzipSync, gzipSync } from "node:zlib";
 import pg from "pg";
 import { createLoadDatabase, openLoadNode } from "./helpers/sharing-load.mjs";
@@ -34,7 +37,9 @@ import {
   setRows,
 } from "../../server/managed/table-rows.mjs";
 import { runTableRowsDump } from "../backup-table-rows.mjs";
+import { readTableRowsDump } from "../restore-managed.mjs";
 import {
+  countWithoutAuthorAhead,
   runErasureReceipts,
   runTableRowsRestore,
 } from "../restore-table-rows.mjs";
@@ -75,6 +80,8 @@ const TABLES = {
     "SELECT store_id, seq::text, row_id, actor, via, before::text, after::text, at::text FROM table_row_changes ORDER BY store_id, seq",
   table_links:
     "SELECT store_id, row_id, column_key, target_store_id, target_row_id FROM table_links ORDER BY store_id, row_id, column_key, target_row_id",
+  form_answers:
+    "SELECT store_id, row_id, form_id, respondent, once, at::text, gone_at::text FROM form_answers ORDER BY store_id, row_id",
 };
 const everything = async (pool) =>
   Object.fromEntries(
@@ -90,7 +97,24 @@ const nothing = {
   table_rows: [],
   table_row_changes: [],
   table_links: [],
+  form_answers: [],
 };
+
+/**
+ * DG-590: one answer of a form as its own write makes it, whose name the row hides. Answers the
+ * row's id.
+ */
+const sendAnswer = async (pool, { storeId, guard, formId, once }) =>
+  (
+    await addRows(pool, {
+      storeId,
+      guard,
+      columns: COLUMNS,
+      via: "form",
+      rows: [{ cells: { Name: "An answer" } }],
+      answer: { formId, once, private: true, hidden: true, padding: 0 },
+    })
+  ).rows[0].id;
 
 /** One connection for `fn`, always ended; a server-side end never reaches the process. */
 async function withClient(url, fn) {
@@ -104,7 +128,7 @@ async function withClient(url, fn) {
   }
 }
 
-test("the nightly row dump, restored into a fresh database, gives the same rows, links and change log", async () => {
+test("the nightly row dump, restored into a fresh database, gives the same rows, links, change log and answers' entries", async () => {
   const source = await createLoadDatabase(adminUrl);
   const node = await openLoadNode({ url: source.url });
   const admin = new pg.Client({ connectionString: adminUrl });
@@ -239,10 +263,40 @@ test("the nightly row dump, restored into a fresh database, gives the same rows,
       ],
     );
 
+    // DG-590: two answers of one person whose names the rows hide; the second is deleted, and its
+    // entry stays, marked, while its changes are kept.
+    const form = randomUUID();
+    await sendAnswer(pool, {
+      storeId: a,
+      guard: await guard(),
+      formId: form,
+      once: true,
+    });
+    const deletedAnswer = await sendAnswer(pool, {
+      storeId: a,
+      guard: await guard(),
+      formId: form,
+      once: false,
+    });
+    await deleteRows(pool, {
+      storeId: a,
+      guard: await guard(),
+      via: "browser",
+      rows: [{ id: deletedAnswer }],
+      includePrivate: true,
+    });
+
     const before = await everything(pool);
     assert.equal(before.table_stores.length, 4);
-    assert.equal(before.table_rows.length, 26);
-    assert.ok(before.table_row_changes.length >= 29);
+    assert.equal(before.table_rows.length, 27);
+    assert.ok(before.table_row_changes.length >= 32);
+    assert.equal(before.form_answers.length, 2);
+    assert.deepEqual(
+      before.form_answers
+        .filter((e) => e.gone_at !== null)
+        .map((e) => [e.row_id, e.respondent]),
+      [[deletedAnswer, alice.id]],
+    );
     assert.equal(before.table_links.length, 2);
     assert.ok(before.table_stores.some((s) => s.tail !== "0"));
     for (const p of [freshPool, takenPool, foreignPool])
@@ -268,7 +322,7 @@ test("the nightly row dump, restored into a fresh database, gives the same rows,
     });
     const backupUrl = as(source.url, "atlas_backup", password);
 
-    // The role reads the four tables and writes none.
+    // The role reads the five tables and writes none.
     await withClient(backupUrl, async (role) => {
       for (const table of Object.keys(TABLES))
         assert.ok((await role.query(`SELECT count(*) FROM ${table}`)).rowCount);
@@ -278,6 +332,10 @@ test("the nightly row dump, restored into a fresh database, gives the same rows,
       );
       await assert.rejects(
         role.query("DELETE FROM table_rows"),
+        (e) => e.code === "42501",
+      );
+      await assert.rejects(
+        role.query("DELETE FROM form_answers"),
         (e) => e.code === "42501",
       );
     });
@@ -293,8 +351,14 @@ test("the nightly row dump, restored into a fresh database, gives the same rows,
       },
     });
     assert.deepEqual(
-      [report.stores, report.rows, report.links, report.changes],
-      [4, 26, 2, before.table_row_changes.length],
+      [
+        report.stores,
+        report.rows,
+        report.links,
+        report.changes,
+        report.answers,
+      ],
+      [4, 27, 2, before.table_row_changes.length, 2],
     );
     const [file] = await readdir(dir);
     assert.match(file, /^table-rows-\d{4}-\d{2}-\d{2}\.dump$/);
@@ -319,12 +383,23 @@ test("the nightly row dump, restored into a fresh database, gives the same rows,
     assert.equal(preview.tableRowsRestore, "preview");
     assert.deepEqual(preview.restored, {
       stores: 4,
-      rows: 26,
+      rows: 27,
       links: 2,
       changes: before.table_row_changes.length,
+      answers: 2,
     });
     assert.deepEqual(preview.skipped, []);
     assert.deepEqual(await everything(freshPool), nothing);
+
+    // The runtime role puts an entry back, mark included, and may do nothing else to it.
+    const sourceRuntime = as(source.url, runtimeRole, runtimePassword);
+    await withClient(sourceRuntime, async (rt) => {
+      for (const sql of [
+        "UPDATE form_answers SET gone_at = NULL",
+        "DELETE FROM form_answers",
+      ])
+        await assert.rejects(rt.query(sql), (e) => e.code === "42501");
+    });
 
     // A dump whose stores claim fewer bytes than their rows hold (edited, digest rewritten)
     // writes nothing: the byte count is what the table's size limit and later deletes trust.
@@ -333,40 +408,88 @@ test("the nightly row dump, restored into a fresh database, gives the same rows,
       .split("\n")
       .filter(Boolean)
       .map((l) => JSON.parse(l));
-    const low = objects.map((o) =>
-      o.t === "store" && o.bytes !== "0"
-        ? { ...o, bytes: String(BigInt(o.bytes) - 1n) }
-        : o,
-    );
-    const body = low.slice(0, -1).map((o) => `${JSON.stringify(o)}\n`);
-    const hash = createHash("sha256");
-    for (const l of body) hash.update(l);
-    const lowDump = join(dir, "low-bytes.dump");
-    await writeFile(
-      lowDump,
-      gzipSync(
-        `${body.join("")}${JSON.stringify({ ...low.at(-1), sha256: `sha256:${hash.digest("hex")}` })}\n`,
-      ),
-      { mode: 0o600 },
-    );
-    await assert.rejects(
-      runTableRowsRestore({
-        argv: ["--file", lowDump, "--apply"],
+    const restoreEdited = async (name, edited, ...flags) => {
+      const body = edited.slice(0, -1).map((o) => `${JSON.stringify(o)}\n`);
+      const hash = createHash("sha256");
+      for (const l of body) hash.update(l);
+      const path = join(dir, name);
+      await writeFile(
+        path,
+        gzipSync(
+          `${body.join("")}${JSON.stringify({ ...edited.at(-1), sha256: `sha256:${hash.digest("hex")}` })}\n`,
+        ),
+        { mode: 0o600 },
+      );
+      return runTableRowsRestore({
+        argv: ["--file", path, ...flags],
         env: {
           ATLAS_RESTORE_DATABASE_URL: as(fresh, runtimeRole, runtimePassword),
           ATLAS_RESTORE_DATABASE_TLS: "disable",
           ATLAS_RESTORE_TENANT_ID: tenantId,
         },
-      }),
-      (e) => e.code === "table-rows-dump-invalid",
+      });
+    };
+    const low = objects.map((o) =>
+      o.t === "store" && o.bytes !== "0"
+        ? { ...o, bytes: String(BigInt(o.bytes) - 1n) }
+        : o,
     );
+    // DG-590: the same for an entry whose answer is gone but which says it lives, and for a marked
+    // one of a row that has neither a row nor a change: nothing would ever remove it.
+    const living = objects.map((o) =>
+      o.t === "answer" && o.rowId === deletedAnswer
+        ? { ...o, goneAt: null }
+        : o,
+    );
+    const orphan = objects.map((o) =>
+      o.t === "answer" && o.rowId === deletedAnswer
+        ? { ...o, rowId: randomUUID() }
+        : o,
+    );
+    // An entry marked before it was sent.
+    const early = objects.map((o) =>
+      o.t === "answer" && o.rowId === deletedAnswer
+        ? { ...o, goneAt: "2001-01-01 00:00:00+00" }
+        : o,
+    );
+    for (const [name, edited] of Object.entries({ low, living, orphan, early }))
+      await assert.rejects(
+        restoreEdited(`${name}.dump`, edited, "--apply"),
+        (e) => e.code === "table-rows-dump-invalid",
+        name,
+      );
     assert.deepEqual(await everything(freshPool), nothing);
+
+    // A dump of format version 3, from before entries were carried, brings the rows back.
+    const { answers: _, ...counted } = objects.at(-1).counts;
+    const older = await restoreEdited("version-3.dump", [
+      { ...objects[0], version: 3 },
+      ...objects.slice(1, -1).filter((o) => o.t !== "answer"),
+      { ...objects.at(-1), counts: counted },
+    ]);
+    assert.deepEqual(older.restored, { ...preview.restored, answers: 0 });
+    // DG-590: its one living answer to a form that hides names has no author any more, and the
+    // report counts it; the dump of version 4 brings the entry, so its report says nothing.
+    assert.equal(older.answersWithoutAuthor, 1);
+    assert.equal("answersWithoutAuthor" in preview, false);
 
     const applied = await restore(fresh, "--apply");
     assert.equal(applied.tableRowsRestore, "applied");
     assert.deepEqual(applied.restored, preview.restored);
     // The same stores (tail included), rows, links and change log, value for value.
     assert.deepEqual(await everything(freshPool), before);
+    // DG-590: the runtime role put the deleted answer's entry back already marked, with the time it
+    // was sent and the time it was deleted, not those of the restore.
+    const timesOf = async (p) =>
+      (
+        await p.query(
+          "SELECT at::text, gone_at::text FROM form_answers WHERE row_id = $1",
+          [deletedAnswer],
+        )
+      ).rows[0];
+    const times = await timesOf(freshPool);
+    assert.ok(times.at && times.gone_at);
+    assert.deepEqual(times, await timesOf(pool));
 
     // A second restore overwrites nothing: the two stores that hold rows stay as they are; the
     // empty tables have nothing to overwrite and are set again to the same values.
@@ -376,6 +499,7 @@ test("the nightly row dump, restored into a fresh database, gives the same rows,
       rows: 0,
       links: 0,
       changes: 0,
+      answers: 0,
     });
     assert.deepEqual(reasons(again), {
       [a]: "store-in-use",
@@ -412,6 +536,7 @@ test("the nightly row dump, restored into a fresh database, gives the same rows,
         rows: 0,
         links: 0,
         changes: 0,
+        answers: 0,
       });
       assert.deepEqual(reasons(raced), {
         [a]: "store-in-use",
@@ -443,6 +568,7 @@ test("the nightly row dump, restored into a fresh database, gives the same rows,
       rows: 0,
       links: 0,
       changes: 0,
+      answers: 0,
     });
     assert.deepEqual(reasons(crossed), {
       [a]: "document-missing",
@@ -472,6 +598,7 @@ test("the nightly row dump, restored into a fresh database, gives the same rows,
       rows: 0,
       links: 0,
       changes: 0,
+      answers: 0,
     });
     assert.deepEqual(reasons(differs), {
       [a]: "store-differs",
@@ -492,9 +619,10 @@ test("the nightly row dump, restored into a fresh database, gives the same rows,
     const linked = await restore(taken, "--apply");
     assert.deepEqual(linked.restored, {
       stores: 2,
-      rows: 24,
+      rows: 25,
       links: 1,
       changes: before.table_row_changes.filter((x) => x.store_id === a).length,
+      answers: 2,
     });
     assert.deepEqual(
       (await everything(takenPool)).table_links,
@@ -508,6 +636,7 @@ test("the nightly row dump, restored into a fresh database, gives the same rows,
       rows: 0,
       links: 0,
       changes: 0,
+      answers: 0,
     });
     assert.equal(none.skipped.length, 4);
     assert.ok(none.skipped.every((s) => s.reason === "document-missing"));
@@ -566,13 +695,17 @@ test("the nightly row dump, restored into a fresh database, gives the same rows,
         ATLAS_BACKUP_TENANT_ID: tenantId,
       },
     });
-    for (const table of [
-      "table_links",
-      "table_row_changes",
-      "table_rows",
-      "table_stores",
-    ])
-      await freshPool.query(`DELETE FROM ${table}`);
+    const emptyFresh = async () => {
+      for (const table of [
+        "table_links",
+        "table_row_changes",
+        "table_rows",
+        "table_stores",
+      ])
+        await freshPool.query(`DELETE FROM ${table}`);
+      assert.deepEqual(await everything(freshPool), nothing);
+    };
+    await emptyFresh();
     const [secondFile] = await readdir(second);
     const whole = await runTableRowsRestore({
       argv: ["--file", join(second, secondFile), "--apply"],
@@ -584,6 +717,118 @@ test("the nightly row dump, restored into a fresh database, gives the same rows,
     });
     assert.deepEqual(whole.skipped, []);
     assert.deepEqual(await everything(freshPool), shown);
+
+    // DG-590: a restore does not keep a deleted answer longer. Its changes in this dump are older
+    // than the kept days; the next clean-up after the restore takes them, and the entry with them.
+    await emptyFresh();
+    const daysAgo = (n) => new Date(Date.now() - n * 86_400_000).toISOString();
+    const aged = objects.map((o) =>
+      o.rowId !== deletedAnswer
+        ? o
+        : o.t === "change"
+          ? { ...o, at: daysAgo(100) }
+          : o.t === "answer"
+            ? { ...o, at: daysAgo(101), goneAt: daysAgo(100) }
+            : o,
+    );
+    const agedChanges = aged.filter(
+      (o) => o.t === "change" && o.rowId === deletedAnswer,
+    ).length;
+    assert.equal(agedChanges, 2);
+    assert.equal(
+      (await restoreEdited("aged.dump", aged, "--apply")).restored.answers,
+      2,
+    );
+    assert.equal((await everything(freshPool)).form_answers.length, 2);
+    await withClient(as(fresh, runtimeRole, runtimePassword), async (rt) =>
+      assert.equal(
+        (
+          await rt.query(
+            "SELECT public.prune_table_row_changes(90, 1000)::int AS n",
+          )
+        ).rows[0].n,
+        agedChanges,
+      ),
+    );
+    const pruned = await everything(freshPool);
+    assert.ok(
+      pruned.table_row_changes.every((x) => x.row_id !== deletedAnswer),
+    );
+    assert.deepEqual(
+      pruned.form_answers,
+      before.form_answers.filter((e) => e.row_id !== deletedAnswer),
+    );
+
+    // DG-590: the person has answered the same form in another table since. The restore writes
+    // nothing at all and says so without the person: not in the error, not on the command's
+    // output, and PostgreSQL refuses no statement, so its log has nothing to quote either.
+    await emptyFresh();
+    const { storeId: since } = await createStore(freshPool, {
+      tenantId,
+      documentId: docOther,
+    });
+    await sendAnswer(freshPool, {
+      storeId: since,
+      guard: await guard(),
+      formId: form,
+      once: true,
+    });
+    const answered = await everything(freshPool);
+    assert.equal(answered.form_answers[0].respondent, alice.id);
+    const clashEnv = {
+      ATLAS_RESTORE_DATABASE_URL: as(fresh, runtimeRole, runtimePassword),
+      ATLAS_RESTORE_DATABASE_TLS: "disable",
+      ATLAS_RESTORE_TENANT_ID: tenantId,
+    };
+    const SENTENCE =
+      "This form already has an answer from the same person in another table; nothing was restored.";
+    const refusals = [];
+    const clash = await runTableRowsRestore({
+      argv: ["--file", dump, "--apply"],
+      env: clashEnv,
+      deps: {
+        createClient: (options) => {
+          const client = new pg.Client(options);
+          const query = client.query.bind(client);
+          client.query = (...args) =>
+            query(...args).catch((error) => {
+              refusals.push(error.code);
+              throw error;
+            });
+          return client;
+        },
+      },
+    }).then(
+      () => assert.fail("the restore went through"),
+      (error) => error,
+    );
+    assert.deepEqual(
+      [clash.code, clash.message],
+      ["table-rows-answer-clash", SENTENCE],
+    );
+    assert.ok(!inspect(clash, { depth: 9 }).includes(alice.id));
+    assert.deepEqual(refusals, []);
+    const command = await new Promise((done) =>
+      execFile(
+        process.execPath,
+        [
+          fileURLToPath(new URL("../restore-table-rows.mjs", import.meta.url)),
+          "--file",
+          dump,
+          "--apply",
+        ],
+        { env: { PATH: process.env.PATH, ...clashEnv } },
+        (error, stdout, stderr) =>
+          done({ code: error?.code ?? 0, stdout, stderr }),
+      ),
+    );
+    assert.deepEqual([command.code, command.stdout], [1, ""]);
+    assert.deepEqual(JSON.parse(command.stderr), {
+      tableRowsRestore: "failed",
+      code: "table-rows-answer-clash",
+      message: SENTENCE,
+    });
+    assert.deepEqual(await everything(freshPool), answered);
   } finally {
     // Every connection ends before a database is dropped (a forced drop ends what is left, and
     // an ended connection without a listener would end the test process).
@@ -641,7 +886,7 @@ test("an erased row stays erased after a row dump restore and after a restore to
   // The person who erases: a member of the workspace when erasing, gone afterwards.
   const ghost = randomUUID();
   try {
-    const fixture = await node.seed({ people: 1, documents: 2 });
+    const fixture = await node.seed({ people: 1, documents: 3 });
     const [alice] = fixture.typists;
     await node.close();
     const grants = (
@@ -650,12 +895,12 @@ test("an erased row stays erased after a row dump restore and after a restore to
         "utf8",
       )
     ).replaceAll("atlas_runtime", runtimeRole);
-    const [docA, docB] = fixture.documents;
+    const [docA, docB, docC] = fixture.documents;
     await withClient(source.url, async (c) => {
       await c.query("BEGIN");
       await c.query("SET LOCAL session_replication_role = replica");
       await c.query("UPDATE documents SET kind='table' WHERE id = ANY($1)", [
-        [docA, docB],
+        [docA, docB, docC],
       ]);
       await c.query("COMMIT");
       await c.query(
@@ -713,7 +958,28 @@ test("an erased row stays erased after a row dump restore and after a restore to
       "INSERT INTO table_links(store_id, row_id, column_key, target_store_id, target_row_id) VALUES ($1,$2,'Next',$3,$4), ($3,$5,'Next',$1,$6), ($1,$7,'Next',$1,$6), ($1,$8,'Next',$3,$5)",
       [a, rowsA[0], b, rowsB[0], rowsB[1], rowsA[1], rowsA[2], rowsA[3]],
     );
+    // DG-590: three answers of one person. One is erased below, one is deleted now and erased
+    // below (its entry is in the dump, marked), and one stays.
+    const forms = [randomUUID(), randomUUID(), randomUUID()];
+    const answers = [];
+    for (const formId of forms)
+      answers.push(
+        await sendAnswer(pool, {
+          storeId: a,
+          guard: await guard(),
+          formId,
+          once: true,
+        }),
+      );
+    await deleteRows(pool, {
+      storeId: a,
+      guard: await guard(),
+      via: "browser",
+      rows: [{ id: answers[1] }],
+      includePrivate: true,
+    });
     const beforeErasure = await everything(pool);
+    assert.equal(beforeErasure.form_answers.length, 3);
 
     // A copy as the database stood before the erasure: what a restore to a moment brings back.
     await pool.end();
@@ -762,7 +1028,7 @@ test("an erased row stays erased after a row dump restore and after a restore to
     );
     await withClient(runtime(source.url), async (rt) => {
       for (const [store, rows] of [
-        [a, [rowsA[1]]],
+        [a, [rowsA[1], answers[0], answers[1]]],
         [b, [rowsB[0]]],
       ])
         assert.equal(
@@ -772,7 +1038,7 @@ test("an erased row stays erased after a row dump restore and after a restore to
               [store, rows, ghost],
             )
           ).rows[0].n,
-          1,
+          rows.length,
         );
     });
     await withClient(source.url, async (c) => {
@@ -783,8 +1049,12 @@ test("an erased row stays erased after a row dump restore and after a restore to
     });
     const truth = await everything(pool);
     const receipts = (await pool.query(RECEIPTS)).rows;
-    assert.equal(receipts.length, 2);
-    assert.equal(truth.table_rows.length, beforeErasure.table_rows.length - 2);
+    assert.equal(receipts.length, 4);
+    assert.equal(truth.table_rows.length, beforeErasure.table_rows.length - 3);
+    assert.deepEqual(
+      truth.form_answers.map((e) => e.row_id),
+      [answers[2]],
+    );
     assert.ok(
       truth.table_links.every(
         (l) =>
@@ -808,7 +1078,12 @@ test("an erased row stays erased after a row dump restore and after a restore to
       await withClient(url, async (c) => {
         await c.query("BEGIN");
         await c.query("SET LOCAL session_replication_role = replica");
-        for (const table of ["table_links", "table_row_changes", "table_rows"])
+        for (const table of [
+          "table_links",
+          "table_row_changes",
+          "table_rows",
+          "form_answers",
+        ])
           await c.query(`DELETE FROM ${table}`);
         await c.query("DELETE FROM table_stores");
         if (url === bare) await c.query("DELETE FROM table_erasures");
@@ -852,7 +1127,7 @@ test("an erased row stays erased after a row dump restore and after a restore to
       ],
       env: env(source.url),
     });
-    assert.deepEqual(exported, { tableErasures: "exported", receipts: 2 });
+    assert.deepEqual(exported, { tableErasures: "exported", receipts: 4 });
 
     // 1. The row dump restore: the preview says what it would erase again and writes nothing;
     // the restore brings the tables back without the erased rows, counters matching.
@@ -860,7 +1135,7 @@ test("an erased row stays erased after a row dump restore and after a restore to
       argv: ["--file", dump],
       env: env(lost),
     });
-    assert.equal(preview.reErased, 2);
+    assert.equal(preview.reErased, 4);
     assert.deepEqual(await everything(lostPool), nothing);
     const restored = await runTableRowsRestore({
       argv: ["--file", dump, "--apply"],
@@ -868,7 +1143,8 @@ test("an erased row stays erased after a row dump restore and after a restore to
     });
     assert.equal(restored.tableRowsRestore, "applied");
     assert.equal(restored.restored.rows, beforeErasure.table_rows.length);
-    assert.equal(restored.reErased, 2);
+    assert.equal(restored.restored.answers, 3);
+    assert.equal(restored.reErased, 4);
     assert.deepEqual(await everything(lostPool), truth);
     assert.deepEqual((await lostPool.query(RECEIPTS)).rows, receipts);
     // Again: nothing more to erase, the report says 0.
@@ -887,7 +1163,7 @@ test("an erased row stays erased after a row dump restore and after a restore to
     const bareApplied = await runErasureReceiptsApply(bare, file);
     assert.deepEqual(
       [bareApplied.tableErasures, bareApplied.recorded, bareApplied.reErased],
-      ["applied", 2, 2],
+      ["applied", 4, 4],
     );
     assert.deepEqual(await everything(barePool), truth);
     assert.deepEqual((await barePool.query(RECEIPTS)).rows, receipts);
@@ -899,13 +1175,13 @@ test("an erased row stays erased after a row dump restore and after a restore to
       argv: ["erasures", "apply", "--file", file],
       env: env(pit),
     });
-    assert.deepEqual([pitPreview.recorded, pitPreview.reErased], [2, 2]);
+    assert.deepEqual([pitPreview.recorded, pitPreview.reErased], [4, 4]);
     assert.deepEqual(await everything(pitPool), beforeErasure);
     assert.deepEqual((await pitPool.query(RECEIPTS)).rows, []);
     const pitApplied = await runErasureReceiptsApply(pit, file);
     assert.deepEqual(
       [pitApplied.tableErasures, pitApplied.recorded, pitApplied.reErased],
-      ["applied", 2, 2],
+      ["applied", 4, 4],
     );
     assert.deepEqual(await everything(pitPool), truth);
     // The same receipts, with their person and time, though that person is gone.
@@ -931,6 +1207,131 @@ test("an erased row stays erased after a row dump restore and after a restore to
     );
     assert.deepEqual((await pitPool.query(RECEIPTS)).rows, receipts);
     assert.deepEqual(await everything(pitPool), truth);
+
+    // 4. DG-590: since the erasure the person has answered the first form again, in a table the
+    // dump does not hold. The erased answer's entry is no second answer: the restore goes through,
+    // the erased rows go again, and the newer answer stays as it was.
+    const answeredIn = async (formId) => {
+      await withClient(lost, async (c) => {
+        await c.query("BEGIN");
+        await c.query("SET LOCAL session_replication_role = replica");
+        for (const table of [
+          "table_links",
+          "table_row_changes",
+          "table_rows",
+          "form_answers",
+          "table_stores",
+        ])
+          await c.query(`DELETE FROM ${table}`);
+        await c.query("COMMIT");
+      });
+      const { storeId } = await createStore(lostPool, {
+        tenantId,
+        documentId: docC,
+      });
+      const rowId = await sendAnswer(lostPool, {
+        storeId,
+        guard: await guard(),
+        formId,
+        once: true,
+      });
+      return { storeId, rowId, state: await everything(lostPool) };
+    };
+    const newer = await answeredIn(forms[0]);
+    assert.equal(newer.state.form_answers[0].respondent, alice.id);
+    const through = await runTableRowsRestore({
+      argv: ["--file", dump, "--apply"],
+      env: env(lost),
+    });
+    assert.deepEqual([through.restored.answers, through.reErased], [3, 4]);
+    const together = await everything(lostPool);
+    // What came back is what the source has, and beside it only the newer answer's table.
+    const split = (own) =>
+      Object.fromEntries(
+        Object.entries(together).map(([table, rows]) => [
+          table,
+          rows.filter(
+            (x) =>
+              own ===
+              ((table === "table_stores" ? x.id : x.store_id) ===
+                newer.storeId),
+          ),
+        ]),
+      );
+    assert.deepEqual(split(true), newer.state);
+    assert.deepEqual(split(false), truth);
+    assert.deepEqual(
+      together.form_answers.map((e) => e.row_id).sort(),
+      [answers[2], newer.rowId].sort(),
+    );
+    // An answer that was not erased is still a clash, and still stops everything.
+    const kept = await answeredIn(forms[2]);
+    await assert.rejects(
+      runTableRowsRestore({
+        argv: ["--file", dump, "--apply"],
+        env: env(lost),
+      }),
+      (e) => e.code === "table-rows-answer-clash",
+    );
+    assert.deepEqual(await everything(lostPool), kept.state);
+
+    // 5. DG-590: the same dump as a release from before version 4 wrote it, without entries. Two
+    // living answers in it name only their form; one was erased since, so one comes back without a
+    // known author. Both previews and the restore say that number, and the newer answer, which
+    // has its entry, is not in it.
+    const objects = gunzipSync(await readFile(dump))
+      .toString("utf8")
+      .split("\n")
+      .filter(Boolean)
+      .map((l) => JSON.parse(l));
+    const { answers: _, ...counts } = objects.at(-1).counts;
+    const body = [
+      { ...objects[0], version: 3 },
+      ...objects.slice(1, -1).filter((o) => o.t !== "answer"),
+    ]
+      .map((o) => `${JSON.stringify(o)}\n`)
+      .join("");
+    const older = join(dir, "table-rows-2026-01-01.dump");
+    await writeFile(
+      older,
+      gzipSync(
+        `${body}${JSON.stringify({ ...objects.at(-1), counts, sha256: `sha256:${createHash("sha256").update(body).digest("hex")}` })}\n`,
+      ),
+      { mode: 0o600 },
+    );
+    const { withoutAuthor } = await readTableRowsDump(older, {
+      cwd: dir,
+      tenantId,
+    });
+    assert.deepEqual(
+      withoutAuthor.map((x) => x.row_id).sort(),
+      [answers[0], answers[2]].sort(),
+    );
+    // What the operator restore's preview asks, as the runtime role.
+    const ahead = () =>
+      withClient(runtime(lost), (rt) =>
+        countWithoutAuthorAhead(rt, withoutAuthor, tenantId),
+      );
+    assert.equal(await ahead(), 1);
+    const olderRestore = (...flags) =>
+      runTableRowsRestore({
+        argv: ["--file", older, ...flags],
+        env: env(lost),
+      });
+    assert.equal((await olderRestore()).answersWithoutAuthor, 1);
+    assert.deepEqual(await everything(lostPool), kept.state);
+    const authorless = await olderRestore("--apply");
+    assert.deepEqual(
+      [authorless.answersWithoutAuthor, authorless.reErased],
+      [1, 4],
+    );
+    assert.deepEqual(
+      (await everything(lostPool)).form_answers,
+      kept.state.form_answers,
+    );
+    // The table is in use now: a second restore would bring nothing, and neither count says so.
+    assert.equal(await ahead(), 0);
+    assert.equal("answersWithoutAuthor" in (await olderRestore()), false);
 
     async function runErasureReceiptsApply(url, path = file, tenant) {
       return runErasureReceipts({

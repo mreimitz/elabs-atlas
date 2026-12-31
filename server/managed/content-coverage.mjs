@@ -371,9 +371,9 @@ export const TABLE_COVERAGE = Object.freeze({
   },
   // DG-584: a table's rows live beside its definition, outside the
   // revisions. The nightly git export keeps the definition; the nightly row
-  // dump outside git (scripts/backup-table-rows.mjs) carries these four
-  // tables whole, and scripts/restore-table-rows.mjs puts them back without
-  // overwriting anything (docs/managed-runbooks.md, 8c).
+  // dump outside git (scripts/backup-table-rows.mjs) carries these tables
+  // (form_answers below too) whole, and scripts/restore-table-rows.mjs puts
+  // them back without overwriting anything (docs/managed-runbooks.md, 8c).
   table_stores: { backup: "carried", restore: "restored" },
   table_rows: { backup: "carried", restore: "restored" },
   table_row_changes: { backup: "carried", restore: "restored" },

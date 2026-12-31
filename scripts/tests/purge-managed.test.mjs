@@ -117,7 +117,7 @@ test("a key into a partitioned child of the purge refuses the run", async () => 
   });
   const schemaWith = (extra) =>
     readPurgeSchema({
-      async query(text) {
+      async query(text, values) {
         if (/pg_constraint c JOIN pg_class ch/.test(text))
           return {
             rows: [
@@ -136,14 +136,33 @@ test("a key into a partitioned child of the purge refuses the run", async () => 
               ...extra,
             ],
           };
-        if (/information_schema\.columns/.test(text)) return { rows: [] };
+        if (/information_schema\.columns/.test(text))
+          // The columns without a key that the purge's own pattern finds.
+          return {
+            rows: [
+              { child: "form_answers", column: "store_id" },
+              { child: "form_answers", column: "respondent" },
+              { child: "table_erasures", column: "store_id" },
+              { child: "table_erasure_runs", column: "store_id" },
+            ].filter(({ column }) => new RegExp(values[0]).test(column)),
+          };
         throw new Error(`unexpected query: ${text}`);
       },
     });
   const base = await schemaWith([]);
   assert.ok(base.purgeable.includes("table_rows"));
   assert.ok(
-    !base.unclassified.some((name) => name.startsWith("form_answers.")),
+    !base.unclassified.some((name) =>
+      /^(form_answers|table_erasures|table_erasure_runs)\./.test(name),
+    ),
+  );
+  // DG-590: whose answer a row is goes with the row's store; the receipts of
+  // erased rows stay.
+  assert.deepEqual(
+    base.follow
+      .filter((edge) => edge.childColumns.includes("store_id"))
+      .map((edge) => [edge.child, edge.parent, edge.use]),
+    [["form_answers", "table_stores", "owner"]],
   );
   // A new table naming a row: not in the map, so the run is refused.
   const unknown = await schemaWith([

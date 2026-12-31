@@ -3,7 +3,7 @@ type: "Research Topic"
 title: "Atlas Sites"
 description: "Decide whether and how Atlas lets any AI assistant build a website from assets the workspace owns and approved elabs blocks, and keep the research, the product spec, the component proposal and the launch material behind that decision in one place."
 tags: ["research", "RS-52"]
-timestamp: "2026-12-31T21:49:06Z"
+timestamp: "2026-12-31T23:03:44Z"
 status: "active"
 ---
 
@@ -79,10 +79,16 @@ Asked for by the owner on 31 December 2026. Both are notes; neither changes the 
 - [Atlas Sites: page language, draft 0.2](outputs/2026-12-31-page-language-draft.md): the stored form with ids and one spelling, the 21 launch kinds and the data kinds with their keys, the record design, a proposed site file and changes by id, three examples read from the prototype.
 
 - [Atlas Sites: second round, six independent reviews with other profiles](notes/2026-12-31-second-review-round.md): first-day employee, account team lead, an assistant as author, accessibility specialist, table owner, administrator. Twelve shared findings, eight corrections made in the prototype afterwards, and the six reports as written.
+- [Atlas Sites: audit of the plan for gaps and contradictions](notes/2026-12-31-plan-audit.md): the plan stood beside Atlas's own model of publications and pins; overruled decisions never marked; twenty-one missing rules, each with a proposal, approved as D77
+- [Atlas Sites: market position after the turn to hubs](notes/2026-12-31-market-position-hubs.md): thirteen rivals in four groups read from their own documentation, fourteen capabilities, where Atlas stands alone and trails, and the position to claim
+- [Atlas editors: inventory of the editor parts in the code](notes/2027-01-01-editor-parts-inventory.md): 584 component files scanned and seventy headers read; what is already shared and enforced, every small part by what a person does with it, where editors differ, twelve more parts for the shared set; led to D79 and D80
 
 - [Atlas Sites: product spec, consolidated](outputs/2026-12-31-sites-spec.md): one spec that reads straight through, from D1 to D60. It is the copy to build from; the spec of 29 December is kept for its history. Ends with sixteen proposed roadmap items, not allocated.
 
-- [Atlas Sites: page contract, draft 1](outputs/2026-12-31-page-contract-draft.md): the three files in version 1, tidy key names, what a missing key means, changes by id against a revision per block, every refusal with its remedy; with 20 fixtures, 10 replayed operations and a checker that passed ([contract/](outputs/contract/check.mjs)).
+- [Atlas Sites: page contract, draft 1](outputs/2026-12-31-page-contract-draft.md): the three files in version 1, tidy key names, what a missing key means, changes by id against a revision per block, every refusal with its remedy; with 22 fixtures, 10 replayed operations and a checker that passed ([contract/](outputs/contract/check.mjs)).
+- [Atlas Sites: prototype catch-up for D53 to D63](outputs/2026-12-31-prototype-catch-up.md): what the prototype shows since the catch-up (release for a record design with its reach, the record of changes, the table owner's consent for a form, named commands, comments on a record, who maintains a block, the administrator's screen, the stored form of contract draft 1), what it still leaves out, and how it was checked in Chrome
+- [Atlas Sites: rights, consent and the record of changes, contract draft 1](outputs/2026-12-31-rights-and-record-contract-draft.md): what a reader gets from a block that reads a table, the live window, the request to the table's owner and when a page asks again, what leaves in an export, and the record of changes with reach, way back and the hold (D64 to D69, brought to D72 to D77); with 79 checked cases
+- [Atlas Sites: one shared set of editor parts for every Atlas editor](outputs/2026-12-31-shared-editor-parts.md): the owner's requirement of 31 December (D70), every editor part of the prototype mapped to the shared kit of RS-46, RS-47 and RS-49, seven parts to add, the words and rules that disagreed, and the rulings D71, D72, D77 and D78
 
 ### Owner decisions, 2026-12-29
 

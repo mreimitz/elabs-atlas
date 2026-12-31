@@ -1,0 +1,2276 @@
+[
+ {
+  "fn": "rowsFor",
+  "say": "a reader of the table sees every column the block lists",
+  "in": {
+   "reader": {
+    "id": "nr",
+    "readsPage": true,
+    "readsTable": true,
+    "writesRows": false,
+    "principals": [
+     "group:sales-emea"
+    ]
+   },
+   "block": {
+    "kind": "list",
+    "table": "ws/tb-partners",
+    "view": "active",
+    "columns": [
+     "name",
+     "tier",
+     "country",
+     "lead"
+    ],
+    "can": [
+     "open"
+    ]
+   }
+  },
+  "expect": {
+   "through": "table",
+   "columns": [
+    "name",
+    "tier",
+    "country",
+    "lead"
+   ]
+  }
+ },
+ {
+  "fn": "rowsFor",
+  "say": "without the table and without a window the block is hidden",
+  "in": {
+   "reader": {
+    "id": "nr",
+    "readsPage": true,
+    "readsTable": false,
+    "writesRows": false,
+    "principals": [
+     "group:sales-emea"
+    ]
+   },
+   "block": {
+    "kind": "list",
+    "table": "ws/tb-partners",
+    "view": "active",
+    "columns": [
+     "name",
+     "tier",
+     "country",
+     "lead"
+    ],
+    "can": [
+     "open"
+    ]
+   }
+  },
+  "expect": {
+   "rows": "none",
+   "code": "hidden-source"
+  }
+ },
+ {
+  "fn": "rowsFor",
+  "say": "through a window only the allowed columns are served",
+  "in": {
+   "reader": {
+    "id": "nr",
+    "readsPage": true,
+    "readsTable": false,
+    "writesRows": false,
+    "principals": [
+     "group:sales-emea"
+    ]
+   },
+   "block": {
+    "kind": "list",
+    "table": "ws/tb-partners",
+    "view": "active",
+    "columns": [
+     "name",
+     "tier",
+     "country",
+     "lead"
+    ],
+    "can": [
+     "open"
+    ]
+   },
+   "window": {
+    "state": "allowed",
+    "view": "active",
+    "columns": [
+     "name",
+     "tier",
+     "country"
+    ],
+    "audience": [
+     "group:partner-team",
+     "group:sales-emea"
+    ]
+   }
+  },
+  "expect": {
+   "through": "window",
+   "columns": [
+    "name",
+    "tier",
+    "country"
+   ]
+  }
+ },
+ {
+  "fn": "rowsFor",
+  "say": "a window for another view serves nothing",
+  "in": {
+   "reader": {
+    "id": "nr",
+    "readsPage": true,
+    "readsTable": false,
+    "writesRows": false,
+    "principals": [
+     "group:sales-emea"
+    ]
+   },
+   "block": {
+    "kind": "list",
+    "table": "ws/tb-partners",
+    "view": "all",
+    "columns": [
+     "name",
+     "tier",
+     "country",
+     "lead"
+    ],
+    "can": [
+     "open"
+    ]
+   },
+   "window": {
+    "state": "allowed",
+    "view": "active",
+    "columns": [
+     "name",
+     "tier",
+     "country"
+    ],
+    "audience": [
+     "group:partner-team",
+     "group:sales-emea"
+    ]
+   }
+  },
+  "expect": {
+   "rows": "none",
+   "code": "hidden-source"
+  }
+ },
+ {
+  "fn": "rowsFor",
+  "say": "a window does not cover a reader outside its audience",
+  "in": {
+   "reader": {
+    "id": "nr",
+    "readsPage": true,
+    "readsTable": false,
+    "writesRows": false,
+    "principals": [
+     "group:sales-all"
+    ]
+   },
+   "block": {
+    "kind": "list",
+    "table": "ws/tb-partners",
+    "view": "active",
+    "columns": [
+     "name",
+     "tier",
+     "country",
+     "lead"
+    ],
+    "can": [
+     "open"
+    ]
+   },
+   "window": {
+    "state": "allowed",
+    "view": "active",
+    "columns": [
+     "name",
+     "tier",
+     "country"
+    ],
+    "audience": [
+     "group:partner-team",
+     "group:sales-emea"
+    ]
+   }
+  },
+  "expect": {
+   "rows": "none"
+  }
+ },
+ {
+  "fn": "rowsFor",
+  "say": "a window that waits serves nothing",
+  "in": {
+   "reader": {
+    "id": "nr",
+    "readsPage": true,
+    "readsTable": false,
+    "writesRows": false,
+    "principals": [
+     "group:sales-emea"
+    ]
+   },
+   "block": {
+    "kind": "list",
+    "table": "ws/tb-partners",
+    "view": "active",
+    "columns": [
+     "name",
+     "tier",
+     "country",
+     "lead"
+    ],
+    "can": [
+     "open"
+    ]
+   },
+   "window": {
+    "state": "waiting",
+    "view": "active",
+    "columns": [
+     "name",
+     "tier",
+     "country"
+    ],
+    "audience": [
+     "group:partner-team",
+     "group:sales-emea"
+    ]
+   }
+  },
+  "expect": {
+   "rows": "none"
+  }
+ },
+ {
+  "fn": "rowsFor",
+  "say": "a window taken back serves nothing",
+  "in": {
+   "reader": {
+    "id": "nr",
+    "readsPage": true,
+    "readsTable": false,
+    "writesRows": false,
+    "principals": [
+     "group:sales-emea"
+    ]
+   },
+   "block": {
+    "kind": "list",
+    "table": "ws/tb-partners",
+    "view": "active",
+    "columns": [
+     "name",
+     "tier",
+     "country",
+     "lead"
+    ],
+    "can": [
+     "open"
+    ]
+   },
+   "window": {
+    "state": "taken-back",
+    "view": "active",
+    "columns": [
+     "name",
+     "tier",
+     "country"
+    ],
+    "audience": [
+     "group:partner-team",
+     "group:sales-emea"
+    ]
+   }
+  },
+  "expect": {
+   "rows": "none"
+  }
+ },
+ {
+  "fn": "rowsFor",
+  "say": "a window whose page is in the trash serves nothing",
+  "in": {
+   "reader": {
+    "id": "nr",
+    "readsPage": true,
+    "readsTable": false,
+    "writesRows": false,
+    "principals": [
+     "group:sales-emea"
+    ]
+   },
+   "block": {
+    "kind": "list",
+    "table": "ws/tb-partners",
+    "view": "active",
+    "columns": [
+     "name",
+     "tier",
+     "country",
+     "lead"
+    ],
+    "can": [
+     "open"
+    ]
+   },
+   "window": {
+    "state": "suspended",
+    "view": "active",
+    "columns": [
+     "name",
+     "tier",
+     "country"
+    ],
+    "audience": [
+     "group:partner-team",
+     "group:sales-emea"
+    ]
+   }
+  },
+  "expect": {
+   "rows": "none"
+  }
+ },
+ {
+  "fn": "rowsFor",
+  "say": "a reader of the table is not narrowed by a window",
+  "in": {
+   "reader": {
+    "id": "nr",
+    "readsPage": true,
+    "readsTable": true,
+    "writesRows": false,
+    "principals": [
+     "group:sales-emea"
+    ]
+   },
+   "block": {
+    "kind": "list",
+    "table": "ws/tb-partners",
+    "view": "active",
+    "columns": [
+     "name",
+     "tier",
+     "country",
+     "lead"
+    ],
+    "can": [
+     "open"
+    ]
+   },
+   "window": {
+    "state": "allowed",
+    "view": "active",
+    "columns": [
+     "name",
+     "tier",
+     "country"
+    ],
+    "audience": [
+     "group:partner-team",
+     "group:sales-emea"
+    ]
+   }
+  },
+  "expect": {
+   "through": "table",
+   "columns": [
+    "name",
+    "tier",
+    "country",
+    "lead"
+   ]
+  }
+ },
+ {
+  "fn": "mayChange",
+  "say": "a window never lets a reader change a row",
+  "in": {
+   "reader": {
+    "id": "nr",
+    "readsPage": true,
+    "readsTable": false,
+    "writesRows": false,
+    "principals": [
+     "group:sales-emea"
+    ]
+   },
+   "block": {
+    "kind": "list",
+    "table": "ws/tb-partners",
+    "view": "active",
+    "columns": [
+     "name",
+     "tier",
+     "country",
+     "lead"
+    ],
+    "can": [
+     "open",
+     "change"
+    ]
+   }
+  },
+  "expect": {
+   "ok": false,
+   "code": "not-allowed"
+  }
+ },
+ {
+  "fn": "mayChange",
+  "say": "the table's right decides",
+  "in": {
+   "reader": {
+    "id": "nr",
+    "readsPage": true,
+    "readsTable": true,
+    "writesRows": true,
+    "principals": [
+     "group:sales-emea"
+    ]
+   },
+   "block": {
+    "kind": "list",
+    "table": "ws/tb-partners",
+    "view": "active",
+    "columns": [
+     "name",
+     "tier",
+     "country",
+     "lead"
+    ],
+    "can": [
+     "open",
+     "change"
+    ]
+   }
+  },
+  "expect": {
+   "ok": true
+  }
+ },
+ {
+  "fn": "mayChange",
+  "say": "the page can narrow: a list set to reading only",
+  "in": {
+   "reader": {
+    "id": "nr",
+    "readsPage": true,
+    "readsTable": true,
+    "writesRows": true,
+    "principals": [
+     "group:sales-emea"
+    ]
+   },
+   "block": {
+    "kind": "list",
+    "table": "ws/tb-partners",
+    "view": "active",
+    "columns": [
+     "name",
+     "tier",
+     "country",
+     "lead"
+    ],
+    "can": [
+     "open"
+    ]
+   }
+  },
+  "expect": {
+   "ok": false,
+   "code": "not-allowed"
+  }
+ },
+ {
+  "fn": "mayChange",
+  "say": "own rows only: someone else's row is refused",
+  "in": {
+   "reader": {
+    "id": "nr",
+    "readsPage": true,
+    "readsTable": true,
+    "writesRows": true,
+    "principals": [
+     "group:sales-emea"
+    ],
+    "ownRowsOnly": true
+   },
+   "block": {
+    "kind": "list",
+    "table": "ws/tb-partners",
+    "view": "active",
+    "columns": [
+     "name",
+     "tier",
+     "country",
+     "lead"
+    ],
+    "can": [
+     "change"
+    ]
+   },
+   "row": {
+    "addedBy": "ba"
+   }
+  },
+  "expect": {
+   "ok": false
+  }
+ },
+ {
+  "fn": "mayChange",
+  "say": "own rows only: one's own row",
+  "in": {
+   "reader": {
+    "id": "nr",
+    "readsPage": true,
+    "readsTable": true,
+    "writesRows": true,
+    "principals": [
+     "group:sales-emea"
+    ],
+    "ownRowsOnly": true
+   },
+   "block": {
+    "kind": "list",
+    "table": "ws/tb-partners",
+    "view": "active",
+    "columns": [
+     "name",
+     "tier",
+     "country",
+     "lead"
+    ],
+    "can": [
+     "change"
+    ]
+   },
+   "row": {
+    "addedBy": "nr"
+   }
+  },
+  "expect": {
+   "ok": true
+  }
+ },
+ {
+  "fn": "mayAnswer",
+  "say": "with the owner's yes a reader of the page answers",
+  "in": {
+   "reader": {
+    "id": "nr",
+    "readsPage": true,
+    "readsTable": false,
+    "writesRows": false,
+    "principals": [
+     "group:sales-emea"
+    ]
+   },
+   "block": {
+    "kind": "form",
+    "table": "ws/tb-partners",
+    "questions": [
+     "name",
+     "tier",
+     "country"
+    ],
+    "required": [
+     "name"
+    ]
+   },
+   "form": {
+    "state": "allowed",
+    "questions": [
+     "name",
+     "tier",
+     "country"
+    ],
+    "audience": [
+     "group:partner-team",
+     "group:sales-emea"
+    ]
+   },
+   "page": {
+    "published": true
+   }
+  },
+  "expect": {
+   "ok": true,
+   "questions": [
+    "name",
+    "tier",
+    "country"
+   ]
+  }
+ },
+ {
+  "fn": "mayAnswer",
+  "say": "while the request waits the form is closed",
+  "in": {
+   "reader": {
+    "id": "nr",
+    "readsPage": true,
+    "readsTable": false,
+    "writesRows": false,
+    "principals": [
+     "group:sales-emea"
+    ]
+   },
+   "block": {
+    "kind": "form",
+    "table": "ws/tb-partners",
+    "questions": [
+     "name",
+     "tier",
+     "country"
+    ],
+    "required": [
+     "name"
+    ]
+   },
+   "form": {
+    "state": "waiting",
+    "questions": [
+     "name",
+     "tier",
+     "country"
+    ],
+    "audience": [
+     "group:partner-team",
+     "group:sales-emea"
+    ]
+   },
+   "page": {
+    "published": true
+   }
+  },
+  "expect": {
+   "ok": false,
+   "code": "owner-consent"
+  }
+ },
+ {
+  "fn": "mayAnswer",
+  "say": "no request at all: closed",
+  "in": {
+   "reader": {
+    "id": "nr",
+    "readsPage": true,
+    "readsTable": false,
+    "writesRows": false,
+    "principals": [
+     "group:sales-emea"
+    ]
+   },
+   "block": {
+    "kind": "form",
+    "table": "ws/tb-partners",
+    "questions": [
+     "name",
+     "tier",
+     "country"
+    ],
+    "required": [
+     "name"
+    ]
+   },
+   "page": {
+    "published": true
+   }
+  },
+  "expect": {
+   "ok": false,
+   "code": "owner-consent"
+  }
+ },
+ {
+  "fn": "mayAnswer",
+  "say": "a yes taken back closes the form at once",
+  "in": {
+   "reader": {
+    "id": "nr",
+    "readsPage": true,
+    "readsTable": false,
+    "writesRows": false,
+    "principals": [
+     "group:sales-emea"
+    ]
+   },
+   "block": {
+    "kind": "form",
+    "table": "ws/tb-partners",
+    "questions": [
+     "name",
+     "tier",
+     "country"
+    ],
+    "required": [
+     "name"
+    ]
+   },
+   "form": {
+    "state": "taken-back",
+    "questions": [
+     "name",
+     "tier",
+     "country"
+    ],
+    "audience": [
+     "group:partner-team",
+     "group:sales-emea"
+    ]
+   },
+   "page": {
+    "published": true
+   }
+  },
+  "expect": {
+   "ok": false,
+   "code": "owner-consent"
+  }
+ },
+ {
+  "fn": "mayAnswer",
+  "say": "a page that is not published takes no answer",
+  "in": {
+   "reader": {
+    "id": "nr",
+    "readsPage": true,
+    "readsTable": false,
+    "writesRows": false,
+    "principals": [
+     "group:sales-emea"
+    ]
+   },
+   "block": {
+    "kind": "form",
+    "table": "ws/tb-partners",
+    "questions": [
+     "name",
+     "tier",
+     "country"
+    ],
+    "required": [
+     "name"
+    ]
+   },
+   "form": {
+    "state": "allowed",
+    "questions": [
+     "name",
+     "tier",
+     "country"
+    ],
+    "audience": [
+     "group:partner-team",
+     "group:sales-emea"
+    ]
+   },
+   "page": {
+    "published": false
+   }
+  },
+  "expect": {
+   "ok": false,
+   "code": "not-found"
+  }
+ },
+ {
+  "fn": "mayAnswer",
+  "say": "a new question that is not required is left out until the yes",
+  "in": {
+   "reader": {
+    "id": "nr",
+    "readsPage": true,
+    "readsTable": false,
+    "writesRows": false,
+    "principals": [
+     "group:sales-emea"
+    ]
+   },
+   "block": {
+    "kind": "form",
+    "table": "ws/tb-partners",
+    "questions": [
+     "name",
+     "tier",
+     "country",
+     "lead"
+    ],
+    "required": [
+     "name"
+    ]
+   },
+   "form": {
+    "state": "allowed",
+    "questions": [
+     "name",
+     "tier",
+     "country"
+    ],
+    "audience": [
+     "group:partner-team",
+     "group:sales-emea"
+    ]
+   },
+   "page": {
+    "published": true
+   }
+  },
+  "expect": {
+   "ok": true,
+   "questions": [
+    "name",
+    "tier",
+    "country"
+   ]
+  }
+ },
+ {
+  "fn": "mayAnswer",
+  "say": "a new required question closes the form until the yes",
+  "in": {
+   "reader": {
+    "id": "nr",
+    "readsPage": true,
+    "readsTable": false,
+    "writesRows": false,
+    "principals": [
+     "group:sales-emea"
+    ]
+   },
+   "block": {
+    "kind": "form",
+    "table": "ws/tb-partners",
+    "questions": [
+     "name",
+     "lead"
+    ],
+    "required": [
+     "name",
+     "lead"
+    ]
+   },
+   "form": {
+    "state": "allowed",
+    "questions": [
+     "name",
+     "tier",
+     "country"
+    ],
+    "audience": [
+     "group:partner-team",
+     "group:sales-emea"
+    ]
+   },
+   "page": {
+    "published": true
+   }
+  },
+  "expect": {
+   "ok": false,
+   "code": "owner-consent"
+  }
+ },
+ {
+  "fn": "mayAnswer",
+  "say": "a reader outside the allowed audience waits",
+  "in": {
+   "reader": {
+    "id": "nr",
+    "readsPage": true,
+    "readsTable": false,
+    "writesRows": false,
+    "principals": [
+     "group:sales-all"
+    ]
+   },
+   "block": {
+    "kind": "form",
+    "table": "ws/tb-partners",
+    "questions": [
+     "name",
+     "tier",
+     "country"
+    ],
+    "required": [
+     "name"
+    ]
+   },
+   "form": {
+    "state": "allowed",
+    "questions": [
+     "name",
+     "tier",
+     "country"
+    ],
+    "audience": [
+     "group:partner-team",
+     "group:sales-emea"
+    ]
+   },
+   "page": {
+    "published": true
+   }
+  },
+  "expect": {
+   "ok": false,
+   "code": "owner-consent"
+  }
+ },
+ {
+  "fn": "wider",
+  "say": "fewer columns: no new yes",
+  "in": {
+   "allowed": {
+    "view": "active",
+    "columns": [
+     "name",
+     "tier",
+     "country"
+    ],
+    "audience": [
+     "group:partner-team",
+     "group:sales-emea"
+    ]
+   },
+   "asked": {
+    "view": "active",
+    "columns": [
+     "name",
+     "tier"
+    ],
+    "audience": [
+     "group:partner-team",
+     "group:sales-emea"
+    ]
+   }
+  },
+  "expect": {
+   "wider": false
+  }
+ },
+ {
+  "fn": "wider",
+  "say": "the same columns in another order: no new yes",
+  "in": {
+   "allowed": {
+    "view": "active",
+    "columns": [
+     "name",
+     "tier",
+     "country"
+    ],
+    "audience": [
+     "group:partner-team",
+     "group:sales-emea"
+    ]
+   },
+   "asked": {
+    "view": "active",
+    "columns": [
+     "country",
+     "name",
+     "tier"
+    ],
+    "audience": [
+     "group:partner-team",
+     "group:sales-emea"
+    ]
+   }
+  },
+  "expect": {
+   "wider": false
+  }
+ },
+ {
+  "fn": "wider",
+  "say": "one more column: ask again",
+  "in": {
+   "allowed": {
+    "view": "active",
+    "columns": [
+     "name",
+     "tier",
+     "country"
+    ],
+    "audience": [
+     "group:partner-team",
+     "group:sales-emea"
+    ]
+   },
+   "asked": {
+    "view": "active",
+    "columns": [
+     "name",
+     "tier",
+     "country",
+     "lead"
+    ],
+    "audience": [
+     "group:partner-team",
+     "group:sales-emea"
+    ]
+   }
+  },
+  "expect": {
+   "wider": true,
+   "why": [
+    "more columns: lead"
+   ]
+  }
+ },
+ {
+  "fn": "wider",
+  "say": "another view: ask again",
+  "in": {
+   "allowed": {
+    "view": "active",
+    "columns": [
+     "name",
+     "tier",
+     "country"
+    ],
+    "audience": [
+     "group:partner-team",
+     "group:sales-emea"
+    ]
+   },
+   "asked": {
+    "view": "all",
+    "columns": [
+     "name",
+     "tier",
+     "country"
+    ],
+    "audience": [
+     "group:partner-team",
+     "group:sales-emea"
+    ]
+   }
+  },
+  "expect": {
+   "wider": true,
+   "why": [
+    "another view: all"
+   ]
+  }
+ },
+ {
+  "fn": "wider",
+  "say": "one more group of readers: ask again",
+  "in": {
+   "allowed": {
+    "view": "active",
+    "columns": [
+     "name",
+     "tier",
+     "country"
+    ],
+    "audience": [
+     "group:partner-team",
+     "group:sales-emea"
+    ]
+   },
+   "asked": {
+    "view": "active",
+    "columns": [
+     "name",
+     "tier",
+     "country"
+    ],
+    "audience": [
+     "group:partner-team",
+     "group:sales-emea",
+     "group:sales-all"
+    ]
+   }
+  },
+  "expect": {
+   "wider": true,
+   "why": [
+    "more readers: group:sales-all"
+   ]
+  }
+ },
+ {
+  "fn": "wider",
+  "say": "fewer readers: no new yes",
+  "in": {
+   "allowed": {
+    "view": "active",
+    "columns": [
+     "name",
+     "tier",
+     "country"
+    ],
+    "audience": [
+     "group:partner-team",
+     "group:sales-emea"
+    ]
+   },
+   "asked": {
+    "view": "active",
+    "columns": [
+     "name",
+     "tier",
+     "country"
+    ],
+    "audience": [
+     "group:partner-team"
+    ]
+   }
+  },
+  "expect": {
+   "wider": false
+  }
+ },
+ {
+  "fn": "wider",
+  "say": "nothing allowed so far: ask",
+  "in": {
+   "asked": {
+    "view": "active",
+    "columns": [
+     "name",
+     "tier",
+     "country"
+    ],
+    "audience": [
+     "group:partner-team",
+     "group:sales-emea"
+    ]
+   }
+  },
+  "expect": {
+   "wider": true
+  }
+ },
+ {
+  "fn": "served",
+  "say": "while a wider ask waits, the old columns and readers are served",
+  "in": {
+   "allowed": {
+    "view": "active",
+    "columns": [
+     "name",
+     "tier",
+     "country"
+    ],
+    "audience": [
+     "group:partner-team",
+     "group:sales-emea"
+    ]
+   },
+   "asked": {
+    "view": "active",
+    "columns": [
+     "name",
+     "tier",
+     "country",
+     "lead"
+    ],
+    "audience": [
+     "group:partner-team",
+     "group:sales-emea",
+     "group:sales-all"
+    ]
+   }
+  },
+  "expect": {
+   "view": "active",
+   "columns": [
+    "name",
+    "tier",
+    "country"
+   ],
+   "audience": [
+    "group:partner-team",
+    "group:sales-emea"
+   ]
+  }
+ },
+ {
+  "fn": "served",
+  "say": "while another view waits, nothing is served through the window",
+  "in": {
+   "allowed": {
+    "view": "active",
+    "columns": [
+     "name",
+     "tier",
+     "country"
+    ],
+    "audience": [
+     "group:partner-team",
+     "group:sales-emea"
+    ]
+   },
+   "asked": {
+    "view": "all",
+    "columns": [
+     "name",
+     "tier",
+     "country"
+    ],
+    "audience": [
+     "group:partner-team",
+     "group:sales-emea"
+    ]
+   }
+  },
+  "expect": null
+ },
+ {
+  "fn": "firstState",
+  "say": "an author who owns the table needs no request",
+  "in": {
+   "ownsTable": true
+  },
+  "expect": "allowed"
+ },
+ {
+  "fn": "firstState",
+  "say": "anyone else starts with a request that is not sent",
+  "in": {
+   "ownsTable": false
+  },
+  "expect": "draft"
+ },
+ {
+  "fn": "step",
+  "say": "an editor of the page sends the request",
+  "in": {
+   "request": {
+    "state": "draft"
+   },
+   "event": "ask",
+   "actor": {
+    "editsPage": true
+   }
+  },
+  "expect": {
+   "ok": true,
+   "state": "waiting"
+  }
+ },
+ {
+  "fn": "step",
+  "say": "a key for drafts cannot send the request",
+  "in": {
+   "request": {
+    "state": "draft"
+   },
+   "event": "ask",
+   "actor": {
+    "editsPage": true,
+    "ownsTable": true,
+    "key": "key_1",
+    "scope": "drafts"
+   }
+  },
+  "expect": {
+   "ok": false,
+   "code": "key-scope"
+  }
+ },
+ {
+  "fn": "step",
+  "say": "an assistant with a key for everything sends the request, as its person could",
+  "in": {
+   "request": {
+    "state": "draft"
+   },
+   "event": "ask",
+   "actor": {
+    "editsPage": true,
+    "key": "key_1",
+    "scope": "all"
+   }
+  },
+  "expect": {
+   "ok": true,
+   "state": "waiting"
+  }
+ },
+ {
+  "fn": "step",
+  "say": "an owner of the table allows it",
+  "in": {
+   "request": {
+    "state": "waiting"
+   },
+   "event": "allow",
+   "actor": {
+    "ownsTable": true
+   }
+  },
+  "expect": {
+   "ok": true,
+   "state": "allowed"
+  }
+ },
+ {
+  "fn": "step",
+  "say": "the editor who asked cannot allow it",
+  "in": {
+   "request": {
+    "state": "waiting"
+   },
+   "event": "allow",
+   "actor": {
+    "editsPage": true
+   }
+  },
+  "expect": {
+   "ok": false,
+   "code": "not-found"
+  }
+ },
+ {
+  "fn": "step",
+  "say": "the owner's key for drafts cannot allow it",
+  "in": {
+   "request": {
+    "state": "waiting"
+   },
+   "event": "allow",
+   "actor": {
+    "editsPage": true,
+    "ownsTable": true,
+    "key": "key_1",
+    "scope": "drafts"
+   }
+  },
+  "expect": {
+   "ok": false,
+   "code": "key-scope"
+  }
+ },
+ {
+  "fn": "step",
+  "say": "the owner's assistant with a key for everything allows it",
+  "in": {
+   "request": {
+    "state": "waiting"
+   },
+   "event": "allow",
+   "actor": {
+    "ownsTable": true,
+    "key": "key_2",
+    "scope": "all"
+   }
+  },
+  "expect": {
+   "ok": true,
+   "state": "allowed"
+  }
+ },
+ {
+  "fn": "step",
+  "say": "an owner declines",
+  "in": {
+   "request": {
+    "state": "waiting"
+   },
+   "event": "decline",
+   "actor": {
+    "ownsTable": true
+   }
+  },
+  "expect": {
+   "ok": true,
+   "state": "declined"
+  }
+ },
+ {
+  "fn": "step",
+  "say": "the editor withdraws the request",
+  "in": {
+   "request": {
+    "state": "waiting"
+   },
+   "event": "withdraw",
+   "actor": {
+    "editsPage": true
+   }
+  },
+  "expect": {
+   "ok": true,
+   "state": "withdrawn"
+  }
+ },
+ {
+  "fn": "step",
+  "say": "an owner takes the yes back",
+  "in": {
+   "request": {
+    "state": "allowed"
+   },
+   "event": "take-back",
+   "actor": {
+    "ownsTable": true
+   }
+  },
+  "expect": {
+   "ok": true,
+   "state": "taken-back"
+  }
+ },
+ {
+  "fn": "step",
+  "say": "an editor of the page cannot take the yes back",
+  "in": {
+   "request": {
+    "state": "allowed"
+   },
+   "event": "take-back",
+   "actor": {
+    "editsPage": true
+   }
+  },
+  "expect": {
+   "ok": false,
+   "code": "not-found"
+  }
+ },
+ {
+  "fn": "step",
+  "say": "a declined request is not allowed afterwards; the page asks anew",
+  "in": {
+   "request": {
+    "state": "declined"
+   },
+   "event": "allow",
+   "actor": {
+    "ownsTable": true
+   }
+  },
+  "expect": {
+   "ok": false,
+   "code": "conflict"
+  }
+ },
+ {
+  "fn": "step",
+  "say": "a request is decided once",
+  "in": {
+   "request": {
+    "state": "allowed"
+   },
+   "event": "allow",
+   "actor": {
+    "ownsTable": true
+   }
+  },
+  "expect": {
+   "ok": false,
+   "code": "conflict"
+  }
+ },
+ {
+  "fn": "step",
+  "say": "the page was deleted: Atlas ends the yes",
+  "in": {
+   "request": {
+    "state": "allowed"
+   },
+   "event": "end",
+   "actor": {
+    "system": true
+   }
+  },
+  "expect": {
+   "ok": true,
+   "state": "ended"
+  }
+ },
+ {
+  "fn": "step",
+  "say": "nobody but Atlas ends a request",
+  "in": {
+   "request": {
+    "state": "waiting"
+   },
+   "event": "end",
+   "actor": {
+    "ownsTable": true
+   }
+  },
+  "expect": {
+   "ok": false,
+   "code": "invalid-request"
+  }
+ },
+ {
+  "fn": "step",
+  "say": "the page goes to the trash: the yes is suspended, not ended",
+  "in": {
+   "request": {
+    "state": "allowed"
+   },
+   "event": "suspend",
+   "actor": {
+    "system": true
+   }
+  },
+  "expect": {
+   "ok": true,
+   "state": "suspended",
+   "before": "allowed"
+  }
+ },
+ {
+  "fn": "step",
+  "say": "the page is restored: the yes is in force again",
+  "in": {
+   "request": {
+    "state": "suspended",
+    "before": "allowed"
+   },
+   "event": "resume",
+   "actor": {
+    "system": true
+   }
+  },
+  "expect": {
+   "ok": true,
+   "state": "allowed"
+  }
+ },
+ {
+  "fn": "step",
+  "say": "removed for good from the trash: the yes ends",
+  "in": {
+   "request": {
+    "state": "suspended",
+    "before": "allowed"
+   },
+   "event": "end",
+   "actor": {
+    "system": true
+   }
+  },
+  "expect": {
+   "ok": true,
+   "state": "ended"
+  }
+ },
+ {
+  "fn": "exportPlan",
+  "say": "a key for drafts cannot export",
+  "in": {
+   "exporter": {
+    "key": "key_1",
+    "scope": "drafts",
+    "on": {}
+   },
+   "tables": []
+  },
+  "expect": {
+   "ok": false,
+   "code": "key-scope"
+  }
+ },
+ {
+  "fn": "exportPlan",
+  "say": "own table leaves; switched-off table stays; allowed table leaves and its owner is told; window-only table stays",
+  "in": {
+   "exporter": {
+    "on": {
+     "ws/tb-requests": {
+      "exportCreate": true,
+      "owner": true
+     },
+     "ws/tb-partners": {
+      "exportCreate": true
+     },
+     "ws/tb-events": {
+      "exportCreate": true
+     },
+     "ws/tb-rota": {
+      "throughWindow": true
+     }
+    }
+   },
+   "tables": [
+    {
+     "id": "ws/tb-requests",
+     "rows": 7,
+     "columns": [
+      "request",
+      "status"
+     ],
+     "downloadAllowed": true,
+     "owners": [
+      "ba"
+     ]
+    },
+    {
+     "id": "ws/tb-partners",
+     "rows": 6,
+     "columns": [
+      "name",
+      "tier"
+     ],
+     "downloadAllowed": false,
+     "owners": [
+      "mk"
+     ]
+    },
+    {
+     "id": "ws/tb-events",
+     "rows": 4,
+     "columns": [
+      "name",
+      "day"
+     ],
+     "downloadAllowed": true,
+     "owners": [
+      "dr"
+     ]
+    },
+    {
+     "id": "ws/tb-rota",
+     "rows": 3,
+     "columns": [
+      "contact"
+     ],
+     "downloadAllowed": true,
+     "owners": [
+      "mk"
+     ]
+    }
+   ]
+  },
+  "expect": [
+   {
+    "table": "ws/tb-requests",
+    "leaves": true,
+    "tell": []
+   },
+   {
+    "table": "ws/tb-partners",
+    "leaves": false,
+    "why": "downloads are switched off on the table"
+   },
+   {
+    "table": "ws/tb-events",
+    "leaves": true,
+    "rows": 4,
+    "tell": [
+     "dr"
+    ]
+   },
+   {
+    "table": "ws/tb-rota",
+    "leaves": false,
+    "why": "read through a window only"
+   }
+  ]
+ },
+ {
+  "fn": "exportPlan",
+  "say": "an owner exports their table even with downloads switched off",
+  "in": {
+   "exporter": {
+    "on": {
+     "ws/tb-partners": {
+      "exportCreate": true,
+      "owner": true
+     }
+    }
+   },
+   "tables": [
+    {
+     "id": "ws/tb-partners",
+     "rows": 6,
+     "columns": [
+      "name",
+      "tier"
+     ],
+     "downloadAllowed": false,
+     "owners": [
+      "mk"
+     ]
+    }
+   ]
+  },
+  "expect": [
+   {
+    "leaves": true
+   }
+  ]
+ },
+ {
+  "fn": "reach",
+  "say": "a chart used by three blocks in two sites",
+  "in": {
+   "uses": [
+    {
+     "subject": "ws/ch-revenue",
+     "site": "hub",
+     "page": "/",
+     "block": "b5"
+    },
+    {
+     "subject": "ws/ch-revenue",
+     "site": "hub",
+     "page": "/numbers",
+     "block": "b2"
+    },
+    {
+     "subject": "ws/ch-revenue",
+     "site": "kestrel",
+     "page": "/",
+     "block": "b9"
+    },
+    {
+     "subject": "ws/dg-reference",
+     "site": "hub",
+     "page": "/",
+     "block": "b4"
+    }
+   ],
+   "subject": "ws/ch-revenue"
+  },
+  "expect": {
+   "blocks": 3,
+   "sites": 2,
+   "more": false
+  }
+ },
+ {
+  "fn": "reach",
+  "say": "the list of places is cut at the cap and says so",
+  "in": {
+   "uses": [
+    {
+     "subject": "ws/ch-revenue",
+     "site": "hub",
+     "page": "/",
+     "block": "b5"
+    },
+    {
+     "subject": "ws/ch-revenue",
+     "site": "hub",
+     "page": "/numbers",
+     "block": "b2"
+    },
+    {
+     "subject": "ws/ch-revenue",
+     "site": "kestrel",
+     "page": "/",
+     "block": "b9"
+    },
+    {
+     "subject": "ws/dg-reference",
+     "site": "hub",
+     "page": "/",
+     "block": "b4"
+    }
+   ],
+   "subject": "ws/ch-revenue",
+   "cap": 2
+  },
+  "expect": {
+   "blocks": 3,
+   "more": true,
+   "items": [
+    {
+     "site": "hub",
+     "page": "/",
+     "block": "b5"
+    },
+    {
+     "site": "hub",
+     "page": "/numbers",
+     "block": "b2"
+    }
+   ]
+  }
+ },
+ {
+  "fn": "reach",
+  "say": "something nobody uses reaches nothing",
+  "in": {
+   "uses": [
+    {
+     "subject": "ws/ch-revenue",
+     "site": "hub",
+     "page": "/",
+     "block": "b5"
+    },
+    {
+     "subject": "ws/ch-revenue",
+     "site": "hub",
+     "page": "/numbers",
+     "block": "b2"
+    },
+    {
+     "subject": "ws/ch-revenue",
+     "site": "kestrel",
+     "page": "/",
+     "block": "b9"
+    },
+    {
+     "subject": "ws/dg-reference",
+     "site": "hub",
+     "page": "/",
+     "block": "b4"
+    }
+   ],
+   "subject": "ws/ch-other"
+  },
+  "expect": {
+   "blocks": 0,
+   "pages": 0,
+   "sites": 0
+  }
+ },
+ {
+  "fn": "wayBack",
+  "say": "a publication is taken back by restoring the one before",
+  "in": {
+   "entry": {
+    "action": "page.publish",
+    "previous": "r4"
+   },
+   "actor": {
+    "publishesPage": true
+   }
+  },
+  "expect": {
+   "kind": "restore-publication",
+   "ok": true
+  }
+ },
+ {
+  "fn": "wayBack",
+  "say": "a key for drafts cannot take a publication back",
+  "in": {
+   "entry": {
+    "action": "page.publish",
+    "previous": "r4"
+   },
+   "actor": {
+    "publishesPage": true,
+    "key": "key_1",
+    "scope": "drafts"
+   }
+  },
+  "expect": {
+   "kind": "restore-publication",
+   "ok": false,
+   "code": "key-scope"
+  }
+ },
+ {
+  "fn": "wayBack",
+  "say": "an assistant with a key for everything takes a publication back",
+  "in": {
+   "entry": {
+    "action": "page.publish",
+    "previous": "r4"
+   },
+   "actor": {
+    "publishesPage": true,
+    "key": "key_1",
+    "scope": "all"
+   }
+  },
+  "expect": {
+   "kind": "restore-publication",
+   "ok": true
+  }
+ },
+ {
+  "fn": "wayBack",
+  "say": "someone who may not publish the page cannot take it back",
+  "in": {
+   "entry": {
+    "action": "page.publish",
+    "previous": "r4"
+   },
+   "actor": {}
+  },
+  "expect": {
+   "ok": false,
+   "code": "not-allowed"
+  }
+ },
+ {
+  "fn": "wayBack",
+  "say": "the first publication has nothing earlier to go back to",
+  "in": {
+   "entry": {
+    "action": "page.publish",
+    "previous": null
+   },
+   "actor": {
+    "publishesPage": true
+   }
+  },
+  "expect": {
+   "kind": "none"
+  }
+ },
+ {
+  "fn": "wayBack",
+  "say": "a publication that a later one replaced goes through the history",
+  "in": {
+   "entry": {
+    "action": "page.publish",
+    "previous": "r4",
+    "replaced": true
+   },
+   "actor": {
+    "publishesPage": true
+   }
+  },
+  "expect": {
+   "kind": "none"
+  }
+ },
+ {
+  "fn": "wayBack",
+  "say": "a followed change is answered by holding the earlier version on this page",
+  "in": {
+   "entry": {
+    "action": "asset.followed",
+    "previous": "r4"
+   },
+   "actor": {
+    "publishesPage": true
+   }
+  },
+  "expect": {
+   "kind": "hold",
+   "ok": true
+  }
+ },
+ {
+  "fn": "wayBack",
+  "say": "holding is for those who publish the page",
+  "in": {
+   "entry": {
+    "action": "asset.followed",
+    "previous": "r4"
+   },
+   "actor": {
+    "ownsTable": true
+   }
+  },
+  "expect": {
+   "kind": "hold",
+   "ok": false,
+   "code": "not-allowed"
+  }
+ },
+ {
+  "fn": "wayBack",
+  "say": "a hold is ended by letting go",
+  "in": {
+   "entry": {
+    "action": "block.hold",
+    "previous": "r4"
+   },
+   "actor": {
+    "publishesPage": true
+   }
+  },
+  "expect": {
+   "kind": "let-go",
+   "ok": true
+  }
+ },
+ {
+  "fn": "wayBack",
+  "say": "a yes is taken back by an owner of the table",
+  "in": {
+   "entry": {
+    "action": "table-use.allow",
+    "previous": "r4"
+   },
+   "actor": {
+    "ownsTable": true
+   }
+  },
+  "expect": {
+   "kind": "take-back",
+   "ok": true
+  }
+ },
+ {
+  "fn": "wayBack",
+  "say": "the page's editor cannot take the owner's yes back",
+  "in": {
+   "entry": {
+    "action": "table-use.allow",
+    "previous": "r4"
+   },
+   "actor": {
+    "publishesPage": true
+   }
+  },
+  "expect": {
+   "kind": "take-back",
+   "ok": false,
+   "code": "not-allowed"
+  }
+ },
+ {
+  "fn": "wayBack",
+  "say": "a record design goes back to its publication before",
+  "in": {
+   "entry": {
+    "action": "record-design.publish",
+    "previous": "r4"
+   },
+   "actor": {
+    "editsTable": true
+   }
+  },
+  "expect": {
+   "kind": "restore-publication",
+   "ok": true
+  }
+ },
+ {
+  "fn": "wayBack",
+  "say": "a change of who reads the site is taken back by the site's owner",
+  "in": {
+   "entry": {
+    "action": "site.readers.change",
+    "previous": "r4"
+   },
+   "actor": {
+    "ownsSite": true
+   }
+  },
+  "expect": {
+   "kind": "restore-readers",
+   "ok": true
+  }
+ },
+ {
+  "fn": "wayBack",
+  "say": "an export cannot be taken back",
+  "in": {
+   "entry": {
+    "action": "site.export",
+    "previous": "r4"
+   },
+   "actor": {
+    "ownsSite": true
+   }
+  },
+  "expect": {
+   "kind": "none",
+   "why": "this cannot be taken back"
+  }
+ },
+ {
+  "fn": "wayBack",
+  "say": "what was taken back is not offered again",
+  "in": {
+   "entry": {
+    "action": "page.publish",
+    "previous": "r4",
+    "back": "done"
+   },
+   "actor": {
+    "publishesPage": true
+   }
+  },
+  "expect": {
+   "kind": "none",
+   "why": "already taken back"
+  }
+ },
+ {
+  "fn": "checkEntry",
+  "say": "a publication by a person",
+  "in": {
+   "id": "e1",
+   "at": "2026-12-31T22:40:00Z",
+   "action": "page.publish",
+   "actor": "ba",
+   "via": "browser",
+   "subject": {
+    "kind": "page",
+    "id": "pg1"
+   },
+   "reach": {
+    "pages": 1,
+    "sites": 1
+   }
+  },
+  "expect": {
+   "ok": true
+  }
+ },
+ {
+  "fn": "checkEntry",
+  "say": "a change over MCP names its key",
+  "in": {
+   "id": "e1",
+   "at": "2026-12-31T22:40:00Z",
+   "action": "page.publish",
+   "actor": "ba",
+   "via": "mcp",
+   "subject": {
+    "kind": "page",
+    "id": "pg1"
+   },
+   "reach": {
+    "pages": 1,
+    "sites": 1
+   }
+  },
+  "expect": {
+   "ok": false
+  }
+ },
+ {
+  "fn": "checkEntry",
+  "say": "a change over MCP with its key",
+  "in": {
+   "id": "e1",
+   "at": "2026-12-31T22:40:00Z",
+   "action": "table-use.ask",
+   "actor": "ba",
+   "via": "mcp",
+   "subject": {
+    "kind": "page",
+    "id": "pg1"
+   },
+   "reach": {
+    "pages": 1,
+    "sites": 1
+   },
+   "key": "key_1"
+  },
+  "expect": {
+   "ok": true
+  }
+ },
+ {
+  "fn": "checkEntry",
+  "say": "an entry never holds content",
+  "in": {
+   "id": "e1",
+   "at": "2026-12-31T22:40:00Z",
+   "action": "page.publish",
+   "actor": "ba",
+   "via": "browser",
+   "subject": {
+    "kind": "page",
+    "id": "pg1"
+   },
+   "reach": {
+    "pages": 1,
+    "sites": 1
+   },
+   "details": {
+    "yaml": "page: 1"
+   }
+  },
+  "expect": {
+   "ok": false
+  }
+ },
+ {
+  "fn": "checkEntry",
+  "say": "an export names rows and columns of each table that left",
+  "in": {
+   "id": "e1",
+   "at": "2026-12-31T22:40:00Z",
+   "action": "site.export",
+   "actor": "ba",
+   "via": "browser",
+   "subject": {
+    "kind": "page",
+    "id": "pg1"
+   },
+   "reach": {
+    "tables": [
+     {
+      "table": "ws/tb-events",
+      "rowCount": 4,
+      "columns": [
+       "name",
+       "day"
+      ]
+     }
+    ]
+   }
+  },
+  "expect": {
+   "ok": true
+  }
+ },
+ {
+  "fn": "checkEntry",
+  "say": "an export that does not say what left is refused",
+  "in": {
+   "id": "e1",
+   "at": "2026-12-31T22:40:00Z",
+   "action": "site.export",
+   "actor": "ba",
+   "via": "browser",
+   "subject": {
+    "kind": "page",
+    "id": "pg1"
+   },
+   "reach": {
+    "tables": [
+     {
+      "table": "ws/tb-events"
+     }
+    ]
+   }
+  },
+  "expect": {
+   "ok": false
+  }
+ },
+ {
+  "fn": "checkEntry",
+  "say": "an unknown action is refused",
+  "in": {
+   "id": "e1",
+   "at": "2026-12-31T22:40:00Z",
+   "action": "page.delete-for-good",
+   "actor": "ba",
+   "via": "browser",
+   "subject": {
+    "kind": "page",
+    "id": "pg1"
+   },
+   "reach": {
+    "pages": 1,
+    "sites": 1
+   }
+  },
+  "expect": {
+   "ok": false
+  }
+ }
+]

@@ -3,7 +3,7 @@ type: "Research Output"
 title: "Atlas Sites: decision record of 31 December 2026"
 description: "Every owner decision on Atlas Sites taken on 31 December 2026, in one place: one block system, YAML block definitions as the stored page, the page-builder canvas, the launch scope with 19 block kinds, publishing, technology, and the programme. The product spec, the library RFC, the launch kit and DG-648 are to be rewritten from this record; where they differ, this record wins."
 tags: ["research", "output", "RS-52"]
-timestamp: "2026-12-31T21:49:06Z"
+timestamp: "2026-12-31T23:03:44Z"
 status: "review"
 ---
 
@@ -12,6 +12,25 @@ status: "review"
 Manuel, 31 December 2026. Taken in eight rounds of questions after the [review](../notes/2026-12-31-concept-review.md), the [market comparison](../notes/2026-12-31-governed-composition-market.md) and the [code, format and static drawing note](../notes/2026-12-31-code-format-and-static-drawing.md). Each line names what was decided and, in brackets, what was offered and not chosen. **Section 10 was added later the same day and changes D20, D21 and D25 to D29: the launch is for signed-in readers, and the snapshot on the web moves to v1.**
 
 This record is the source for rewriting the [product spec](2026-12-29-sites-prd.md), the [library RFC](2026-12-29-elabs-components-rfc.md), the [launch kit](2026-12-29-launch-kit.md) and [DG-648](/Roadmap/DG-648-atlas-sites/item.md). Until they are rewritten, this record wins where they differ. Nothing here is built.
+
+## Overruled by later decisions
+
+Later sections win. This table names what no longer holds, so that nobody builds from it (plan audit, F6).
+
+| No longer holds | Overruled by |
+| --- | --- |
+| Default 6: assets pinned when the page is saved; pin or follow in v1 | D51 (a page follows its assets), D66 (hold), built on DG-632 |
+| D9 and default 7: a table on a page and key figures from a table in v1 | D55 (all data blocks at launch) |
+| D19: 19 kinds; D52: 21 kinds | D55; the count is 23 in the contract, 6 that exist and 17 new |
+| D20, D21, D25 to D29 and default 14: search basics, visitor numbers, the content host, snapshots, unlisted address | D38 (the web in v1), D41 (Atlas's own view statistics) |
+| Default 12: templates "product page" and "partner microsite" | D37, D39, D77 (four hub templates and the page from a table) |
+| Default 15: the accessibility audit in v1 | D56 (audit before launch) |
+| Default 17: the verbs `repin` and `publish-snapshot` of the `site` tool | D38, D51 |
+| D30, and "by a person" in D50 and D53: acts only a person may confirm | D74 (assistants publish sites), D75 (no act is for a person only) |
+| D44: records on a page in v1 | D55 |
+| The words "release" and "released" in sections 12 to 16 | D72 ("publish" and "published") |
+| D13 read as a rule for Sites only | D78, as narrowed by D79 (a block is edited in one dialog in documents and on pages) |
+| D78: "no inspector side panel anywhere" | D79 (chart, slides and whiteboard keep their docked panel) |
 
 ## 1. Blocks and the page language
 
@@ -256,6 +275,48 @@ Taken on 31 December 2026 before the [page contract draft](2026-12-31-page-contr
 | D61 | **An entry inside a block is addressed by its position, guarded by the block's revision.** Entries carry no ids. (Not chosen: ids on entries; replacing the whole block.) |
 | D62 | **A change is checked against a revision per block and per section**, not one revision for the page draft. (Not chosen: one revision per draft.) |
 | D63 | **The new kinds use one small set of key names** (`title`, `text`, `label`, `note`); the six kinds that exist as Document Blocks keep theirs. (Not chosen: tidying all with a migration; leaving the names.) |
+
+## 16. For the contract on rights, consent and the record
+
+Taken on 31 December 2026 before the [rights and record contract draft](2026-12-31-rights-and-record-contract-draft.md) was written. They say how D53 and D54 work.
+
+| | Decision |
+| --- | --- |
+| D64 | **The owner's yes for a wider reach is a live window.** Readers of the page who may not open the table see exactly the view's rows and the listed columns, live, through that page only; it gives no entry to the table and never lets a reader change a row. (Not chosen: the owner shares the table the ordinary way; a fixed copy as for a table sent to Public.) |
+| D65 | **An export follows the table's download switch.** Rows of someone else's table leave only where the person exporting may download that table; elsewhere they stay and the export says so. The table's owner is told after each export. (Not chosen: asking the owner for each export; asking once per site.) |
+| D66 | **The way back for a followed change is a hold.** A page's editor holds one block at the earlier version on that page; the block is marked and the editors are reminded while a newer version exists. (Not chosen: only the asset's owner can go back; a hold that ends by itself.) |
+| D67 | **A page asks the table's owner again only when it widens**: a column or question added, another view, or more readers. Fewer columns, wording and layout need no new yes. (Not chosen: on every change to the block; never until taken back.) |
+| D68 | **A window's readers are groups and people, not heads.** A group that grows needs no new yes. (Not chosen: a notice to the owner when a group grows; a new yes past a size.) |
+| D69 | **A window follows its view.** Whoever may edit the table's views decides what the view holds, and a changed view needs no new yes; the view editor shows what the change reaches before it is saved. (Not chosen: only owners edit a view that a window shows; the window fixes the filter as it was at the yes.) |
+
+Three further points in the contract draft are assumptions of the draft, not rulings: its section 10 lists them.
+
+## 17. After the plan audit and the second market comparison
+
+Taken on 31 December 2026 after the [plan audit](../notes/2026-12-31-plan-audit.md), the [second market comparison](../notes/2026-12-31-market-position-hubs.md) and the owner's requirement of that evening for the editors.
+
+| | Decision |
+| --- | --- |
+| D70 | **One shared set of parts for all in-app editors of Atlas.** The owner: "we must make sure we create a shared component set for all atlas in app editors. they should look the same and mean the same across all assets where possible." The [shared editor parts](2026-12-31-shared-editor-parts.md) maps Sites onto it. |
+| D71 | **The shared set is built first, as its own work**, with the table editor as its first user. (Not chosen: Sites builds it as first user; words and header now and the rest as needed.) |
+| D72 | **"Published" everywhere.** A page is published like a document; a site on the public web stays "on the web" (D36). (Not chosen: "released" everywhere; "released" inside and "published" on the web.) |
+| D73 | **A site is the front page of a folder.** Any folder, also a project's or a product's, can have one; Projects and Products link to it and Home lists the hubs a person can read. (Not chosen: an area of its own in the sidebar; hubs replacing project and product pages.) |
+| D74 | **Assistants may publish sites as well.** The owner's own words: "agents should be allowed to publish sites as well." Overrules D30 and "by a person" in D50 for publishing. |
+| D75 | **No act is for a person only.** An assistant does what its person may do, inside the scope of its key (read; drafts; everything); until scoped keys exist (D36) a key does everything, as today. Every act by a key is recorded with the key. Decided by the author of the spec on the owner's instruction "i dont know, you decide, make it easy to use and intuitive"; the owner can overrule it. Putting a site on the web is decided with v1. |
+| D76 | **The name stays Sites.** (Not chosen: Hubs; deciding before launch.) |
+| D77 | **The twenty-one rules of the plan audit are approved**, section 3 of the audit, with its two additions (a "review by" date per page; comments by readers when the site's owner switches them on), and the command menu holds every action while the toolbar repeats up to four. |
+| D78 | **The selected thing is edited in one shared dialog, in every editor.** An editor that is itself a form keeps its tabs; no inspector side panel anywhere. (Not chosen: a panel for text editors; deciding with the shared-set item.) |
+
+The [consolidated spec](2026-12-31-sites-spec.md) is in its second edition with these.
+
+## 18. After the inventory of editor parts in the code
+
+Taken on 1 January 2027 after the [inventory](../notes/2027-01-01-editor-parts-inventory.md), which the owner asked for ("im not sure if you found all the components"). D78 had been recommended without reading the editors.
+
+| | Decision |
+| --- | --- |
+| D79 | **A block is edited in the one shared dialog, in documents and on pages alike; editors that draw on a canvas keep their docked panel.** The document's Block panel is replaced by the dialog. Chart, slides and whiteboard keep their panel, because the drawing must stay visible while a value changes. Narrows D78. (Not chosen: the dialog everywhere, which rebuilds five shipped surfaces; a docked panel everywhere, which reverses D13.) |
+| D80 | **One view of a record: the modal.** The table editor opens the same designed modal a page opens (D45, D47); its slide-over from the side is rebuilt. (Not chosen: the slide-over everywhere; keeping both.) |
 
 # Citations
 

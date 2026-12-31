@@ -13,10 +13,10 @@ const KINDS = {
   pricing: { keys: ["plans"], lists: { plans: ["name", "price", "period", "features", "highlight"] } },
   comparison: { keys: ["columns", "rows"], lists: { rows: ["feature", "values"] } },
   "data-table": { keys: ["caption", "csv"] },
-  chart: { keys: ["ref", "alt"] },
-  "diagram-view": { keys: ["ref", "lens", "caption", "alt"] },
+  chart: { keys: ["ref", "alt", "hold"] },
+  "diagram-view": { keys: ["ref", "lens", "caption", "alt", "hold"] },
   text: { keys: ["title", "text"] },
-  image: { keys: ["ref", "alt", "note"] },
+  image: { keys: ["ref", "alt", "note", "hold"] },
   cards: { keys: ["items"], lists: { items: ["title", "text"] } },
   "key-figures": { keys: ["items", "table", "view"], lists: { items: ["value", "label"] } },
   "call-to-action": { keys: ["title", "text", "link"] },
@@ -25,9 +25,9 @@ const KINDS = {
   "link-list": { keys: ["title", "items"], lists: { items: ["label", "note", "to"] } },
   updates: { keys: ["title", "items", "from"], lists: { items: ["date", "title", "text"] } },
   dates: { keys: ["title", "items", "from"], lists: { items: ["date", "title", "note"] } },
-  illustration: { keys: ["ref", "alt"] },
-  whiteboard: { keys: ["ref", "alt"] },
-  "asset-card": { keys: ["ref"] },
+  illustration: { keys: ["ref", "alt", "hold"] },
+  whiteboard: { keys: ["ref", "alt", "hold"] },
+  "asset-card": { keys: ["ref", "hold"] },
   list: { keys: ["table", "view", "views", "columns", "can", "tools", "filter", "group", "sort", "limit", "actions", "as"], need: ["table", "view", "columns", "can"] },
   record: { keys: ["table", "row", "fields"], need: ["table", "fields"] },
   form: { keys: ["table", "title", "text", "questions", "required", "label"], need: ["table", "questions"] },
@@ -73,6 +73,7 @@ export function check(text, budget) {
       const uk = Object.keys(body).find((k) => !K.keys.includes(k)); if (uk) return no("unknown-key", `${b.id}: ${uk}`, `${kind} has ${K.keys.join(", ")}`);
       for (const [lk, allowed] of Object.entries(K.lists || {})) for (const it of body[lk] || []) { if (typeof it !== "object") continue; const ik = Object.keys(it).find((k) => !allowed.includes(k)); if (ik) return no("unknown-key", `${b.id}: ${lk}: ${ik}`, `an entry of ${lk} has ${allowed.join(", ")}`); }
       const miss = (K.need || []).find((k) => !(k in body)); if (miss) return no("missing-key", `${b.id}: ${miss}`, miss === "can" ? "say what a reader can do; an empty list means reading only" : `${kind} needs ${miss}`);
+      if ("hold" in body && !(Number.isInteger(body.hold) && body.hold >= 1)) return no("bad-value", `${b.id}: hold`, "hold names the number of the publication the block stays on; leave it out to follow");
       if (kind === "list" && body.as === "board" && !body.group) return no("missing-key", `${b.id}: group`, "a board names the column it is grouped by");
     }
   }

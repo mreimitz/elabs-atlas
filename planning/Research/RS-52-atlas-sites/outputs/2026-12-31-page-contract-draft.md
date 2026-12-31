@@ -1,9 +1,9 @@
 ---
 type: "Research Output"
 title: "Atlas Sites: page contract, draft 1"
-description: "Draft of the contract for roadmap item 1 of the consolidated spec: the stored form of a page, a record design and a site in version 1; the tidy key names of the new kinds; what a missing key means; the changes an assistant or the interface makes by id, each against a revision per block and section; every refusal with its remedy; how other people's text is marked. Comes with 20 fixtures, 10 replayed operations and a checker that ran green on 31 December 2026. A spike, not the app's validator."
+description: "Draft of the contract for roadmap item 1 of the consolidated spec: the stored form of a page, a record design and a site in version 1; the tidy key names of the new kinds; what a missing key means; the changes an assistant or the interface makes by id, each against a revision per block and section; every refusal with its remedy; how other people's text is marked. Comes with 22 fixtures, 10 replayed operations and a checker that ran green on 31 December 2026. A spike, not the app's validator."
 tags: ["research", "output", "RS-52"]
-timestamp: "2026-12-31T21:49:06Z"
+timestamp: "2026-12-31T22:47:53Z"
 status: "review"
 ---
 
@@ -50,6 +50,7 @@ New kinds use four names for text: `title`, `text`, `label`, `note`. The six kin
 | `dates` | `title`, `items: [{date, title, note}]` or `from` |
 | `illustration`, `whiteboard` | `ref`, `alt` |
 | `asset-card` | `ref` |
+| any block with `ref` | may also carry `hold: <publication number>`, which keeps the block on that publication (D66, [rights and record contract](2026-12-31-rights-and-record-contract-draft.md), section 6.3); left out, the block follows |
 | `list` | `table`, `view`, `columns`, `can` (all four required); `views`, `tools`, `filter`, `group`, `sort`, `limit`, `actions`, `as` |
 | `record` | `table`, `fields`; `row` |
 | `form` | `table`, `questions`; `title`, `text`, `required`, `label` |
@@ -69,7 +70,7 @@ New kinds use four names for text: `title`, `text`, `label`, `note`. The six kin
 | `group` | required when `as: board` |
 | `required` on a form | the first question |
 | `limit` | 50 rows a page |
-| `alt` on an asset block | the asset's own description; the release asks for one of the two |
+| `alt` on an asset block | the asset's own description; the check before publishing asks for one of the two |
 
 ## 5. Changes by id
 
@@ -84,7 +85,7 @@ One tool call carries one or more changes to one draft. Each change names what i
 | `block.remove` | `id`, `rev` | the block; its section's revision rises |
 | `section.set`, `section.insert`, `section.move`, `section.remove` | as for blocks | the section, or the page for the order of sections |
 | `page.write` | the whole YAML, `base` | the page; for a new page or a rewrite. Blocks keep their ids; a block without one gets one; a rewrite that would detach comments is refused unless the writer says so |
-| `release.prepare` | `note` | makes a request with the list of changes; a person confirms it in Atlas (D50) |
+| `publish` | `note`, the revisions it was shown | publishes the draft as shown; refused as `stale` when the draft moved (D72, D74, D77) |
 
 Revisions are per block and per section (D62): a person typing in one block does not make an assistant's change to another block stale. Reading a draft returns the YAML, the revision of every section and block, and who else is editing. The same changes serve a record design and, with `entry.*` in place of `block.*`, the tree of a site.
 
@@ -108,7 +109,7 @@ Every refusal has a code, the place (`id` and key), and a remedy in one sentence
 | `unknown-ref`, `private-ref` | an asset that does not exist, or one the page's readers may not read | who owns it |
 | `not-allowed` | the writer lacks the right | the right that is needed and who grants it |
 | `owner-consent` | a form, a wider audience or an export on someone else's table (D54) | the owner was asked; the change waits |
-| `person-only` | a release or an export by an assistant (D30, D50) | prepare it; a person confirms |
+| `key-scope` | a key for reading or for drafts publishes or exports (D75) | a key for everything, or the person |
 
 ## 7. Other people's text
 
@@ -127,7 +128,9 @@ The hub page after ten operations: 2,629 characters, still valid.
 
 ## 9. Not covered by the spike
 
-The operations on sections, on a record design and on a site; `item.set` and `item.move`; the one written form with its quoting; refusals that need the server (`unknown-ref`, `private-ref`, `not-allowed`, `owner-consent`, `person-only`, `too-many`); the marking of other people's text; formulas; the prototype, which still writes the key names of draft 0.2.
+The operations on sections, on a record design and on a site; `item.set` and `item.move`; the one written form with its quoting; refusals that need the server (`unknown-ref`, `private-ref`, `not-allowed`, `owner-consent`, `key-scope`, `too-many`); the marking of other people's text; formulas.
+
+The prototype writes this form since its [catch-up](2026-12-31-prototype-catch-up.md): its home page, its working page and its record design are accepted by the checker.
 
 # Citations
 

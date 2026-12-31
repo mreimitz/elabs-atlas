@@ -1,6 +1,14 @@
 # Atlas Sites: websites composed from owned assets and approved blocks Update Log
 
+## 2027-01-01
+
+* **Decision (D79, D80)**: after an [inventory of the editor parts in the code](/Research/RS-52-atlas-sites/notes/2027-01-01-editor-parts-inventory.md), a block is edited in one shared dialog in documents and on pages while canvases keep their docked panel, and a record has one view, the modal, also in the table editor.
+
 ## 2026-12-31
+
+* **Decision (D70 to D78, after the plan audit and the second market comparison)**: a site is the front page of a folder; assistants may publish sites and no act is for a person only; "published" everywhere; the name stays Sites; one shared set of editor parts, built first; the audit's twenty-one rules approved. See [section 17 of the decision record](/Research/RS-52-atlas-sites/outputs/2026-12-31-sites-decision-record.md) and the second edition of the [spec](/Research/RS-52-atlas-sites/outputs/2026-12-31-sites-spec.md).
+
+* **Contracts**: owner decisions D61 to D69 and two contract drafts with checked fixtures in RS-52: the [page contract](/Research/RS-52-atlas-sites/outputs/2026-12-31-page-contract-draft.md) and the [rights and record contract](/Research/RS-52-atlas-sites/outputs/2026-12-31-rights-and-record-contract-draft.md). Nothing is built; the item's milestones are still out of date and the sixteen proposed items are not allocated.
 
 * **Decision (D53 to D56, after a second round of six independent reviews)**: preview, release and record for changes that reach other pages; consent of a table's owner for a form, a wider audience and an export; all data blocks at launch; WCAG 2.2 AA with named commands and an audit before launch. Added to the item's owner decisions; milestones are not yet rewritten.
 

@@ -1,0 +1,10 @@
+page: 1
+title: Numbers
+sections:
+  - id: s1
+    blocks:
+      - id: b1
+        chart:
+          ref: ws/ch-revenue
+          alt: Partner revenue by quarter
+          hold: latest

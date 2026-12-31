@@ -680,6 +680,15 @@ textarea.field{height:auto;padding:7px 9px;line-height:20px;resize:vertical}
   .pp,.b-board{grid-auto-flow:row}
 }
 
+/* ================= catch-up for D53 to D57 ================= */
+.mby{display:flex;gap:6px;align-items:center;margin-top:8px;font-size:12px;line-height:16px;color:var(--muted-foreground)}
+.mby .ic{width:12px;height:12px}
+.since{display:flex;gap:10px;align-items:center;margin:14px 40px 0;padding:8px 12px;border-radius:var(--r);background:var(--accent);font-size:13px}
+.since span{flex:1}
+.adm td:first-child .by{display:flex;margin:4px 0 0}
+.adm td{vertical-align:top}
+#cmdmenu{min-width:250px}
+
 #toast{position:fixed;left:50%;bottom:26px;transform:translateX(-50%);background:var(--foreground);color:var(--background);font-size:13px;padding:9px 14px;border-radius:var(--r);z-index:95;box-shadow:var(--shadow-float)}
 #web{height:calc(100% - 40px);grid-column:auto;grid-row:auto}
 </style>
@@ -695,6 +704,7 @@ textarea.field{height:auto;padding:7px 9px;line-height:20px;resize:vertical}
     <button data-screen="read" aria-pressed="false">Read</button>
     <button data-screen="site" aria-pressed="false">Site</button>
     <button data-screen="web" aria-pressed="false">Export view</button>
+    <button data-screen="admin" aria-pressed="false">Admin</button>
   </div>
   <button class="pbtn" id="themebtn">Light / dark</button>
 </div>
@@ -825,9 +835,9 @@ const KINDS = {
   illustration: { name: "Illustration", group: "Assets", icon: "illus", say: "A line figure you own", asset: "illustration" },
   whiteboard: { name: "Whiteboard", group: "Assets", icon: "board", say: "A board, as a picture", asset: "whiteboard" },
   assetcard: { name: "Asset card", group: "Assets", icon: "card", say: "A link to a document or story", asset: "document,story", y: "asset-card" },
-  list: { name: "List", group: "Data", icon: "table", say: "Rows of a table, live", v1: 1 },
-  record: { name: "Record card", group: "Data", icon: "card", say: "One row, field by field", v1: 1 },
-  form: { name: "Form", group: "Data", icon: "form", say: "Adds a row to a table", v1: 1 },
+  list: { name: "List", group: "Data", icon: "table", say: "Rows of a table, live" },
+  record: { name: "Record card", group: "Data", icon: "card", say: "One row, field by field" },
+  form: { name: "Form", group: "Data", icon: "form", say: "Adds a row to a table" },
   field: { name: "Field", group: "Record", icon: "text", say: "One column of the row" },
 };
 const SHARED = [
@@ -968,10 +978,10 @@ const headHtml = () => `<header class="s-head"><span class="s-brand"><i></i>${es
 const footHtml = () => `<footer class="s-foot"><div><span class="s-brand" style="font-size:14px"><i></i>${esc(site.brand)}</span><p style="margin:10px 0 0;max-width:30ch">${esc(site.foot.note)}</p></div>${site.foot.cols.map(([h, ls]) => `<div><h6>${h}</h6>${ls.map((l) => `<a href="#">${l}</a>`).join("")}</div>`).join("")}</footer>`;
 
 function blockWrap(b) {
-  if (MODE === "read") return `<div class="blk">${renderBlock(b)}</div>`;
+  if (MODE === "read") return `<div class="blk">${renderBlock(b)}${mby(b)}</div>`;
   const sh = b.use ? SHARED.find((s) => s.use === b.use) : null, a = b.ref && asset(b.ref);
   const chip = sh ? `<span class="chip">${ic("link")}Shared, on ${sh.pages} pages</span>` : a && b.kind !== "assetcard" ? `<span class="chip">${ic("link")}Follows ${esc(a.title)}, version ${a.v}</span>` : dataChip(b);
-  return `<div class="blk" data-bid="${b.id}" data-kind="${b.kind}" tabindex="0" aria-label="${KINDS[b.kind].name} block"><button class="grip" data-drag="block" aria-label="Drag to move" data-tip="Drag to move" data-tip-pos="right">${ic("grip")}</button>${chip}${renderBlock(b)}</div>`;
+  return `<div class="blk" data-bid="${b.id}" data-kind="${b.kind}" tabindex="0" aria-label="${KINDS[b.kind].name} block"><button class="grip" data-drag="block" aria-label="Drag to move" data-tip="Drag to move" data-tip-pos="right">${ic("grip")}</button>${chip}${renderBlock(b)}${mby(b)}</div>`;
 }
 const gapHtml = (i) => `<div class="gap"><div class="hit"><button data-ins-sec="${i}" aria-label="Add a section here" data-tip="Add a section" data-tip-pos="right">${ic("plus")}</button></div></div>`;
 function sheetHtml() {
@@ -1002,13 +1012,14 @@ function blockYaml(b, ind) {
   let d = clone(b); delete d.id; delete d.kind; delete d.pinned; if (d.table) { const { table, ...rest } = d; d = { table, ...rest }; }
   if (d.variant === "editorial") delete d.variant; if (d.lens === "visual") delete d.lens; if (d.as === "rows") delete d.as; if (d.row === "") delete d.row;
   (d.items || []).forEach((i) => delete i.fresh);
+  d = toContract(b.kind, d);
   const name = KINDS[b.kind].y || b.kind;
   if (b.kind === "field" && !Object.entries(d).some(([k, v]) => k !== "key" && v !== "" && !(Array.isArray(v) && !v.length))) return [`${ind}- id: ${b.id}`, `${ind}  field: ${d.key}`];
-  const out = [`${ind}- id: ${b.id}`, `${ind}  ${name}:`]; emit(d, ind + "    ", out); return out;
+  const out = [`${ind}- id: ${b.id}`, `${ind}  ${name}:`]; emit(d, ind + "    ", out); if (b.kind === "list" && !(d.can || []).length) out.push(`${ind}    can: []`); return out;
 }
 function yamlLines() {
   const L = [], put = (t, bid, sid) => L.push({ t, bid, sid });
-  if (state.design) { put(`table: ${state.design}`); put("record:"); } else { put(`title: ${ys(page.title)}`); put(`address: ${page.address}`); put("sections:"); }
+  if (state.design) { put("record-design: 1"); put(`table: ${state.design}`); put("sections:"); } else { put("page: 1"); put(`title: ${ys(page.title)}`); put("sections:"); }
   for (const s of page.sections) {
     put(`  - id: ${s.id}`, null, s.id);
     if (s.layout !== "one") put(`    layout: ${s.layout === "two" ? "two columns" : "grid"}`, null, s.id);
@@ -1083,13 +1094,13 @@ function placeOverlays() {
   const ov = $("#ov"); if (!ov) return; let h = ""; const s = state.sel;
   if (s && s.bid) {
     const el = $(`.blk[data-bid="${s.bid}"]`), b = blk(s.bid);
-    if (el && b) { const r = rel(el); h += `<div class="ov bubble" style="right:${Math.max(0, r.W - r.r - 8)}px;top:${r.y - 46}px"><span class="lab">${KINDS[b.kind].name}</span><button class="ibtn" data-act="edit" ${tip("Edit (double-click)", "top")}>${ic("pencil")}</button><button class="ibtn" data-act="share" ${tip(b.use ? "Detach from the shared block" : "Share this block", "top")} aria-pressed="${!!b.use}">${ic("link")}</button><button class="ibtn" data-act="comment" ${tip("Comment", "top")}>${ic("message")}</button><button class="ibtn" data-act="dup" ${tip("Duplicate", "top")}>${ic("copy")}</button><button class="ibtn" data-act="del" ${tip("Delete", "top")}>${ic("trash")}</button></div>`; }
+    if (el && b) { const r = rel(el); h += `<div class="ov bubble" style="right:${Math.max(0, r.W - r.r - 8)}px;top:${r.y - 46}px"><span class="lab">${KINDS[b.kind].name}</span><button class="ibtn" data-act="edit" ${tip("Edit (double-click)", "top")}>${ic("pencil")}</button><button class="ibtn" data-act="share" ${tip(b.use ? "Detach from the shared block" : "Share this block", "top")} aria-pressed="${!!b.use}">${ic("link")}</button><button class="ibtn" data-act="comment" ${tip("Comment", "top")}>${ic("message")}</button><button class="ibtn" data-act="dup" ${tip("Duplicate", "top")}>${ic("copy")}</button><button class="ibtn" data-act="del" ${tip("Delete", "top")}>${ic("trash")}</button><button class="ibtn" data-act="cmd" ${tip("All commands", "top")}>${ic("more")}</button></div>`; }
   } else if (s) {
     const el = $(`.sec[data-sid="${s.sid}"]`), sc = sec(s.sid);
     if (el && sc) {
       const r = rel(el), cs = getComputedStyle(el), pt = parseFloat(cs.paddingTop), pb = parseFloat(cs.paddingBottom);
       const seg = (key, opts) => `<div class="seg" role="group">${opts.map(([v, i, t]) => `<button data-set="${key}:${v}" aria-pressed="${sc[key] === v}" ${tip(t, "top")}>${ic(i)}</button>`).join("")}</div>`;
-      h += `<div class="ov bubble" style="left:${r.x + 28}px;top:${r.y - 18}px"><button class="ibtn" data-drag="section" style="cursor:grab;touch-action:none" ${tip("Drag to move the section", "top")}>${ic("grip")}</button><span class="sep"></span>${seg("layout", [["one", "cols1", "One column"], ["two", "cols2", "Two columns"], ["grid", "grid", "Grid"]])}<span class="sep"></span>${seg("spacing", [["compact", "scompact", "Spacing: compact"], ["normal", "snormal", "Spacing: normal"], ["roomy", "sroomy", "Spacing: roomy"]])}<span class="sep"></span>${seg("align", [["start", "astart", "Align to the start"], ["centre", "acentre", "Align to the centre"]])}<span class="sep"></span><button class="ibtn" data-act="dupsec" ${tip("Duplicate", "top")}>${ic("copy")}</button><button class="ibtn" data-act="delsec" ${tip("Delete", "top")}>${ic("trash")}</button></div>`;
+      h += `<div class="ov bubble" style="left:${r.x + 28}px;top:${r.y - 18}px"><button class="ibtn" data-drag="section" style="cursor:grab;touch-action:none" ${tip("Drag to move the section", "top")}>${ic("grip")}</button><span class="sep"></span>${seg("layout", [["one", "cols1", "One column"], ["two", "cols2", "Two columns"], ["grid", "grid", "Grid"]])}<span class="sep"></span>${seg("spacing", [["compact", "scompact", "Spacing: compact"], ["normal", "snormal", "Spacing: normal"], ["roomy", "sroomy", "Spacing: roomy"]])}<span class="sep"></span>${seg("align", [["start", "astart", "Align to the start"], ["centre", "acentre", "Align to the centre"]])}<span class="sep"></span><button class="ibtn" data-act="dupsec" ${tip("Duplicate", "top")}>${ic("copy")}</button><button class="ibtn" data-act="delsec" ${tip("Delete", "top")}>${ic("trash")}</button><button class="ibtn" data-act="cmd" ${tip("All commands", "top")}>${ic("more")}</button></div>`;
       h += `<div class="ov dim" style="left:${r.x + 16}px;top:${r.y + 22}px"><i style="height:${Math.max(4, pt - 24)}px"></i><span>${sc.spacing} · ${Math.round(pt)}</span></div><div class="ov dim" style="left:${r.x + 16}px;top:${r.b - pb + 2}px"><i style="height:${Math.max(4, pb - 24)}px"></i></div>`;
     }
   }
@@ -1211,7 +1222,7 @@ const FORMS = {
   hero: [["Content", [["title", "Headline", "line"], ["lead", "Lead", "area"]]], ["Layout", [["variant", "Variant", "variant", [["editorial", "Editorial"], ["split", "Split, with a figure"]]]]], ["Buttons", [["links", "Buttons", "list", [["label", "Label"]], { label: "New button" }, 3]]]],
   text: [["Content", [["heading", "Heading", "line"], ["body", "Text", "area", null, "A Markdown subset: bold, italic, links and lists."]]]],
   cards: [["Cards", [["items", "Cards", "list", [["title", "Title"], ["text", "Text"]], { title: "New point", text: "Say it plainly." }, 6]]]],
-  figures: [["Figures", [["items", "Figures", "list", [["value", "Value"], ["label", "Label"]], { value: "0", label: "Label" }, 4, "Typed values at launch. In v1 a figure can read a table."]]]],
+  figures: [["Figures", [["items", "Figures", "list", [["value", "Value"], ["label", "Label"]], { value: "0", label: "Label" }, 4, "Typed, or read from a table: see the Data tab."]]]],
   cta: [["Content", [["title", "Title", "line"], ["text", "Text", "line"], ["link.label", "Button label", "line"]]]],
   faq: [["Questions", [["heading", "Heading", "line"], ["items", "Questions", "list", [["q", "Question"], ["a", "Answer"]], { q: "A question?", a: "A short answer." }, 12, "On the web each question is a native details element: it opens without script."]]]],
   logos: [["Content", [["caption", "Caption", "line"]]]],
@@ -1221,7 +1232,7 @@ const FORMS = {
   diagram: [["Asset", [["ref", "Diagram", "asset", "diagram"]]], ["View", [["lens", "Lens", "choice", [["visual", "Visual"], ["technical", "Technical"]]], ["caption", "Caption", "line"]]]],
   illustration: [["Asset", [["ref", "Illustration", "asset", "illustration"]]]],
   whiteboard: [["Asset", [["ref", "Whiteboard", "asset", "whiteboard"]]]],
-  image: [["Asset", [["ref", "Picture", "asset", "image"], ["alt", "Alternative text", "line", null, "Read out by screen readers. The release check asks for it."], ["caption", "Caption", "line"]]]],
+  image: [["Asset", [["ref", "Picture", "asset", "image"], ["alt", "Alternative text", "line", null, "Read out by screen readers. The check before publishing asks for it."], ["caption", "Caption", "line"]]]],
   assetcard: [["Asset", [["ref", "Document or story", "asset", "document,story"]]]],
 };
 const VSVG = { editorial: `<svg viewBox="0 0 120 60"><rect x="8" y="10" width="70" height="9" fill="currentColor"/><rect x="8" y="24" width="88" height="3" fill="currentColor" opacity=".4"/><rect x="8" y="30" width="60" height="3" fill="currentColor" opacity=".4"/><rect x="8" y="42" width="26" height="9" style="fill:var(--primary)"/></svg>`, split: `<svg viewBox="0 0 120 60"><rect x="8" y="12" width="46" height="8" fill="currentColor"/><rect x="8" y="25" width="50" height="3" fill="currentColor" opacity=".4"/><rect x="8" y="40" width="22" height="8" style="fill:var(--primary)"/><rect x="66" y="8" width="46" height="44" fill="none" stroke="currentColor" opacity=".5"/></svg>` };
@@ -1308,7 +1319,7 @@ function openInsert(where) {
     if (step) { const kinds = KINDS[step.kind].asset.split(","); main.innerHTML = `<input class="field" id="aq" placeholder="Search" style="margin-bottom:8px"><div class="assetlist" style="max-height:420px">${ASSETS.filter((a) => kinds.includes(a.kind)).map((a) => assetRow(a, false, `data-choose="${a.id}"`)).join("")}</div>`; $("#aq", d).focus(); return; }
     const tile = (k, v) => `<button class="tile" data-kind="${k}" ${v.group === "Frame" || v.later ? "disabled" : ""}>${thumb(k)}<b>${v.name}${v.v1 ? '<i class="v1">v1</i>' : v.later ? '<i class="v1 lt">later</i>' : ""}</b><small>${v.say}</small></button>`;
     if (group === "Shared") main.innerHTML = `<div class="grouph">Shared blocks in this workspace</div>` + SHARED.map((s) => `<button class="assetrow" data-shared="${s.use}" ${s.kind === "footer" ? "disabled style='opacity:.5'" : ""}><span class="k">${ic(KINDS[s.kind].icon)}</span><b>${s.name}</b>${av(s.owner, "sm")}<span class="v">${s.kind === "footer" ? `${s.sites} sites` : `${s.pages} pages`}</span><small>${KINDS[s.kind].name}, ${s.use}</small></button>`).join("");
-    else main.innerHTML = ["Content", "Assets", "Data", "Frame"].filter((g) => group === "All" || group === g).map((g) => `<div class="grouph">${g === "Data" ? "Data, from your tables. Arrives in v1 with table bindings" : g === "Assets" ? "Assets you own, shown or linked" : g === "Frame" ? "Frame, set once in the site" : "Content"}</div><div class="tiles">${Object.entries(KINDS).filter(([, v]) => v.group === g).map(([k, v]) => tile(k, v)).join("")}</div>`).join("");
+    else main.innerHTML = ["Content", "Assets", "Data", "Frame"].filter((g) => group === "All" || group === g).map((g) => `<div class="grouph">${g === "Data" ? "Data, from your tables" : g === "Assets" ? "Assets you own, shown or linked" : g === "Frame" ? "Frame, set once in the site" : "Content"}</div><div class="tiles">${Object.entries(KINDS).filter(([, v]) => v.group === g).map(([k, v]) => tile(k, v)).join("")}</div>`).join("");
   };
   const place = (b) => {
     commit();
@@ -1340,16 +1351,16 @@ async function playAssistant() {
   $(`.blk[data-bid="${b.id}"]`).classList.add("is-remote"); refreshBlock(b.id, tag); await wait(500);
   const it = { q: "", a: "", fresh: true }; b.items.push(it);
   for (const [k, text] of [["q", "Can an assistant build our microsite?"], ["a", "Yes. Any assistant that speaks MCP can build and continue it, from the same blocks and the same design system."]]) for (const ch of text) { it[k] += ch; refreshBlock(b.id, tag); await wait(k === "q" ? 28 : 14); }
-  await wait(900); delete it.fresh; $(`.blk[data-bid="${b.id}"]`).classList.remove("is-remote"); refreshBlock(b.id); syncBar(); toast("Claude added a question to the draft, over MCP. Readers see it after a person releases the page.");
+  await wait(900); delete it.fresh; $(`.blk[data-bid="${b.id}"]`).classList.remove("is-remote"); refreshBlock(b.id); syncBar(); toast("Claude added a question to the draft, over MCP. Readers see it after the page is published.");
 }
 
 /* ---------- site screen ---------- */
 function flat(ps, depth = 0, out = []) { ps.forEach((p) => { out.push({ p, depth }); if (p.kids && !p.closed) flat(p.kids, depth + 1, out); }); return out; }
 function siteHtml() {
   const rows = flat(site.pages), n = flat(site.pages.map((p) => ({ ...p, closed: false }))).length, sn = site.snapshot;
-  const tabs = [["pages", "Pages", n], ["shared", "Shared blocks", SHARED.length], ["visitors", "Readers", ""], ["settings", "Settings", ""], ["snapshot", "Export", ""]];
+  const tabs = [["pages", "Pages", n], ["shared", "Shared blocks", SHARED.length], ["visitors", "Readers", ""], ["changes", "Changes", ""], ["settings", "Settings", ""], ["snapshot", "Export", ""]];
   let body = "";
-  if (state.siteTab === "pages") body = `<div class="tree"><div class="trow head"><span></span><span>Page</span><span>Address</span><span>Since the last release</span><span></span></div>${rows.map(({ p, depth }) => `<div class="trow"><span class="g">${ic("grip")}</span><span class="t ${p.hide ? "off" : ""}" style="padding-left:${depth * 22}px"><button class="tw" data-fold="${p.a}" ${p.kids ? "" : "disabled style='visibility:hidden'"} aria-label="${p.closed ? "Open" : "Close"}">${ic(p.closed ? "chevr" : "chevd")}</button><button data-open="${p.a}" style="font-weight:600">${esc(p.t)}</button></span><span class="a ${p.hide ? "off" : ""}">${p.a}</span><span class="st ${pageState(p) === "No change" ? "" : "ch"}"><i></i>${pageState(p)}</span><span class="acts"><button class="ibtn" data-hide="${p.a}" ${tip(p.hide ? "Not in the menu. Show it" : "In the menu. Hide it", "left")}>${ic(p.hide ? "eyeoff" : "eye")}</button><button class="ibtn" ${tip("More", "left")}>${ic("more")}</button></span></div>`).join("")}</div><p class="cap" style="margin-top:14px">The menu follows this tree, to any depth. On a phone it folds into one list that opens level by level, without script.</p>`;
+  if (state.siteTab === "pages") body = `<div class="tree"><div class="trow head"><span></span><span>Page</span><span>Address</span><span>Since it was published</span><span></span></div>${rows.map(({ p, depth }) => `<div class="trow"><span class="g">${ic("grip")}</span><span class="t ${p.hide ? "off" : ""}" style="padding-left:${depth * 22}px"><button class="tw" data-fold="${p.a}" ${p.kids ? "" : "disabled style='visibility:hidden'"} aria-label="${p.closed ? "Open" : "Close"}">${ic(p.closed ? "chevr" : "chevd")}</button><button data-open="${p.a}" style="font-weight:600">${esc(p.t)}</button></span><span class="a ${p.hide ? "off" : ""}">${p.a}</span><span class="st ${pageState(p) === "No change" ? "" : "ch"}"><i></i>${pageState(p)}</span><span class="acts"><button class="ibtn" data-hide="${p.a}" ${tip(p.hide ? "Not in the menu. Show it" : "In the menu. Hide it", "left")}>${ic(p.hide ? "eyeoff" : "eye")}</button><button class="ibtn" ${tip("More", "left")}>${ic("more")}</button></span></div>`).join("")}</div><p class="cap" style="margin-top:14px">The menu follows this tree, to any depth. On a phone it folds into one list that opens level by level, without script.</p>`;
   if (state.siteTab === "shared") body = `<div style="margin-top:8px">${SHARED.map((s) => `<div class="shared"><span class="k">${ic(KINDS[s.kind].icon)}</span><div><b>${s.name}</b><small>${KINDS[s.kind].name}, ${s.use}</small></div><span style="color:var(--muted-foreground);font-size:13px">Used on ${s.pages || "every page of"} ${s.pages ? "pages in " : ""}${s.sites} sites</span>${av(s.owner)}</div>`).join("")}</div><p class="cap" style="margin-top:14px">A shared block lives in the workspace. One reviewed change reaches every page that uses it.</p>`;
   if (state.siteTab === "visitors") {
     const days = [41, 52, 47, 60, 58, 22, 18, 63, 71, 66, 80, 74, 30, 26, 85, 92, 88, 97, 90, 35, 31, 102, 110, 98, 121, 115, 44, 39, 126, 133], max = 140;
@@ -1357,12 +1368,13 @@ function siteHtml() {
     body = `<div class="cols2"><div><p class="cap" style="margin:0 0 6px">Page views, last 30 days</p><div class="big">${days.reduce((a, b) => a + b, 0).toLocaleString("en")}</div><svg viewBox="0 0 600 170" style="width:100%;height:auto;margin-top:18px" role="img" aria-label="Page views per day"><line x1="0" x2="600" y1="150.5" y2="150.5" style="stroke:var(--border)"/>${bars}${T(2, 166, "2 Dec")}${T(598, 166, "31 Dec", 'text-anchor="end"')}</svg><p class="cap" style="margin-top:16px">Views by signed-in readers, counted by Atlas like every asset view and shown under the "seen by" rules. Counting on the web arrives with the snapshot in v1.</p></div>
     <div><h3 class="h3">Pages</h3><div class="kv" style="margin-bottom:26px"><span class="m">/</span><span>1,104</span><span class="m">/products/kestrel</span><span>486</span><span class="m">/partners/apply</span><span>371</span><span class="m">/products/kestrel/pricing</span><span>153</span></div><h3 class="h3">Read by</h3><div class="kv"><span>Partner team</span><span>31 people</span><span>Sales, EMEA</span><span>18 people</span><span>Readers who are counted, not named</span><span>6</span></div></div></div>`;
   }
+  if (state.siteTab === "changes") body = siteChangesHtml();
   if (state.siteTab === "settings") body = siteSettingsHtml();
   if (state.siteTab === "snapshot") body = siteExportHtml();
   return `<div class="sitein"><h1>${esc(site.title)}</h1><p class="sub">${esc(site.say)}</p><div class="ptabs" role="tablist">${tabs.map(([k, t, c]) => `<button role="tab" aria-selected="${state.siteTab === k}" data-stab="${k}">${t}${c !== "" ? `<small>${c}</small>` : ""}</button>`).join("")}<span class="sp"></span>${state.siteTab === "pages" ? `<button class="ibtn" data-newpage ${tip("New page", "left")}>${ic("plus")}</button>` : ""}</div>${body}</div>`;
 }
 function openRelease() {
-  const d = dialog({ title: "Export", sub: "release check", footer: `<span class="hint">${ic("users")}Only a person can confirm this. An assistant can prepare it.</span><button class="btn outline" data-close>Cancel</button><button class="btn primary" data-confirm>Export as Bea Author</button>`,
+  const d = dialog({ title: "Export", sub: "export check", footer: `<span class="hint">${ic("users")}Recorded with what leaves. An assistant can export too, inside the scope of its key.</span><button class="btn outline" data-close>Cancel</button><button class="btn primary" data-confirm>Export as Bea Author</button>`,
     body: `<div class="checks">
       <div class="chk ok">${ic("check")}<div><b>No private or off-brand assets</b></div><span></span><small>11 asset blocks checked on 8 pages.</small></div>
       <div class="chk ok">${ic("check")}<div><b>Every picture has alternative text</b></div><span></span><small>14 pictures.</small></div>
@@ -1476,7 +1488,7 @@ function calc(b, f) {
   if (!/^=COUNT/.test(f)) return "?";
   return String(t.rows.filter((r) => !r.gone && !r.blank && tests.every((fn) => fn(r))).length);
 }
-const dataChip = (b) => b.table && tb(b.table) ? `<span class="chip">${ic("table")}${b.kind === "form" ? "Adds rows to" : "Reads"} ${esc(tb(b.table).title)} · v1</span>` : "";
+const dataChip = (b) => b.table && tb(b.table) ? `<span class="chip">${ic("table")}${b.kind === "form" ? (needsYes(b) ? `Waits for the yes of ${esc(PEOPLE[tb(b.table).owner].name)}, owner of` : "Adds rows to") : "Reads"} ${esc(tb(b.table).title)}</span>` : "";
 
 function listRows(b) {
   const t = tb(b.table), st = lstate(b.id), { v, rs } = viewRows(t, st.view || b.view), left = new Set(), cols = b.columns.map((k) => colOf(t, k)).filter(Boolean);
@@ -1508,11 +1520,11 @@ function renderRecord(b) {
 }
 function renderForm(b) {
   const t = tb(b.table); if (!t) return `<div class="l-empty">Choose a table for this form.</div>`;
-  const live = liveNow(), web = state.screen === "web", sent = state.sent[b.id], dis = live ? "" : "disabled";
+  const live = liveNow(), web = state.screen === "web", sent = state.sent[b.id], dis = live && !needsYes(b) ? "" : "disabled";
   const head = `<h3>${MODE === "edit" ? E("title", b.title, "span", "Title") : esc(b.title)}</h3>${b.intro || MODE === "edit" ? `<p>${MODE === "edit" ? E("intro", b.intro, "span", "A sentence on what happens with the answer") : esc(b.intro)}</p>` : ""}`;
   if (live && sent) return `<div class="b-form" data-form="${b.id}">${head}<div class="sent">${ic("check")}<div><b>Sent.</b> "${esc(rowTitle(t, rowOf(b.table, sent)))}" is in ${esc(t.title)} with the status New.<div style="margin-top:10px"><button class="btn outline sm" data-again="${b.id}">Send another</button></div></div></div></div>`;
   const q = (c, i) => `<div class="q"><label for="${b.id}-${c.key}">${esc(c.label)}${i === 0 ? "" : " <span>(optional)</span>"}</label>${c.type === "choice" ? `<select class="field" id="${b.id}-${c.key}" data-k="${c.key}" ${dis}><option value="">Choose</option>${c.options.map((o) => `<option>${esc(o)}</option>`).join("")}</select>` : c.type === "link" ? `<select class="field" id="${b.id}-${c.key}" data-k="${c.key}" ${dis}><option value="">Choose</option>${tb(c.table).rows.map((r) => `<option value="${r.id}">${esc(rowTitle(tb(c.table), r))}</option>`).join("")}</select>` : c.type === "date" ? `<input type="date" class="field" id="${b.id}-${c.key}" data-k="${c.key}" ${dis}>` : c.long ? `<textarea class="field" id="${b.id}-${c.key}" data-k="${c.key}" rows="3" ${dis}></textarea>` : `<input class="field" id="${b.id}-${c.key}" data-k="${c.key}" ${dis}>`}<small hidden>Say what you need, in a few words.</small></div>`;
-  return `<div class="b-form" data-form="${b.id}">${head}${(b.questions || []).map((k) => colOf(t, k)).filter(Boolean).map(q).join("")}<span class="cta-btn" ${live ? `role="button" tabindex="0" data-send="${b.id}"` : ""} style="height:36px;font-size:14px;padding:0 16px">${MODE === "edit" ? E("button", b.button, "span", "Label") : esc(b.button)}</span>${web ? `<div class="l-foot">${ic("lock")}This form works in Atlas, for signed-in readers.</div>` : live && !mayWrite() ? `<div class="l-foot">${ic("check")}You can send this form. It adds a row; it gives you no right to change the table.</div>` : ""}</div>`;
+  return `<div class="b-form" data-form="${b.id}">${head}${(b.questions || []).map((k) => colOf(t, k)).filter(Boolean).map(q).join("")}<span class="cta-btn" ${live && !needsYes(b) ? `role="button" tabindex="0" data-send="${b.id}"` : ""} style="height:36px;font-size:14px;padding:0 16px">${MODE === "edit" ? E("button", b.button, "span", "Label") : esc(b.button)}</span>${needsYes(b) ? `<div class="l-foot">${ic("lock")}Waiting for the yes of ${esc(PEOPLE[t.owner].name)}. A form that writes into ${esc(t.title)} needs its owner's consent.${MODE === "edit" ? `<button class="btn outline sm" data-ownerask="${b.id}" style="margin-left:auto">See the owner's request</button>` : ""}</div>` : web ? `<div class="l-foot">${ic("lock")}This form works in Atlas, for signed-in readers.</div>` : live && !mayWrite() ? `<div class="l-foot">${ic("check")}You can send this form. It adds a row; it gives you no right to change the table.</div>` : ""}</div>`;
 }
 let renderData = function (b) { return b.kind === "field" ? renderField(b) : b.kind === "list" ? renderList(b) : b.kind === "record" ? renderRecord(b) : b.kind === "form" ? renderForm(b) : ""; };
 
@@ -1581,7 +1593,7 @@ function genPage(tid, title) {
     SEC([make("text", { heading: title, body: `Every ${t.one} in one place. Open a row to read or change it.` })], { spacing: "compact" }),
     ...(ch ? [SEC([make("figures", { table: tid, items: ch.options.slice(0, 4).map((o) => ({ value: `=COUNTIF({${ch.key}}, "${o}")`, label: o })) })], { spacing: "compact" })] : []),
     SEC([make("list", { table: tid, view: t.views[0].id, columns: keys.slice(0, 5), can: t.change === "owners" && t.owner !== state.as ? ["open"] : ["open", "add", "change"], tools: ["search", "filter"], actions: t.actions.map((x) => x.key) })]),
-    ...(mayWriteT(t) ? [SEC([make("form", { table: tid, title: `New ${t.one}`, intro: "", questions: keys.filter((k) => colOf(t, k).type !== "person").slice(0, 3), button: "Send" })])] : []),
+    ...(true ? [SEC([make("form", { table: tid, title: `New ${t.one}`, intro: "", questions: keys.filter((k) => colOf(t, k).type !== "person").slice(0, 3), button: "Send" })])] : []),
   ] };
 }
 function pickPage(btn) {
@@ -1597,9 +1609,9 @@ function openNewPage() {
   const d = dialog({ title: "New page", wide: true, footer: " " });
   const draw = () => {
     const t = tb(tid), ch = t.columns.find((c) => c.type === "choice"), n = t.columns.filter((c) => !c.long).length;
-    $(".dbody", d).innerHTML = `<div class="opts">${[["empty", "document", "Empty page", "Start with one section."], ["template", "grid", "From a template", "Product page or partner microsite."], ["table", "table", "From a table", "A working page over rows you already have."]].map(([k, i, n2, s]) => `<button data-how="${k}" aria-pressed="${how === k}">${ic(i)}<b>${n2}${k === "table" ? '<i class="v1">v1</i>' : ""}</b><small>${s}</small></button>`).join("")}</div>
+    $(".dbody", d).innerHTML = `<div class="opts">${[["empty", "document", "Empty page", "Start with one section."], ["template", "grid", "From a template", "Product page or partner microsite."], ["table", "table", "From a table", "A working page over rows you already have."]].map(([k, i, n2, s]) => `<button data-how="${k}" aria-pressed="${how === k}">${ic(i)}<b>${n2}</b><small>${s}</small></button>`).join("")}</div>
       ${how === "table" ? `<div class="cols2" style="gap:28px"><div><div class="f"><label>Table</label><div class="assetlist">${Object.entries(TABLES).map(([id, x]) => `<button class="assetrow" data-tid="${id}" aria-pressed="${id === tid}"><span class="k">${ic("table")}</span><b>${esc(x.title)}</b>${av(x.owner, "sm")}<span class="v">${x.rows.length} rows</span><small>${esc(x.folder)}</small></button>`).join("")}</div></div></div>
-      <div><div class="f"><label for="np-title">Page title</label><input class="field" id="np-title" value="${esc(title)}"></div><div class="f"><label>Atlas makes</label><ul class="makes">${ch ? `<li>${ic("figs")}<span><b>Key figures</b>, one per ${esc(ch.label.toLowerCase())}</span></li>` : ""}<li>${ic("table")}<span><b>A list</b> with ${Math.min(5, n)} columns, search and filter. A ${esc(t.one)} opens in a modal.</span></li>${mayWriteT(t) ? `<li>${ic("form")}<span><b>A form</b> that adds a ${esc(t.one)}</span></li>` : `<li>${ic("lock")}<span>No form: adding rows to ${esc(t.title)} is for its ${t.change}. ${esc(PEOPLE[t.owner].name)} can add one.</span></li>`}</ul></div><p class="cap" style="margin:12px 0 0">Who may change rows stays as the table says: ${esc(t.change)} of ${esc(t.title)}.</p></div></div>` : `<p class="cap">Not drawn in this prototype. Choose "From a table".</p>`}`;
+      <div><div class="f"><label for="np-title">Page title</label><input class="field" id="np-title" value="${esc(title)}"></div><div class="f"><label>Atlas makes</label><ul class="makes">${ch ? `<li>${ic("figs")}<span><b>Key figures</b>, one per ${esc(ch.label.toLowerCase())}</span></li>` : ""}<li>${ic("table")}<span><b>A list</b> with ${Math.min(5, n)} columns, search and filter. A ${esc(t.one)} opens in a modal.</span></li>${mayWriteT(t) ? `<li>${ic("form")}<span><b>A form</b> that adds a ${esc(t.one)}</span></li>` : `<li>${ic("form")}<span><b>A form</b> that waits for the yes of ${esc(PEOPLE[t.owner].name)}, who owns ${esc(t.title)}</span></li><li>${ic("users")}<span>${esc(PEOPLE[t.owner].name)} is told that this page reads the table</span></li>`}</ul></div><p class="cap" style="margin:12px 0 0">Who may change rows stays as the table says: ${esc(t.change)} of ${esc(t.title)}.</p></div></div>` : `<p class="cap">Not drawn in this prototype. Choose "From a table".</p>`}`;
     $("footer", d).innerHTML = `<span class="hint">${ic("spark")}An assistant does the same over MCP: site, new page, from a table.</span><button class="btn outline" data-close>Cancel</button><button class="btn primary" data-make ${how === "table" ? "" : "disabled"}>Create page</button>`;
   };
   draw();
@@ -1609,7 +1621,7 @@ function openNewPage() {
     if (b.dataset.how) { how = b.dataset.how; return draw(); }
     if (b.dataset.tid) { tid = b.dataset.tid; title = tb(tid).title; return draw(); }
     if ("close" in b.dataset) return closeDialog(true);
-    if ("make" in b.dataset) { const p = genPage(tid, title.trim() || tb(tid).title); pages[p.address] = p; site.pages.push({ t: p.title, a: p.address, ch: true }); closeDialog(false); openPage(p.address); go("canvas"); toast(`"${p.title}" was made from ${tb(tid).title}. It is a draft: readers see it after you release it.`); }
+    if ("make" in b.dataset) { const p = genPage(tid, title.trim() || tb(tid).title); pages[p.address] = p; site.pages.push({ t: p.title, a: p.address, ch: true }); closeDialog(false); openPage(p.address); go("canvas"); toast(`"${p.title}" was made from ${tb(tid).title}. It is a draft: readers see it after you publish it.`); }
   });
 }
 /* ----- the edit dialog: fields for blocks that read a table ----- */
@@ -1643,7 +1655,7 @@ Object.assign(THUMB, {
   form: R(10, 10, 40, 5) + [22, 36].map((y) => R(10, y, 22, 2.5, .4) + O(10, y + 4, 70, 8)).join("") + A(10, 52, 24, 9),
 });
 function recordsInit() {
-  recordsInit2(); recordsInit3();
+  recordsInit2(); recordsInit3(); recordsInit4();
   const stage = $("#stage");
   stage.addEventListener("input", (e) => { const id = e.target.dataset.q; if (id) { lstate(id).q = e.target.value; redrawList(rb(id), true); } if (MODE === "edit" && e.target.closest && e.target.closest("[data-f]")) requestAnimationFrame(syncBar); });
   stage.addEventListener("keydown", (e) => { if (!liveNow() || e.key !== "Enter") return; const r = e.target.closest("tr[data-row],[data-send]"); if (r) { e.preventDefault(); r.click(); } });
@@ -1729,17 +1741,17 @@ const REL = { "/": clone(page.sections), "/partners/requests": clone(pages["/par
 state.readDraft = false;
 const pageOf = (a) => (a === page.address ? page : pages[a]);
 const isChanged = (a) => !!REL[a] && JSON.stringify(REL[a]) !== JSON.stringify(pageOf(a).sections);
-const pageState = (p) => { if (!pageOf(p.a)) return p.ch ? "Changed" : "No change"; return !REL[p.a] ? "Draft, not released" : isChanged(p.a) ? "Draft has changes" : "No change"; };
-const draftChip = () => !REL[page.address] ? `<span class="saved">${ic("pencil")}Draft, not released</span>` : isChanged(page.address) ? `<span class="saved">${ic("pencil")}Draft, changed since the release</span>` : `<span class="saved">${ic("check")}Released</span>`;
-const releaseBtn = () => !REL[page.address] || isChanged(page.address) ? `<button class="btn primary" data-act="release">Release</button>` : "";
+const pageState = (p) => { if (!pageOf(p.a)) return p.ch ? "Changed" : "No change"; return !REL[p.a] ? "Draft, not published" : isChanged(p.a) ? "Draft has changes" : "No change"; };
+const draftChip = () => !REL[page.address] ? `<span class="saved">${ic("pencil")}Draft · not published</span>` : isChanged(page.address) ? `<span class="saved">${ic("pencil")}Published · changes not published</span>` : `<span class="saved">${ic("check")}Published</span>`;
+const releaseBtn = () => !REL[page.address] || isChanged(page.address) ? `<button class="btn primary" data-act="release">Publish</button>` : "";
 const shownDraft = () => state.screen !== "read" || !REL[page.address] || (state.readDraft && mayWrite());
 const shown = () => (shownDraft() ? page.sections : REL[page.address]);
 const rb = (id) => { for (const s of shown()) for (const b of s.blocks) if (b.id === id) return b; return blk(id); };
 function relSheet() { const cur = page.sections; page.sections = REL[page.address] || cur; try { return sheetHtml(); } finally { page.sections = cur; } }
 function sheetFor() {
   if (state.screen !== "read" || state.design) return sheetHtml();
-  if (!REL[page.address] && !mayWrite()) return `<div class="notyet">${ic("pencil")}<b>This page is not released yet.</b><span>${esc(PEOPLE[site.owner].name)} is working on it.</span></div>`;
-  return shownDraft() ? sheetHtml() : relSheet();
+  if (!REL[page.address] && !mayWrite()) return `<div class="notyet">${ic("pencil")}<b>This page is not published yet.</b><span>${esc(PEOPLE[site.owner].name)} is working on it.</span></div>`;
+  return shownDraft() ? sheetHtml() : sinceBanner() + relSheet();
 }
 function openReleasePage() {
   const a = page.address, old = REL[a] || [], oldB = new Map(old.flatMap((s) => s.blocks).map((b) => [b.id, b])), now = page.sections.flatMap((s) => s.blocks);
@@ -1747,10 +1759,10 @@ function openReleasePage() {
   const added = now.filter((b) => !oldB.has(b.id)), chg = now.filter((b) => oldB.has(b.id) && JSON.stringify(oldB.get(b.id)) !== JSON.stringify(b)), gone = [...oldB.values()].filter((b) => !now.some((x) => x.id === b.id));
   const shape = (ss) => JSON.stringify(ss.map((s) => [s.id, s.layout, s.spacing, s.align, s.blocks.map((b) => b.id)])), moved = old.length && shape(old) !== shape(page.sections) && !added.length && !gone.length;
   const line = (cls, i, h, sm) => `<div class="chk ${cls}">${ic(i)}<div><b>${h}</b></div><span></span><small>${sm}</small></div>`;
-  const what = !old.length ? line("ok", "plus", "First release of this page", `${now.length} blocks in ${page.sections.length} sections.`) : [added.length && line("ok", "plus", `${added.length} added`, list(added)), chg.length && line("ok", "pencil", `${chg.length} changed`, list(chg)), gone.length && line("wa", "trash", `${gone.length} removed`, list(gone)), moved && line("ok", "grip", "Order or layout changed", "No block was added or removed.")].filter(Boolean).join("") || line("ok", "check", "No change to release", "The draft equals the released page.");
-  const d = dialog({ title: `Release "${page.title}"`, sub: "what readers will see", footer: `<span class="hint">${ic("users")}A person releases. An assistant can prepare the draft.</span><button class="btn outline" data-close>Cancel</button><button class="btn primary" data-confirm ${mayWrite() ? "" : "disabled"}>Release as ${esc(PEOPLE[state.as].name)}</button>`,
-    body: `<div class="checks">${what}${line("ok", "users", "49 readers see it at once", "Partner team (31 people), Sales, EMEA (18 people).")}${line("ok", "link", "Assets are followed", "The page keeps showing the latest published version of each asset. Releasing fixes nothing.")}${line("ok", "check", "Every picture has alternative text", "Checked on this page.")}</div>` });
-  d.addEventListener("click", (e) => { const t = e.target.closest("button"); if (!t) return; if ("close" in t.dataset) return closeDialog(); if ("confirm" in t.dataset) { REL[a] = clone(page.sections); closeDialog(); rerender(); toast(`"${page.title}" is released.`); } });
+  const what = !old.length ? line("ok", "plus", "First publication of this page", `${now.length} blocks in ${page.sections.length} sections.`) : [added.length && line("ok", "plus", `${added.length} added`, list(added)), chg.length && line("ok", "pencil", `${chg.length} changed`, list(chg)), gone.length && line("wa", "trash", `${gone.length} removed`, list(gone)), moved && line("ok", "grip", "Order or layout changed", "No block was added or removed.")].filter(Boolean).join("") || line("ok", "check", "Nothing to publish", "The draft equals the published page.");
+  const d = dialog({ title: `Publish "${page.title}"`, sub: "what readers will see", footer: `<span class="hint">${ic("users")}An assistant can publish too, inside the scope of its key.</span><button class="btn outline" data-close>Cancel</button><button class="btn primary" data-confirm ${mayWrite() ? "" : "disabled"}>Publish as ${esc(PEOPLE[state.as].name)}</button>`,
+    body: `<div class="checks">${what}${line("ok", "users", "49 readers see it at once", "Partner team (31 people), Sales, EMEA (18 people).")}${toldLines(line)}${line("ok", "link", "Assets are followed", "The page keeps showing the latest published version of each asset. Publishing fixes nothing.")}${line("ok", "check", "Every picture has alternative text", "Checked on this page.")}</div>` });
+  d.addEventListener("click", (e) => { const t = e.target.closest("button"); if (!t) return; if ("close" in t.dataset) return closeDialog(); if ("confirm" in t.dataset) { const prev = REL[a] ? clone(REL[a]) : null; REL[a] = clone(page.sections); RELBY[a] = state.as; logIt({ who: state.as, what: `Published the page "${page.title}"`, reach: "reached 49 readers", undo: () => { if (prev) REL[a] = prev; else delete REL[a]; } }); closeDialog(); rerender(); toast(`"${page.title}" is published.`); } });
 }
 
 /* ----- the record modal, reworked ----- */
@@ -1786,11 +1798,12 @@ function openRecord(tid, rid, ctx, back) {
   const draw = () => {
     $("h2", d).innerHTML = `${back ? `<button class="ibtn" data-back style="margin:-4px 4px -4px -8px;vertical-align:middle" ${tip("Back")}>${ic("back")}</button>` : ""}<span class="rt">${esc(rowTitle(t, r))}</span><small>${esc(t.one)} in ${esc(t.title)}</small>`;
     $(".rtools", d).innerHTML = r.blank ? "" : `${sibs.length > 1 ? `<button class="ibtn" data-step="-1" ${at <= 0 ? "disabled" : ""} ${tip(`Previous ${t.one}`, "left")}>${ic("chevl")}</button><span class="pos">${at + 1} of ${sibs.length}</span><button class="ibtn" data-step="1" ${at >= sibs.length - 1 ? "disabled" : ""} ${tip(`Next ${t.one}`, "left")}>${ic("chevr")}</button>` : ""}<button class="ibtn" data-copylink ${tip("Copy a link to this " + t.one, "left")}>${ic("link")}</button>`;
-    const tabs = r.blank ? [["details", "Details"]] : [["details", "Details"], ...rel.map(({ oid, o, c }) => [oid, `${o.title} <small>${o.rows.filter((x) => x[c.key] === rid && !x.gone).length}</small>`]), ["history", `History <small>${r.log.length}</small>`]];
+    const tabs = r.blank ? [["details", "Details"]] : [["details", "Details"], ...rel.map(({ oid, o, c }) => [oid, `${o.title} <small>${o.rows.filter((x) => x[c.key] === rid && !x.gone).length}</small>`]), ["comments", `Comments <small>${(r.comments || []).length}</small>`], ["history", `History <small>${r.log.length}</small>`]];
     $(".dtabs", d).innerHTML = tabs.map(([k, n]) => `<button role="tab" aria-selected="${k === tab}" data-tab="${k}">${n}</button>`).join("");
     const body = $(".dbody", d), own = PEOPLE[t.owner].name;
     const why = canChange ? "" : `<div class="notice">${ic("lock")}<div>You can read this ${t.one}. ${mayWriteT(t) ? "This list is set to reading only." : `Changing rows is for ${t.change} of <b>${esc(t.title)}</b>.`} ${esc(own)} owns the table.<div style="margin-top:8px"><button class="btn outline sm" data-askaccess>Ask ${esc(own.split(" ")[0])} for access</button></div></div></div>`;
-    if (tab === "details") body.innerHTML = why + layoutOf(tid).sections.map((s) => `<div class="rgrid c-${s.layout}">${s.blocks.map((b) => { if (b.kind === "text") return `<div class="f full rtext">${b.heading ? `<h4>${esc(b.heading)}</h4>` : ""}${b.body ? `<p>${esc(b.body)}</p>` : ""}</div>`; const c = colOf(t, b.key); if (!c) return ""; const rules = b.rules || []; return `<div class="f"><label for="rf-${c.key}">${esc(b.label || c.label)}${rules.includes("required") || c === first ? ' <span class="req">required</span>' : ""}</label>${rules.includes("locked") && !r.blank ? `<div class="ro">${cell(t, c, r)}</div>` : ctl(c)}${b.help ? `<small class="fh">${esc(b.help)}</small>` : ""}</div>`; }).join("")}</div>`).join("");
+    if (tab === "details") body.innerHTML = why + relLayout(tid).map((s) => `<div class="rgrid c-${s.layout}">${s.blocks.map((b) => { if (b.kind === "text") return `<div class="f full rtext">${b.heading ? `<h4>${esc(b.heading)}</h4>` : ""}${b.body ? `<p>${esc(b.body)}</p>` : ""}</div>`; const c = colOf(t, b.key); if (!c) return ""; const rules = b.rules || []; return `<div class="f"><label for="rf-${c.key}">${esc(b.label || c.label)}${rules.includes("required") || c === first ? ' <span class="req">required</span>' : ""}</label>${rules.includes("locked") && !r.blank ? `<div class="ro">${cell(t, c, r)}</div>` : ctl(c)}${b.help ? `<small class="fh">${esc(b.help)}</small>` : ""}</div>`; }).join("")}</div>`).join("");
+    else if (tab === "comments") body.innerHTML = `<div class="hist">${(r.comments || []).map((e) => `<div class="e">${av(e.who)}<div><b>${esc(PEOPLE[e.who].name)}</b> <small>${esc(e.when)}</small><div>${esc(e.text)}</div></div></div>`).join("") || `<p class="cap" style="margin:0 0 12px">No comment yet. Whoever may read this ${t.one} may comment.</p>`}</div><div class="linkrow" style="margin-top:12px"><input class="field" id="rc-text" placeholder="Write a comment. @ mentions a person" aria-label="Comment"><button class="btn outline" data-csend>Send</button></div>`;
     else if (tab === "history") body.innerHTML = r.log.length ? `<div class="hist">${r.log.map((e) => `<div class="e">${av(e.who)}<div><b>${esc(PEOPLE[e.who].name)}</b> <small>${esc(e.when)}</small><div>${esc(e.text)}</div></div></div>`).join("")}</div><p class="cap" style="margin:12px 0 0">The table keeps 90 days of changes.</p>` : `<p class="cap">No changes yet.</p>`;
     else { const { o, c } = rel.find((x) => x.oid === tab), rs = o.rows.filter((x) => x[c.key] === rid && !x.gone); body.innerHTML = rs.length ? `<table class="l-rows"><tbody>${rs.map((x) => `<tr data-openrec="${tab}:${x.id}" tabindex="0" style="cursor:pointer"><td>${esc(rowTitle(o, x))}</td>${["status", "owner", "due"].map((k) => colOf(o, k)).filter(Boolean).map((cc) => `<td>${cell(o, cc, x)}</td>`).join("")}<td class="go" style="opacity:1">${ic("ext")}</td></tr>`).join("")}</tbody></table>` : `<p class="cap">Nothing in ${esc(o.title)} points to this ${t.one}.</p>`; }
     foot();
@@ -1800,7 +1813,7 @@ function openRecord(tid, rid, ctx, back) {
     const k = e.target.dataset.k; if (!k) return; const c = colOf(t, k), v = e.target.value.trim(); bad = "";
     if (c === first && !v && !r.blank) { e.target.value = r[k]; bad = `A ${t.one} needs its ${c.label.toLowerCase()}. It was put back.`; return hint(); }
     const shownV = c.type === "person" ? (v ? PEOPLE[v].name : "nobody") : c.type === "link" ? (v ? rowTitle(tb(c.table), rowOf(c.table, v)) : "none") : v || "none";
-    change(c.type === "text" || c.type === "date" ? `Changed ${c.label.toLowerCase()}` : `Set ${c.label.toLowerCase()} to ${shownV}`, () => (r[k] = v));
+    change(c.type === "text" || c.type === "date" ? `Changed ${c.label.toLowerCase()}` : `Set ${c.label.toLowerCase()} to ${shownV}${c.type === "person" && v && v !== state.as ? ", who is told" : ""}`, () => (r[k] = v));
     if (c === first) $(".rt", d).textContent = rowTitle(t, r);
     if (c.type === "link" || c.type === "person") { draw(); const el = $(`#rf-${k}`, d); if (el) el.focus(); } else hint();
   });
@@ -1809,6 +1822,7 @@ function openRecord(tid, rid, ctx, back) {
     const o = e.target.closest("[data-openrec]"); if (o) { const [a, x] = o.dataset.openrec.split(":"); return openRecord(a, x, null, { tid, rid, ctx, back }); }
     const b = e.target.closest("button"); if (!b) return;
     if (b.dataset.tab) { tab = b.dataset.tab; return draw(); }
+    if ("csend" in b.dataset) { const v = $("#rc-text", d).value.trim(); if (!v) return; (r.comments ||= []).push({ who: state.as, when: "just now", text: v }); draw(); const told = [...new Set([...t.columns.filter((c) => c.type === "person").map((c) => r[c.key]), ...r.log.map((x) => x.who), ...r.comments.map((x) => x.who)])].filter((x) => x && x !== state.as && PEOPLE[x]).map((x) => PEOPLE[x].name); return toast(told.length ? `Comment added. ${told.join(" and ")} ${told.length > 1 ? "are" : "is"} told.` : "Comment added."); }
     if (b.dataset.step) return openRecord(tid, sibs[at + +b.dataset.step], ctx, back);
     if ("copylink" in b.dataset) return toast(`Link copied: atlas.example/partner-hub${page.address}?${t.one}=${rid}`);
     if ("askaccess" in b.dataset) return toast(`${PEOPLE[t.owner].name} was asked to let you change ${t.title}.`);
@@ -1825,6 +1839,7 @@ function openRecord(tid, rid, ctx, back) {
 const H2 = (b) => b.heading || MODE === "edit" ? `<h2>${E("heading", b.heading, "span", "Heading")}</h2>` : "";
 const renderData0 = renderData;
 renderData = function (b) {
+  if (b.kind === "dates" && b.from) return datesFrom(b);
   if (b.kind === "people") return `<div class="b-people">${H2(b)}<div class="pp">${b.items.map((it, i) => `<div>${PEOPLE[it.who] ? av(it.who) : `<span class="av">?</span>`}<div><b>${esc(PEOPLE[it.who] ? PEOPLE[it.who].name : it.who)}</b><span>${E(`items.${i}.role`, it.role, "span", "Role")}</span><small>${E(`items.${i}.about`, it.about, "span", "What to ask them")}</small></div></div>`).join("")}</div></div>`;
   if (b.kind === "links") return `<div class="b-links">${H2(b)}${b.items.map((it, i) => `<a href="#" class="lk"><b>${E(`items.${i}.label`, it.label, "span", "Label")}</b><small>${E(`items.${i}.note`, it.note, "span", "Where it leads")}</small>${ic("ext")}</a>`).join("")}</div>`;
   if (b.kind === "updates") return `<div class="b-upd">${H2(b)}${b.items.map((it, i) => `<article><time>${fmtDate(it.date)}</time><h3>${E(`items.${i}.title`, it.title, "span", "Title")}</h3><p>${E(`items.${i}.text`, it.text, "span", "Text")}</p></article>`).join("")}</div>`;
@@ -1862,7 +1877,7 @@ function siteSettingsHtml() {
     <p class="cap" style="margin-top:14px">If the owner leaves, the folder's owners are asked to name a new one. A site nobody has opened for 180 days is listed for its owner and for administrators.</p>`;
 }
 function siteExportHtml() {
-  return `<div class="snap" style="margin-top:14px"><div class="r"><span>Full archive</span><span>The site, its pages as YAML and its assets with their history. For moving and for keeping.</span><button class="btn outline sm" data-publish>${ic("ext")}Export</button></div><div class="r"><span>Static HTML</span><span>The released pages as plain web pages in a ZIP, without script. Versions and rows are fixed as of the export.</span><button class="btn outline sm" data-publish>${ic("ext")}Export</button></div>${srow("Last export", `${site.snapshot.last} by Bea Author`)}</div><p class="cap" style="margin-top:14px">Putting a site on the web arrives in v1.</p>`;
+  return `<div class="snap" style="margin-top:14px"><div class="r"><span>Full archive</span><span>The site, its pages as YAML and its assets with their history. For moving and for keeping.</span><button class="btn outline sm" data-publish>${ic("ext")}Export</button></div><div class="r"><span>Static HTML</span><span>The published pages as plain web pages in a ZIP, without script. Versions and rows are fixed as of the export.</span><button class="btn outline sm" data-publish>${ic("ext")}Export</button></div>${srow("Last export", `${site.snapshot.last} by Bea Author`)}</div><p class="cap" style="margin-top:14px">Putting a site on the web arrives in v1.</p>`;
 }
 
 /* ----- a site inside Atlas: one bar, with a full view on demand ----- */
@@ -1881,7 +1896,7 @@ function readBar(bar) {
   const ed = mayWrite(), dr = ed && (isChanged(page.address) || !REL[page.address]);
   bar.innerHTML = `<button class="s-brand sb" data-nav="/" ${tip("Partner hub, home")}><i></i>${esc(site.title)}</button><nav class="s-nav barnav" aria-label="Partner hub"></nav>
     ${site.action ? `<button class="btn outline sm" data-nav="${site.action.to}">${esc(site.action.label)}</button>` : ""}<span class="sep"></span>
-    ${dr && REL[page.address] ? `<div class="seg" role="group" aria-label="Version"><button data-rd="0" aria-pressed="${!state.readDraft}" style="padding:0 10px">Released</button><button data-rd="1" aria-pressed="${state.readDraft}" style="padding:0 10px">Draft</button></div>` : dr ? `<span class="saved">${ic("pencil")}Draft, not released</span>` : ""}
+    ${dr && REL[page.address] ? `<div class="seg" role="group" aria-label="Version"><button data-rd="0" aria-pressed="${!state.readDraft}" style="padding:0 10px">Published</button><button data-rd="1" aria-pressed="${state.readDraft}" style="padding:0 10px">Draft</button></div>` : dr ? `<span class="saved">${ic("pencil")}Draft · not published</span>` : ""}
     <span class="asnote">Reading as</span>${asSeg()}<span class="sep"></span>${ed ? `<button class="ibtn" data-go="canvas" ${tip("Edit this page", "left")}>${ic("pencil")}</button><button class="ibtn" data-go="site" ${tip("Pages and settings of the site", "left")}>${ic("site")}</button>` : ""}<button class="ibtn" data-frame="full" ${tip("Full view", "left")}>${ic("expand")}</button>`;
   fitNav();
 }
@@ -1915,16 +1930,140 @@ function recordsInit3() {
   });
 }
 
+/* ================= catch-up for D53 to D57, D60 and D63 ================= */
+TABLES["ws/tb-events"] = { title: "Partner events", one: "event", many: "events", owner: "DR", folder: "Partner programme", change: "contributors",
+  columns: [{ key: "name", label: "Event", type: "text" }, { key: "day", label: "Day", type: "date" }, { key: "place", label: "Place", type: "text" }], views: [{ id: "next", name: "Coming up", sort: "day" }], actions: [],
+  rows: [["e1", "Partner webinar: reference architecture", "2027-01-14", "14:00 CET, online"], ["e2", "Architect training", "2027-01-22", "Zurich and online"], ["e3", "Quarterly partner review", "2027-02-03", "Programme team"], ["e4", "Partner day", "2027-03-11", "Vienna"]].map(([id, name, day, place]) => ({ id, name, day, place, log: [] })) };
+pages["record:ws/tb-events"] = defaultLayout("ws/tb-events");
+[page.sections, REL["/"]].forEach((ss) => { const b = ss.flatMap((s) => s.blocks).find((x) => x.id === "b13"); if (b) { delete b.items; b.from = { table: "ws/tb-events", view: "next", date: "day", title: "name", note: "place" }; } });
+const RELD = {}; Object.keys(TABLES).forEach((tid) => (RELD[tid] = clone(pages["record:" + tid].sections)));
+const relLayout = (tid) => RELD[tid];
+const designChanged = (tid) => JSON.stringify(RELD[tid]) !== JSON.stringify(layoutOf(tid).sections);
+const CONSENT = {};
+const needsYes = (b) => b.kind === "form" && !!tb(b.table) && tb(b.table).change === "owners" && tb(b.table).owner !== "BA" && !CONSENT[b.table];
+const chk = (cls, i, h, sm) => `<div class="chk ${cls}">${ic(i)}<div><b>${h}</b></div><span></span><small>${sm}</small></div>`;
+
+/* who maintains what a block shows (D57) */
+function mby(b) {
+  if (state.design) return ""; const a = b.ref && asset(b.ref), l = (t) => `<small class="mby">${ic("history")}${t}</small>`;
+  if (a && ["chart", "diagram", "illustration", "whiteboard", "image"].includes(b.kind)) return l(`Maintained by ${esc(PEOPLE[a.owner].name)} · version ${a.v}`);
+  if (b.kind === "figures") return b.table && tb(b.table) ? l(`Counted from ${esc(tb(b.table).title)} · live`) : l("Typed by the page's editors · not live");
+  if (b.from && tb(b.from.table)) return l(`From ${esc(tb(b.from.table).title)}, kept by ${esc(PEOPLE[tb(b.from.table).owner].name)} · live`);
+  return "";
+}
+function datesFrom(b) {
+  const t = tb(b.from.table), f = b.from, rs = [...t.rows].filter((r) => r[f.date] >= TODAY).sort((a, z) => (a[f.date] < z[f.date] ? -1 : 1)).slice(0, 4);
+  return `<div class="b-dates">${H2(b)}${rs.map((r) => { const dt = new Date(r[f.date] + "T12:00:00"); return `<div class="dt"><time><b>${dt.getDate()}</b><span>${dt.toLocaleDateString("en-GB", { month: "short" })}</span></time><div><b>${esc(r[f.title])}</b><small>${esc(r[f.note])}</small></div></div>`; }).join("")}</div>`;
+}
+XF.entries = (b, path, label, opt, help) => b.from ? `<div class="notice">${ic("table")}<div>The entries come from <b>${esc(tb(b.from.table).title)}</b>. Change them in the table; this block follows.</div></div>` : fieldHtml(b, [path, label, "list", opt, help, 8]);
+XF.fromtable = (b, path, label) => `<div class="f"><label>${label}</label><div class="assetlist"><button class="colrow" data-fromtable="" aria-pressed="${!b.from}"><span class="tick" style="border-radius:50%">${!b.from ? ic("check") : ""}</span>Typed entries</button><button class="colrow" data-fromtable="ws/tb-events" aria-pressed="${!!b.from}"><span class="tick" style="border-radius:50%">${b.from ? ic("check") : ""}</span>${ic("table")}Partner events<small>${TABLES["ws/tb-events"].rows.length} rows · day, name, place</small></button></div></div>`;
+FORMS.dates = [["Dates", [["heading", "Heading", "line"], ["items", "Dates", "entries", [["date", "Date"], ["title", "Title"], ["note", "Time and place"]], { date: "2027-01-31", title: "What happens", note: "" }, 8]]], ["Data", [["from", "Entries come from", "fromtable"]]]];
+const XFtable0 = XF.table;
+XF.table = (b, path, label) => { const t = tb(b[path]); return XFtable0(b, path, label) + (t && t.owner !== "BA" ? `<div class="notice">${ic("users")}<div><b>${esc(PEOPLE[t.owner].name)}</b> owns ${esc(t.title)} and is told when this page is published. The page is listed on the table.${b.kind === "form" && t.change === "owners" ? " A form that writes into it waits for the owner's yes." : ""}</div></div>` : ""); };
+
+/* what changed since the reader was here (D57) */
+const RELBY = {}; const SEEN = {}; Object.keys(REL).forEach((a) => (SEEN[a] = JSON.stringify(REL[a])));
+function sinceBanner() {
+  const a = page.address; if (!REL[a] || RELBY[a] === state.as || SEEN[a] === undefined || SEEN[a] === JSON.stringify(REL[a])) return "";
+  const old = new Map(JSON.parse(SEEN[a]).flatMap((s) => s.blocks).map((b) => [b.id, JSON.stringify(b)])), ch = REL[a].flatMap((s) => s.blocks).filter((b) => old.get(b.id) !== JSON.stringify(b));
+  return `<div class="since">${ic("history")}<span>Changed since your last visit: ${esc([...new Set(ch.map((b) => KINDS[b.kind].name))].join(", ") || "the order of the page")}.</span><button class="btn outline sm" data-seen>Got it</button></div>`;
+}
+function toldLines(line) {
+  const bs = page.sections.flatMap((s) => s.blocks).filter((b) => b.table || (b.from && b.from.table)), tids = [...new Set(bs.map((b) => b.table || b.from.table))].filter((id) => tb(id) && tb(id).owner !== state.as);
+  if (!tids.length) return ""; const who = [...new Set(tids.map((id) => PEOPLE[tb(id).owner].name))], wait = bs.filter((b) => needsYes(b));
+  return line("ok", "users", `${who.join(" and ")} ${who.length > 1 ? "are" : "is"} told`, `This page reads ${tids.map((id) => tb(id).title).join(", ")}. It is listed on ${tids.length > 1 ? "those tables" : "that table"}.`) + (wait.length ? line("wa", "warn", "A form waits for the table owner's yes", "Until then the page is published with that form closed.") : "");
+}
+
+/* the record of changes, for a site and for the installation (D53) */
+const LOG = [{ who: "MK", when: "Tuesday, 14:10", what: 'Published version 5 of the chart "Partner revenue by quarter"', reach: "reached 3 pages in 2 sites at once" }, { who: "AI", when: "Monday, 09:32", what: 'Prepared a draft of "Home", in a session of Bea Author', reach: "reached the draft only" }, { who: "BA", when: "12 December", what: "Exported the site as static HTML", reach: "9 rows of 2 tables left Atlas" }];
+function logIt(e) { LOG.unshift({ when: "just now", ...e }); }
+function siteChangesHtml() { return `<p class="cap" style="margin:16px 0 6px">Everything that changed what readers of this site see, or that left Atlas. The same record exists for the whole installation.</p><div class="hist">${LOG.map((e, i) => `<div class="e">${av(e.who)}<div><b>${esc(PEOPLE[e.who].name)}</b> <small>${esc(e.when)}</small><div>${esc(e.what)} <span class="none">· ${esc(e.reach)}</span></div>${e.undo ? `<button class="btn outline sm" data-takeback="${i}" style="margin-top:6px">Take back</button>` : ""}</div></div>`).join("")}</div>`; }
+function renderAdmin() {
+  const mine = Object.values({ ...pages, [page.address]: page }).filter((p) => !p.address.startsWith("record:")), dr = mine.filter((p) => !REL[p.address] || isChanged(p.address)).length;
+  const rows = [["Partner hub", "BA", flat(site.pages.map((p) => ({ ...p, closed: false }))).length, dr ? `${dr} ${dr === 1 ? "draft" : "drafts"}, oldest today` : "none", "today", "Partner requests, Partners, Partner events, Partner desk rota", ""], ["Kestrel product hub", "MK", 14, "2 drafts, oldest 3 days", "yesterday", "Releases, Roadmap", ""], ["Deal hub: Halden", "DR", 6, "none", "2 days ago", "Halden actions, Halden stakeholders", ""], ["Onboarding 2025", "", 9, "4 drafts, oldest 212 days", "214 days ago", "none", "The owner has left, and nobody has opened it for 180 days"], ["Sales EMEA hub", "BA", 22, "1 draft, oldest 12 days", "today", "Pipeline", "Reads a table with more than a million rows"]];
+  $("#sitepage").innerHTML = `<div class="sitein"><h1>Sites</h1><p class="sub">Every site of this installation, for administrators.</p><table class="l-rows adm"><thead><tr><th>Site</th><th>Owner</th><th>Pages</th><th>Drafts</th><th>Last opened</th><th>Tables read</th></tr></thead><tbody>${rows.map(([n, o, p, d, l, t, flag]) => `<tr><td>${esc(n)}${flag ? `<span class="by late">${ic("warn")}${esc(flag)}</span>` : ""}</td><td>${o ? `<span class="who">${av(o, "sm")}${esc(PEOPLE[o].name)}</span>` : `<span class="late">Nobody</span>`}</td><td>${p}</td><td>${esc(d)}</td><td>${esc(l)}</td><td>${esc(t)}</td></tr>`).join("")}</tbody></table><p class="cap" style="margin-top:16px">Built on the record of changes. Limits (a page size for lists, a cap on pages made from tables, rate limits for assistants) arrive in v1.</p></div>`;
+  $("#tabname").innerHTML = `${ic("users")}Administration`; $("#bar").innerHTML = `<div class="crumb">Administration ${ic("chevr")} <b>Sites</b></div>`;
+}
+
+/* a record design has a draft and a release, and says what it reaches (D53) */
+function designBar(bar) {
+  const t = tb(state.design), ch = designChanged(state.design);
+  $("#tabname").innerHTML = `${ic("table")}${esc(t.title)}: record`;
+  bar.innerHTML = `<div class="crumb">${esc(t.folder)} ${ic("chevr")} ${esc(t.title)} ${ic("chevr")} <b>Record modal</b></div><span class="saved">${ic(ch ? "pencil" : "check")}${ch ? "Published · changes not published" : "Published"} · ${usedBy(state.design).text.toLowerCase()}</span><span class="sp"></span>
+    <button class="ibtn" data-act="yaml" aria-pressed="${state.yaml}" ${tip(state.yaml ? "Hide YAML source" : "Show YAML source")}>${ic("code")}</button><span class="sep"></span><button class="ibtn" data-act="undo" ${state.undo.length ? "" : "disabled"} ${tip("Undo")}>${ic("undo")}</button><button class="ibtn" data-act="redo" ${state.redo.length ? "" : "disabled"} ${tip("Redo")}>${ic("redo")}</button>
+    ${ch ? `<button class="btn primary" data-act="designrelease">Publish</button>` : ""}<button class="btn outline" data-act="designdone">Done</button>`;
+}
+function openReleaseDesign() {
+  const tid = state.design, t = tb(tid), u = usedBy(tid), ps = Object.values({ ...pages }).filter((p) => !p.address.startsWith("record:") && p.sections.some((s) => s.blocks.some((b) => b.table === tid && b.kind === "list")));
+  const d = dialog({ title: `Publish the record modal of ${t.title}`, sub: "what it reaches", footer: `<span class="hint">${ic("users")}An assistant can publish too, inside the scope of its key.</span><button class="btn outline" data-close>Cancel</button><button class="btn primary" data-confirm>Publish as ${esc(PEOPLE[state.as].name)}</button>`,
+    body: `<div class="checks">${chk("ok", "table", `${u.lists} ${u.lists === 1 ? "list" : "lists"} on ${u.pages} ${u.pages === 1 ? "page" : "pages"} show the new modal at once`, ps.map((p) => `${esc(p.title)} (${p.address})`).join(", ") || "No page opens this record yet.")}${chk("ok", "users", "The owners of those pages are told", "Bea Author. The change is in the record of changes and can be taken back.")}${chk("ok", "card", `${page.sections.flatMap((s) => s.blocks).filter((b) => b.kind === "field").length} of ${t.columns.length} fields in ${page.sections.length} sections`, "Until then, readers see the modal as it was published.")}</div>` });
+  d.addEventListener("click", (e) => { const b = e.target.closest("button"); if (!b) return; if ("close" in b.dataset) return closeDialog(); if ("confirm" in b.dataset) { const prev = clone(RELD[tid]); RELD[tid] = clone(page.sections); logIt({ who: state.as, what: `Published the record modal of ${t.title}`, reach: "reached " + u.text.replace("Used by ", ""), undo: () => (RELD[tid] = prev) }); closeDialog(); rerender(); toast(`The record modal of ${t.title} is published.`); } });
+}
+function exitDesign(silent) { const tid = state.design, back = state.designBack, ch = designChanged(tid); state.design = null; openPage(back); if (!silent) { rerender(); if (ch) toast("The design is kept as a draft. Readers still see the published modal."); } }
+
+/* the stored form as the contract writes it (D63, page contract draft 1) */
+const RN = { text: { heading: "title", body: "text" }, faq: { heading: "title" }, people: { heading: "title" }, links: { heading: "title" }, updates: { heading: "title" }, dates: { heading: "title" }, image: { caption: "note" }, form: { intro: "text", button: "label" }, field: { help: "note" } };
+const RNI = { faq: { q: "title", a: "text" }, people: { role: "label", about: "note" } };
+function toContract(kind, d) {
+  const m = RN[kind] || {}, mi = RNI[kind], o = {};
+  for (const [k, v] of Object.entries(d)) o[m[k] || k] = k === "items" && mi && Array.isArray(v) ? v.map((it) => Object.fromEntries(Object.entries(it).map(([a, b]) => [mi[a] || a, b]))) : v;
+  if (kind === "list" && tb(o.table)) { const c = (o.columns || []).map((x) => colOf(tb(o.table), x)).find((x) => x && x.type === "choice"); if (c && (o.tools || []).includes("filter")) o.filter = c.key; if (c && o.as === "board") o.group = c.key; }
+  return o;
+}
+
+/* every canvas action is also a named command (D56) */
+function moveBlock(bid, dir) {
+  const s = secOf(bid), i = s.blocks.findIndex((b) => b.id === bid), si = page.sections.indexOf(s), j = i + dir, inside = j >= 0 && j < s.blocks.length, t = page.sections[si + dir];
+  if (!inside && !t) return; commit(); const [b] = s.blocks.splice(i, 1);
+  if (inside) s.blocks.splice(j, 0, b); else { dir < 0 ? t.blocks.push(b) : t.blocks.unshift(b); if (!s.blocks.length) page.sections.splice(si, 1); }
+  state.sel = { sid: secOf(bid).id, bid }; rerender(); const el = $(`.blk[data-bid="${bid}"]`); if (el) el.focus();
+}
+function moveSection(sid, dir) { const i = page.sections.findIndex((s) => s.id === sid), j = i + dir; if (j < 0 || j >= page.sections.length) return; commit(); page.sections.splice(j, 0, page.sections.splice(i, 1)[0]); rerender(); const el = $(`.sec[data-sid="${sid}"]`); if (el) el.focus(); }
+function openCmdMenu(anchor) {
+  const sel = state.sel; if (!sel) return; const old = $("#cmdmenu"); if (old) old.remove();
+  const r = (anchor || $('#ov [data-act="cmd"]')).getBoundingClientRect(), m = document.createElement("div"); m.className = "menu"; m.id = "cmdmenu"; m.setAttribute("role", "menu");
+  const items = sel.bid ? [["up", "sortu", "Move up"], ["down", "sortd", "Move down"], ["add", "plus", "Add a block to this section"], ["edit", "pencil", "Settings"], ["dup", "copy", "Duplicate"], ["del", "trash", "Delete"]] : [["sup", "sortu", "Move the section up"], ["sdown", "sortd", "Move the section down"], ["sadd", "plus", "Add a section after"], ["add", "plus", "Add a block to this section"], ["dupsec", "copy", "Duplicate"], ["delsec", "trash", "Delete"]];
+  m.innerHTML = items.map(([k, i, t]) => `<button role="menuitem" data-cmd="${k}">${ic(i)}${t}</button>`).join(""); document.body.append(m);
+  m.style.left = Math.max(8, Math.min(innerWidth - 270, r.left)) + "px"; m.style.top = Math.max(48, Math.min(innerHeight - m.offsetHeight - 8, r.bottom + 6)) + "px"; m.querySelector("button").focus();
+  m.addEventListener("keydown", (e) => { const bs = $$("button", m), i = bs.indexOf(document.activeElement); e.stopPropagation(); if (e.key === "ArrowDown") { e.preventDefault(); bs[(i + 1) % bs.length].focus(); } else if (e.key === "ArrowUp") { e.preventDefault(); bs[(i - 1 + bs.length) % bs.length].focus(); } else if (e.key === "Escape") { m.remove(); const el = sel.bid ? $(`.blk[data-bid="${sel.bid}"]`) : $(`.sec[data-sid="${sel.sid}"]`); if (el) el.focus(); } });
+}
+function runCmd(k) {
+  const s = state.sel, m = $("#cmdmenu"); if (m) m.remove(); if (!s) return;
+  if (k === "up") return moveBlock(s.bid, -1); if (k === "down") return moveBlock(s.bid, 1); if (k === "add") return openInsert({ sid: s.sid }); if (k === "edit") return openEdit(s.bid);
+  if (k === "sup") return moveSection(s.sid, -1); if (k === "sdown") return moveSection(s.sid, 1); if (k === "sadd") return openInsert({ at: page.sections.findIndex((x) => x.id === s.sid) + 1 });
+  const b = $(`#ov [data-act="${k}"]`); if (b) b.click();
+}
+function openOwnerAsk(bid) {
+  const b = blk(bid), t = tb(b.table), o = PEOPLE[t.owner], qs = (b.questions || []).map((x) => colOf(t, x)).filter(Boolean);
+  const d = dialog({ title: `A form asks to write into ${t.title}`, sub: `what ${o.name} sees`, footer: `<span class="hint">${ic("users")}Only an owner of the table can answer.</span><button class="btn outline" data-no>Decline</button><button class="btn primary" data-yes>Allow as ${esc(o.name)}</button>`,
+    body: `<div class="checks">${chk("ok", "form", `${esc(PEOPLE.BA.name)} asks for a form on the page "${esc(page.title)}"`, `Site Partner hub, address ${esc(page.address)}. The page is a draft.`)}${chk("wa", "users", "49 readers of the page could add rows", `Today only the owners change rows of ${esc(t.title)}. The form adds rows; it changes and deletes none.`)}${chk("ok", "table", `It fills ${qs.length} of ${t.columns.length} columns`, esc(qs.map((c) => c.label).join(", ")) + ". Every row carries who sent it.")}${chk("ok", "history", "You can take the yes back", "The form closes at once, the rows stay. Both are in the record of changes.")}</div>` });
+  d.addEventListener("click", (e) => { const x = e.target.closest("button"); if (!x) return; if ("no" in x.dataset) { closeDialog(); return toast(`${o.name} declined. The form stays closed, and ${PEOPLE.BA.name} is told.`); }
+    if ("yes" in x.dataset) { CONSENT[b.table] = true; logIt({ who: t.owner, what: `Allowed a form on "${page.title}" to add rows to ${t.title}`, reach: "49 readers can now add rows", undo: () => delete CONSENT[b.table] }); closeDialog(); rerender(); toast(`${o.name} allowed the form. ${PEOPLE.BA.name} is told.`); } });
+}
+function recordsInit4() {
+  document.addEventListener("click", (e) => {
+    const c = e.target.closest("[data-cmd]"); if (c) return runCmd(c.dataset.cmd);
+    if (e.target.closest('[data-act="cmd"]')) return openCmdMenu();
+    const m = $("#cmdmenu"); if (m) m.remove();
+    if (e.target.closest('[data-act="designrelease"]')) return openReleaseDesign();
+    const oa = e.target.closest("[data-ownerask]"); if (oa) return openOwnerAsk(oa.dataset.ownerask);
+    if (e.target.closest("[data-seen]")) { SEEN[page.address] = JSON.stringify(REL[page.address]); return rerender(); }
+    const tk = e.target.closest("[data-takeback]"); if (tk) { const en = LOG[+tk.dataset.takeback]; en.undo(); en.undo = null; logIt({ who: state.as, what: `Took back: ${en.what}`, reach: en.reach }); return renderSite(); }
+    const ft = e.target.closest("[data-fromtable]"); if (ft && state.sel && state.sel.bid) { const b = blk(state.sel.bid), bid = b.id; if (ft.dataset.fromtable) { delete b.items; b.from = { table: ft.dataset.fromtable, view: "next", date: "day", title: "name", note: "place" }; } else { delete b.from; b.items = make("dates").items; } closeDialog(false); return openEdit(bid); }
+  });
+  $("#stage").addEventListener("keydown", (e) => { const t = e.target; if (MODE === "edit" && t.matches && t.matches(".blk[data-bid],.sec[data-sid]") && (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10"))) { e.preventDefault(); openCmdMenu(t); } });
+}
+
 
 /* ---------- screens ---------- */
 function go(screen) {
   if (state.design) exitDesign(true);
   state.screen = screen; closeDialog(true);
   $("#app").hidden = screen === "web"; $("#web").hidden = screen !== "web";
-  $("#work").hidden = screen !== "canvas" && screen !== "read"; $("#sitepage").hidden = screen !== "site";
+  $("#work").hidden = screen !== "canvas" && screen !== "read"; $("#sitepage").hidden = screen !== "site" && screen !== "admin";
   $$("[data-screen]").forEach((b) => b.setAttribute("aria-pressed", b.dataset.screen === screen));
   $("#playbtn").hidden = screen !== "canvas" && screen !== "read"; $("#playlabel").textContent = screen === "read" ? "Play a colleague's change" : "Play an assistant edit";
-  if (screen === "canvas" || screen === "read") rerender(); else if (screen === "site") renderSite(); else renderWeb();
+  if (screen === "canvas" || screen === "read") rerender(); else if (screen === "site") renderSite(); else if (screen === "admin") renderAdmin(); else renderWeb();
   frameSync();
 }
 function init() {
@@ -1964,7 +2103,7 @@ function init() {
   addEventListener("resize", () => placeOverlays());
   go("canvas");
 }
-window.__proto = { state, get page() { return page; }, yamlLines, TABLES, go, openPage };
+window.__proto = { state, get page() { return page; }, yamlLines, TABLES, go, openPage, openDesign, get log() { return LOG; } };
 document.readyState === "loading" ? document.addEventListener("DOMContentLoaded", init) : init();
 })();
 

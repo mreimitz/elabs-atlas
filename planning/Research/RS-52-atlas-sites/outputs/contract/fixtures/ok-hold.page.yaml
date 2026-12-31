@@ -1,0 +1,15 @@
+page: 1
+title: Numbers
+sections:
+  - id: s1
+    layout: two columns
+    blocks:
+      - id: b1
+        chart:
+          ref: ws/ch-revenue
+          alt: Partner revenue by quarter, eight quarters, rising
+          hold: 4
+      - id: b2
+        diagram-view:
+          ref: ws/dg-reference
+          alt: Reference architecture with three zones

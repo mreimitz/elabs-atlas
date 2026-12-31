@@ -62,5 +62,12 @@
  },
  "bad-design-kind.design.yaml": {
   "expect": "unknown-kind"
+ },
+ "ok-hold.page.yaml": {
+  "expect": "ok",
+  "budget": 400
+ },
+ "bad-hold.page.yaml": {
+  "expect": "bad-value"
  }
 }

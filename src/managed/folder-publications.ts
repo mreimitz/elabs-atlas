@@ -16,11 +16,13 @@
  */
 import {
   array,
+  type BrandRefusal,
   boolean,
   dateTime,
   integer,
   nullable,
   oneOf,
+  parseBrandRefusal,
   PLAIN_TEXT,
   shape,
   string,
@@ -79,6 +81,8 @@ export const FOLDER_PUBLICATION_BLOCKERS = [
   "copy-moved",
   "title-too-long",
   "holds-tables",
+  "off-brand-public",
+  "folder-design-system-public",
   "reference-cycle",
   "stale-reference",
   "unpublished-reference",
@@ -104,6 +108,8 @@ export interface FolderPublicationBlocker {
   sourceFolderId?: string | null;
   /** True when the left-out document's earlier Public copy stays as it was. */
   kept?: boolean;
+  /** `off-brand-public` and `folder-design-system-public` only. */
+  brandRefusal?: BrandRefusal;
 }
 
 export interface FolderPublicationPreviewFolder {
@@ -270,10 +276,12 @@ function parseBlocker(value: unknown, where: string): FolderPublicationBlocker {
       "uses",
       "sourceFolderId",
       "kept",
+      "brandRefusal",
     ],
   );
+  const code = oneOf(v.code, `${where}.code`, FOLDER_PUBLICATION_BLOCKERS);
   return {
-    code: oneOf(v.code, `${where}.code`, FOLDER_PUBLICATION_BLOCKERS),
+    code,
     ...("documentId" in v
       ? { documentId: uuid(v.documentId, `${where}.documentId`) }
       : {}),
@@ -302,6 +310,15 @@ function parseBlocker(value: unknown, where: string): FolderPublicationBlocker {
         }
       : {}),
     ...("kept" in v ? { kept: boolean(v.kept, `${where}.kept`) } : {}),
+    ...("brandRefusal" in v
+      ? {
+          brandRefusal: parseBrandRefusal(
+            v.brandRefusal,
+            `${where}.brandRefusal`,
+            code,
+          ),
+        }
+      : {}),
   };
 }
 
@@ -600,6 +617,28 @@ export function parseFolderPublicationItemSnapshot(
 
 const quoted = (name: string) => `“${name}”`;
 
+/**
+ * Text from a file or a design system, inside a sentence: one line, in its own order, not long,
+ * without invisible characters (the two joiners stay: scripts and emoji need them). Empty when
+ * nothing of it can be seen.
+ */
+const inSentence = (value: string, max: number) => {
+  const line = value
+    .replace(/(?:(?![\u200c\u200d])[\p{Cc}\p{Cf}\s])+/gu, " ")
+    .trim();
+  if (!/[^\s\u200c\u200d]/u.test(line)) return "";
+  const letters = [...line];
+  return letters.length > max ? `${letters.slice(0, max - 1).join("")}…` : line;
+};
+
+/** A title, reference or used file's name in a sentence, or null when there is none to show. */
+const shown = (value: string | null | undefined) =>
+  inSentence(value ?? "", 120) || null;
+const shownQuoted = (value: string | null | undefined) => {
+  const text = shown(value);
+  return text ? quoted(text) : null;
+};
+
 export const FOLDER_PUBLISH_LABELS = {
   menu: "Publish folder to Public…",
   title: (name: string) => `Publish ${quoted(name)} to Public`,
@@ -785,9 +824,9 @@ export const FOLDER_PUBLISH_LABELS = {
 
 /** One plain sentence per blocker, naming the folder or document it is about. */
 export function blockerText(blocker: FolderPublicationBlocker): string {
-  const name = blocker.title ? quoted(blocker.title) : null;
+  const name = shownQuoted(blocker.title);
   const document = name ?? "A document in this folder";
-  const reference = blocker.reference ?? "another document";
+  const reference = shown(blocker.reference) ?? "another document";
   switch (blocker.code) {
     case "open-request":
       return "A request to publish this folder is already waiting for review.";
@@ -824,6 +863,10 @@ export function blockerText(blocker: FolderPublicationBlocker): string {
       return `${document}, or its Public copy, has a title longer than Atlas allows (512 characters).`;
     case "holds-tables":
       return `The rows in ${name ?? "a table in this folder"} do not go to Public with a folder.`;
+    case "off-brand-public":
+      return `${document} is off brand, and this workspace keeps off-brand files out of Public.`;
+    case "folder-design-system-public":
+      return `${document} would use ${publicFolderSystem(blocker)}, which this workspace keeps out of Public.`;
     case "reference-cycle":
       return `${document} refers to itself, or to a document that refers back to it.`;
     case "stale-reference":
@@ -831,7 +874,7 @@ export function blockerText(blocker: FolderPublicationBlocker): string {
     case "unpublished-reference":
       return `${document} refers to ${reference}, which is outside this folder and not in Public yet.`;
     case "uses-left-out":
-      return `${document} shows ${blocker.uses ? quoted(blocker.uses) : "a file"}, which cannot go.`;
+      return `${document} shows ${shownQuoted(blocker.uses) ?? "a file"}, which cannot go.`;
     case "too-many-references":
       return "The documents in this folder refer to too many documents outside it.";
     case "nothing-to-publish":
@@ -844,7 +887,7 @@ export function blockerText(blocker: FolderPublicationBlocker): string {
  * under `blockerText`.
  */
 export function blockerFix(blocker: FolderPublicationBlocker): string {
-  const reference = blocker.reference ?? "the other document";
+  const reference = shown(blocker.reference) ?? "the other document";
   switch (blocker.code) {
     case "open-request":
       return "Wait for the decision, or withdraw the request on the Reviews page.";
@@ -880,6 +923,10 @@ export function blockerFix(blocker: FolderPublicationBlocker): string {
       return "Rename the one whose title is too long, this document or its Public copy, then publish the folder again.";
     case "holds-tables":
       return "Open it and publish it on its own; its rows then go with it.";
+    case "off-brand-public":
+      return offBrandFix(blocker.brandRefusal?.colourValues ?? []);
+    case "folder-design-system-public":
+      return "Open it and choose one of the workspace's official designs.";
     case "reference-cycle":
       return "Open it and remove the reference that leads back to it.";
     case "stale-reference":
@@ -895,6 +942,26 @@ export function blockerFix(blocker: FolderPublicationBlocker): string {
   }
 }
 
+/** The design system of the file's destination in Public, named when the caller may read it. */
+const publicFolderSystem = (blocker: FolderPublicationBlocker) => {
+  const name = inSentence(blocker.brandRefusal?.designSystem?.name ?? "", 80);
+  return `the design system ${name ? `${quoted(name)} ` : ""}of its Public folder`;
+};
+
+/** A file cannot be switched back while colour values stand in it, so they go first; three are named. */
+function offBrandFix(colours: string[]): string {
+  if (colours.length === 0)
+    return "Open it and switch it back to its design system.";
+  const more = colours.length - 3;
+  // The server sends the first 20, so a full list may stand for more.
+  const rest = colours.length >= 20 ? " and others" : ` and ${more} more`;
+  const named = `${colours
+    .slice(0, 3)
+    .map((colour) => inSentence(colour, 40))
+    .join(", ")}${more > 0 ? rest : ""}`;
+  return `Open it, replace the colour values in the file (${named}), then switch it back to its design system.`;
+}
+
 const errorCount = (n: number | undefined) =>
   n === undefined || n === 1 ? "an error" : `${n} errors`;
 
@@ -906,7 +973,7 @@ export function fileProblem(blocker: FolderPublicationBlocker): {
   label: string;
   why: string;
 } {
-  const reference = blocker.reference ? quoted(blocker.reference) : "a file";
+  const reference = shownQuoted(blocker.reference) ?? "a file";
   switch (blocker.code) {
     case "draft-errors":
       return {
@@ -929,7 +996,7 @@ export function fileProblem(blocker: FolderPublicationBlocker): {
     case "uses-left-out":
       return {
         label: "Uses a file left out",
-        why: `It shows ${blocker.uses ? quoted(blocker.uses) : "a file"}, which cannot go.`,
+        why: `It shows ${shownQuoted(blocker.uses) ?? "a file"}, which cannot go.`,
       };
     case "not-owner":
       return {
@@ -965,6 +1032,16 @@ export function fileProblem(blocker: FolderPublicationBlocker): {
       return {
         label: "Publish it on its own",
         why: "Its rows go to Public only when it is published on its own.",
+      };
+    case "off-brand-public":
+      return {
+        label: "Off brand",
+        why: `This workspace keeps off-brand files out of Public. ${blockerFix(blocker)}`,
+      };
+    case "folder-design-system-public":
+      return {
+        label: "Folder design system",
+        why: `It would use ${publicFolderSystem(blocker)}, which this workspace keeps out of Public. ${blockerFix(blocker)}`,
       };
     case "reference-cycle":
       return {
@@ -1012,6 +1089,8 @@ export interface ReviewPlan {
 export function fixInFile(blocker: FolderPublicationBlocker): boolean {
   switch (blocker.code) {
     case "draft-errors":
+    case "off-brand-public":
+    case "folder-design-system-public":
     case "reference-cycle":
     case "stale-reference":
     case "unpublished-reference":

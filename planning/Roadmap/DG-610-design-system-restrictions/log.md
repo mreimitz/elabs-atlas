@@ -3,6 +3,10 @@
 ## 2026-12-31
 
 * **Settings access, as built**: a non-administrator gets 404 from the brand settings routes, as the administration convention says. The 403 in the 2026-12-20 plan is superseded.
+* **Progress (milestone 3, every way into Public)**: the brand rules are asked wherever a publication is written into Public (proposal, approval, parts taken along, a save in Public, a folder publication's batches), when a folder in Public names a design system, and when a document or folder moves into Public. A folder publication lists each refused file with its reason (`brandRefusal`), and the browser shows it on the file's row and in the move dialogs. Not built yet: the redraw option, the reason in the answers of a single refusal, and the check of an asset that names a folder system's member itself.
+* **Decision (orchestrator, 2026-12-31)**: a Public folder cannot name a design system from outside the Design area while `folderSystemsPublic` is off; removing a setting always works and earlier settings stay. A move into Public is refused as a whole, at the preview and again at the move; what the mover may not read is refused without saying what it is (`public-move-refused`).
+* **Decision (orchestrator, 2026-12-31)**: what lies in the Trash of a moved folder is checked too, because it comes back published where it lies (`public-move-trashed`). A restore itself asks nothing.
+* **Limits, as built**: what was in Public already stays there; an operator restore and the one-time starter adoption ask nothing; a save in Public that the rules refuse stays a draft and its author is not told why. One document deleted on its own inside a live folder still stops that folder's move with `not-found`; the fault is older than this item and is DG-673.
 
 ## 2026-12-20 (slice A, stopped at wind-down)
 

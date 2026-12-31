@@ -9,7 +9,9 @@
  * - `set` (PUT): a current owner of the folder (`folder.manage`, as rename and grants; else
  *   `not-found`) names a design system they may read (`document.read` on the package; an
  *   unknown, unreadable, deleted or other-kind document is `invalid-input`, the same answer
- *   for each, so nothing about it is revealed). Audited as `folder.design-system.set`.
+ *   for each, so nothing about it is revealed). In the Public tree a system from outside the
+ *   Design area is refused (rule `folder-design-system-public`) while the workspace's brand
+ *   settings do not allow it (DG-610). Audited as `folder.design-system.set`.
  * - `clear` (DELETE): the same owner rule; audited as `folder.design-system.clear` when a
  *   setting was removed. Clearing a folder that names none answers the same empty state.
  *
@@ -22,6 +24,7 @@ import { followsFolder } from "../../src/spec/theme-resolution.mjs";
 import { RESOLVER_KIND, subjectData } from "./design-resolution.mjs";
 import { followerReader } from "./design-impact.mjs";
 import { MAX_USAGE_CHECKS } from "./design-systems.mjs";
+import { requireFolderSystemInPublic } from "./brand-public.mjs";
 import {
   commandAudit,
   createServiceContext,
@@ -307,10 +310,15 @@ export function createFolderDesignSystemServices(config) {
         requestId,
       );
       return store.transaction(async (tx) => {
-        const { state } = await owner(tx, actor, folderId);
+        const { state, facts } = await owner(tx, actor, folderId);
         if (!(await readablePackage(tx, actor, state, packageId)))
           throw new StoreError("invalid-input");
         if (!tx.folderDesignSystems) throw new StoreError("unavailable");
+        await requireFolderSystemInPublic(tx, c, actor, state, {
+          facts,
+          folderId,
+          packageId,
+        });
         await c.refresh(tx, actor, state);
         const was = await tx.folderDesignSystems.get(folderId);
         await tx.folderDesignSystems.set({

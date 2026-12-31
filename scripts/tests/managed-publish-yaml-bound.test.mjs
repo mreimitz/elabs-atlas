@@ -155,6 +155,8 @@ function world({ who = "dana", members = {}, edit = () => {} } = {}) {
         packageProposal: async () => null,
         ...members.designRecords,
       },
+      // DG-610: no folder names a design system of its own.
+      folderDesignSystems: { nearest: async () => new Map() },
       idempotency: {
         lockOnly: async () => {},
         getBounded: async () => ({ record: null, metadataBytes: 0 }),

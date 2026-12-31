@@ -40,6 +40,8 @@ import { unfinishedSlides } from "./story-save-problems.mjs";
 import { requestCost } from "./request-cost.mjs";
 import { requireYamlBounds, YAML_SOURCE_FORMATS } from "./safe-yaml.mjs";
 import { mayBelong, mayOwnCharts, mayOwnDocuments } from "./owned-charts.mjs";
+import { BRAND_KINDS, brandFacts } from "./brand-mode.mjs";
+import { publicBrandCheck, withoutText } from "./brand-public.mjs";
 import {
   placementIndex,
   rewritePlacements,
@@ -74,6 +76,10 @@ import {
  * batch that conflicts rolls back alone and records why (`failure`); the
  * next `continue` retries it, and `stop` (requester or manager) withdraws
  * the rest, the finished batches staying in Public.
+ *
+ * DG-610: the workspace's brand settings (brand-public.mjs) decide each story,
+ * document and diagram here too: the plan leaves a refused one out with its
+ * rule as the blocker, and approval and every batch check again.
  */
 export const MAX_FOLDER_PUBLICATION_DOCUMENTS = 1000;
 export const MAX_FOLDER_PUBLICATION_FOLDERS = 250;
@@ -102,6 +108,8 @@ const BATCH_FAILURES = new Set([
 ]);
 const MAX_DEPTH = 24;
 const MAX_OUTSIDE = 200;
+// DG-610: how many texts one read takes for the Public brand check.
+const BRAND_TEXTS = 50;
 // DG-315: the kinds a folder publication copies along from outside the
 // folder (`alongParts`), as an approval does (review-services.mjs).
 const ALONG = new Set(["doc", "diagram", "component", "image"]);
@@ -387,6 +395,119 @@ export function createFolderPublicationServices(config) {
         ),
       );
   }
+  /**
+   * DG-610: the Public brand check (brand-public.mjs) of the changing ones of
+   * `items`, for `actor`: a map from source document id to the refusal of
+   * each that may not go to Public. `folderOf(item)` is the live Public folder
+   * whose design system its copy would follow. `texts` keeps what each
+   * revision's text says (a revision never changes), so `create`'s second
+   * plan, under the policy lock, reads and parses none of them again.
+   */
+  async function brandRefusals(
+    tx,
+    actor,
+    state,
+    items,
+    folderOf,
+    { texts = new Map(), check = publicBrandCheck(tx, c, actor, state) } = {},
+  ) {
+    const asked = items.filter(
+        (i) => i.action !== "unchanged" && BRAND_KINDS.includes(i.kind),
+      ),
+      unread = asked.filter((i) => !texts.has(i.sourceRevisionId)),
+      out = new Map();
+    for (let n = 0; n < unread.length; n += BRAND_TEXTS) {
+      const some = unread.slice(n, n + BRAND_TEXTS),
+        bytes = await tx.folderPublications.sourceBytes(
+          some.map((i) => i.sourceRevisionId),
+        );
+      for (const item of some) {
+        const r = bytes.get(item.sourceRevisionId);
+        if (!r || r.documentId !== item.sourceDocumentId)
+          throw new StoreError("conflict");
+        texts.set(
+          item.sourceRevisionId,
+          brandFacts(item.kind, Buffer.from(r.sourceBytes).toString("utf8")),
+        );
+      }
+    }
+    for (const item of asked) {
+      const refusal = await check({
+        documentId: item.sourceDocumentId,
+        facts: texts.get(item.sourceRevisionId),
+        folderId: folderOf(item),
+      });
+      if (refusal)
+        out.set(
+          item.sourceDocumentId,
+          item.refusedAs == null
+            ? refusal
+            : withoutText(refusal, item.refusedAs),
+        );
+    }
+    return out;
+  }
+  /** `brandRefusals`, thrown: nothing of `items` is published when one is refused. */
+  async function requireBrand(tx, actor, state, items, folderOf, options) {
+    for (const refusal of (
+      await brandRefusals(tx, actor, state, items, folderOf, options)
+    ).values())
+      throw refusal;
+  }
+  /** The blocker that leaves `item` out for the brand rule `refusal` names. */
+  const brandBlocker = (item, refusal) => ({
+    code: refusal.rule,
+    documentId: item.sourceDocumentId,
+    title: item.title,
+    brandRefusal: refusal.brandRefusal,
+  });
+  /**
+   * DG-610: for each source folder of `folders`, the live Public folder whose
+   * design system its documents would follow: its Public folder, or, for one
+   * not created yet, the nearest above it that is there (a new folder names no
+   * design system of its own). `there(folder, index)` says which are.
+   */
+  function brandFolders(folders, destinationFolderId, there) {
+    const at = new Map([[destinationFolderId, destinationFolderId]]),
+      bySource = new Map();
+    for (const [n, f] of folders.entries()) {
+      const folderId = there(f, n)
+        ? f.publicFolderId
+        : (at.get(f.publicParentId) ?? destinationFolderId);
+      at.set(f.publicFolderId, folderId);
+      bySource.set(f.sourceFolderId, folderId);
+    }
+    return (item) => bySource.get(item.sourceFolderId) ?? destinationFolderId;
+  }
+  /**
+   * DG-610: the parts of `rows` (`twinnedParts`: Personal originals already in
+   * Public another way) whose newer head this publication would publish into
+   * their Public document (review-services.mjs `updatedAlong`), as items for
+   * `brandRefusals`, and the folder each goes to. A refusal names the original
+   * to the requester only; to an approver, who may not read it, it names the
+   * Public document and tells nothing of the original's text.
+   */
+  async function twinUpdates(tx, actor, requesterId, rows) {
+    const items = [],
+      folders = new Map();
+    for (const { source, target } of rows) {
+      if (!BRAND_KINDS.includes(source.kind)) continue;
+      const received = await tx.proposals.lastReceived(source.id, target.id);
+      if (received === null || received === source.headRevisionId) continue;
+      const r = await tx.revisions.get(source.headRevisionId);
+      if (r.valid !== true || r.actorId !== requesterId) continue;
+      items.push({
+        sourceDocumentId: source.id,
+        sourceRevisionId: source.headRevisionId,
+        kind: source.kind,
+        title: source.title,
+        action: "update",
+        refusedAs: actor.id === requesterId ? null : target.id,
+      });
+      folders.set(source.id, target.folderId);
+    }
+    return { items, folderOf: (i) => folders.get(i.sourceDocumentId) };
+  }
   async function freeSlug(tx, item, except) {
     if (!isProfileKind(item.kind)) return;
     const r = await tx.revisions.get(item.sourceRevisionId);
@@ -526,7 +647,8 @@ export function createFolderPublicationServices(config) {
    * kind. Answers a map of each to that Public document. The publication
    * names it instead, in the text and the pins, as it names a sibling's
    * copy; its approval first publishes into it the original's newer head
-   * (review-services.mjs `twinPublication`).
+   * (review-services.mjs `twinPublication`). `rows` takes both documents of
+   * each.
    */
   async function twinnedParts(
     tx,
@@ -535,6 +657,7 @@ export function createFolderPublicationServices(config) {
     items,
     inside,
     landing = null,
+    rows = [],
   ) {
     const twins = new Map(),
       seen = new Set();
@@ -567,8 +690,10 @@ export function createFolderPublicationServices(config) {
           e.publicationId &&
           (await slotsOf(tx, state, e.folderId)).at(-1) === "public-root" &&
           (await seenBy(tx, e.folderId, landing))
-        )
+        ) {
           twins.set(d.id, e.id);
+          rows.push({ source: d, target: e });
+        }
       }
     }
     return twins;
@@ -610,6 +735,7 @@ export function createFolderPublicationServices(config) {
       profileRefused,
       blockers,
       exclude = [],
+      brand,
     },
   ) {
     const fp = tx.folderPublications,
@@ -723,6 +849,12 @@ export function createFolderPublicationServices(config) {
           return added;
         }
         next.action = unit.action;
+        // DG-610: a part the brand rules keep out of Public does not go along.
+        const refusal = (await brand([next])).get(d.id);
+        if (refusal) {
+          blockers.push(brandBlocker(next, refusal));
+          continue;
+        }
         items.push(
           next,
           ...unit.charts.map((i) => ({ ...i, pins: [], catalogSnapshots: [] })),
@@ -915,6 +1047,7 @@ export function createFolderPublicationServices(config) {
       destinationFolderId,
       access = "everyone",
       designsByPerson = false,
+      brandTexts = new Map(),
     },
   ) {
     const fp = tx.folderPublications;
@@ -1198,12 +1331,35 @@ export function createFolderPublicationServices(config) {
       }
       eligible.push({ ...item, action: unit.action }, ...unit.charts);
     }
-    if (eligible.length > MAX_FOLDER_PUBLICATION_DOCUMENTS)
-      blockers.push({ code: "too-many-documents" });
+    const tooMany = eligible.length > MAX_FOLDER_PUBLICATION_DOCUMENTS;
+    if (tooMany) blockers.push({ code: "too-many-documents" });
+    // DG-610: an off-brand document, or one drawn with a folder's design
+    // system, is left out while the workspace's brand settings refuse it.
+    const brandCheck = publicBrandCheck(tx, c, actor, state),
+      landsIn = brandFolders(
+        [...folderRows.values()],
+        destination,
+        (f) => f.action === "existing",
+      ),
+      brand = (items, folderOf = landsIn) =>
+        brandRefusals(tx, actor, state, items, folderOf, {
+          texts: brandTexts,
+          check: brandCheck,
+        }),
+      // Too many refuses the whole publication: their texts stay unread.
+      offBrand = tooMany ? new Map() : await brand(eligible);
+    for (const item of eligible) {
+      const refusal = offBrand.get(item.sourceDocumentId);
+      if (!refusal) continue;
+      blockers.push(brandBlocker(item, refusal));
+      leftOut.set(item.sourceDocumentId, shownTitle(item.title));
+    }
     // Each round plans what is not left out; a document of the folder that
     // or a part going along with them that a round blocks (its reference
     // cannot be published, it uses a left-out one, it is in a cycle) is left
-    // out and the plan runs again, until a round blocks none of them.
+    // out and the plan runs again, until a round blocks none of them. DG-610:
+    // a part from outside the folder that a brand rule refuses is left out
+    // the same way, so its blocker stays and what uses it names it.
     let round;
     for (;;) {
       round = await planRound(
@@ -1224,13 +1380,26 @@ export function createFolderPublicationServices(config) {
           profileRefused,
           landing,
           leftOut,
+          brand,
         },
       );
       const going = new Set(round.ordered.map((i) => i.sourceDocumentId)),
         newly = round.blockers.filter(
-          (b) => going.has(b.documentId) && !leftOut.has(b.documentId),
+          (b) =>
+            (going.has(b.documentId) || b.brandRefusal) &&
+            !leftOut.has(b.documentId),
         );
       if (!newly.length) break;
+      const parts = newly.filter(
+        (b) => b.brandRefusal && !going.has(b.documentId),
+      );
+      if (parts.length)
+        for (const copy of await fp.copiesOf(parts.map((b) => b.documentId)))
+          copies.set(copy.sourceDocumentId, copy);
+      // Its Public document, published another way, stays as it was.
+      for (const b of parts)
+        if (round.twins.has(b.documentId))
+          copies.set(b.documentId, { deleted: false });
       for (const b of newly) {
         leftOut.set(b.documentId, shownTitle(b.title));
         if (
@@ -1328,6 +1497,7 @@ export function createFolderPublicationServices(config) {
       profileRefused,
       landing,
       leftOut,
+      brand,
     },
   ) {
     const blockers = [];
@@ -1339,6 +1509,7 @@ export function createFolderPublicationServices(config) {
       profileRefused,
       blockers,
       exclude: [...leftOut.keys()],
+      brand,
     });
     const inside = new Set(items.map((i) => i.sourceDocumentId));
     const byId = new Map(items.map((i) => [i.sourceDocumentId, i]));
@@ -1377,14 +1548,30 @@ export function createFolderPublicationServices(config) {
     }
     const changing = items.filter((i) => i.action !== "unchanged");
     // A left-out document is never named by its Public copy instead.
-    const twins = await twinnedParts(
-      tx,
-      state,
-      actor.id,
-      changing,
-      new Set([...inside, ...leftOut.keys()]),
-      landing,
-    );
+    const twinRows = [],
+      twins = await twinnedParts(
+        tx,
+        state,
+        actor.id,
+        changing,
+        new Set([...inside, ...leftOut.keys()]),
+        landing,
+        twinRows,
+      ),
+      updates = await twinUpdates(tx, actor, actor.id, twinRows),
+      refusedTwins = await brand(updates.items, updates.folderOf);
+    for (const part of updates.items)
+      if (refusedTwins.has(part.sourceDocumentId))
+        blockers.push(
+          brandBlocker(part, refusedTwins.get(part.sourceDocumentId)),
+        );
+    // What uses a part refused in this very round says so.
+    const left = new Map([
+      ...leftOut,
+      ...blockers
+        .filter((b) => b.brandRefusal)
+        .map((b) => [b.documentId, shownTitle(b.title)]),
+    ]);
     blockers.push(
       ...(await outsideBlockers(
         tx,
@@ -1393,7 +1580,7 @@ export function createFolderPublicationServices(config) {
         inside,
         twins,
         landing,
-        leftOut,
+        left,
       )),
     );
     // Publication order: what stays first, then every document after the
@@ -1780,6 +1967,22 @@ export function createFolderPublicationServices(config) {
     // DG-443: no source of this batch is past its YAML bound, before its
     // profile text is parsed (`freeSlug`) or anything is published.
     await readSourceBounds(tx, batchItems);
+    // DG-610: the Public brand check again, authoritative: the settings and
+    // the folders' design systems at this batch decide (400, no recorded
+    // batch failure). An earlier batch's folders are there.
+    const brandCheck = publicBrandCheck(tx, c, actor, state);
+    await requireBrand(
+      tx,
+      actor,
+      state,
+      batchItems,
+      brandFolders(
+        pub.folders,
+        pub.destinationFolderId,
+        (f, n) => f.action === "existing" || n < f0,
+      ),
+      { check: brandCheck },
+    );
     // The references outside the folder are still public.
     const inside = new Set(pub.items.map((i) => i.sourceDocumentId));
     const changed = [],
@@ -1811,14 +2014,20 @@ export function createFolderPublicationServices(config) {
             ? anchorFolder.publicFolderId
             : pub.destinationFolderId,
         );
-    const twins = await twinnedParts(
-      tx,
-      state,
-      pub.requesterId,
-      changed,
-      inside,
-      landing,
-    );
+    const twinRows = [],
+      twins = await twinnedParts(
+        tx,
+        state,
+        pub.requesterId,
+        changed,
+        inside,
+        landing,
+        twinRows,
+      ),
+      updates = await twinUpdates(tx, actor, pub.requesterId, twinRows);
+    await requireBrand(tx, actor, state, updates.items, updates.folderOf, {
+      check: brandCheck,
+    });
     cursor.position = changed[0]?.position ?? null;
     if (
       (await outsideBlockers(tx, state, changed, inside, twins, landing)).length
@@ -2335,6 +2544,7 @@ export function createFolderPublicationServices(config) {
       destinationFolderId: input.destinationFolderId,
       access: input.access,
       designsByPerson: args.designsByPerson === true,
+      brandTexts: new Map(),
     };
     // Owner request 2026-11-06: `leaveOut` publishes the rest when every
     // blocker names a document left out; otherwise any blocker refuses.
@@ -2523,6 +2733,19 @@ export function createFolderPublicationServices(config) {
         lockedVersion: String(pub.version),
       });
       await readSourceBounds(tx, pub.items);
+      // DG-610: the same for the Public brand check, as the settings are now;
+      // each batch decides it again.
+      await requireBrand(
+        tx,
+        actor,
+        state,
+        pub.items,
+        brandFolders(
+          pub.folders,
+          pub.destinationFolderId,
+          (f) => f.action === "existing",
+        ),
+      );
     });
     // A replay runs no batch inside its transaction: it then gets the whole
     // call's batch budget, as `continue` does.

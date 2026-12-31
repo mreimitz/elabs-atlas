@@ -1,7 +1,8 @@
 import { createHash, randomUUID } from "node:crypto";
 import { StoreError, storeError } from "./store-errors.mjs";
 import { TITLE_TOO_LONG_RULE, titleTooLong } from "./shown-title.mjs";
-import { publicBrandRefusal } from "./brand-public.mjs";
+import { publicBrandCheck, withoutText } from "./brand-public.mjs";
+import { BRAND_KINDS, brandFacts } from "./brand-mode.mjs";
 import { historySchema } from "./repositories/common.mjs";
 import {
   closedInput,
@@ -487,6 +488,40 @@ export function createReviewServices(config) {
     const f = await c.load(tx, actor, state, action, resource);
     c.decide(f, actor, state.now, action, resource, operation);
     return f;
+  }
+  // One check per operation: a publication with many parts reads the settings, each folder and
+  // each design package once.
+  const brandChecks = new WeakMap();
+  /**
+   * DG-610: refuses (400) a text the workspace's brand settings keep out of Public
+   * (brand-public.mjs). Asked at the submission, at the approval before anything is written, and
+   * by the two functions that insert every publication (`publishDocumentProposal`, `intoFolder`)
+   * over the text they publish, so no publication written here goes around it. What is published
+   * already and then moved into Public is checked by the move (move-services.mjs). The caller
+   * has decided the actor's permission before.
+   */
+  async function requireBrand(
+    tx,
+    actor,
+    state,
+    { documentId, kind, text, folderId, root = null },
+  ) {
+    if (!BRAND_KINDS.includes(kind)) return;
+    // Never published unchecked: a text that was not loaded is a fault, not an answer.
+    if (typeof text !== "string") throw new StoreError("unavailable");
+    let check = brandChecks.get(state);
+    if (!check)
+      brandChecks.set(state, (check = publicBrandCheck(tx, c, actor, state)));
+    const refusal = await check({
+      documentId,
+      facts: brandFacts(kind, text),
+      folderId,
+    });
+    if (!refusal) return;
+    // A part of someone else's Personal area, taken along by an approval: the refusal names
+    // `root` instead (the document being approved, or the Public document the part updates),
+    // tells nothing of the part's text and offers no redraw.
+    throw root === null ? refusal : withoutText(refusal, root);
   }
   async function structuralProposal(tx, actor, state, id, action) {
     return c.load(tx, actor, state, action, { kind: "proposal", id });
@@ -1239,13 +1274,12 @@ export function createReviewServices(config) {
     // DG-610: an off-brand asset, or one drawn with a folder's design system, goes to Public
     // only when the workspace's brand settings allow it (rules `off-brand-public`,
     // `folder-design-system-public`, 400); approval decides again (brand-public.mjs).
-    const brandRefused = await publicBrandRefusal(tx, c, state, {
+    await requireBrand(tx, actor, state, {
       documentId: input.targetDocumentId ?? input.submittedDocumentId,
       kind: current.d.kind,
       text: current.f.revisions[input.submittedRevisionId]?.yaml,
       folderId: input.targetFolderId ?? current.target?.folderId ?? null,
     });
-    if (brandRefused) throw brandRefused;
     // DG-574: with the last saved state of the document's own charts. The
     // proposal then names the revision appended here.
     const submittedRevisionId = await repinOwned(tx, actor, state, {
@@ -1803,6 +1837,14 @@ export function createReviewServices(config) {
       // are those its later publications give them too.
       createdId = replay.createdId ?? randomUUID(),
       published = publishedWithHeadingIds(submitted.kind, r, next, createdId);
+    // DG-610: every first publication into a folder, a part taken along included.
+    await requireBrand(tx, actor, state, {
+      documentId: submitted.id,
+      kind: submitted.kind,
+      text: Buffer.from(published.sourceBytes).toString("utf8"),
+      folderId: p.targetFolderId,
+      root: replay.brandRoot ?? null,
+    });
     // DG-315 (migration 072): its text differs from the submitted one only
     // by the Public documents its parts were published as (DG-434, migration
     // 097: and its headings' ids), or nothing is written.
@@ -2291,6 +2333,8 @@ export function createReviewServices(config) {
       heads: new Set(),
       waiting: new Map(),
       resealed: 0,
+      // DG-610: the document the operation publishes, set by its first `draftPlan`.
+      root: null,
     };
   }
   /** The heads of `run` a pin may wait for, `self` aside. */
@@ -2560,6 +2604,8 @@ export function createReviewServices(config) {
           profile: run.profile,
           plan: planned(plan) ? plan : null,
           run,
+          // DG-610: only its author is told which Personal part a brand refusal is about.
+          brandRoot: actor.id === where.authorId ? null : run.root,
         },
       );
       run.active.delete(source.id);
@@ -2778,6 +2824,7 @@ export function createReviewServices(config) {
         run,
         drafts,
         merged,
+        brandRoot: actor.id === where.authorId ? null : target.id,
       });
       run.active.delete(source.id);
       run.active.delete(target.id);
@@ -2840,6 +2887,7 @@ export function createReviewServices(config) {
     },
   ) {
     const plan = emptyPlan();
+    run.root ??= selfIds[0];
     if (assetKind(kind)?.references !== "follow") return plan;
     const from =
         createsFrom ??
@@ -4208,6 +4256,7 @@ export function createReviewServices(config) {
       withParent = false,
       packaged = null,
       packageInPlace = false,
+      brandRoot = null,
     },
   ) {
     const target = f.documents[p.targetDocumentId];
@@ -4343,6 +4392,7 @@ export function createReviewServices(config) {
         documentId: p.submittedDocumentId,
         revisionId: p.submittedRevisionId,
       },
+      publishedText = f.revisions[p.submittedRevisionId]?.yaml,
       targetVersion = target.version;
     // DG-258: a server write (`publishServerRevision`) follows a decision
     // already made on another document, so this file's own policy is not
@@ -4375,6 +4425,7 @@ export function createReviewServices(config) {
         id: target.id,
         revisionId: published.revisionId,
       });
+      publishedText = g.revisions[published.revisionId]?.yaml;
       const proof = provePublicationAudience({
         targetDocumentId: target.id,
         revisionId: published.revisionId,
@@ -4401,6 +4452,15 @@ export function createReviewServices(config) {
       if (followed)
         throw Object.assign(new StoreError("dependency-unpublished"), followed);
     }
+    // DG-610: over the text that is published, a merged or rewritten one included. A refusal
+    // rolls back the revision written above with the whole publication.
+    await requireBrand(tx, actor, state, {
+      documentId: target.id,
+      kind: target.kind,
+      text: publishedText,
+      folderId: target.folderId,
+      root: brandRoot,
+    });
     preparation.assertRetainedCompatible(f, p.id, profile);
     // DG-222-D: a brand template's version rules against its current publication
     // (DG-321 D2: on effective manifests, as theme and document design approvals).
@@ -6199,13 +6259,12 @@ export function createReviewServices(config) {
       f.revisions[p.submittedRevisionId].yaml,
     );
     // DG-610: the Public brand check again, authoritative: the settings at approval decide.
-    const brandRefused = await publicBrandRefusal(tx, c, state, {
+    await requireBrand(tx, actor, state, {
       documentId: p.targetDocumentId ?? p.submittedDocumentId,
       kind: (target ?? f.documents[p.submittedDocumentId]).kind,
       text: f.revisions[p.submittedRevisionId].yaml,
       folderId: target?.folderId ?? p.targetFolderId ?? null,
     });
-    if (brandRefused) throw brandRefused;
     let folderPlan = null,
       folderRun = null;
     if (target === null) {

@@ -184,6 +184,10 @@ export const REFUSAL_RULES = Object.freeze({
   "folder-design-system-public": 400,
   // DG-610: an off-brand asset (`brand: off`) going to Public while the settings refuse it.
   "off-brand-public": 400,
+  // DG-610: a move into Public of something, unreadable to the mover, that these rules refuse.
+  "public-move-refused": 400,
+  // DG-610: the same for something in the Trash of what moves, which the mover sees there.
+  "public-move-trashed": 400,
   // DG-611: a private draft of a design system in a folder; it is changed in place instead.
   "folder-design-system-in-place": 400,
   // DG-609: a design system proposed or published while an imported value is unconfirmed.
@@ -199,6 +203,14 @@ export const REFUSAL_RULES = Object.freeze({
  * HTTP routes, `routes/domain.mjs` `withRule`). Code constants, never user data.
  */
 export const REFUSAL_MESSAGES = Object.freeze({
+  "folder-design-system-public":
+    "This workspace does not allow a folder's own design system in Public.",
+  "off-brand-public":
+    "This workspace does not allow off-brand assets in Public.",
+  "public-move-refused":
+    "Something in what you move may not go to Public, so it was not moved.",
+  "public-move-trashed":
+    "Something in the Trash of what you move may not go to Public, so it was not moved.",
   "import-unconfirmed":
     'This design system still has imported values marked "check this". Confirm them, then propose or publish it.',
   "import-checks-confirm-only":

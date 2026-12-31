@@ -489,6 +489,23 @@ function problemRoute(value: unknown, where: string): ProblemRoute {
   };
 }
 
+/** DG-610: the workspace setting that would allow what each brand rule refuses. */
+const BRAND_RULE_SETTINGS = {
+  "off-brand-public": "offBrandPublic",
+  "folder-design-system-public": "folderSystemsPublic",
+} as const;
+
+/** `components.schemas.BrandRefusal`: why a brand rule keeps a file out of Public (DG-610). */
+export interface BrandRefusal {
+  documentId: string;
+  /** The folder's design system; `null` when there is none, or the caller may not read it. */
+  designSystem: { id: string; name: string } | null;
+  setting: (typeof BRAND_RULE_SETTINGS)[keyof typeof BRAND_RULE_SETTINGS];
+  redraw: boolean;
+  /** The first colour values written in the file's text, at most 20. */
+  colourValues: string[];
+}
+
 export interface ErrorBody {
   error: string;
   code: string;
@@ -496,6 +513,8 @@ export interface ErrorBody {
   problems?: RefusedProblem[];
   /** DG-343/DG-525: the named refusal rule (`REFUSAL_RULES`) the refusal met. */
   rule?: string;
+  /** DG-610: with the two brand rules only. */
+  brandRefusal?: BrandRefusal;
 }
 
 /** Thrown when a body does not match the contract; carries the failing location only. */
@@ -2150,6 +2169,61 @@ export function parseCsrfToken(value: unknown): string {
   });
 }
 
+/** The refusal of brand rule `rule`: any other rule has none, and the setting is the rule's own. */
+export function parseBrandRefusal(
+  value: unknown,
+  where: string,
+  rule: string | undefined,
+): BrandRefusal {
+  if (rule === undefined || !Object.hasOwn(BRAND_RULE_SETTINGS, rule))
+    throw new ManagedResponseError(where);
+  const v = shape(value, where, [
+    "documentId",
+    "designSystem",
+    "setting",
+    "redraw",
+    "colourValues",
+  ]);
+  return {
+    documentId: uuid(v.documentId, `${where}.documentId`),
+    designSystem: nullable(v.designSystem, `${where}.designSystem`, (d, w) => {
+      const x = shape(d, w, ["id", "name"]);
+      return {
+        id: uuid(x.id, `${w}.id`),
+        name: string(x.name, `${w}.name`, { max: 512 }),
+      };
+    }),
+    setting: oneOf(v.setting, `${where}.setting`, [
+      BRAND_RULE_SETTINGS[rule as keyof typeof BRAND_RULE_SETTINGS],
+    ]),
+    redraw: boolean(v.redraw, `${where}.redraw`),
+    colourValues: array(v.colourValues, `${where}.colourValues`, 20, (c, w) =>
+      string(c, w, { min: 1, max: 120 }),
+    ),
+  };
+}
+
+/**
+ * DG-610: a refusal's details, or nothing when they are not as the contract says. They only add to
+ * the rule, so a wrong one must not turn a refusal the person can act on into an outage.
+ */
+function brandDetails(v: Record<string, unknown>): {
+  brandRefusal?: BrandRefusal;
+} {
+  if (!("brandRefusal" in v)) return {};
+  try {
+    return {
+      brandRefusal: parseBrandRefusal(
+        v.brandRefusal,
+        "Error.brandRefusal",
+        v.rule as string | undefined,
+      ),
+    };
+  } catch {
+    return {};
+  }
+}
+
 /** The common error envelope, or `null` when the body is not one. */
 export function parseErrorBody(value: unknown): ErrorBody | null {
   try {
@@ -2157,7 +2231,7 @@ export function parseErrorBody(value: unknown): ErrorBody | null {
       value,
       "Error",
       ["error", "code", "requestId"],
-      ["problems", "rule"],
+      ["problems", "rule", "brandRefusal"],
     );
     return {
       error: string(v.error, "Error.error", { min: 1 }),
@@ -2217,6 +2291,7 @@ export function parseErrorBody(value: unknown): ErrorBody | null {
             }),
           }
         : {}),
+      ...brandDetails(v),
     };
   } catch {
     return null;

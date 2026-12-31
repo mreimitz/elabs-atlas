@@ -38,9 +38,13 @@ export const RULE_HINTS = Object.freeze({
   "design-package-member":
     "Refused by rule design-package-member: this design belongs to a theme package and is published with it. Propose the package's draft instead: design draft with the packageId answers it, and it carries your draft of this design.",
   "folder-design-system-public":
-    "Refused by rule folder-design-system-public: this workspace does not allow folder design systems in Public (an administrator's brand setting). A design system cannot be started in a Public folder, and an asset drawn with a folder's design system cannot go to Public. Start the system in a Personal or team folder, or have the asset name a design of the official system, then propose again.",
+    "Refused by rule folder-design-system-public: this workspace does not allow folder design systems in Public (an administrator's brand setting). A design system cannot be started in a Public folder, a Public folder cannot name one from outside the Design area, and neither an asset drawn with a folder's design system nor a folder that names one can go to Public, by proposal, publication or move. Start the system in a Personal or team folder, have the asset name a design of the official system, or remove the folder's design system, then try again.",
   "off-brand-public":
-    "Refused by rule off-brand-public: this asset is off brand (brand: off in its front matter) and this workspace does not allow off-brand assets in Public (an administrator's brand setting). Remove brand: off so the asset follows its design system, then propose again.",
+    "Refused by rule off-brand-public: an asset is off brand (brand: off in its front matter) and this workspace does not allow off-brand assets in Public (an administrator's brand setting), by proposal, publication or move. Remove brand: off so the asset follows its design system, then propose again; for a move, what is published counts, so publish the corrected asset first.",
+  "public-move-refused":
+    "Refused by rule public-move-refused: something in what you move may not go to Public under this workspace's brand settings, and you may not read it, so Atlas does not say what it is. This item was not moved. Move the parts you know one by one, or ask an administrator.",
+  "public-move-trashed":
+    "Refused by rule public-move-trashed: the folder you move holds something in the Trash that may not go to Public under this workspace's brand settings, and it would move along. The folder was not moved. Restore that item, then move it somewhere else, or correct it and publish it again (what is published counts, not a saved draft); for a folder in the Trash whose design system setting is the reason, restore it and remove or change that setting. Then try the move again.",
   "folder-design-system-in-place":
     "Refused by rule folder-design-system-in-place: this design system lives in a folder and has no private draft. Its owner and editors change the package and its designs where they lie (their documentIds) and publish it with design verb publish and the packageId.",
   "import-unconfirmed":

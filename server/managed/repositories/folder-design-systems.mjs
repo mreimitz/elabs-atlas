@@ -280,6 +280,25 @@ export function folderDesignSystemRepositories(tx) {
         revisionId: row.publication_revision_id ?? row.head_revision_id,
       }));
     },
+    /**
+     * DG-610: the package the own setting of each folder of `folderIds` names, live or not (a
+     * package in the Trash or unpublished counts, and so does a folder in the Trash): a Map
+     * from folder ID to package ID. One statement per MAX_FOLDER_DESIGN_BATCH.
+     */
+    async ownPackages(folderIds) {
+      if (!Array.isArray(folderIds)) throw new StoreError("invalid-input");
+      const out = new Map();
+      if (!folderIds.length || !(await present())) return out;
+      for (let n = 0; n < folderIds.length; n += MAX_FOLDER_DESIGN_BATCH)
+        for (const row of (
+          await tx.query(
+            "SELECT folder_id,package_id FROM folder_design_systems WHERE folder_id=ANY($1::uuid[]) ORDER BY folder_id",
+            [ids(folderIds.slice(n, n + MAX_FOLDER_DESIGN_BATCH))],
+          )
+        ).rows)
+          out.set(row.folder_id, row.package_id);
+      return out;
+    },
     /** The folders whose own setting names package `packageId`, at most `limit` (+1). */
     async foldersOf(packageId, { limit = 500 } = {}) {
       uuid(packageId);

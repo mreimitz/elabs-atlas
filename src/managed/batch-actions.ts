@@ -30,7 +30,9 @@ export const BATCH_LABELS = {
   blockedTitle: "Some items cannot move there",
   blocked: (names: string) =>
     `These would show unpublished history to people who cannot see it today, and stay where they are: ${names}.`,
-  unchecked: (names: string) => `These could not be checked: ${names}.`,
+  /** Items the check refused, with the reason it gave. */
+  refused: (names: string, reason: string) => `${names}: ${reason}`,
+  checkFailed: "Atlas could not check this move. Try again.",
   nothingToMove: "None of these items can move to this folder.",
   moved: (count: number) =>
     count === 1 ? "Moved 1 item" : `Moved ${count} items`,
@@ -131,8 +133,8 @@ export interface BatchPreviewSummary {
   ready: { target: MoveTarget; preview: MovePreview }[];
   /** Names of items whose move would expose restricted history: they stay. */
   blocked: string[];
-  /** Names of items the server could not check. */
-  unchecked: string[];
+  /** Items whose check was refused or failed, together when the reason is the same: they stay. */
+  refused: { names: string[]; reason: string }[];
   /** Some ready move widens who can see the item: one tick for the batch. */
   broadens: boolean;
   /** Some ready move locks people out of diagrams (DG-132): one "I understand" for the batch. */
@@ -146,17 +148,19 @@ export function summarizeBatchPreview(
 ): BatchPreviewSummary {
   const ready: BatchPreviewSummary["ready"] = [];
   const blocked: string[] = [];
-  const unchecked: string[] = [];
-  for (const { target, preview } of entries) {
-    if (!preview) unchecked.push(target.name);
-    else if (preview.blockedRestrictedHistory) blocked.push(target.name);
+  const refused = new Map<string, string[]>();
+  for (const { target, preview, error } of entries) {
+    if (!preview) {
+      const reason = error || BATCH_LABELS.checkFailed;
+      refused.set(reason, [...(refused.get(reason) ?? []), target.name]);
+    } else if (preview.blockedRestrictedHistory) blocked.push(target.name);
     else ready.push({ target, preview });
   }
   const expiries = ready.map((entry) => entry.preview.expiresAt).sort();
   return {
     ready,
     blocked,
-    unchecked,
+    refused: [...refused].map(([reason, names]) => ({ names, reason })),
     broadens: ready.some((entry) => entry.preview.broadensAccess),
     locksOut: ready.some((entry) => entry.preview.locksOutDiagramUsers),
     expiresAt: expiries[0] ?? null,

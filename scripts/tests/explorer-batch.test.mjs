@@ -400,7 +400,7 @@ test("batch Move previews each item, leaves the blocked ones and acknowledges on
     ["A", "B"],
   );
   assert.deepEqual(summary.blocked, ["C"]);
-  assert.deepEqual(summary.unchecked, ["D"]);
+  assert.deepEqual(summary.refused, [{ names: ["D"], reason: "gone" }]);
   assert.equal(summary.broadens, true);
   assert.equal(summary.locksOut, false);
   assert.equal(summary.expiresAt, "2026-11-23T12:00:00.000Z", "the earliest");
@@ -437,6 +437,25 @@ test("batch Move previews each item, leaves the blocked ones and acknowledges on
     ui.nameList(["A", "B", "C", "D", "E"]),
     "“A”, “B”, “C” and 2 more",
   );
+});
+
+test("batch Move says why each refused item stays, once for items with the same reason", () => {
+  const entry = (name, error) => ({ target: { name }, error });
+  const { ready, refused } = ui.summarizeBatchPreview([
+    entry("A", "It may not go to Public."),
+    entry("B", "You cannot move this."),
+    entry("C", "It may not go to Public."),
+  ]);
+  assert.deepEqual(ready, []);
+  const html = renderToStaticMarkup(h(ui.RefusedItems, { refused }));
+  const lines = html
+    .split(/<\/[a-z]+>/)
+    .map((line) => line.replace(/<[^>]*>/g, ""))
+    .filter(Boolean);
+  assert.deepEqual(lines, [
+    "“A”, “C”: It may not go to Public.",
+    "“B”: You cannot move this.",
+  ]);
 });
 
 test("batch Move checks each item again after a move changed the destination folder", async () => {

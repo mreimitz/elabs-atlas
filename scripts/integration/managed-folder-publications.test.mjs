@@ -2856,4 +2856,99 @@ test("folder publications on PostgreSQL", async (t) => {
       assert.equal(await publishedText(copyOf(old.id)), republished);
     },
   );
+
+  // DG-610: the workspace's brand settings, as an administrator saved them (both off is the
+  // default); every case below leaves them off.
+  const allowInPublic = (offBrandPublic, folderSystemsPublic = false) =>
+    db.query(
+      "INSERT INTO brand_settings(tenant_id,off_brand_public,folder_systems_public,updated_by) VALUES($1,$2,$3,$4) ON CONFLICT (tenant_id) DO UPDATE SET off_brand_public=$2,folder_systems_public=$3,updated_by=$4,version=brand_settings.version+1,updated_at=clock_timestamp()",
+      [tenantId, offBrandPublic, folderSystemsPublic, erin.actor.id],
+    );
+
+  await t.test(
+    "DG-610: the setting switched off after the first batch refuses the next; it can be stopped, or continued once it is on again",
+    async () => {
+      // One batch per call, as the stop case above.
+      const slow = createFolderPublicationServices({
+        ...settings,
+        loadEngine,
+        reviewServices: review,
+        people: folders.people,
+        folderPublicationBatch: { units: 6, callBatches: 1 },
+      });
+      const started = async (folderName) => {
+        const source = await newFolder(
+          dana,
+          danaPersonal["personal-diagrams"],
+          folderName,
+        );
+        const docs = [];
+        for (let i = 0; i < 4; i += 1)
+          docs.push(
+            await create(
+              dana,
+              source.id,
+              `${folderName} ${i}`,
+              "diagram",
+              `brand: off\n${diagram(`${folderName} ${i}`)}`,
+            ),
+          );
+        await allowInPublic(true);
+        const made = await slow.create({
+          actor: dana.actor,
+          input: {
+            sourceFolderId: source.id,
+            destinationFolderId: teamSpace.id,
+          },
+          requestId: randomUUID(),
+        });
+        await allowInPublic(false);
+        assert.equal(made.value.status, "publishing");
+        assert.ok(made.value.progress.documentsDone < 4);
+        return { made, docs };
+      };
+      const goOnWith = (id) =>
+        slow.continue({
+          actor: dana.actor,
+          folderPublicationId: id,
+          input: {},
+          requestId: randomUUID(),
+        });
+      const refusedBatch = async (id) => {
+        const before = { row: await fpRow(id), counts: await counts() };
+        const error = await rejectsWith(goOnWith(id), ["invalid-input"]);
+        assert.equal(error.rule, "off-brand-public");
+        assert.equal(before.row.status, "publishing");
+        assert.equal(before.row.failure_code, null);
+        assert.deepEqual(
+          { row: await fpRow(id), counts: await counts() },
+          before,
+        );
+      };
+
+      const halted = await started("Brand halt");
+      await refusedBatch(halted.made.value.id);
+      const stopped = await slow.decide({
+        actor: dana.actor,
+        folderPublicationId: halted.made.value.id,
+        input: { decision: "stop" },
+        ifMatch: halted.made.etag,
+        requestId: randomUUID(),
+      });
+      assert.equal(stopped.value.status, "stopped");
+
+      const resumed = await started("Brand resume");
+      await refusedBatch(resumed.made.value.id);
+      await allowInPublic(true);
+      let next = resumed.made;
+      for (let n = 0; next.value.status === "publishing"; n += 1) {
+        assert.ok(n < 10, "finishes");
+        next = await goOnWith(resumed.made.value.id);
+      }
+      await allowInPublic(false);
+      assert.equal(next.value.status, "approved");
+      for (const doc of resumed.docs)
+        assert.notEqual((await row(doc.id)).published_as, null);
+    },
+  );
 });

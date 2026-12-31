@@ -973,6 +973,8 @@ test("owner report 2026-11-06: an editing copy stays out of a folder; only probl
   );
   assert.deepEqual(fixable.sort(), [
     "draft-errors",
+    "folder-design-system-public",
+    "off-brand-public",
     "reference-cycle",
     "stale-reference",
     "unpublished-reference",

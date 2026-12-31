@@ -1833,4 +1833,154 @@ test("DG-315 on PostgreSQL: a publication publishes the parts it names, together
       );
     },
   );
+
+  // DG-610: the workspace's brand settings, as an administrator saved them (both off is the
+  // default); every case below leaves them off.
+  const allowInPublic = (offBrandPublic, folderSystemsPublic = false) =>
+    db.query(
+      "INSERT INTO brand_settings(tenant_id,off_brand_public,folder_systems_public,updated_by) VALUES($1,$2,$3,$4) ON CONFLICT (tenant_id) DO UPDATE SET off_brand_public=$2,folder_systems_public=$3,updated_by=$4,version=brand_settings.version+1,updated_at=clock_timestamp()",
+      [tenantId, offBrandPublic, folderSystemsPublic, erin.actor.id],
+    );
+  const brandRefused = (promise, rule = "off-brand-public") =>
+    rejectsWith(promise, ["invalid-input"]).then((error) => {
+      assert.equal(error.rule, rule);
+      return error.brandRefusal;
+    });
+  /** An off-brand diagram whose text holds one colour value. */
+  const offText = (title) => `brand: off\n${diagramText(`"${title} #ff0000"`)}`;
+
+  await t.test(
+    "DG-610: the setting switched off between submission and approval refuses the approval",
+    async () => {
+      const sketch = await create(
+        content,
+        bob,
+        bobPersonal["personal-diagrams"],
+        "Off sketch",
+        "diagram",
+        offText("Off sketch"),
+      );
+      await brandRefused(submit(bob, sketch.id, pub["public-assets"]));
+      await allowInPublic(true);
+      const proposal = await submit(bob, sketch.id, pub["public-assets"]);
+      await allowInPublic(false);
+      const refusal = await brandRefused(approve(erin, proposal));
+      assert.equal(refusal.documentId, sketch.id);
+      assert.equal(refusal.setting, "offBrandPublic");
+      assert.equal(await publicationOf(proposal.id), undefined);
+      assert.equal((await row(sketch.id)).published_as, null);
+    },
+  );
+
+  await t.test(
+    "DG-610: an off-brand part copied along refuses the approval and tells the approver nothing of its text",
+    async () => {
+      const sketch = await create(
+        content,
+        bob,
+        bobPersonal["personal-diagrams"],
+        "Off part",
+        "diagram",
+        offText("Off part"),
+      );
+      const notes = await create(
+        content,
+        bob,
+        bobPersonal["personal-documents"],
+        "On-brand notes",
+        "doc",
+        `# On-brand notes\n\n${part(sketch.id)}\n`,
+      );
+      const proposal = await submit(bob, notes.id, pub["public-assets"]);
+      const refusal = await brandRefused(approve(erin, proposal));
+      assert.deepEqual(refusal, {
+        documentId: notes.id,
+        designSystem: null,
+        setting: "offBrandPublic",
+        redraw: false,
+        colourValues: [],
+      });
+      assert.equal(await publicationOf(proposal.id), undefined);
+      assert.equal((await row(sketch.id)).published_as, null);
+    },
+  );
+
+  await t.test(
+    "DG-610: a folder approved by someone else with an off-brand part updated along names the Public document only",
+    async () => {
+      const sketch = await create(
+        content,
+        bob,
+        bobPersonal["personal-diagrams"],
+        "Twin sketch",
+        "diagram",
+        diagramText("Twin sketch"),
+      );
+      const shared = await submit(bob, sketch.id, pub["public-assets"]);
+      await approve(erin, shared);
+      const twin = (await publicationOf(shared.id)).document_id;
+      const twinBefore = await row(twin);
+      await save(content, bob, sketch.id, offText("Twin sketch"));
+      const kit = (
+        await folders.create({
+          actor: bob.actor,
+          input: {
+            parentId: bobPersonal["personal-documents"],
+            name: "Twin kit",
+            accessMode: "inherited",
+            grants: [],
+          },
+          requestId: randomUUID(),
+        })
+      ).value;
+      await create(
+        content,
+        bob,
+        kit.id,
+        "Twin guide",
+        "doc",
+        `# Twin guide\n\n${part(sketch.id)}\n`,
+      );
+      const input = { destinationFolderId: pub["public-assets"] };
+      // Bob, whose text it is, is told what refuses it.
+      const plan = await publications.preview({
+        actor: bob.actor,
+        folderId: kit.id,
+        input,
+        requestId: randomUUID(),
+      });
+      const blocker = plan.blockers.find((b) => b.code === "off-brand-public");
+      assert.ok(blocker, JSON.stringify(plan.blockers));
+      await allowInPublic(true);
+      const requested = await publications.create({
+        actor: bob.actor,
+        input: { sourceFolderId: kit.id, ...input },
+        requestId: randomUUID(),
+      });
+      await allowInPublic(false);
+      const refusal = await brandRefused(
+        publications.approve({
+          actor: erin.actor,
+          folderPublicationId: requested.value.id,
+          input: { comment: "Welcome." },
+          ifMatch: requested.etag,
+          idempotencyKey: randomUUID(),
+          requestId: randomUUID(),
+        }),
+      );
+      assert.deepEqual(refusal, {
+        documentId: twin,
+        designSystem: null,
+        setting: "offBrandPublic",
+        redraw: false,
+        colourValues: [],
+      });
+      assert.deepEqual(await row(twin), twinBefore);
+      const still = await publications.get({
+        actor: bob.actor,
+        folderPublicationId: requested.value.id,
+      });
+      assert.equal(still.value.status, "submitted");
+    },
+  );
 });

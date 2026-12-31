@@ -926,6 +926,59 @@ test("Public suggestions merge on PostgreSQL: an approval keeps the owner's late
     },
   );
 
+  // DG-610: the workspace's brand settings, as an administrator saved them (both off is the
+  // default); every case below leaves them off.
+  const allowInPublic = (offBrandPublic, folderSystemsPublic = false) =>
+    db.query(
+      "INSERT INTO brand_settings(tenant_id,off_brand_public,folder_systems_public,updated_by) VALUES($1,$2,$3,$4) ON CONFLICT (tenant_id) DO UPDATE SET off_brand_public=$2,folder_systems_public=$3,updated_by=$4,version=brand_settings.version+1,updated_at=clock_timestamp()",
+      [tenantId, offBrandPublic, folderSystemsPublic, erin.actor.id],
+    );
+
+  await t.test(
+    "DG-610: a stale suggestion whose merge brings in brand: off is refused at the approval",
+    async () => {
+      const text = `---\ntitle: Look notes\n---\n\n${DOC}`;
+      const doc = await createHttp(
+        erin,
+        pub["public-assets"],
+        "Look notes",
+        "doc",
+        text,
+      );
+      const first = (await row(doc.id)).publication_id;
+      const copy = await copyOf(bob, first);
+      const copied = await textOf((await row(copy)).head_revision_id);
+      await save(
+        bob,
+        copy,
+        edit(copied, "title: Look notes\n", "title: Look notes\nbrand: off\n"),
+      );
+      await allowInPublic(true);
+      const proposal = await suggest(bob, doc.id, copy, first);
+      await allowInPublic(false);
+      await ownerSave(doc.id, edit(text, "Fraud.", "Fraud and refunds."));
+      const before = { row: await row(doc.id), counts: await counts(doc.id) };
+      assert.notEqual(before.row.publication_id, first);
+      const refused = await approve(erin, proposal);
+      assertError(refused, 400, "invalid-request");
+      assert.equal(refused.json.rule, "off-brand-public", refused.body);
+      assert.deepEqual(
+        { row: await row(doc.id), counts: await counts(doc.id) },
+        before,
+      );
+      // Allowed again, the same proposal publishes the merge.
+      await allowInPublic(true);
+      const approved = await approve(erin, proposal);
+      await allowInPublic(false);
+      assert.equal(approved.status, 201, approved.body);
+      const merged = await textOf(
+        (await assertHeadPublished(doc.id)).head_revision_id,
+      );
+      assert.match(merged, /brand: off/);
+      assert.match(merged, /Fraud and refunds\./);
+    },
+  );
+
   assert.deepEqual(
     logged.filter((e) => e.event === "public-auto-publish-failed"),
     [],

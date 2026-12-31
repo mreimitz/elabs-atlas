@@ -75,6 +75,19 @@ type Step =
   | { kind: "previewed"; summary: BatchPreviewSummary }
   | { kind: "moving"; summary: BatchPreviewSummary };
 
+/** The items that stay because their check was refused, each with the server's reason. */
+export function RefusedItems({
+  refused,
+}: {
+  refused: BatchPreviewSummary["refused"];
+}) {
+  return refused.map(({ names, reason }) => (
+    <Text key={reason} className="[overflow-wrap:anywhere]">
+      {BATCH_LABELS.refused(nameList(names), reason)}
+    </Text>
+  ));
+}
+
 export function BatchMoveDialog({
   targets,
   destination: initialDestination,
@@ -245,16 +258,12 @@ export function BatchMoveDialog({
                       {BATCH_LABELS.blocked(nameList(summary.blocked))}
                     </span>
                   ) : null}
-                  {summary.unchecked.length > 0 ? (
-                    <span>
-                      {BATCH_LABELS.unchecked(nameList(summary.unchecked))}
-                    </span>
-                  ) : null}
+                  <RefusedItems refused={summary.refused} />
                 </AlertDescription>
               </Alert>
-            ) : summary.unchecked.length > 0 ? (
-              <Text>{BATCH_LABELS.unchecked(nameList(summary.unchecked))}</Text>
-            ) : null}
+            ) : (
+              <RefusedItems refused={summary.refused} />
+            )}
             {nothing ? null : needsAck ? (
               <Alert variant="warning">
                 <ShieldAlert aria-hidden="true" />

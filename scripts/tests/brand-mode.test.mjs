@@ -5,7 +5,10 @@ import {
   DEFAULT_BRAND_SETTINGS,
   FOLDER_SYSTEM_PUBLIC_RULE,
   OFF_BRAND_PUBLIC_RULE,
+  MAX_COLOUR_VALUES,
+  MAX_COLOUR_VALUE_LENGTH,
   RULE_SETTING,
+  brandFacts,
   brandOf,
   brandSwitch,
   colourValuesIn,
@@ -103,4 +106,60 @@ test("settings: none saved reads as both off; the ETag follows the version", () 
   assert.notEqual(none, first);
   assert.equal(brandSettingsEtag({ tenantId: TENANT, version: "1" }), first);
   assert.throws(() => brandSettingsEtag({ tenantId: TENANT, version: "01" }));
+});
+
+test("the refusal's colour values: distinct, whole, in order, at most 20, and none exactly when there is none", () => {
+  const values = (kind, text) => brandFacts(kind, text).colourValues;
+  assert.deepEqual(
+    values(
+      "diagram",
+      'brand: off\nnodes:\n  - id: a\n    style: { fill: "#FF0000", stroke: "rgb(1, 2, 3)" }\n  - id: b\n    style: { fill: "#ff0000", stroke: "#0f0" }\n',
+    ),
+    ["#FF0000", "rgb(1, 2, 3)", "#0f0"],
+  );
+  assert.deepEqual(
+    values(
+      "doc",
+      '---\nbrand: off\n---\n<p style="color:#123456">a</p>\n<td bgcolor="#abcdef">b</td>\n',
+    ),
+    ["#123456", "#abcdef"],
+  );
+  const many = Array.from(
+    { length: 30 },
+    (_, n) => `  - "#0000${String(n + 10)}"`,
+  );
+  const listed = values("diagram", `legacy:\n${many.join("\n")}\n`);
+  assert.equal(listed.length, MAX_COLOUR_VALUES);
+  assert.equal(listed[0], "#000010");
+  const long = values(
+    "diagram",
+    `a: "rgb(${"1".repeat(400)})"\nb: "color(${"calc(1) ".repeat(60)})"\n`,
+  );
+  assert.ok(long.length >= 1);
+  for (const value of long) assert.ok(value.length <= MAX_COLOUR_VALUE_LENGTH);
+  // The list and the first-value detector agree on whether there is a colour at all.
+  for (const [kind, text] of [
+    ["doc", "---\ntitle: A\n---\n# A\n"],
+    ["diagram", "nodes: []\n"],
+    ["diagram", 'a: "#fff"\n'],
+    ["diagram", 'a: "rgb("\n'],
+    ["story", '---\ntheme: x\n---\n<b style="color: hsl(1 2% 3%)">x</b>\n'],
+  ])
+    assert.equal(
+      values(kind, text).length === 0,
+      colourValuesIn(kind, text) === null,
+      text,
+    );
+  assert.equal(brandFacts("whiteboard", "a: 1\n"), null);
+});
+
+test("a document, story or diagram with a design of its own does not follow the folder's design system", () => {
+  const follows = (kind, text) => brandFacts(kind, text).follows;
+  assert.equal(follows("doc", "# A\n"), true);
+  // Before the change a Markdown document counted as following whatever it named.
+  assert.equal(follows("doc", "---\ndesign: ws/x\n---\n# A\n"), false);
+  assert.equal(follows("diagram", "nodes: []\n"), true);
+  assert.equal(follows("story", "---\ntitle: A\n---\n# A\n"), true);
+  assert.equal(brandFacts("doc", "---\nbrand: off\n---\n").off, true);
+  assert.equal(brandFacts("doc", "# A\n").off, false);
 });

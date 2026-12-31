@@ -17,11 +17,14 @@
  *   `colourLiteralIn`, the detector the story and design checks use) in any string of the
  *   asset's YAML, or in a `style`, `color` or `bgcolor` attribute of a story's or document's
  *   body. Any one of them makes a redraw impossible (`redraw: false` on the refusal).
+ * - `brandFacts(kind, text)`: all of this for the Public check in one parse, with the list of
+ *   colour values its refusal carries.
  *
  * Nothing here reads the store, decides a permission or writes; the services do.
  */
 import { colourLiteralIn } from "./story-html.mjs";
-import { subjectData } from "./design-resolution.mjs";
+import { RESOLVER_KIND, subjectData } from "./design-resolution.mjs";
+import { followsFolder } from "../../src/spec/theme-resolution.mjs";
 
 /** The front-matter key of the brand mode. */
 export const BRAND_KEY = "brand";
@@ -75,30 +78,79 @@ export function brandSwitch(kind, before, after) {
   return BRAND_AUDIT[now];
 }
 
-function stringsIn(value, out, depth = 0) {
-  if (depth > 64 || out.length > 0) return;
-  if (typeof value === "string") {
-    const literal = colourLiteralIn(value);
-    if (literal) out.push(literal);
-  } else if (Array.isArray(value))
-    for (const item of value) stringsIn(item, out, depth + 1);
-  else if (isObject(value))
-    for (const item of Object.values(value)) stringsIn(item, out, depth + 1);
+/** The most colour values a refusal lists, and the most characters of each. */
+export const MAX_COLOUR_VALUES = 20;
+export const MAX_COLOUR_VALUE_LENGTH = 120;
+
+/** Every string in `value`, in order; an object an alias repeats is walked once. */
+function* stringsIn(value, seen = new Set(), depth = 0) {
+  if (typeof value === "string") yield value;
+  else if (value !== null && typeof value === "object") {
+    if (depth > 64 || seen.has(value)) return;
+    seen.add(value);
+    for (const item of Object.values(value))
+      yield* stringsIn(item, seen, depth + 1);
+  }
 }
 
 const BODY_COLOUR_ATTRIBUTE =
   /\b(?:style|color|bgcolor)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/gi;
 
+/** Where a colour can stand in a text (see above): its YAML strings, then its body attributes. */
+function* colourPlaces(kind, text, data) {
+  yield* stringsIn(data);
+  if (kind === "diagram") return;
+  for (const match of text.matchAll(BODY_COLOUR_ATTRIBUTE))
+    yield match[1] ?? match[2] ?? match[3] ?? "";
+}
+
+// What `colourLiteralIn` detects, each occurrence and a function with its arguments (one nested
+// level, bounded). `coloursOf` asks the detector first, so the two agree on whether there is one.
+const COLOUR_VALUES =
+  /(?<![\w&])#(?:[0-9a-f]{8}|[0-9a-f]{6}|[0-9a-f]{3,4})(?![\w-])|\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\([^()]{0,100}(?:\([^()]{0,40}\)[^()]{0,40}){0,4}\)?/gi;
+
+function coloursOf(place) {
+  const first = colourLiteralIn(place);
+  if (first === null) return [];
+  const all = place.match(COLOUR_VALUES) ?? [first];
+  return all.map((value) => value.slice(0, MAX_COLOUR_VALUE_LENGTH));
+}
+
+function colourList(kind, text, data) {
+  const found = new Map();
+  for (const place of colourPlaces(kind, text, data))
+    for (const value of coloursOf(place)) {
+      const key = value.toLowerCase();
+      if (!found.has(key)) found.set(key, value);
+      if (found.size === MAX_COLOUR_VALUES) return [...found.values()];
+    }
+  return [...found.values()];
+}
+
 /** The first literal colour value in the asset's text (see above), or null. */
 export function colourValuesIn(kind, text) {
   if (!BRAND_KINDS.includes(kind) || typeof text !== "string") return null;
-  const found = [];
-  stringsIn(subjectData(kind, text), found);
-  if (found.length) return found[0];
-  if (kind === "diagram") return null;
-  for (const match of text.matchAll(BODY_COLOUR_ATTRIBUTE)) {
-    const literal = colourLiteralIn(match[1] ?? match[2] ?? match[3] ?? "");
+  for (const place of colourPlaces(kind, text, subjectData(kind, text))) {
+    const literal = colourLiteralIn(place);
     if (literal) return literal;
   }
   return null;
+}
+
+/**
+ * What the Public check reads of a text of `kind`, parsed once: whether it is `off` brand,
+ * whether it `follows` the nearest folder's design system (it names no design of its own), and
+ * its `colourValues`: the distinct literal colour values (compared without case) in order of
+ * appearance, at most `MAX_COLOUR_VALUES`, each as written (a function with its arguments) up to
+ * `MAX_COLOUR_VALUE_LENGTH`; [] exactly when `colourValuesIn` answers null. Null for a kind
+ * without a brand mode.
+ */
+export function brandFacts(kind, text) {
+  if (!BRAND_KINDS.includes(kind) || typeof text !== "string") return null;
+  const data = subjectData(kind, text);
+  return Object.freeze({
+    off: brandOfData(data) === "off",
+    follows: followsFolder(RESOLVER_KIND[kind], data),
+    colourValues: Object.freeze(colourList(kind, text, data)),
+  });
 }

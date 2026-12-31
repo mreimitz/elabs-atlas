@@ -18,6 +18,7 @@ import {
   catalogPlace,
   requireKindsPlaceable,
 } from "./catalog-documents.mjs";
+import { requireMoveIntoPublic } from "./brand-public.mjs";
 import { DESIGN_ROOT_SLOT } from "./area-slots.mjs";
 import { DESIGN_RECORD_KINDS } from "./repositories/design-records.mjs";
 import {
@@ -357,6 +358,13 @@ export function createMoveServices(config) {
           destination = facts.folders[destinationFolderId];
         await catalogMove(tx, state, facts, r, destinationFolderId);
         await kindMove(tx, state, facts, r, destinationFolderId);
+        // DG-610: what is published keeps its publication when it moves, so the brand rules of
+        // Public are asked here, and again by the commit, which decides.
+        await requireMoveIntoPublic(tx, c, actor, state, {
+          facts,
+          resource: r,
+          destinationFolderId,
+        });
         const locksOutDiagramUsers = await lockout(tx, r, destinationFolderId);
         await c.refresh(tx, actor, state);
         const expiresAt = Math.min(
@@ -442,6 +450,13 @@ export function createMoveServices(config) {
           const locked = await lock(tx, r, input.destinationFolderId, owned);
           await catalogMove(tx, state, facts, r, input.destinationFolderId);
           await kindMove(tx, state, facts, r, input.destinationFolderId);
+          // DG-610: under the locks and before the preview is looked at: a setting or a
+          // publication changed since then is refused by its rule.
+          await requireMoveIntoPublic(tx, c, actor, state, {
+            facts,
+            resource: r,
+            destinationFolderId: input.destinationFolderId,
+          });
           await c.refresh(tx, actor, state);
           const p = await tx.movePreviews.get({
             tenantId: settings.tenantId,

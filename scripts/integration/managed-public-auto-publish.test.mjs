@@ -687,4 +687,316 @@ test("Public auto-publish on PostgreSQL: an owner's create and save in Public ar
       assert.equal(after.published_revision_id, after.head_revision_id);
     },
   );
+
+  // DG-610: the workspace's brand settings, as an administrator saved them (both off is the
+  // default); every case below leaves them off.
+  const allowInPublic = (offBrandPublic, folderSystemsPublic = false) =>
+    db.query(
+      "INSERT INTO brand_settings(tenant_id,off_brand_public,folder_systems_public,updated_by) VALUES($1,$2,$3,$4) ON CONFLICT (tenant_id) DO UPDATE SET off_brand_public=$2,folder_systems_public=$3,updated_by=$4,version=brand_settings.version+1,updated_at=clock_timestamp()",
+      [tenantId, offBrandPublic, folderSystemsPublic, erin.actor.id],
+    );
+  const OFF = `brand: off\n${DIAGRAM_2}`;
+
+  await t.test(
+    "DG-610: an off-brand save in Public stays a draft; what readers see does not change",
+    async () => {
+      const made = await createHttp(
+        erin,
+        pub["public-assets"],
+        "Off save",
+        DIAGRAM,
+      );
+      const before = await row(made.id);
+      assert.notEqual(before.publication_id, null);
+      const saved = await saveAsEditor(
+        erin,
+        made.id,
+        {
+          head: before.head_revision_id,
+          etag: await documentEtag(made.id),
+          base: before.publication_id,
+        },
+        OFF,
+      );
+      assert.equal(saved.status, 201, saved.body);
+      const after = await row(made.id);
+      assert.equal(after.head_revision_id, saved.json.id);
+      assert.equal(after.publication_id, before.publication_id);
+      const seen = await getHttp(bob, `/api/v1/documents/${made.id}/published`);
+      assert.equal(seen.status, 200, seen.body);
+      assert.doesNotMatch(seen.body, /brand: off/);
+    },
+  );
+
+  // DG-610: a team folder of Erin's own, outside Public. What is published in it keeps its
+  // publication when it moves.
+  const team = await store.transaction(
+    async (tx) => {
+      const made = await tx.folders.create({
+        audit: {
+          actorId: erin.actor.id,
+          action: "public-move.fixture",
+          requestId: randomUUID(),
+        },
+        name: "Erin's team",
+        ownerIds: [erin.actor.id],
+        accessMode: "restricted",
+      });
+      await tx.grants.add({
+        folderId: made.id,
+        tenantId,
+        principalType: "user",
+        objectId: erin.actor.objectId,
+        role: "folder-owner",
+      });
+      return made;
+    },
+    { policyMutation: true },
+  );
+  const folderIn = async (parentId, folderName) =>
+    (
+      await folders.create({
+        actor: erin.actor,
+        input: {
+          parentId,
+          name: folderName,
+          accessMode: "inherited",
+          grants: [],
+        },
+        requestId: randomUUID(),
+      })
+    ).value.id;
+  /** A diagram of Erin's in `folderId`, published where it is. */
+  const publishedIn = async (folderId, title, yaml) => {
+    const made = await createHttp(erin, folderId, title, yaml);
+    const submitted = await postJson(erin, "/api/v1/proposals", {
+      targetDocumentId: made.id,
+      submittedDocumentId: made.id,
+      submittedRevisionId: made.headRevisionId,
+      expectedPublicationId: null,
+      summary: "First version",
+    });
+    assert.equal(submitted.status, 201, submitted.body);
+    const proposal = await getHttp(
+      erin,
+      `/api/v1/proposals/${submitted.json.id}`,
+    );
+    const approved = await postJson(
+      erin,
+      `/api/v1/proposals/${submitted.json.id}/approve`,
+      {
+        expectedPublicationId: null,
+        submittedRevisionId: submitted.json.submittedRevisionId,
+        comment: "",
+      },
+      { "If-Match": proposal.headers.etag, "Idempotency-Key": randomUUID() },
+    );
+    assert.equal(approved.status, 201, approved.body);
+    assert.notEqual((await row(made.id)).publication_id, null);
+    return made.id;
+  };
+  const moveOf = (kind, id, destinationFolderId = pub["public-assets"]) => ({
+    preview: () =>
+      postJson(erin, `/api/v1/${kind}/${id}/move-preview`, {
+        destinationFolderId,
+      }),
+    commit: (p) =>
+      postJson(
+        erin,
+        `/api/v1/${kind}/${id}/move`,
+        {
+          previewId: p.id,
+          destinationFolderId: p.destinationFolderId,
+          expectedDestinationEtag: p.destinationEtag,
+          acknowledgeExposure: true,
+        },
+        { "If-Match": p.sourceEtag },
+      ),
+  });
+  const placeOf = async (kind, id) =>
+    (
+      await db.query(
+        kind === "folders"
+          ? "SELECT parent_id AS place,version FROM folders WHERE id=$1"
+          : "SELECT folder_id AS place,version FROM documents WHERE id=$1",
+        [id],
+      )
+    ).rows[0];
+  const refusedMove = (response) => {
+    assert.equal(response.status, 400, response.body);
+    assert.equal(response.json.code, "invalid-request", response.body);
+    assert.equal(response.json.rule, "off-brand-public", response.body);
+  };
+
+  // Red without the check in move-services.mjs: both moves answer 200, and the off-brand
+  // diagram stands published in Public while the workspace does not allow it.
+  await t.test(
+    "DG-610: a published off-brand diagram, and a folder holding one, do not move into Public",
+    async () => {
+      const box = await folderIn(team.id, "Box"),
+        deep = await folderIn(box, "Deep");
+      const alone = await publishedIn(team.id, "Off alone", OFF);
+      await publishedIn(deep, "Off below", OFF);
+      for (const [kind, id] of [
+        ["documents", alone],
+        ["folders", box],
+      ]) {
+        const move = moveOf(kind, id),
+          before = await placeOf(kind, id);
+        refusedMove(await move.preview());
+        // Previewed while it was allowed, moved after it was switched off.
+        await allowInPublic(true);
+        const previewed = await move.preview();
+        assert.equal(previewed.status, 200, previewed.body);
+        await allowInPublic(false);
+        refusedMove(await move.commit(previewed.json));
+        assert.deepEqual(await placeOf(kind, id), before);
+        // Allowed again, the same preview moves it.
+        await allowInPublic(true);
+        const moved = await move.commit(previewed.json);
+        await allowInPublic(false);
+        assert.equal(moved.status, 200, moved.body);
+        assert.equal((await placeOf(kind, id)).place, pub["public-assets"]);
+      }
+    },
+  );
+
+  await t.test(
+    "DG-610: a publication made after the preview counts; an unpublished off-brand diagram moves",
+    async () => {
+      const box = await folderIn(team.id, "Later box");
+      await createHttp(erin, box, "Off draft", OFF);
+      const move = moveOf("folders", box),
+        previewed = await move.preview();
+      assert.equal(previewed.status, 200, previewed.body);
+      const late = await folderIn(team.id, "Late box"),
+        lateMove = moveOf("folders", late);
+      const latePreview = await lateMove.preview();
+      assert.equal(latePreview.status, 200, latePreview.body);
+      await publishedIn(late, "Off since", OFF);
+      const before = await placeOf("folders", late);
+      refusedMove(await lateMove.commit(latePreview.json));
+      assert.deepEqual(await placeOf("folders", late), before);
+      const again = await move.preview();
+      const moved = await move.commit(again.json);
+      assert.equal(moved.status, 200, moved.body);
+    },
+  );
+
+  const trash = async (kind, id) => {
+    const etag =
+      kind === "folders"
+        ? (await getHttp(erin, `/api/v1/folders/${id}`)).headers.etag
+        : await documentEtag(id);
+    const deleted = await call(port, `/api/v1/${kind}/${id}`, {
+      method: "DELETE",
+      headers: {
+        ...cookie(erin),
+        Origin: ORIGIN,
+        "X-CSRF-Token": erin.csrf,
+        "If-Match": etag,
+      },
+    });
+    assert.equal(deleted.status, 204, deleted.body);
+  };
+
+  // Red without the check of the Trash in brand-public.mjs: the move answers 200, and the
+  // restore then leaves the off-brand diagram published in Public.
+  await t.test(
+    "DG-610: a folder holding a published off-brand diagram in a subfolder in the Trash does not move into Public",
+    async () => {
+      const box = await folderIn(team.id, "Trash box"),
+        deep = await folderIn(box, "Trash deep"),
+        off = await publishedIn(deep, "Off in the Trash", OFF);
+      await trash("folders", deep);
+      const move = moveOf("folders", box),
+        before = await placeOf("folders", box);
+      const refused = (response) => {
+        assert.equal(response.status, 400, response.body);
+        assert.equal(response.json.rule, "public-move-trashed", response.body);
+      };
+      refused(await move.preview());
+      await allowInPublic(true);
+      const previewed = await move.preview();
+      assert.equal(previewed.status, 200, previewed.body);
+      await allowInPublic(false);
+      refused(await move.commit(previewed.json));
+      assert.deepEqual(await placeOf("folders", box), before);
+      // Restored, it is where it was, published, and outside Public.
+      const entry = await getHttp(erin, `/api/v1/deleted-folders/${deep}`);
+      assert.equal(entry.status, 200, entry.body);
+      const restored = await postJson(
+        erin,
+        `/api/v1/folders/${deep}/restore-deleted`,
+        {},
+        { "If-Match": entry.headers.etag },
+      );
+      assert.equal(restored.status, 200, restored.body);
+      assert.notEqual((await row(off)).publication_id, null);
+      assert.equal((await placeOf("folders", box)).place, team.id);
+      refusedMove(await move.preview());
+      // What the refusal advises works: moved out of the folder, it no longer holds it back.
+      const out = moveOf("folders", deep, team.id),
+        outside = await out.commit((await out.preview()).json);
+      assert.equal(outside.status, 200, outside.body);
+      const moved = await move.commit((await move.preview()).json);
+      assert.equal(moved.status, 200, moved.body);
+      assert.equal((await placeOf("folders", box)).place, pub["public-assets"]);
+    },
+  );
+
+  // This pins a KNOWN FAULT, older than DG-610 and not its rule: a document in the Trash by
+  // itself, in a living folder, keeps that folder from moving anywhere. The fault gets its own
+  // item; whoever fixes it changes this test on purpose. The refusal to expect then is
+  // `public-move-trashed`, as for the subfolder above.
+  await t.test(
+    "DG-610: a folder holding a document in the Trash by itself answers not-found to a move",
+    async () => {
+      const box = await folderIn(team.id, "Lone box"),
+        off = await publishedIn(box, "Off alone in the Trash", OFF);
+      await trash("documents", off);
+      const before = await placeOf("folders", box);
+      const refused = await moveOf("folders", box).preview();
+      assert.equal(refused.status, 404, refused.body);
+      assert.deepEqual(await placeOf("folders", box), before);
+    },
+  );
+
+  await t.test(
+    "DG-610: what was in Public comes back from the Trash to its own place, off-brand or not",
+    async () => {
+      await allowInPublic(true);
+      const kept = await createHttp(
+        erin,
+        pub["public-assets"],
+        "Off kept",
+        OFF,
+      );
+      await allowInPublic(false);
+      const before = await row(kept.id);
+      assert.notEqual(before.publication_id, null);
+      const deleted = await call(port, `/api/v1/documents/${kept.id}`, {
+        method: "DELETE",
+        headers: {
+          ...cookie(erin),
+          Origin: ORIGIN,
+          "X-CSRF-Token": erin.csrf,
+          "If-Match": await documentEtag(kept.id),
+        },
+      });
+      assert.equal(deleted.status, 204, deleted.body);
+      const restored = await postJson(
+        erin,
+        `/api/v1/documents/${kept.id}/restore-deleted`,
+        {},
+        { "If-Match": await documentEtag(kept.id) },
+      );
+      assert.equal(restored.status, 200, restored.body);
+      assert.equal(
+        (await placeOf("documents", kept.id)).place,
+        pub["public-assets"],
+      );
+      assert.equal((await row(kept.id)).publication_id, before.publication_id);
+    },
+  );
 });

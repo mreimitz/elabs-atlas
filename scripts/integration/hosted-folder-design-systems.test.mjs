@@ -2201,6 +2201,249 @@ test("DG-611 folder design systems on PostgreSQL", async (t) => {
       assert.equal((await written()).clear.length, 1);
     },
   );
+
+  // DG-610: the workspace's brand settings, as an administrator saved them; both off is the
+  // default, and every case below leaves them so.
+  const allowSystems = (folderSystemsPublic) =>
+    w.db.query(
+      "INSERT INTO brand_settings(tenant_id,folder_systems_public,updated_by) VALUES($1,$2,$3) ON CONFLICT (tenant_id) DO UPDATE SET folder_systems_public=$2,updated_by=$3,version=brand_settings.version+1,updated_at=clock_timestamp()",
+      [tenantId, folderSystemsPublic, d.erin.actor.id],
+    );
+  const publicAssets = (
+    await d.folders.ensurePublicArea({
+      actor: d.erin.actor,
+      requestId: randomUUID(),
+    })
+  ).children["public-assets"].id;
+  const systemRefused = async (promise) => {
+    let caught;
+    await assert.rejects(promise, (error) => {
+      assert.equal(error?.code, "invalid-input", String(error));
+      assert.equal(error.rule, "folder-design-system-public");
+      caught = error;
+      return true;
+    });
+    return caught;
+  };
+
+  await t.test(
+    "DG-610: an approver who may not read the folder's design system is refused without its name",
+    async () => {
+      // A setting made earlier, by someone who could read the system.
+      await w.store.transaction((tx) =>
+        tx.folderDesignSystems.set({
+          folderId: publicAssets,
+          packageId: system.documentId,
+          audit: {
+            actorId: w.owner.actor.id,
+            action: "folder-design-systems.fixture",
+            requestId: randomUUID(),
+          },
+        }),
+      );
+      const story = await w.presentation(
+        w.author,
+        w.brand.id,
+        "Follows into Public",
+        d.storyText("Follows into Public", { template: "follow" }),
+      );
+      const { headRevisionId } = await w.record(story.id);
+      // The author, who reads the system, is told which it is. Asked first: once a proposal of
+      // this revision is open, another is refused for that. The refused one leaves none open.
+      const own = await systemRefused(
+        w.review.submit({
+          actor: w.author.actor,
+          input: {
+            targetFolderId: publicAssets,
+            submittedDocumentId: story.id,
+            submittedRevisionId: headRevisionId,
+            expectedPublicationId: null,
+            summary: "Share it.",
+          },
+          requestId: randomUUID(),
+        }),
+      );
+      assert.equal(own.brandRefusal.designSystem.id, system.documentId);
+      await allowSystems(true);
+      const proposal = await w.review.submit({
+        actor: w.author.actor,
+        input: {
+          targetFolderId: publicAssets,
+          submittedDocumentId: story.id,
+          submittedRevisionId: headRevisionId,
+          expectedPublicationId: null,
+          summary: "Share it.",
+        },
+        requestId: randomUUID(),
+      });
+      await allowSystems(false);
+      const read = await w.review.proposal({
+        actor: d.erin.actor,
+        proposalId: proposal.id,
+      });
+      const error = await systemRefused(
+        w.review.approve({
+          actor: d.erin.actor,
+          proposalId: proposal.id,
+          input: {
+            expectedPublicationId: null,
+            submittedRevisionId: proposal.submittedRevisionId,
+            comment: "Approved.",
+          },
+          ifMatch: read.etag,
+          idempotencyKey: randomUUID(),
+          requestId: randomUUID(),
+        }),
+      );
+      assert.equal(error.brandRefusal.documentId, story.id);
+      assert.equal(error.brandRefusal.designSystem, null);
+      assert.equal(error.brandRefusal.setting, "folderSystemsPublic");
+      assert.equal((await w.record(story.id)).publicationId, null);
+      await clear(d.erin, publicAssets);
+    },
+  );
+
+  await t.test(
+    "DG-610: a folder's design system is not set on a Public folder until the workspace allows it; removing it always works",
+    async () => {
+      await w.grant(w.brand, d.erin, "reader");
+      const before = await audits("folder.design-system.set");
+      await systemRefused(
+        set(d.erin, publicAssets, { packageId: system.documentId }),
+      );
+      assert.equal((await get(d.erin, publicAssets)).own, null);
+      assert.deepEqual(await audits("folder.design-system.set"), before);
+      // The workspace's own design systems stay allowed.
+      const official = await set(d.erin, publicAssets, { packageId });
+      assert.equal(official.own.packageId, packageId);
+      await allowSystems(true);
+      const allowed = await set(d.erin, publicAssets, {
+        packageId: system.documentId,
+      });
+      assert.equal(allowed.own.packageId, system.documentId);
+      // Switched off again: the setting stays, and may be removed.
+      await allowSystems(false);
+      assert.equal(
+        (await get(d.erin, publicAssets)).own.packageId,
+        system.documentId,
+      );
+      assert.equal((await clear(d.erin, publicAssets)).own, null);
+    },
+  );
+
+  // Red without `ownPackages` answering the package per folder, or without the Trash part of
+  // `requireMoveIntoPublic` (brand-public.mjs): the first preview is not refused by its rule.
+  await t.test(
+    "DG-610: a folder does not move into Public while a folder in it names a folder's design system, in the Trash or not",
+    async () => {
+      const audit = () => ({
+        actorId: d.erin.actor.id,
+        action: "folder-design-systems.fixture",
+        requestId: randomUUID(),
+      });
+      // Erin's own folders, outside Public; only this case reads them.
+      const [team, box, kept, binned] = await w.store.transaction(
+        async (tx) => {
+          const made = [];
+          for (const [name, parent] of [
+            ["Move team", null],
+            ["Move box", 0],
+            ["Kept", 1],
+            ["Binned", 1],
+          ]) {
+            const folder = await tx.folders.create({
+              audit: audit(),
+              name,
+              ownerIds: [d.erin.actor.id],
+              ...(parent === null
+                ? { accessMode: "restricted" }
+                : { parentId: made[parent] }),
+            });
+            await tx.grants.add({
+              folderId: folder.id,
+              tenantId,
+              principalType: "user",
+              objectId: d.erin.actor.objectId,
+              role: "folder-owner",
+            });
+            made.push(folder.id);
+          }
+          return made;
+        },
+        { policyMutation: true },
+      );
+      const names = (folderId, named) =>
+        w.store.transaction((tx) =>
+          tx.folderDesignSystems.set({
+            folderId,
+            packageId: named,
+            audit: audit(),
+          }),
+        );
+      // The living folder names one of the workspace's own, which Public allows.
+      await names(kept, packageId);
+      await names(binned, system.documentId);
+      const folder = await w.get(d.erin, `/api/v1/folders/${binned}`);
+      assert.equal(folder.status, 200, folder.body);
+      const deleted = await call(w.port, `/api/v1/folders/${binned}`, {
+        method: "DELETE",
+        headers: w.headers(d.erin, { "If-Match": folder.headers.etag }),
+      });
+      assert.equal(deleted.status, 204, deleted.body);
+
+      const places = async () =>
+        (
+          await w.db.query(
+            "SELECT id,parent_id,version,deleted_at IS NOT NULL AS trashed FROM folders WHERE id=ANY($1::uuid[]) ORDER BY id",
+            [[team, box, kept, binned]],
+          )
+        ).rows;
+      const before = await places();
+      assert.deepEqual(
+        before.filter((row) => row.trashed).map((row) => row.id),
+        [binned],
+      );
+      // The adapter the routes call: the refusal itself, which HTTP answers without its parts.
+      const move = { actor: d.erin.actor, kind: "folder", resourceId: box };
+      const preview = () =>
+        w.dependencies.moves.previewMove({
+          ...move,
+          input: { destinationFolderId: publicAssets },
+          requestId: randomUUID(),
+        });
+      const commit = (p) =>
+        w.dependencies.moves.commitMove({
+          ...move,
+          input: {
+            previewId: p.id,
+            destinationFolderId: p.destinationFolderId,
+            expectedDestinationEtag: p.destinationEtag,
+            acknowledgeExposure: true,
+          },
+          ifMatch: p.sourceEtag,
+          requestId: randomUUID(),
+        });
+      const refusedBy = (promise, rule) =>
+        assert.rejects(promise, (error) => {
+          assert.equal(error?.code, "invalid-input", String(error));
+          assert.equal(error.rule, rule);
+          // About a folder, so about no asset.
+          assert.equal(error.brandRefusal, undefined);
+          return true;
+        });
+      await allowSystems(false);
+      await refusedBy(preview(), "public-move-trashed");
+      // Previewed while the workspace allowed it, moved after it was switched off.
+      await allowSystems(true);
+      const previewed = await preview();
+      await allowSystems(false);
+      await refusedBy(commit(previewed), "public-move-trashed");
+      // A living folder that names one is told first.
+      await names(kept, system.documentId);
+      await refusedBy(preview(), "folder-design-system-public");
+      assert.deepEqual(await places(), before);
+    },
+  );
 });
 
 // DG-628 (review N2 of reviewer 17): the brand pack's early stop inside the read. The composed

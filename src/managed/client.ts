@@ -430,6 +430,15 @@ export const MANAGED_RULE_MESSAGES = {
     "A Check this mark leaves only when you confirm it. Use Confirm on the value.",
   "import-format-unavailable":
     "Atlas cannot read this kind of file here yet. Import a DESIGN.md file instead.",
+  // DG-610: what the workspace's brand settings keep out of Public.
+  "off-brand-public":
+    "This workspace keeps off-brand files out of Public. Switch each one back to its design system first, or keep it outside Public. Before you move a published file there, publish the corrected version.",
+  "folder-design-system-public":
+    "This workspace keeps folder design systems out of Public. Choose one of the workspace's official designs, or keep it outside Public.",
+  "public-move-refused":
+    "Something in what you move may not go to Public in this workspace, so it was not moved. Choose a folder outside Public.",
+  "public-move-trashed":
+    "Something in the Trash of what you move may not go to Public in this workspace, so it was not moved. Restore that item. Then move it somewhere else, or correct it and publish it again; for a folder, remove or change its design system. Then try this move again.",
 } as const;
 
 /** A contract error code: lowercase words joined by hyphens. */

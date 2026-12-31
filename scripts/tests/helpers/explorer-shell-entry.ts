@@ -128,6 +128,7 @@ export {
   summarizeBatchPreview,
   trashBatch,
 } from "../../../src/managed/batch-actions";
+export { RefusedItems } from "../../../src/managed/batch-dialogs";
 export {
   currentDrag,
   currentDragGroup,

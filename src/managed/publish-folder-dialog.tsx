@@ -1199,7 +1199,7 @@ function reviewRow(node: ReviewTreeNode, onOpen: () => void): TreeNode {
           {node.name}
         </span>
         {shown ? (
-          <span className="text-meta text-muted-foreground">
+          <span className="text-meta text-muted-foreground [overflow-wrap:anywhere]">
             <span className="sr-only">{`${shown.label}. `}</span>
             {shown.why}
             {node.problems.slice(1).map((more, index) => (
@@ -1586,10 +1586,12 @@ function Review({
                     className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1"
                   >
                     <span className="min-w-0 flex-1">
-                      <span className="block">{blockerText(blocker)}</span>
+                      <span className="block [overflow-wrap:anywhere]">
+                        {blockerText(blocker)}
+                      </span>
                       <span
                         data-slot="managed-publish-folder-fix"
-                        className="block text-meta text-muted-foreground"
+                        className="block text-meta text-muted-foreground [overflow-wrap:anywhere]"
                       >
                         {blockerFix(blocker)}
                       </span>

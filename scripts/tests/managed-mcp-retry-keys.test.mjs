@@ -427,6 +427,10 @@ test("only a listed rule on its own status rides along", async () => {
     "folder-design-system-public": 400,
     // DG-610: an off-brand asset going to Public while the brand settings refuse it.
     "off-brand-public": 400,
+    // DG-610: a move into Public of something the mover may not read and the rules refuse.
+    "public-move-refused": 400,
+    // DG-610: the same for something in the Trash that the mover sees there.
+    "public-move-trashed": 400,
     // DG-611: a private draft of a design system in a folder (changed in place instead).
     "folder-design-system-in-place": 400,
     // DG-609: proposed or published with an imported value still marked "check this".

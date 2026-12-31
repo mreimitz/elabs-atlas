@@ -1174,6 +1174,10 @@ test("DG-591 rows leave by a copy or a template only as by a download", async (t
   const c = client(w);
   const mcp = assistant(w);
   const eva = await w.employee("Eva");
+  // A copy is made of the publication, which only a reader of its folder reads; the rows in it
+  // ask for the draft as well, which a share gives. Finn has both, Eva the share alone.
+  const finn = await w.employee("Finn");
+  await w.grant(brand, finn, "reader");
   const documents = async () =>
     (await w.db.query("SELECT count(*)::int AS n FROM documents")).rows[0].n;
   const nothingMade = async (run) => {
@@ -1197,13 +1201,13 @@ test("DG-591 rows leave by a copy or a template only as by a download", async (t
         [id],
       )
     ).rows[0].yaml;
-  /** A published table of the author with one row, and Eva, who may read its draft. */
-  const shared = async (title, on) => {
+  /** A published table of the author with one row, and `who`, who may read its draft. */
+  const shared = async (title, on, who = eva) => {
     const id = await c.table(title, plainText(title), brand.id);
     await c.add(id, [{ name: "Secret Sam" }]);
     const approved = await w.publish(id);
     assert.equal(approved.status, 201, approved.body);
-    await c.share(id, eva, "reader");
+    await c.share(id, who, "reader");
     if (!on) await c.turn(id, false);
     return id;
   };
@@ -1224,26 +1228,26 @@ test("DG-591 rows leave by a copy or a template only as by a download", async (t
   await t.test(
     "a copy with rows asks the switch, an empty one not",
     async () => {
-      const id = await shared("Closed", false);
+      const id = await shared("Closed", false, finn);
       await nothingMade(async () => {
-        const res = await copy(eva, id, "with");
+        const res = await copy(finn, id, "with");
         c.refused(res, 403, "rows-copy-not-allowed");
         assert.match(res.json.error, /only without its rows/);
       });
-      const empty = c.ok(await copy(eva, id, "empty"), 201).documentId;
+      const empty = c.ok(await copy(finn, id, "empty"), 201).documentId;
       assert.deepEqual(await names(empty), []);
-      // The copy is Eva's own: she decides on it, and it starts allowed.
+      // The copy is Finn's own: the switch is Finn's, and it starts allowed.
       assert.equal(
-        c.ok(await c.send(eva, "GET", `/documents/${empty}/download-setting`))
+        c.ok(await c.send(finn, "GET", `/documents/${empty}/download-setting`))
           .downloadAllowed,
         true,
       );
-      // The owner always may, and so may Eva once it is allowed.
+      // The owner always may, and so may Finn once it is allowed.
       const own = c.ok(await copy(author, id, "with"), 201).documentId;
       assert.deepEqual(await names(own), ["Secret Sam"]);
       await c.turn(id, true);
-      const hers = c.ok(await copy(eva, id, "with"), 201).documentId;
-      assert.deepEqual(await names(hers), ["Secret Sam"]);
+      const finns = c.ok(await copy(finn, id, "with"), 201).documentId;
+      assert.deepEqual(await names(finns), ["Secret Sam"]);
     },
   );
 
@@ -1339,7 +1343,7 @@ test("DG-591 rows leave by a copy or a template only as by a download", async (t
   });
 
   await t.test("an assistant is refused the same, in words", async () => {
-    const id = await shared("Asked for", false);
+    const id = await shared("Asked for", false, finn);
     await nothingMade(async () => {
       for (const [name, args] of [
         ["document_copy", { documentId: id, rows: "with" }],
@@ -1353,13 +1357,13 @@ test("DG-591 rows leave by a copy or a template only as by a download", async (t
           },
         ],
       ]) {
-        const answer = await mcp(eva, name, args);
+        const answer = await mcp(finn, name, args);
         assert.equal(answer.isError, true, answer.text);
         assert.match(answer.text, /rows-copy-not-allowed/);
         assert.match(answer.text, /does not allow this table's rows/);
       }
     });
-    const empty = await mcp(eva, "document_copy", {
+    const empty = await mcp(finn, "document_copy", {
       documentId: id,
       rows: "empty",
     });

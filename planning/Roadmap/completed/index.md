@@ -529,6 +529,8 @@
 * [Design system: Artwork and Logos pages](DG-605-design-system-artwork-logos/) - Browse design system: artwork and logos pages.
 * [Design system: Slides, Documents and Diagrams pages](DG-606-design-system-slides-documents-diagrams/) - Browse design system: slides, documents and diagrams pages.
 * [Design system: usage, health and DESIGN.md export](DG-607-design-system-usage-design-md/) - Browse design system: usage, health and design.md export.
+* [Design system editor with live preview](DG-608-design-system-editor/) - Browse design system editor with live preview.
+* [Start a design system from DESIGN.md, PowerPoint or PDF](DG-609-design-system-import/) - Browse start a design system from design.md, powerpoint or pdf.
 * [Managed contract, corpus, browser, and migration CI gates](DG-61-product-ci/) - Browse managed contract, corpus, browser, and migration ci gates.
 * [Add stop reuses this story's scenes and shared sections](DG-612-add-stop-reuses-this/) - Browse add stop reuses this story's scenes and shared sections.
 * [Live scenes and routes from other stories](DG-613-live-scenes-and-routes/) - Browse live scenes and routes from other stories.
@@ -544,6 +546,7 @@
 * [Measure layout and document usage on design system pages](DG-623-design-system-layout-document-usage/) - Browse measure layout and document usage on design system pages.
 * [Insert previews name a linked scene or route of another story](DG-626-insert-previews-name-a/) - Browse insert previews name a linked scene or route of another story.
 * [Design system export formats](DG-628-design-system-export-formats/) - Browse design system export formats.
+* [Design system copy source](DG-629-design-system-copy-source/) - Browse design system copy source.
 * [Managed threat model and cross-surface security hardening](DG-64-security-hardening/) - Browse managed threat model and cross-surface security hardening.
 * [Database roles on Neon: plaintext password literal](DG-649-neon-db-roles-plaintext/) - Browse database roles on neon: plaintext password literal.
 * [Data lifecycle, deletion recovery, and approved retention](DG-65-data-classification-retention/) - Browse data lifecycle, deletion recovery, and approved retention.

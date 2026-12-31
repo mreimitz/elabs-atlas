@@ -15,6 +15,7 @@
 ## 2026-12-20 — Decision (owner, colours equal to the start)
 
 - Owner decision 2026-12-20: colours in an imported file that already equal the starting design are left as written, so an export followed by an import changes nothing; a file that sets a new accent still moves the highlight with it. The round-trip database case now also expects the new system's slide steps as started: the built-in base has no story design, so its file names no slide step, while every new design system starts with one (DG-548).
+* **Completion**: Marked done, moved to Roadmap/completed/, documented in DC-05, DC-07. 2 moved or dropped step(s) ticked. (task board waived)
 
 ## 2026-12-20
 

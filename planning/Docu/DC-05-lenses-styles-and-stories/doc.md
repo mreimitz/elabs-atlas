@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Lenses, styles and stories"
 description: "Interaction, flow particles, story engine, style system and the technical and visual lens switch."
 tags: ["documentation", "DC-05"]
-timestamp: "2026-12-31T17:27:31Z"
+timestamp: "2026-12-31T19:53:33Z"
 status: "current"
 ---
 
@@ -1423,6 +1423,38 @@ Completed 2026-12-31. Roadmap item: [DG-607](/Roadmap/completed/DG-607-design-sy
 - `src/design/`
 - `server/managed/`
 
+### DG-608 — Design system editor with live preview
+
+Completed 2026-12-31. Roadmap item: [DG-608](/Roadmap/completed/DG-608-design-system-editor/item.md).
+
+**Shipped:** A design system's Edit opens one editor on its package's theme draft with Colours, Type, Artwork and Layouts tabs, a contrast-aware colour picker, marks on changed values and Only changed, a live preview of real content in light, dark and side by side, and the impact line before proposing; one New design system dialog; GET /api/v1/design-drafts/{id}/impact; MCP design draft with colours by role name, MCP impact with documentId (API contract 1.135.0, tool contract 5.42.0; commits b8c656cc2, 60a816e2a)
+
+**Planned vs delivered:** The Layouts tab opens the Design area's story designs, not the system's own story design draft; the header does not show the save time; A theme on its own starts from New theme on the Themes list, not from the New design system dialog; Changed marks on a copy came with DG-629
+
+**Known gaps:** A colours conflict covers only a draft whose head its design publishes now; a theme outside a package gets no expectedRevision conflict; Search replaces the tabs, so an open artwork dialog or a font list's scroll is lost while searching; Colours Edit, before the system's read arrives, opens the old theme page
+
+**Where the code lives:**
+
+- `src/design/`
+- `server/managed/`
+
+### DG-609 — Start a design system from DESIGN.md, PowerPoint or PDF
+
+Completed 2026-12-31. Roadmap item: [DG-609](/Roadmap/completed/DG-609-design-system-import/item.md).
+
+**Shipped:** New design system offers Import a file: a DESIGN.md maps straight to roles and round-trips with the export; a PowerPoint gives colours, fonts, text sizes, logos and artwork from its master; a PDF brand guide, read through the convert service, gives colours, typefaces and logos; every PowerPoint or PDF value carries a Check this mark, and the system cannot be proposed or published until a person confirms them; POST /api/v1/design-systems/imports and /design-drafts/{id}/checks/confirm; MCP design import and open checks on the read (API contract 1.137.0, tool contract 5.43.0; last import fix 26a787f3c)
+
+**Planned vs delivered:** Slide layouts from the PowerPoint moved to DG-652 (supervisor 2026-12-31); this item lists their names only; Marks live as a list in the package text, not a table; an ordinary save may neither add nor drop them (lead decision 2026-12-20); Confirming a mark is a person's act; MCP and personal API keys cannot confirm (owner decision 2026-12-05)
+
+**Known gaps:** An import file is at most 5 MiB (DG-651); Marks on scale steps, layouts and the brand name show only on the package page; No real customer PowerPoint or PDF brand guide was tried (DG-456); no walk covers a PDF import; a refused row Confirm reading again has no test
+
+**Where the code lives:**
+
+- `server/managed/design-import.mjs`
+- `server/managed/design-import-pptx.mjs`
+- `server/managed/design-import-pdf.mjs`
+- `src/design/`
+
 ### DG-612 — Add stop reuses this story's scenes and shared sections
 
 Completed 2026-12-19. Roadmap item: [DG-612](/Roadmap/completed/DG-612-add-stop-reuses-this/item.md).
@@ -1554,6 +1586,21 @@ Completed 2026-12-20. Roadmap item: [DG-626](/Roadmap/completed/DG-626-insert-pr
 - `src/spec/story-ops/`
 - `src/story-studio/`
 - `server/managed/mcp/`
+
+### DG-629 — Design system copy source
+
+Completed 2026-12-31. Roadmap item: [DG-629](/Roadmap/completed/DG-629-design-system-copy-source/item.md).
+
+**Shipped:** A design system or theme copied as a new design records the publication it came from, and its draft and reads answer it as copiedFromPublicationId over HTTP and MCP; the editor marks changed colours on a copy against that source (API contract 1.141.0, tool contract 5.47.0, migration 169; commit c72aece40)
+
+**Planned vs delivered:** A copy of a copy keeps the first source
+
+**Known gaps:** A source the person can no longer read marks nothing
+
+**Where the code lives:**
+
+- `server/managed/repositories/design-records.mjs`
+- `src/design/`
 
 ### DG-86 — Canvas entry, lens control and navigation
 

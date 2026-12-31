@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-12-31T17:27:32Z"
+timestamp: "2026-12-31T19:53:34Z"
 status: "active"
 ---
 
@@ -69,15 +69,12 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-593-table-in-other-assets](DG-593-table-in-other-assets/item.md) — Tables in documents, stories and charts · `active`
 * [DG-595-table-launch-acceptance](DG-595-table-launch-acceptance/item.md) — User tables launch acceptance · `planned`
 * [DG-597-test-time-parallel-db-fair-queue](DG-597-test-time-parallel-db-fair-queue/item.md) — Test time: parallel DB suites, a fair gate queue and walk timing · `active`
-* [DG-608-design-system-editor](DG-608-design-system-editor/item.md) — Design system editor with live preview · `planned`
-* [DG-609-design-system-import](DG-609-design-system-import/item.md) — Start a design system from DESIGN.md, PowerPoint or PDF · `active`
 * [DG-610-design-system-restrictions](DG-610-design-system-restrictions/item.md) — On brand by default, off brand per asset · `planned`
 * [DG-611-design-system-in-folders](DG-611-design-system-in-folders/item.md) — Design system as an asset kind in folders; the nearest design system · `planned`
 * [DG-62-performance-harness](DG-62-performance-harness/item.md) — Managed workload capacity and browser performance budgets · `active`
 * [DG-624-search-rest-under-20ms](DG-624-search-rest-under-20ms/item.md) — Search: the rest of a search under 20 ms, or a target that fits it · `planned`
 * [DG-625-design-overview-ready-under](DG-625-design-overview-ready-under/item.md) — Design overview: ready under 1 s from fewer reads in fewer stages · `planned`
 * [DG-627-long-offline-editing-of](DG-627-long-offline-editing-of/item.md) — Long offline editing of shared drafts · `planned`
-* [DG-629-design-system-copy-source](DG-629-design-system-copy-source/item.md) — Design system copy source · `planned`
 * [DG-63-first-library-harvest](DG-63-first-library-harvest/item.md) — First library harvest track (P4): open the repo roadmap track from the inventory — flow/architecture subpath, flow/spec core, group auto-fit, CanvasShell export, Legend swatches, layoutFlowElk group options — and re-point the app at the library versions · `planned`
 * [DG-630-project-contract-v2](DG-630-project-contract-v2/item.md) — Project contract, version two · `planned`
 * [DG-631-folder-copy-relinking](DG-631-folder-copy-relinking/item.md) — Folder copy with relinking · `planned`
@@ -653,6 +650,8 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-605-design-system-artwork-logos](completed/DG-605-design-system-artwork-logos/item.md) — Design system: Artwork and Logos pages · `done`
 * [DG-606-design-system-slides-documents-diagrams](completed/DG-606-design-system-slides-documents-diagrams/item.md) — Design system: Slides, Documents and Diagrams pages · `done`
 * [DG-607-design-system-usage-design-md](completed/DG-607-design-system-usage-design-md/item.md) — Design system: usage, health and DESIGN.md export · `done`
+* [DG-608-design-system-editor](completed/DG-608-design-system-editor/item.md) — Design system editor with live preview · `done`
+* [DG-609-design-system-import](completed/DG-609-design-system-import/item.md) — Start a design system from DESIGN.md, PowerPoint or PDF · `done`
 * [DG-61-product-ci](completed/DG-61-product-ci/item.md) — Managed contract, corpus, browser, and migration CI gates · `done`
 * [DG-612-add-stop-reuses-this](completed/DG-612-add-stop-reuses-this/item.md) — Add stop reuses this story's scenes and shared sections · `done`
 * [DG-613-live-scenes-and-routes](completed/DG-613-live-scenes-and-routes/item.md) — Live scenes and routes from other stories · `done`
@@ -668,6 +667,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-623-design-system-layout-document-usage](completed/DG-623-design-system-layout-document-usage/item.md) — Measure layout and document usage on design system pages · `done`
 * [DG-626-insert-previews-name-a](completed/DG-626-insert-previews-name-a/item.md) — Insert previews name a linked scene or route of another story · `done`
 * [DG-628-design-system-export-formats](completed/DG-628-design-system-export-formats/item.md) — Design system export formats · `done`
+* [DG-629-design-system-copy-source](completed/DG-629-design-system-copy-source/item.md) — Design system copy source · `done`
 * [DG-64-security-hardening](completed/DG-64-security-hardening/item.md) — Managed threat model and cross-surface security hardening · `done`
 * [DG-649-neon-db-roles-plaintext](completed/DG-649-neon-db-roles-plaintext/item.md) — Database roles on Neon: plaintext password literal · `done`
 * [DG-65-data-classification-retention](completed/DG-65-data-classification-retention/item.md) — Data lifecycle, deletion recovery, and approved retention · `done`

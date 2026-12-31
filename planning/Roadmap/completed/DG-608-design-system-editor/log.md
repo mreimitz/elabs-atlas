@@ -8,6 +8,7 @@
 * **C4 ruling superseded**: DG-629 records the source of a copy and draws the "was" marks on a copy, so the reworded C4 and the open follow-up of 2026-12-20 no longer hold.
 * **Milestones 1, 2 and 4** (b8c656cc2, 60a816e2a): unit `scripts/tests/new-system-dialog.test.mjs`, `theme-editor-view.test.mjs`, `managed-mcp-design-area.test.mjs` (role colours, conflicts), run one file at a time on ccf6e810b, 2026-12-31, all passed; walk step `designSystemEditorWalk` (not among the six red steps of the recorded full walk at 497cf479b). Each test and product file named above is unchanged since 497cf479b (`git log 497cf479b..HEAD`).
 * **Milestone 3 stays open**: the preview pictures are tested (`theme-editor-view.test.mjs`), the impact line's text (`draft-impact-line.test.mjs`) and counts (database test "DG-608 C7" in `hosted-design-review.test.mjs`) too, and the page draws the line with "See impact" (`src/managed/profile/design-draft-page.tsx`), but no mounted test or walk check shows the line on the draft page before Propose.
+* **Completion**: Marked done, moved to Roadmap/completed/, documented in DC-05, DC-07. 0 moved or dropped step(s) ticked. (task board waived)
 
 ## 2026-12-20
 

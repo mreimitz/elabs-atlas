@@ -252,7 +252,10 @@ export interface SectionStudioOptions {
   restricted?(id: string | null): boolean;
 }
 
-type FindAssets = StudioChooserProps["findAssets"];
+type FindAssets = StudioChooserProps["findAssets"] & {
+  /** An asset's title by its id, null where it cannot be read; without it the reference shows. */
+  titleOf?(id: string, signal: AbortSignal): Promise<string | null>;
+};
 
 const NOT_MAPPED = "\u0000none";
 
@@ -1109,6 +1112,10 @@ export function AssetPicker({
   const [failed, setFailed] = useState("");
   // Titles met so far: the picked asset keeps its name when a later search does not list it.
   const titles = useRef(new Map<string, string>());
+  // Whether the first list has been read, or failed to; and a redraw for each title read by id (a
+  // count: two assets may carry the same title).
+  const [firstRead, setFirstRead] = useState(false);
+  const [, setTitlesRead] = useState(0);
   // The first list is read once per picker: a host that passes a fresh function each render does
   // not refetch, the latest one is used.
   const search = useRef(findAssets);
@@ -1117,13 +1124,33 @@ export function AssetPicker({
     const controller = new AbortController();
     search.current("", controller.signal).then(
       (found) => {
-        if (!controller.signal.aborted) setFirst(found);
+        if (controller.signal.aborted) return;
+        setFirst(found);
+        setFirstRead(true);
       },
       // Unreadable: the typed reference still works.
-      () => undefined,
+      () => {
+        if (!controller.signal.aborted) setFirstRead(true);
+      },
     );
     return () => controller.abort();
   }, []);
+  // A picked asset that the first list does not hold (found by searching) is read by its id.
+  useEffect(() => {
+    const titleOf = search.current.titleOf;
+    if (!firstRead || !titleOf) return;
+    if (!value.startsWith("ws/") || titles.current.has(value)) return;
+    const controller = new AbortController();
+    titleOf(value.slice(3), controller.signal).then(
+      (title) => {
+        if (controller.signal.aborted || title === null) return;
+        titles.current.set(value, title);
+        setTitlesRead((n) => n + 1);
+      },
+      () => undefined,
+    );
+    return () => controller.abort();
+  }, [value, firstRead]);
   const typed = query.trim();
   useEffect(() => {
     if (!typed) return;

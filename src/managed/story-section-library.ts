@@ -689,3 +689,25 @@ export async function findStudioAssets(
   // No limit on how many are listed, so only a list with a next page cuts it.
   return listed(assets, wasCut(query, assets.length, Infinity, more));
 }
+
+/**
+ * The finder of the story studio: `findStudioAssets`, and the title of one asset by its id, for a
+ * picked asset that no list holds. Both are reads the server permits or refuses; a refused or
+ * missing asset has no title here.
+ */
+export function studioAssetFinder(reads: StudioReads) {
+  const find = (query: string, signal: AbortSignal) =>
+    findStudioAssets(reads, query, signal);
+  return Object.assign(find, {
+    // The draft's title first, as the lists do; a reader of the publication only has that one.
+    titleOf: (id: string, signal: AbortSignal): Promise<string | null> =>
+      reads
+        .getDocument(id, signal)
+        .then(({ value }) => value.title)
+        .catch(async () => {
+          const published = await reads.getPublishedDocument(id, signal);
+          return published.document.title;
+        })
+        .catch(() => null),
+  });
+}

@@ -4,7 +4,7 @@
  * `src/story-studio/`; this module only gives each one its data.
  *
  * - The chooser (`StudioChooser`): the template's layouts, the workspace's assets
- *   (`findStudioAssets`) and the shared sections the person may read (`story-section-library.ts`).
+ *   (`studioAssetFinder`) and the shared sections the person may read (`story-section-library.ts`).
  * - The Scene tab: `sectionStudio` around `withConnectionPanel(scenePanel(...))`; an asset the
  *   session manifest answers with a placeholder shows as restricted, never with its content.
  * - The Readiness tab or, on a phone, its sheet behind a toolbar button (`readinessPanel`,
@@ -89,7 +89,7 @@ import { READINESS_LABELS } from "./story-readiness-model";
 import {
   createHostedSectionLibrary,
   documentHref,
-  findStudioAssets,
+  studioAssetFinder,
   parseWorkspaceRef,
 } from "./story-section-library";
 import { managedClient } from "./store";
@@ -676,11 +676,7 @@ export function HostedStudio({
   );
 
   const reads = useRef(managedClient());
-  const findAssets = useCallback(
-    (query: string, signal: AbortSignal) =>
-      findStudioAssets(reads.current, query, signal),
-    [],
-  );
+  const findAssets = useMemo(() => studioAssetFinder(reads.current), []);
   const chooser = useStudioChooser();
   const { onInsert, onReplace } = chooser;
 
@@ -721,7 +717,8 @@ export function HostedStudio({
       library,
       scene,
       phone,
-      findAssets,
+      // A picked asset's title is read by id: a finder without that read does not typecheck.
+      findAssets: findAssets satisfies { titleOf: unknown },
       onReplace,
       restricted: (id) => (id ? restrictedScenes.has(id) : false),
     });

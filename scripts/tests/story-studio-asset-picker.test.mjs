@@ -43,23 +43,25 @@ afterEach(async () => {
 const wait = (ms = 0) =>
   act(async () => new Promise((done) => setTimeout(done, ms)));
 
-async function open(findAssets, picked = []) {
+async function open(findAssets, picked = [], value = "") {
   const host = document.createElement("div");
   document.body.append(host);
   mounted = { host, root: createRoot(host) };
-  await act(async () =>
-    mounted.root.render(
-      h(AssetPicker, {
-        id: "logo",
-        value: "",
-        findAssets,
-        disabled: false,
-        bad: false,
-        describedBy: "logo-hint",
-        onPick: (value) => picked.push(value),
-      }),
-    ),
-  );
+  mounted.render = (value) =>
+    act(async () =>
+      mounted.root.render(
+        h(AssetPicker, {
+          id: "logo",
+          value,
+          findAssets,
+          disabled: false,
+          bad: false,
+          describedBy: "logo-hint",
+          onPick: (value) => picked.push(value),
+        }),
+      ),
+    );
+  await mounted.render(value);
   await act(async () => host.querySelector("[data-asset-picker]").click());
   await wait();
 }
@@ -178,4 +180,66 @@ test("opened again, the first row is highlighted again", async () => {
   await act(async () => trigger.click());
   await wait();
   assert.equal(highlighted(), "Alpha");
+});
+
+const trigger = () => mounted.host.querySelector("[data-asset-picker]");
+
+test("a picked asset that no list holds shows its title, read by its id", async () => {
+  const asked = [];
+  const find = Object.assign(async () => [asset("a1", "Alpha")], {
+    titleOf: async (id) => {
+      asked.push(id);
+      return "Zulu logo";
+    },
+  });
+  await open(find, [], "ws/z9");
+  assert.deepEqual(asked, ["z9"]);
+  assert.equal(trigger().textContent, "Zulu logo");
+});
+
+test("two assets with one title each show it, one replacing the other", async () => {
+  const find = Object.assign(async () => [], { titleOf: async () => "Logo" });
+  await open(find, [], "ws/z9");
+  assert.equal(trigger().textContent, "Logo");
+  await mounted.render("ws/z8");
+  await wait();
+  assert.equal(trigger().textContent, "Logo");
+});
+
+test("a listed asset is not read again", async () => {
+  const asked = [];
+  const find = Object.assign(async () => [asset("a1", "Alpha")], {
+    titleOf: async (id) => (asked.push(id), "Other"),
+  });
+  await open(find, [], "ws/a1");
+  assert.deepEqual(asked, []);
+  assert.equal(trigger().textContent, "Alpha");
+});
+
+test("the finder reads a title the person may read, and no other", async () => {
+  const { studioAssetFinder } = await server.ssrLoadModule(
+    "/src/managed/story-section-library.ts",
+  );
+  const refused = async () => {
+    throw Object.assign(new Error("not found"), { status: 404 });
+  };
+  const finder = studioAssetFinder({
+    getDocument: async (id) =>
+      id === "draft" ? { value: { title: "Draft title" } } : refused(),
+    getPublishedDocument: async (id) =>
+      id === "published"
+        ? { document: { title: "Published title" } }
+        : refused(),
+  });
+  const { signal } = new AbortController();
+  assert.equal(await finder.titleOf("draft", signal), "Draft title");
+  assert.equal(await finder.titleOf("published", signal), "Published title");
+  assert.equal(await finder.titleOf("restricted", signal), null);
+  // A refused or missing asset keeps showing its reference.
+  await open(
+    Object.assign(async () => [], { titleOf: finder.titleOf }),
+    [],
+    "ws/restricted",
+  );
+  assert.equal(trigger().textContent, "ws/restricted");
 });

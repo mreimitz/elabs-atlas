@@ -75,6 +75,9 @@ export const PUBLISH_STEPS_LABELS = {
   phoneChoose: "Choose where it goes.",
   coOwner: (name: string, folder: string, again: boolean) =>
     `${name} owns ${folder} and ${again ? "is" : "becomes"} a co-owner of yours.`,
+  /** The card's line: the sentence above without the name the card is titled with. */
+  coOwnerCard: (folder: string, again: boolean) =>
+    `Owns ${folder} and ${again ? "is" : "becomes"} a co-owner of yours.`,
   // The Where step.
   whereTitle: "Where should it go in Public?",
   whereHint: (noun: string) => `Pick the Public folder your ${noun} goes into.`,
@@ -110,6 +113,8 @@ export const PUBLISH_STEPS_LABELS = {
   youOwn: "You own the Public copy.",
   coOwnerFact: (name: string, folder: string, again: boolean) =>
     `${name} ${again ? "is" : "becomes"} a co-owner, as owner of ${folder}.`,
+  coOwnerFactCard: (folder: string, again: boolean) =>
+    `${again ? "Is" : "Becomes"} a co-owner, as owner of ${folder}.`,
   whatGetsPublished: "What gets published",
   note: "Note for the reviewer",
   notePlaceholder: "What is it, and who is it for?",
@@ -399,7 +404,7 @@ export function PublishSide({
                   }}
                   size="xs"
                   place="other"
-                  line={S.coOwner(coOwner.name, `“${coOwner.folder}”`, again)}
+                  line={S.coOwnerCard(`“${coOwner.folder}”`, again)}
                 />
               </span>
               <span className="min-w-0 break-words">

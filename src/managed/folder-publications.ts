@@ -752,6 +752,7 @@ export const FOLDER_PUBLISH_LABELS = {
   andOwners: "and the owners",
   coOwnerChip: (name: string, folder: string) =>
     `${name}, owner of “${folder}”`,
+  coOwnerCard: (folder: string) => `Owner of “${folder}”`,
   files: (n: number) => (n === 1 ? "1 file" : `${n} files`),
   filesOf: (ok: number, total: number) =>
     `${ok} of ${total === 1 ? "1 file" : `${total} files`}`,

@@ -64,7 +64,11 @@ export const TRASH_LABELS = {
   folderRestored: (name: string) => `“${name}” restored with everything in it`,
   folderRestoreFailed: "The folder was not restored.",
   owner: (name: string) => `Owner: ${name}`,
+  /** The owner's card, which is titled with their name. */
+  ownerCard: "Owner",
   deleted: (when: string) => `Deleted ${when}`,
+  /** The card of the person who deleted it, which is titled with their name. */
+  deletedCard: (when: string) => `Deleted this, ${when}`,
   shared: "Shared",
   private: "Private draft",
   restore: "Restore",
@@ -424,7 +428,9 @@ export function TrashContents() {
                         }}
                         size="2xs"
                         place="other"
-                        line={`${TRASH_LABELS.deletedBy(item.deletedBy.displayName)} · ${TRASH_LABELS.deleted(formatWhen(item.deletedAt))}`}
+                        line={TRASH_LABELS.deletedCard(
+                          formatWhen(item.deletedAt),
+                        )}
                       />
                     </span>
                     {TRASH_LABELS.deletedBy(item.deletedBy.displayName)}
@@ -546,7 +552,7 @@ export function TrashContents() {
                         }}
                         size="2xs"
                         place="other"
-                        line={`${TRASH_LABELS.owner(item.owner.displayName)} · ${TRASH_LABELS.deleted(formatWhen(item.deletedAt))}`}
+                        line={`${TRASH_LABELS.ownerCard} · ${TRASH_LABELS.deleted(formatWhen(item.deletedAt))}`}
                       />
                     </span>
                     {TRASH_LABELS.owner(item.owner.displayName)}

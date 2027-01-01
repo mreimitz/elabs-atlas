@@ -37,6 +37,7 @@ export const OWNER_LABELS = {
   confirm: (name: string) =>
     `${name} will become this diagram’s owner when you press Done. The current owner stops being its owner. Only people who can already open this folder can be made owner.`,
   staged: (name: string) => `New owner: ${name}`,
+  stagedCard: "New owner",
   keep: "Keep the current owner",
   chosen: "Chosen",
   saving: "Saving…",
@@ -158,7 +159,7 @@ export function ChangeOwner({
             }}
             // Not the owner until Done.
             place="other"
-            line={OWNER_LABELS.staged(staged.displayName)}
+            line={OWNER_LABELS.stagedCard}
           />
           {OWNER_LABELS.staged(staged.displayName)}
         </span>

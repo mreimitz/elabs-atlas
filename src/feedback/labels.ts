@@ -124,6 +124,7 @@ export const FEEDBACK_LIST_LABELS = {
   saveBeforeTest: "Save changes before testing.",
   sentBy: (when: string) => `Sent this feedback · ${when}`,
   updatedBy: (name: string, when: string) => `Changed by ${name}, ${when}`,
+  updatedByCard: (when: string) => `Changed these settings, ${when}`,
   submissions: "Submissions",
   submissionsDescription:
     "Every feedback sent in this Atlas, newest first. Open one to read it in full.",

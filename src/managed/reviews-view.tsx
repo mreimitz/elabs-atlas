@@ -82,6 +82,8 @@ export const REVIEW_LABELS = {
       ? `${n} ${n === 1 ? "publication" : "publications"}`
       : `${n} ${n === 1 ? "proposal" : "proposals"}`,
   submittedBy: (name: string, when: string) => `Submitted by ${name}, ${when}`,
+  /** The cards' lines (`submittedCard`, `decidedCard`): each is titled with the name. */
+  submittedCard: (when: string) => `Submitted, ${when}`,
   noSummary: "No description",
   reviewLoading: "Opening the review…",
   reviewFailed: "This review could not be opened",
@@ -107,6 +109,7 @@ export const REVIEW_LABELS = {
   publishedNew: "Published to Public",
   decidedBy: (status: string, name: string, when: string) =>
     `${status} by ${name}, ${when}`,
+  decidedCard: (status: string, when: string) => `${status}, ${when}`,
   approve: "Approve and publish…",
   requestChanges: "Request changes…",
   blockedTitle: "This cannot be published yet",

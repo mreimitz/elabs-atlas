@@ -25,6 +25,11 @@ const ANN = { id: "subject-ann", displayName: "Ann Lee" };
 const BEA = { id: "subject-bea", displayName: "Bea Author" };
 const AT = "2026-11-01T10:00:00.000Z";
 const other = (name, line) => ({ name, place: "other", line, actions: [] });
+/** A sentence beside a face as its card says it: the card is titled with the name. */
+const unnamed = (sentence, name) => {
+  const rest = sentence.replace(`${name} `, "");
+  return rest.charAt(0).toUpperCase() + rest.slice(1);
+};
 
 test("the publish steps: the folder's owner beside the first; you and the owner in the review", async () => {
   const personal = folder({ name: "Personal", ownerIds: [ME.id] });
@@ -83,7 +88,10 @@ test("the publish steps: the folder's owner beside the first; you and the owner 
       const [side, ...more] = faces(document.body);
       assert.equal(more.length, 0);
       assert.ok(words(side).includes("Ann Lee"));
-      assert.deepEqual(await cardOf(side), other("Ann Lee", words(side)));
+      assert.deepEqual(
+        await cardOf(side),
+        other("Ann Lee", unnamed(words(side), "Ann Lee")),
+      );
       const atReview = () =>
         document.querySelectorAll('[data-slot="publish-side-co-owner"]')
           .length === 0;
@@ -105,7 +113,7 @@ test("the publish steps: the folder's owner beside the first; you and the owner 
           "",
         );
         assert.ok(line.length > 0);
-        assert.deepEqual(await cardOf(face), other(name, line));
+        assert.deepEqual(await cardOf(face), other(name, unnamed(line, name)));
       }
     },
   );
@@ -143,9 +151,13 @@ test("published versions: who wrote and who approved each", async () => {
         cards.map((card) => card.name),
         ["Bea Author", "Ann Lee"],
       );
+      assert.deepEqual(
+        cards.map((card) => card.line),
+        ["Proposed this", "Approved this"],
+      );
+      assert.ok(row.textContent.includes("Proposed by Bea Author"));
+      assert.ok(row.textContent.includes("approved by Ann Lee"));
       for (const card of cards) {
-        assert.ok(row.textContent.includes(card.line), card.line);
-        assert.ok(card.line.includes(card.name));
         assert.deepEqual([card.place, card.actions], ["other", []]);
       }
     },
@@ -215,8 +227,13 @@ test("an opened review: who submitted it and who decided it; its row in the list
       ]) {
         const card = await cardOf(face);
         assert.deepEqual(card, other(name, card.line));
-        assert.ok(card.line.startsWith(`${verb} by ${name}, `), card.line);
-        assert.ok(face.parentElement.textContent.includes(card.line));
+        assert.ok(card.line.startsWith(`${verb}, `), card.line);
+        const when = card.line.slice(verb.length + 2);
+        assert.ok(
+          face.parentElement.textContent.includes(
+            `${verb} by ${name}, ${when}`,
+          ),
+        );
       }
     },
   );
@@ -261,7 +278,10 @@ test("an inbox entry: the face opens the card, its link still opens the document
       const [face] = faces(row);
       const line = face.nextElementSibling.textContent;
       assert.ok(line.includes("Ann Lee"), line);
-      assert.deepEqual(await cardOf(face), other("Ann Lee", line));
+      assert.deepEqual(
+        await cardOf(face),
+        other("Ann Lee", unnamed(line, "Ann Lee")),
+      );
       assert.equal(went, 0);
     },
   );
@@ -347,7 +367,7 @@ test("feedback: who sent it, in the row and in full, and who changed the setting
     const [changed] = faces(host).filter((face) => !row.contains(face));
     assert.deepEqual(
       await cardOf(changed),
-      other("Ann Lee", `Changed by Ann Lee, ${when}`),
+      other("Ann Lee", `Changed these settings, ${when}`),
     );
     const sent = other("Bea Author", `Sent this feedback · ${when}`);
     assert.deepEqual(await cardOf(faces(row)[0]), sent);

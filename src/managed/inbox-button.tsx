@@ -45,7 +45,7 @@ import {
 import { createPager, usePager, type Pager, type PagerState } from "./pager";
 import { DeclineApplicationDialog } from "./project/decline-application-dialog";
 import { formatWhen, useManagedSession } from "./session";
-import { PersonButton } from "./person-card";
+import { PersonButton, withoutName } from "./person-card";
 import { managedClient } from "./store";
 import {
   sharedPollCadence,
@@ -519,7 +519,7 @@ export function InboxRows({
                         name: row.person.displayName,
                       }}
                       place="other"
-                      line={row.line}
+                      line={withoutName(row.line, row.person.displayName)}
                     />
                   ) : null}
                   <span className="line-clamp-3 min-w-0 flex-1 break-words">

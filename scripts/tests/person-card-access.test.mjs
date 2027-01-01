@@ -396,7 +396,7 @@ test("a staged owner's card says the staged line and offers nothing", async () =
   assert.deepEqual(says(await card(buttons(host)[0])), [
     "other",
     "Carl Colleague",
-    "New owner: Carl Colleague",
+    "New owner",
     [],
   ]);
 });
@@ -454,8 +454,9 @@ test("Trash: who deleted a folder and who owned a diagram, with the day the row 
     found.map(([name]) => name),
     ["Bea Author", "Carl Colleague"],
   );
-  assert.match(found[0][1], /^Owner.*Bea Author · Deleted /);
-  assert.match(found[1][1], /Carl Colleague · Deleted /);
+  // The card is titled with the name, so its line does not say it again.
+  assert.match(found[0][1], /^Owner · Deleted /);
+  assert.match(found[1][1], /^Deleted this, /);
 });
 
 test("an announcement's sender: the time and the reach the row shows", async () => {
@@ -491,7 +492,7 @@ test("an announcement's sender: the time and the reach the row shows", async () 
   assert.equal(found.actions.length, 0);
 });
 
-test("a publication's co-owner: the sentence beside the face", async () => {
+test("a publication's co-owner: the sentence beside the face, without the name", async () => {
   const host = await show(
     h(m.steps.PublishSide, {
       icon: null,
@@ -507,7 +508,8 @@ test("a publication's co-owner: the sentence beside the face", async () => {
   const found = await card(buttons(host)[0]);
   assert.equal(found.place, "other");
   assert.equal(found.actions.length, 0);
-  assert.equal(host.textContent.includes(found.line), true, found.line);
+  assert.equal(found.line, "Owns “Assets” and becomes a co-owner of yours.");
+  assert.match(host.textContent, /Bea Author owns “Assets”/);
 });
 
 test("publishing a folder again: the people it is limited to, and the review's faces", async () => {

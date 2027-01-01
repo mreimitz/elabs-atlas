@@ -117,7 +117,12 @@ export function UserPanel({
           }}
           size="lg"
           place="other"
-          line={user.email ?? TABLE_LABELS.statuses[status]}
+          // An account without a name is titled with its address.
+          line={
+            user.email && user.email !== user.displayName
+              ? user.email
+              : TABLE_LABELS.statuses[status]
+          }
         />
         <div className="flex min-w-0 flex-1 flex-col">
           <span className="truncate font-medium" title={user.displayName}>

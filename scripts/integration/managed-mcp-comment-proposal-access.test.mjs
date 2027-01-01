@@ -35,6 +35,7 @@ async function world(t) {
   for (const name of [
     "getProposalSnapshot",
     "getProposalMerge",
+    "getProposalCharts",
     "reconcileProposal",
     "getPublication",
   ])

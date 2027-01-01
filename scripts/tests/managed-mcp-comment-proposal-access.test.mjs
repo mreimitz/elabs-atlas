@@ -79,6 +79,8 @@ function recorder({ fail } = {}) {
         value: { conflicts: [] },
         etag: '"m-1"',
       }),
+    getProposalCharts: async (input) =>
+      answer("getProposalCharts", input, { charts: [], total: 0 }),
     reconcileProposal: async (input) =>
       answer("reconcileProposal", input, { revisionId: ID(9) }),
     getPublication: async (input) =>
@@ -123,7 +125,10 @@ test("the three facades follow the convention in their groups", () => {
   const all = tools(recorder());
   const expected = {
     comment: ["comments", ["edit", "delete", "upload-picture", "mine"]],
-    proposal: ["documents", ["snapshot", "merge", "reconcile", "publication"]],
+    proposal: [
+      "documents",
+      ["snapshot", "merge", "charts", "reconcile", "publication"],
+    ],
     access: ["documents", ["preview", "owner", "set-owner"]],
   };
   for (const [name, [group, verbs]] of Object.entries(expected)) {
@@ -339,6 +344,30 @@ test("proposal reads and reconcile call the review services with the route's map
   assert.equal(valid(proposal, { verb: "snapshot", proposalId: "p" }), false);
 });
 
+test("proposal charts hands on the position and answers the charts (DG-557)", async () => {
+  const adapters = recorder();
+  const { proposal } = tools(adapters);
+  const charts = await run(proposal, {
+    verb: "charts",
+    proposalId: PROPOSAL,
+    from: 60,
+  });
+  assert.deepEqual(charts.charts, { charts: [], total: 0 });
+  assert.equal(charts.proposalId, PROPOSAL);
+  const [name, input] = adapters.calls.at(-1);
+  assert.equal(name, "getProposalCharts");
+  assert.equal(input.from, 60);
+  assert.equal(
+    valid(proposal, { verb: "charts", proposalId: PROPOSAL, from: -1 }),
+    false,
+  );
+  delete adapters.proposals.getProposalCharts;
+  await assert.rejects(
+    run(tools(adapters).proposal, { verb: "charts", proposalId: PROPOSAL }),
+    (error) => error.code === "unavailable",
+  );
+});
+
 test("a missing review or write method answers unavailable, as the route's 503", async () => {
   const adapters = recorder();
   delete adapters.proposals.getProposalMerge;
@@ -504,6 +533,7 @@ test("the contract lists the facades, excludes link previews and pins 4.13.0", (
     proposal: [
       "getProposalSnapshot",
       "getProposalMerge",
+      "getProposalCharts",
       "reconcileProposal",
       "getPublication",
     ],

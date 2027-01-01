@@ -263,6 +263,17 @@ export function proposalAdapter({
           },
         }
       : {}),
+    // Optional (DG-557): without it the route is 503.
+    ...(typeof reviewServices.proposalCharts === "function"
+      ? {
+          getProposalCharts: ({ actor, proposalId, from }) =>
+            reviewServices.proposalCharts({
+              actor,
+              proposalId,
+              ...(from === undefined ? {} : { from }),
+            }),
+        }
+      : {}),
     // `convertCharts` (DG-557) from the routes a person reads through; a
     // caller that saves what it reads leaves it out and gets the stored text.
     getProposalSnapshot: async ({ actor, proposalId, convertCharts }) => {
@@ -859,6 +870,43 @@ const getProposalMerge = (context) => {
   });
 };
 
+/** The `from` of a charts read (DG-557): a position in the answer before. */
+export function chartPosition(value) {
+  if (!/^(0|[1-9][0-9]{0,4})$/.test(value)) throw invalid();
+  return Number(value);
+}
+
+/**
+ * GET /api/v1/proposals/{proposalId}/charts (getProposalCharts, DG-557): the
+ * charts an approval of a submitted proposal would publish or show, for its
+ * reviewers and its author. Without an ETag: what it answers changes with
+ * the charts, not with the proposal. An adapter without `getProposalCharts`
+ * is 503.
+ */
+const getProposalCharts = (context) => {
+  const proposals = context.dependencies?.proposals;
+  return protectedRead(
+    { query: { from: chartPosition } },
+    async ({ actor, params, query, reads }) => ({
+      body: await reads.getProposalCharts({
+        actor,
+        proposalId: params.proposalId,
+        from: query.from,
+      }),
+    }),
+  )({
+    ...context,
+    dependencies: {
+      ...context.dependencies,
+      reads:
+        typeof proposals?.getProposalCharts === "function" &&
+        ADAPTER_METHODS.every((name) => typeof proposals[name] === "function")
+          ? proposals
+          : undefined,
+    },
+  });
+};
+
 /**
  * GET /api/v1/documents/{documentId}/publications (listPublications): the
  * readable publication history of one governed document. The scan first
@@ -1214,6 +1262,12 @@ export const proposalRoutes = defineRoutes([
     method: "GET",
     path: "/api/v1/proposals/{proposalId}/merge",
     handler: getProposalMerge,
+  },
+  {
+    name: "proposals-charts",
+    method: "GET",
+    path: "/api/v1/proposals/{proposalId}/charts",
+    handler: getProposalCharts,
   },
   {
     name: "proposals-whiteboard-combine-preview",

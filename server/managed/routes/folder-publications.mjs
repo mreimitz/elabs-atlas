@@ -9,6 +9,7 @@ import {
   singleHeader,
 } from "./transport.mjs";
 import { readJsonBody, requireJsonContentType } from "./body.mjs";
+import { chartPosition } from "./proposals.mjs";
 import {
   UUID,
   conflict,
@@ -34,6 +35,8 @@ import {
  *   `GET /api/v1/folder-publications/{id}` (ETag) and
  *   `GET /api/v1/folder-publications/{id}/items/{documentId}` (the text one
  *   item would publish).
+ * - `GET /api/v1/folder-publications/{id}/items/{documentId}/charts?from=`
+ *   (DG-557): the charts one item would publish, as they would be published.
  * - `POST /api/v1/folder-publications/{id}/decision` (If-Match): reject by
  *   an approver or withdraw by the requester, or (DG-341) `stop` the rest
  *   of a publishing publication.
@@ -60,6 +63,8 @@ const ADAPTER_METHODS = Object.freeze([
   "approveFolderPublication",
   "continueFolderPublication",
 ]);
+/** What an adapter may lack: its route alone is then unavailable. */
+const CHARTS_METHOD = "getFolderPublicationItemCharts";
 
 /** Transport-facing adapter over `createFolderPublicationServices`. */
 export function folderPublicationAdapter({ folderPublicationServices } = {}) {
@@ -94,6 +99,17 @@ export function folderPublicationAdapter({ folderPublicationServices } = {}) {
       s.get({ actor, folderPublicationId }),
     getFolderPublicationItem: ({ actor, folderPublicationId, documentId }) =>
       s.itemSnapshot({ actor, folderPublicationId, documentId }),
+    ...(typeof s.itemCharts === "function"
+      ? {
+          [CHARTS_METHOD]: ({ actor, folderPublicationId, documentId, from }) =>
+            s.itemCharts({
+              actor,
+              folderPublicationId,
+              documentId,
+              ...(from === undefined ? {} : { from }),
+            }),
+        }
+      : {}),
     decideFolderPublication: ({
       actor,
       folderPublicationId,
@@ -234,6 +250,24 @@ const item = withPublications(
   })),
 );
 
+const itemCharts = withPublications(
+  "reads",
+  protectedRead(
+    { query: { from: chartPosition }, mapError: writeError },
+    async ({ actor, params, query, reads }) => {
+      if (typeof reads[CHARTS_METHOD] !== "function") throw unavailable();
+      return {
+        body: await reads[CHARTS_METHOD]({
+          actor,
+          folderPublicationId: params.folderPublicationId,
+          documentId: params.documentId,
+          from: query.from,
+        }),
+      };
+    },
+  ),
+);
+
 const decide = withPublications(
   "writes",
   protectedWrite(
@@ -372,6 +406,12 @@ export const folderPublicationRoutes = defineRoutes([
     method: "GET",
     path: "/api/v1/folder-publications/{folderPublicationId}/items/{documentId}",
     handler: item,
+  },
+  {
+    name: "folder-publications-item-charts",
+    method: "GET",
+    path: "/api/v1/folder-publications/{folderPublicationId}/items/{documentId}/charts",
+    handler: itemCharts,
   },
   {
     name: "folder-publications-decide",

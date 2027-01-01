@@ -823,6 +823,7 @@ test("x-status implemented is exactly the set of routes the managed server mount
     "GET /api/v1/folder-publications",
     "GET /api/v1/folder-publications/{folderPublicationId}",
     "GET /api/v1/folder-publications/{folderPublicationId}/items/{documentId}",
+    "GET /api/v1/folder-publications/{folderPublicationId}/items/{documentId}/charts",
     "GET /api/v1/folders",
     "GET /api/v1/folders/{folderId}",
     "GET /api/v1/folders/{folderId}/design-system",
@@ -849,6 +850,7 @@ test("x-status implemented is exactly the set of routes the managed server mount
     "GET /api/v1/proposals",
     "GET /api/v1/proposals/{proposalId}",
     "GET /api/v1/proposals/{proposalId}/assets/{assetId}/content",
+    "GET /api/v1/proposals/{proposalId}/charts",
     "GET /api/v1/proposals/{proposalId}/design-impact",
     "GET /api/v1/proposals/{proposalId}/design-preview",
     "GET /api/v1/proposals/{proposalId}/merge",
@@ -4638,6 +4640,7 @@ test("hosted MCP coverage: every implemented operation has a tool, an owner excl
       [
         "getProposalSnapshot",
         "getProposalMerge",
+        "getProposalCharts",
         "reconcileProposal",
         "getPublication",
       ],
@@ -4648,6 +4651,7 @@ test("hosted MCP coverage: every implemented operation has a tool, an owner excl
       [
         "getProposalSnapshot",
         "getProposalMerge",
+        "getProposalCharts",
         "reconcileProposal",
         "getPublication",
       ],
@@ -5142,6 +5146,9 @@ test("authoring, public and review routes have explicit safe response contracts"
     getReview: "Review",
     // DG-315: the approval merge of a stale suggestion.
     getProposalMerge: "ProposalMerge",
+    // DG-557: the charts an approval publishes.
+    getProposalCharts: "ApprovalCharts",
+    getFolderPublicationItemCharts: "ApprovalCharts",
     // DG-301: the planned effective-access read gave way to the
     // document's own grants (the single-asset sharing dialog).
     getDocumentAccess: "GrantPage",

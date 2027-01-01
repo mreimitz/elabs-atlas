@@ -291,7 +291,7 @@ export const ERROR_HINTS = Object.freeze({
   "precondition-required":
     "Pass the etag returned by the latest read of this resource.",
   conflict:
-    "It conflicts with the current state (a concurrent change, a stale expected revision, a stale proposal base, an unacknowledged wider audience or a refused rule). Read again before retrying.",
+    "It conflicts with the current state (a concurrent change, a stale expected revision, a stale proposal base, an unacknowledged wider access or a refused rule). Read again before retrying.",
   locked:
     "Another person is editing this document in Atlas (named in the error). Do not retry the write now; ask the person to hand it over or wait until their lock expires (2 minutes after their editor closes), then read again. lock with verb get names the holder; request-takeover asks them.",
   "suggestion-stale":

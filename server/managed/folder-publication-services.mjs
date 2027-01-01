@@ -3179,6 +3179,100 @@ export function createFolderPublicationServices(config) {
     });
   }
 
+  /**
+   * DG-557: the charts of one document of a submitted folder publication, as
+   * approving it would publish them (review-services.mjs `folderItemCharts`),
+   * for whoever may read the publication (`visible`), from position `from`.
+   * The approval takes no fingerprint of them, so the answer has none.
+   */
+  async function itemCharts(args) {
+    const { actor, folderPublicationId, documentId } = args,
+      from = Object.hasOwn(args, "from") ? args.from : 0;
+    closedInput({ ...args, from }, [
+      "actor",
+      "folderPublicationId",
+      "documentId",
+      "from",
+    ]);
+    requireUuid(folderPublicationId);
+    requireUuid(documentId);
+    if (!Number.isSafeInteger(from) || from < 0)
+      throw new StoreError("invalid-input");
+    return read(async (tx) => {
+      const state = await c.authenticate(tx, actor),
+        pub = await visible(tx, actor, state, folderPublicationId),
+        item = pub.items.find((i) => i.sourceDocumentId === documentId);
+      if (!item || pub.status !== "submitted")
+        throw new StoreError("not-found");
+      const fp = tx.folderPublications,
+        owned = (i) => Boolean(i.sourceParentId),
+        ids = (items) => items.map((i) => i.sourceDocumentId),
+        kept = pub.items.filter((i) => i.action === "unchanged"),
+        copies = new Map(
+          [
+            ...(await fp.copiesOf(ids(kept.filter((i) => !owned(i))))),
+            ...(await fp.chartCopies(ids(kept.filter(owned)))),
+          ].map((copy) => [copy.sourceDocumentId, copy]),
+        ),
+        at = {
+          kind: item.kind,
+          selfIds: [item.publicDocumentId, item.sourceDocumentId],
+          folderId: pub.destinationFolderId,
+          authorId: pub.requesterId,
+          from,
+          asApprover: !(await manages(tx, actor, state, anchorOf(pub))),
+        };
+      // What stays as it is in Public shows what its publication pins.
+      if (item.action === "unchanged") {
+        const copy = copies.get(item.sourceDocumentId);
+        if (!copy?.publicationId) throw new StoreError("conflict");
+        return review.folderItemCharts(tx, actor, state, {
+          ...at,
+          revisionId: copy.publicationRevisionId,
+          siblings: new Map(),
+          own: new Set(),
+        });
+      }
+      const pins =
+          assetKind(item.kind)?.format === "whiteboard"
+            ? []
+            : (await tx.revisions.get(item.sourceRevisionId)).dependencies,
+        own = new Set(
+          ids(
+            pub.items.filter((i) => i.sourceParentId === item.sourceDocumentId),
+          ),
+        ),
+        named = new Set([...own, ...pins.map((pin) => pin.documentId)]),
+        siblings = new Map();
+      for (const sibling of pub.items) {
+        const id = sibling.sourceDocumentId,
+          copy = copies.get(id);
+        if (!named.has(id)) continue;
+        if (sibling.action !== "unchanged")
+          siblings.set(id, {
+            revisionId: sibling.sourceRevisionId,
+            contentHash: (await tx.revisions.get(sibling.sourceRevisionId))
+              .contentHash,
+            publicationId: null,
+          });
+        else if (copy?.publicationId)
+          siblings.set(id, {
+            revisionId: copy.publicationRevisionId,
+            contentHash: copy.publicationContentHash,
+            publicationId: copy.publicationId,
+          });
+        // Its copy is gone: approving is refused, and the chart is shown as a draft.
+        else own.delete(id);
+      }
+      return review.folderItemCharts(tx, actor, state, {
+        ...at,
+        revisionId: item.sourceRevisionId,
+        siblings,
+        own,
+      });
+    });
+  }
+
   return Object.freeze({
     preview,
     create,
@@ -3188,5 +3282,6 @@ export function createFolderPublicationServices(config) {
     get,
     list,
     itemSnapshot,
+    itemCharts,
   });
 }

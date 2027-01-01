@@ -957,6 +957,7 @@ function fakeAdapters({ overrides = {}, clock = Date.now } = {}) {
         value: { clean: true },
         etag: ETAG,
       }),
+      getProposalCharts: method("getProposalCharts", { charts: [] }),
       reconcileProposal: method("reconcileProposal", {
         outcome: "reconciled",
       }),
@@ -3011,6 +3012,16 @@ test("tools call the route adapters with the route's arguments", async (t) => {
     last("approveProposal").input.publishedTextDigest,
     "a".repeat(64),
   );
+  // So does the one of the charts (DG-557).
+  assert.equal("publishedChartsDigest" in last("approveProposal").input, false);
+  await tool(port, "proposal_approve", {
+    ...VALID.proposal_approve,
+    publishedChartsDigest: "b".repeat(64),
+  });
+  assert.equal(
+    last("approveProposal").input.publishedChartsDigest,
+    "b".repeat(64),
+  );
 
   // history_list drops YAML and diagnostics.
   result = await tool(port, "history_list", { documentId: ID(2) });
@@ -3826,9 +3837,10 @@ test("service failures map exactly like the HTTP routes", async (t) => {
     VALID.proposal_approve,
   );
   assert.equal(stopped.value.code, "conflict");
+  assert.equal(typeof stopped.value.error, "string");
   assert.match(
-    JSON.stringify(stopped.value),
-    /This board shows its own chart “Sales”, which has errors\. Correct the chart/,
+    stopped.value.error,
+    /^This board shows its own chart “Sales”, which has errors\. Correct the chart/,
   );
   // folder_access_get: a folder that changed between the reads is 409.
   let reads = 0;

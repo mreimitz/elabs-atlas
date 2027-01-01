@@ -155,6 +155,32 @@ export const ADMINISTRATOR_NOT_OFFERED = "administrator-not-offered";
 export const ADMINISTRATOR_REQUIRED = "administrator-required";
 const ADMINISTRATOR_NAME_MAX = 120;
 
+/** The service methods whose store callbacks may refuse. */
+const REFUSING_METHODS = Object.freeze([
+  "saveOrganization",
+  "saveSettings",
+  "beginSignInTest",
+  "testMail",
+  "saveSignIn",
+  "saveMail",
+  "completeSetup",
+]);
+
+/**
+ * The store rolls back what a step wrote and words whatever its callback threw
+ * as a failure of its own; this hands a setup refusal back to its caller.
+ * Every other failure stays the store's.
+ */
+function asRefusal(error) {
+  const cause = error?.cause;
+  if (
+    cause instanceof SetupValidationError ||
+    cause instanceof SetupConflictError
+  )
+    throw cause;
+  throw error;
+}
+
 /**
  * `store` is the managed store; `setup` is `config.services.setup`
  * (`{ publicOrigin, environment, secrets }`); `keys` the parsed
@@ -451,7 +477,8 @@ export function createSetupService({
     );
   };
 
-  return Object.freeze({
+  // A new method whose store callback can refuse goes into REFUSING_METHODS too.
+  const service = {
     publicOrigin,
     /**
      * At server start: while setup is open, a new token replaces any earlier
@@ -957,7 +984,12 @@ export function createSetupService({
     organizationInEffect() {
       return store.read((tx) => organizationInEffect(tx));
     },
-  });
+  };
+  for (const name of REFUSING_METHODS) {
+    const method = service[name];
+    service[name] = (...args) => method(...args).catch(asRefusal);
+  }
+  return Object.freeze(service);
 
   /** The organization step's settings, or a SetupValidationError. */
   function organizationEntries(input) {

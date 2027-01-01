@@ -34,6 +34,7 @@
 // password sign-in is the audited break-glass.
 import test from "node:test";
 import assert from "node:assert/strict";
+import http from "node:http";
 import { randomBytes, randomUUID } from "node:crypto";
 import { mkdtemp, readFile, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -76,6 +77,13 @@ import { ManagedConfigError } from "../../server/managed/config.mjs";
 import { parseCursorKeyring } from "../../server/managed/cursors.mjs";
 import { configWithStoredSetup } from "../../server/managed/setup-apply.mjs";
 import { createDeploymentSettingSeal } from "../../server/managed/token-seal.mjs";
+import { initializeResponse } from "../../server/managed/http.mjs";
+import {
+  createSetupService,
+  SetupValidationError,
+  SETUP_COOKIE,
+  setupRoute,
+} from "../../server/managed/setup.mjs";
 import { betterAuthInput } from "../tests/helpers/better-auth-fake.mjs";
 import { readRuntimeGrants } from "../tests/helpers/runtime-grants.mjs";
 import { startOidcProvider } from "../tests/helpers/oidc-provider.mjs";
@@ -2508,4 +2516,148 @@ test("Better Auth on PostgreSQL: schema auth, the real engine, sessions, keys, i
       assert.ok(!passwordUsers.includes(OWNER.email));
     },
   );
+});
+
+// The real store rolls a refused wizard step back and words whatever its
+// callback threw as an outage; each refusal must still answer as itself. A
+// database of its own: setup is open only while nobody exists.
+test("setup on PostgreSQL: a wrong value answers 422 and a conflict 409, each with its sentence, and nothing is stored", async (t) => {
+  const database = `atlas_setup_${randomUUID().replaceAll("-", "").slice(0, 12)}`;
+  const url = new URL(connectionString);
+  url.pathname = `/${database}`;
+  const su = new pg.Client({ connectionString });
+  const db = new pg.Client({ connectionString: url.href });
+  const cleanups = [];
+  t.after(async () => {
+    for (const cleanup of cleanups.reverse())
+      await Promise.resolve()
+        .then(cleanup)
+        .catch(() => {});
+    await db.end().catch(() => {});
+    try {
+      await su.query(`DROP DATABASE IF EXISTS ${database} WITH (FORCE)`);
+    } finally {
+      await su.end();
+    }
+  });
+  await su.connect();
+  await su.query(`CREATE DATABASE ${database}`);
+  await db.connect();
+  await migrateManaged({ connectionString: url.href, ssl: false });
+  const store = createPostgresStore({ connectionString: url.href, ssl: false });
+  cleanups.push(() => store.close());
+  const logs = [];
+  const setup = createSetupService({
+    store,
+    setup: {
+      publicOrigin: ORIGIN,
+      environment: {
+        ATLAS_IDENTITY_PROVIDER: "better-auth",
+        ATLAS_AUTH_GOOGLE_CLIENT_ID: "123-abc.apps.googleusercontent.com",
+        ATLAS_AUTH_EMAIL_PASSWORD: "false",
+      },
+      secrets: { ATLAS_AUTH_GOOGLE_CLIENT_SECRET: "google-secret" },
+    },
+    logger: (entry) => logs.push(entry),
+  });
+  assert.deepEqual(await setup.issueToken(), { issued: true });
+  const server = http.createServer((req, res) => {
+    const requestId = initializeResponse(req, res);
+    void setupRoute({
+      req,
+      res,
+      path: new URL(req.url, "http://x").pathname,
+      requestId,
+      dependencies: { setup },
+      logger: (entry) => logs.push(entry),
+    });
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  cleanups.push(() => new Promise((resolve) => server.close(resolve)));
+  let session = null;
+  const send = async (method, path, body) => {
+    const response = await fetch(
+      `http://127.0.0.1:${server.address().port}${path}`,
+      {
+        method,
+        headers: {
+          origin: ORIGIN,
+          "content-type": "application/json",
+          ...(session ? { cookie: `${SETUP_COOKIE}=${session}` } : {}),
+        },
+        body: JSON.stringify(body),
+      },
+    );
+    const text = await response.text();
+    return {
+      status: response.status,
+      cookie: response.headers.get("set-cookie"),
+      body: text ? JSON.parse(text) : null,
+    };
+  };
+  const exchanged = await send("POST", "/api/setup/token", {
+    token: logs.find((entry) => entry.event === "setup-token").token,
+  });
+  assert.equal(exchanged.status, 204);
+  session = exchanged.cookie.split(";")[0].slice(SETUP_COOKIE.length + 1);
+  const settings = async () =>
+    (
+      await db.query(
+        "SELECT key, value FROM public.deployment_settings ORDER BY key",
+      )
+    ).rows;
+
+  // Who may sign in has no environment key, so it is stored.
+  await db.query(
+    "INSERT INTO public.deployment_settings (key, value, sealed) VALUES ('sign-in.admission', 'invitation', false)",
+  );
+  const before = await settings();
+
+  const wrong = await send("PUT", "/api/setup/organization", {
+    name: "Example Org",
+    shortName: "x".repeat(25),
+  });
+  assert.equal(wrong.status, 422);
+  assert.equal(wrong.body.code, "validation-failed");
+  assert.equal(wrong.body.error, "The short name has at most 24 characters.");
+  assert.deepEqual(await settings(), before);
+
+  const saved = await send("PUT", "/api/setup/organization", {
+    name: "Example Org",
+    shortName: "EX",
+  });
+  assert.equal(saved.status, 200);
+  const stored = await settings();
+
+  // A refusal after a write: without keys the secret entry is refused once
+  // the plain one before it is written, and the rollback takes that one too.
+  await assert.rejects(
+    setup.saveSettings(session, [
+      { key: "mail.smtp.username", value: "mailer" },
+      { key: "mail.smtp.password", value: "pw-123", secret: true },
+    ]),
+    SetupValidationError,
+  );
+  assert.deepEqual(await settings(), stored);
+
+  // Email and password is off, so no administrator is named by them.
+  const conflict = await send("POST", "/api/setup/complete", {
+    administrator: {
+      email: "ada@example.test",
+      password: "correct horse battery staple",
+    },
+  });
+  assert.equal(conflict.status, 409);
+  assert.equal(conflict.body.code, "administrator-not-offered");
+  assert.equal(
+    conflict.body.error,
+    "The first administrator is named by email and password only when people sign in with Atlas's own sign-in and email and password is on, or with single sign-on.",
+  );
+  assert.deepEqual(await settings(), stored);
+  const { rows } = await db.query(
+    `SELECT (SELECT count(*)::int FROM "auth"."user") AS users,
+            (SELECT count(*)::int FROM public.subjects) AS subjects,
+            (SELECT completed_at FROM public.setup_state) AS completed`,
+  );
+  assert.deepEqual(rows[0], { users: 0, subjects: 0, completed: null });
 });

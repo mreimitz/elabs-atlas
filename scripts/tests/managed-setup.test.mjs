@@ -6,7 +6,9 @@ import { parseCursorKeyring } from "../../server/managed/cursors.mjs";
 import { initializeResponse } from "../../server/managed/http.mjs";
 import { loadManagedConfig } from "../../server/managed/config.mjs";
 import { validateManagedModel } from "../../server/managed/projections.mjs";
+import { storeError } from "../../server/managed/store-errors.mjs";
 import {
+  ADMINISTRATOR_NOT_OFFERED,
   ADMINISTRATOR_REQUIRED,
   createSetupService,
   ORGANIZATION_SETTINGS,
@@ -16,6 +18,7 @@ import {
   setupRoute,
 } from "../../server/managed/setup.mjs";
 import {
+  completionStore,
   ssoDraft,
   ssoSetup as sharedSsoSetup,
 } from "./helpers/setup-sso-harness.mjs";
@@ -28,6 +31,25 @@ import {
 const ORIGIN = "https://atlas.example.test";
 const keyring = () =>
   parseCursorKeyring(`k1:${randomBytes(32).toString("base64url")}`);
+
+/**
+ * `store`, its errors worded as PostgreSQL's store words them: whatever a
+ * callback throws reaches the caller as a StoreError with that as its cause.
+ */
+function asPostgres(store) {
+  const { read, transaction } = store;
+  const worded = async (run) => {
+    try {
+      return await run();
+    } catch (error) {
+      throw storeError(error, "callback");
+    }
+  };
+  return Object.assign(store, {
+    read: (fn) => worded(() => read(fn)),
+    transaction: (fn, options) => worded(() => transaction(fn, options)),
+  });
+}
 
 /** An in-memory store with the setup repository's semantics (migration 112). */
 function fakeStore() {
@@ -76,11 +98,23 @@ function fakeStore() {
       db.settings.set(key, { value, sealed });
     },
   });
-  return {
+  return asPostgres({
     db,
-    read: (fn) => fn({ setup: repository(false) }),
-    transaction: (fn) => fn({ setup: repository(true) }),
-  };
+    read: async (fn) => fn({ setup: repository(false) }),
+    // A failed transaction leaves nothing behind, as in PostgreSQL.
+    transaction: async (fn) => {
+      const saved = {
+        row: db.row && { ...db.row },
+        settings: new Map(db.settings),
+      };
+      try {
+        return await fn({ setup: repository(true) });
+      } catch (error) {
+        Object.assign(db, saved);
+        throw error;
+      }
+    },
+  });
 }
 
 function harness({ environment = {}, keys = null, store = fakeStore() } = {}) {
@@ -157,6 +191,8 @@ async function serve(t, dependencies) {
   return { call, logs };
 }
 
+const SSO_PASSWORD = "correct horse battery staple";
+const SSO_ADMINISTRATOR = { email: "Ada@Example.org", password: SSO_PASSWORD };
 const tokenOf = (logs) => logs.find((e) => e.event === "setup-token")?.token;
 const sessionOf = (response) =>
   response.headers["set-cookie"]?.[0]?.match(
@@ -539,6 +575,110 @@ test("organization values are checked, and only with a live session", async (t) 
   );
 });
 
+// The store rolls a refused step back and words what its callback threw as a
+// failure of its own; each refusal must still reach the person as itself.
+async function openWizard(t, service, logs) {
+  await service.issueToken();
+  const { call, logs: routeLogs } = await serve(t, { setup: service });
+  const session = sessionOf(
+    await call("/api/setup/token", {
+      method: "POST",
+      body: { token: tokenOf(logs) },
+    }),
+  );
+  const send = (method, path, body) =>
+    call(path, { method, headers: cookie(session), body });
+  return { send, routeLogs };
+}
+
+test("a refused sign-in or mail draft answers 422 with its sentence on every step, and stores nothing", async (t) => {
+  const { service, store, logs } = harness();
+  const { send } = await openWizard(t, service, logs);
+  for (const [method, path, body] of [
+    ["POST", "/api/setup/sign-in/test", { draft: { provider: "nope" } }],
+    ["PUT", "/api/setup/sign-in", { draft: { provider: "nope" } }],
+    ["POST", "/api/setup/mail/test", { draft: { provider: "nope" } }],
+    ["PUT", "/api/setup/mail", { draft: { provider: "nope" } }],
+  ]) {
+    const refused = await send(method, path, body);
+    assert.equal(refused.status, 422, path);
+    assert.equal(refused.body.code, "validation-failed", path);
+    assert.notEqual(refused.body.error, "Resource was not found.", path);
+    assert.match(refused.body.error, /\.$/, path);
+  }
+  assert.equal(store.db.settings.size, 0);
+});
+
+test("a first administrator the stored sign-in does not offer answers 409 with its sentence and creates nothing", async (t) => {
+  const store = asPostgres(completionStore());
+  // Who may sign in has no environment key, so it is stored.
+  store.db.settings.set("sign-in.admission", {
+    value: "invitation",
+    sealed: false,
+  });
+  const logs = [];
+  const service = createSetupService({
+    store,
+    setup: {
+      publicOrigin: ORIGIN,
+      environment: {
+        ATLAS_ORGANIZATION_NAME: "Env Org",
+        ATLAS_IDENTITY_PROVIDER: "better-auth",
+        ATLAS_AUTH_GOOGLE_CLIENT_ID: "123-abc.apps.googleusercontent.com",
+        ATLAS_AUTH_EMAIL_PASSWORD: "false",
+      },
+      secrets: { ATLAS_AUTH_GOOGLE_CLIENT_SECRET: "google-secret" },
+    },
+    hashPassword: async () => "engine-hash",
+    logger: (entry) => logs.push(entry),
+  });
+  const { send } = await openWizard(t, service, logs);
+  const refused = await send("POST", "/api/setup/complete", {
+    administrator: SSO_ADMINISTRATOR,
+  });
+  assert.equal(refused.status, 409);
+  assert.equal(refused.body.code, ADMINISTRATOR_NOT_OFFERED);
+  assert.equal(
+    refused.body.error,
+    "The first administrator is named by email and password only when people sign in with Atlas's own sign-in and email and password is on, or with single sign-on.",
+  );
+  const unnamed = await send("POST", "/api/setup/complete", {});
+  assert.equal(unnamed.status, 422);
+  assert.equal(
+    unnamed.body.error,
+    "Test sign-in before finishing setup: the person who signs in becomes the first administrator.",
+  );
+  assert.equal(store.db.owner, null);
+  assert.equal(store.db.google, null);
+  assert.equal(store.db.row.completed_at, null);
+});
+
+test("a store that fails during a setup step stays a 503 that says nothing about why", async (t) => {
+  const { service, store, logs } = harness();
+  const { send, routeLogs } = await openWizard(t, service, logs);
+  const { transaction } = store;
+  store.transaction = () =>
+    transaction(async () => {
+      throw Object.assign(new Error("connection lost in deployment_settings"), {
+        code: "08006",
+      });
+    });
+  const failed = await send("PUT", "/api/setup/organization", {
+    name: "Acme",
+    shortName: "Acme",
+  });
+  assert.equal(failed.status, 503);
+  assert.equal(failed.body.code, "service-unavailable");
+  assert.ok(!JSON.stringify(failed.body).includes("deployment_settings"));
+  assert.equal(routeLogs.at(-1).status, 503);
+  // The service hands on the store's own error, not what was behind it.
+  await assert.rejects(
+    service.saveSettings("any", []),
+    (error) =>
+      error.name === "StoreError" && error.code === "store-unavailable",
+  );
+});
+
 test("a secret setting is sealed under the cursor keys and refused in plain words without them", async () => {
   const without = harness();
   await without.service.issueToken();
@@ -601,13 +741,14 @@ test("a failing store at start logs a code, never the token, and never throws", 
 // after a passed test of exactly the single sign-on values Atlas would use.
 // The store keeps the setup repository's semantics for the whole flow; the
 // probes stand in for the identity provider (a test seam of the service).
-const SSO_PASSWORD = "correct horse battery staple";
-const SSO_ADMINISTRATOR = { email: "Ada@Example.org", password: SSO_PASSWORD };
 /** The shared harness, with a stand-in hasher so the tests can read the hash. */
-const ssoSetup = () =>
-  sharedSsoSetup({
+const ssoSetup = async () => {
+  const h = await sharedSsoSetup({
     hashPassword: async (password) => `engine-hash-${password.length}`,
   });
+  asPostgres(h.store);
+  return h;
+};
 
 const refusedWith = (Kind, code, pattern) => (error) => {
   assert.ok(error instanceof Kind, String(error));

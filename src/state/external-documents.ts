@@ -32,7 +32,9 @@ export interface ExternalDocument {
     // DG-584: a table (its editor is DG-585).
     | "table"
     // DG-587: a workbook, whose page is the map of its tables.
-    | "workbook";
+    | "workbook"
+    // DG-590: a form, listed by the server and opened nowhere yet.
+    | "form";
   /**
    * DG-284 (RS-24 §3): the folder it sits in, as the server last said, so the phone tab
    * switcher can tell two open documents with the same title apart by location.

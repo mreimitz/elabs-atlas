@@ -78,6 +78,7 @@ import {
   refuseProductKind,
   refuseWhiteboardKind,
   refuseChartKind,
+  refuseFormKind,
   storyAsset,
   createdPins,
   OTHER_TOOL_HINTS,
@@ -1749,6 +1750,7 @@ export function createManagedTools({
         refuseProductKind(value.kind);
         refuseWhiteboardKind(value.kind);
         refuseChartKind(value.kind);
+        refuseFormKind(value.kind);
         const revision = await reads.getRevision({
           actor,
           documentId,

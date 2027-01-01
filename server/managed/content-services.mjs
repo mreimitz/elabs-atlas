@@ -85,6 +85,7 @@ import {
   namespaceChanged,
 } from "./source-selection.mjs";
 import { canonicalMetadata } from "./content-compatibility.mjs";
+import { provenFormTable, refuseNamesChange } from "./form-source-check.mjs";
 import {
   MAX_OWNED_CHARTS,
   MAX_WORKBOOK_TABLES,
@@ -630,9 +631,9 @@ export function createContentServices(config) {
     // diagnostic names its limit), the place it is at first.
     // DG-554: a chart's refusal too, each problem at its field (`marks[2].value: …`).
     // DG-584: a table's too, each problem at its field (`columns[2].key: …`).
-    // DG-587: and a workbook's.
+    // DG-587: and a workbook's. DG-590: and a form's.
     if (
-      ["whiteboard", "chart", "table", "workbook"].includes(
+      ["whiteboard", "chart", "table", "workbook", "form"].includes(
         assetKind(kind)?.format,
       )
     ) {
@@ -731,7 +732,7 @@ export function createContentServices(config) {
     // given definition; it starts without rows (decision 19). DG-587: a workbook too.
     if (
       (assetKind(request?.kind)?.references === "none" &&
-        !["whiteboard", "chart", "table", "workbook"].includes(
+        !["whiteboard", "chart", "table", "workbook", "form"].includes(
           assetKind(request?.kind)?.format,
         )) ||
       assetKind(request?.kind)?.format === "profile-descriptor"
@@ -753,9 +754,18 @@ export function createContentServices(config) {
     input.yaml = ids.text;
     commandAudit(actor, "document.create", requestId);
     const catalogKnows = await catalogCheck(actor, input.yaml);
+    // DG-590: the table a form names, locked with the sources.
+    let formTable = null;
     const captured = await c.store.read(async (tx) => {
       const state = await c.authenticate(tx, actor),
         { folderId } = await createPlace(tx, actor, state, input, true);
+      const { formTableId = null } = await provenFormTable(sources.load, tx, {
+        actor,
+        state,
+        kind: input.kind,
+        text: input.yaml,
+      });
+      formTable = formTableId;
       const captured = await sources.capture(tx, {
         actor,
         state,
@@ -821,6 +831,7 @@ export function createContentServices(config) {
       input: structuredClone(input),
       requestId,
       source,
+      formTable,
       documentId: options.documentId,
       revisionKind: options.revisionKind ?? "edit",
       insertions: ids.insertions,
@@ -1800,6 +1811,8 @@ export function createContentServices(config) {
           h.d.kind === "workbook" && h.r.yaml !== input.yaml
             ? (await tx.documents.ownedTables(documentId)).map(({ id }) => id)
             : [],
+        // DG-590: the table a form names, locked with the sources.
+        ...(await formSaveAllowed(tx, actor, state, h, input.yaml)),
         // DG-584: a restore too: the rows name the head's keys, so a restored revision whose
         // column carries a head column's label under another key is the same key change.
         ...(assetKind(h.d.kind)?.format === "table"
@@ -1825,6 +1838,7 @@ export function createContentServices(config) {
     // draws a source `validateChart` refuses, so an invalid chart is never stored.
     // DG-584: so is a table: the row store and its readers rely on a valid definition.
     // DG-587: so is a workbook: its tables read their shared choices from it.
+    // DG-590: so is a form, which must not wait as a draft that hides who answers.
     // DG-536: so is a whiteboard naming a picture it does not own, with one sentence whether
     // or not that picture exists elsewhere.
     // DG-557: so is a text placing a chart that only an earlier version's read shows.
@@ -1832,7 +1846,7 @@ export function createContentServices(config) {
       (initial.h.d.visibility === "shared" ||
         initial.imagesRefused ||
         initial.placeholderProblems.length > 0 ||
-        ["chart", "table", "workbook"].includes(
+        ["chart", "table", "workbook", "form"].includes(
           assetKind(initial.h.d.kind)?.format,
         ) ||
         inspection.inspection?.issues?.some((issue) =>
@@ -2020,6 +2034,22 @@ export function createContentServices(config) {
   }
   const lock = (tx, ids, actor, state) =>
     lockSourceDocuments(c, tx, ids, actor, state);
+  /**
+   * DG-590: what a save of a form needs beyond the form itself: the right to read and change the
+   * table it names (`provenFormTable`), and, once anybody has answered, no change of whether the
+   * form hides who answered: the people who answered were told one of the two.
+   */
+  async function formSaveAllowed(tx, actor, state, h, text) {
+    const proven = await provenFormTable(sources.load, tx, {
+      actor,
+      state,
+      kind: h.d.kind,
+      text,
+    });
+    if (proven.formTableId)
+      await refuseNamesChange(tx, { document: h.d, before: h.r.yaml, text });
+    return proven;
+  }
   /**
    * The revision a save, a restore or a save's replay answers. DG-534: a whiteboard's with
    * `highestRetiredIds`, as getRevision answers it, so the browser's next new ID needs no read.
@@ -2218,6 +2248,7 @@ export function createContentServices(config) {
         [
           ...data.documentIds,
           ...(owner === null ? [] : [owner]),
+          ...(p.formTable ? [p.formTable] : []),
           // DG-557: a template and all its charts, in one ID order with the sources.
           ...(p.template ? [p.template.id, ...p.template.chartIds] : []),
         ],
@@ -2244,6 +2275,13 @@ export function createContentServices(config) {
           p.input.kind === "table" ? "full-of-tables" : "full",
         );
       await sources.recheck(tx, { actor, state, prepared: p.source });
+      // DG-590: decided again under the lock, in the transaction that writes it.
+      const formTable = await provenFormTable(sources.load, tx, {
+        actor,
+        state,
+        kind: p.input.kind,
+        text: p.input.yaml,
+      });
       // DG-129, DG-299: a catalog entry claims its slot anywhere in the
       // Catalog area and has no place in the Public area.
       const place = assetKind(p.input.kind)?.catalog
@@ -2308,6 +2346,7 @@ export function createContentServices(config) {
           overrideBases: data.overrideBases ?? [],
           manifest: data.manifest.version === 2 ? data.manifest : undefined,
           assetIds,
+          ...formTable,
         },
         audit: {
           ...commandAudit(actor, "document.create", p.requestId),
@@ -2377,6 +2416,7 @@ export function createContentServices(config) {
           : []),
         ...p.initial.listTableIds,
         ...(p.initial.conversionRows ?? []),
+        ...(p.initial.formTableId ? [p.initial.formTableId] : []),
       ],
       actor,
       state,
@@ -2411,6 +2451,9 @@ export function createContentServices(config) {
         revisionId: p.initial.restore.id,
       });
     await sources.recheck(tx, { actor, state, prepared: p.source });
+    // DG-590: as the create: the table's right, and what an answered form may still change,
+    // decided under the lock.
+    const formTable = await formSaveAllowed(tx, actor, state, h, p.input.yaml);
     const assetDocumentIds = p.initial.images
       ? await images.recheck(
           tx,
@@ -2497,6 +2540,7 @@ export function createContentServices(config) {
         dependencies: data.dependencies,
         overrideBases: data.overrideBases ?? [],
         manifest: data.manifest.version === 2 ? data.manifest : undefined,
+        ...formTable,
         assetIds: p.initial.assetIds,
       },
       audit: {
@@ -4595,7 +4639,22 @@ export function createContentServices(config) {
         throw ownedChartRefused("chart-copy");
       await rowsReadable(tx, actor, state, tableRows, d.id);
       await rowsAtPublication(tx, tableRows, p, d);
-      return { p, d, r, locks: Object.keys(f.documents).sort() };
+      // DG-590: a copy of a form asks the same table, so it needs the right to that table.
+      const { formTableId } = await provenFormTable(sources.load, tx, {
+        actor,
+        state,
+        kind: d.kind,
+        text: r.yaml,
+      });
+      return {
+        p,
+        d,
+        r,
+        locks: [
+          ...Object.keys(f.documents),
+          ...(formTableId ? [formTableId] : []),
+        ].sort(),
+      };
     });
     exactSource(initial.r.yaml);
     // Without a chosen folder every kind lands at the Personal root
@@ -4665,6 +4724,13 @@ export function createContentServices(config) {
             text: ided.text,
             diagnostics: diagnosticsInStored(r.diagnostics, ided.insertions),
           };
+      // DG-590: the copy's table, decided again under the lock.
+      const formTable = await provenFormTable(sources.load, tx, {
+        actor,
+        state,
+        kind: target.kind,
+        text: first.text,
+      });
       // DG-586: a table that points to itself points to the copy in the copy.
       const copyId =
         assetKind(target.kind)?.format === "table" ? randomUUID() : undefined;
@@ -4708,6 +4774,7 @@ export function createContentServices(config) {
           assetIds: r.assetIds,
           // DG-165: the publication's blocks, filed into the copy's own Blocks.
           pinsFromRevisionId: r.id,
+          ...formTable,
         },
         audit: commandAudit(actor, "copy.create", requestId),
       });

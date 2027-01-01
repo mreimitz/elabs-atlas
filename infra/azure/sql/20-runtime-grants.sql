@@ -378,6 +378,11 @@ GRANT SELECT, INSERT ON public.table_publication_answers TO atlas_runtime;
 -- (scripts/tests/managed-form-answers.test.mjs).
 GRANT SELECT ON public.form_answers TO atlas_runtime;
 GRANT INSERT (store_id, row_id, form_id, respondent, once, at, gone_at) ON public.form_answers TO atlas_runtime;
+-- DG-590 (schema 184): a form as it was sent out is read when somebody opens or
+-- answers it. Nothing writes it yet, so the runtime may not; publishing a form
+-- brings its own INSERT and UPDATE. The backup role has no access
+-- (30-backup-role.sql).
+GRANT SELECT ON public.published_forms TO atlas_runtime;
 -- DG-615 (schema 164): erasure receipts are read only; erase_table_rows
 -- (below) writes them.
 GRANT SELECT ON public.table_erasures TO atlas_runtime;

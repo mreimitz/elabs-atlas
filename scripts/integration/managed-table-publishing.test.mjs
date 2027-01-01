@@ -21,7 +21,9 @@ import { createContentCompatibility } from "../../server/managed/content-compati
 import { createFolderServices } from "../../server/managed/folder-services.mjs";
 import { aggregateEtag } from "../../server/managed/preconditions.mjs";
 import { SHOWN_IN_PUBLIC } from "../../server/managed/table-in-public.mjs";
+import { createTableHistoryServices } from "../../server/managed/table-history.mjs";
 import { createTableRowServices } from "../../server/managed/table-row-services.mjs";
+import { createStore } from "../../server/managed/table-rows.mjs";
 import { MCP_PATH } from "../../server/managed/routes/mcp.mjs";
 import { StoreError } from "../../server/managed/store-errors.mjs";
 import { runTrashPurge } from "../../server/managed/trash-purge.mjs";
@@ -62,6 +64,9 @@ const ordersText = (suppliers, title = "Orders") =>
 test("DG-588 a table published to Public with its rows", async (t) => {
   // DG-593: runs once an approval or a save rewrote a table's cells, before it commits.
   let afterCells = null;
+  // DG-593: runs inside a row write, between its preparation and its statement,
+  // and inside a restore or an undelete before it locks the rows.
+  let duringWrite = null;
   /** The server's `request-complete` entries, by request id. */
   const completed = new Map();
   const w = await templateWorld(t, {
@@ -71,7 +76,10 @@ test("DG-588 a table published to Public with its rows", async (t) => {
     },
     seams: {
       createTableRowServices: (config) => {
-        const services = createTableRowServices(config);
+        const services = createTableRowServices({
+          ...config,
+          beforeWrite: (tx, info) => duringWrite?.(tx, info),
+        });
         return {
           ...services,
           applyDefinition: async (...args) => {
@@ -81,6 +89,11 @@ test("DG-588 a table published to Public with its rows", async (t) => {
           },
         };
       },
+      createTableHistoryServices: (config) =>
+        createTableHistoryServices({
+          ...config,
+          beforeLock: (tx, info) => duringWrite?.(tx, info),
+        }),
     },
     services: {
       apiKeyPepper: Buffer.alloc(32, 9).toString("base64url"),
@@ -3692,6 +3705,405 @@ test("DG-588 a table published to Public with its rows", async (t) => {
     assert.deepEqual(await whoOf(shown, eva), [undefined]);
   });
 
+  // ----- DG-593: the table moves to Public while a row write is under way -----
+
+  /**
+   * The answer of `run()`, a row write, where Erin's approval of `proposal`
+   * commits after the write decided what it may do and before it holds the
+   * rows. The write holds no document and no rows by then, and the approval
+   * of one table shares the policy lock, so neither waits for the other.
+   * `again` is how often the write was prepared once more after that.
+   */
+  let again = 0;
+  const whileApproved = async (proposal, run) => {
+    let approval = null;
+    let failed = null;
+    again = 0;
+    duringWrite = async () => {
+      // Once: a write that starts again finds the table moved.
+      duringWrite = () => {
+        again += 1;
+      };
+      try {
+        approval = await w.approve(erin, proposal);
+      } catch (error) {
+        // Thrown in here it would only be the write's 503.
+        failed = error;
+      }
+    };
+    let res;
+    try {
+      res = await run();
+    } finally {
+      duringWrite = null;
+    }
+    if (failed) throw failed;
+    assert.ok([200, 201].includes(approval?.status), approval?.body);
+    return res;
+  };
+  /**
+   * A table in a team folder where Eva contributes, with two rows and a
+   * deleted one: `{ id, writes }`, `writes` every request by which she changes
+   * its rows, each with the version she read before.
+   */
+  const teamTable = async (title) => {
+    const folder = await w.restricted(title, erin, [
+      [author, "contributor"],
+      [eva, "contributor"],
+    ]);
+    const id = await table(title, suppliersText(title), folder.id);
+    const [row] = await add(id, [{ name: "One", rate: 1 }]);
+    const [second, gone] = await add(id, [{ name: "Two" }, { name: "Gone" }]);
+    ok(await change(id, row, { rate: 5 }));
+    await dropRow(id, gone);
+    const { rows } = await read(id, eva);
+    const [{ version }, { version: of }] = rows;
+    assert.deepEqual(
+      rows.map((one) => one.id),
+      [row, second],
+    );
+    const at = rowsPath(id);
+    const sent = (method, body, path = at) => {
+      const run = () => send(eva, method, path, body);
+      return run;
+    };
+    return {
+      id,
+      writes: {
+        change: sent("PATCH", {
+          rows: [{ rowId: row, version, cells: { rate: 2 } }],
+        }),
+        move: sent("PATCH", {
+          rows: [{ rowId: second, version: of, after: null }],
+        }),
+        add: sent("POST", { rows: [{ cells: { name: "Three" } }] }),
+        "add an empty row": sent("POST", { rows: [{ cells: {} }] }),
+        delete: sent("DELETE", { rows: [{ rowId: row, version }] }),
+        erase: sent("POST", { rows: [{ rowId: row }] }, `${at}/erase`),
+        undelete: sent("POST", { ids: [gone] }, `${at}/undelete`),
+        restore: sent(
+          "POST",
+          { scope: "cell", rowId: row, key: "rate", seq: 1 },
+          `/api/v1/tables/${id}/restore`,
+        ),
+      },
+    };
+  };
+  const mayNotWrite = (res) => {
+    assert.equal(res.status, 403, res.body);
+    assert.equal(res.json.code, "forbidden");
+  };
+
+  // What the cases below rely on, without anything at the same moment.
+  await t.test(
+    "who contributes in the folder only reads in Public",
+    async () => {
+      // Each of them is hers to do before.
+      for (const kind of Object.keys((await teamTable("Team kinds")).writes)) {
+        const own = await teamTable(`Team own ${kind}`);
+        const res = await own.writes[kind]();
+        assert.ok([200, 201].includes(res.status), `${kind}: ${res.body}`);
+      }
+      const { id, writes } = await teamTable("Team before");
+      const shown = await publish(id, { rows: "move" });
+      const before = await stored(shown);
+      for (const run of Object.values(writes)) mayNotWrite(await run());
+      assert.deepEqual(await stored(shown), before);
+    },
+  );
+
+  // Every one of them is made in Public, with 200 or 201, without the line with
+  // `heldBy` in `check` (table-type-check.mjs). Expected red one by one:
+  // - change, move: without `check: w.check` of `setRows` in `change`
+  //   (table-row-services.mjs); add, add an empty row: the same of `addRows`;
+  // - move, add an empty row: with `if (touched.length)` before `check` in
+  //   `checkTypes`, or `!touchedKeys(input).length` in `unchangedSql`
+  //   (table-rows.mjs), which then has to answer for `unchanged`;
+  // - delete: without `await w.check(...)` in `remove`;
+  // - erase: without the block `if (w.store)` before `countErasure` in `erase`;
+  // - undelete, restore: without their `await typeCheck(...)` in
+  //   table-history.mjs.
+  for (const kind of [
+    "change",
+    "move",
+    "add",
+    "add an empty row",
+    "delete",
+    "erase",
+    "undelete",
+    "restore",
+  ])
+    await t.test(`no right left once the table moved: ${kind}`, async () => {
+      const { id, writes } = await teamTable(`Team ${kind}`);
+      const proposal = ok(await submit(id, { rows: "move" }), 201);
+      const before = await stored(id);
+      assert.equal(before.rows.length, 2);
+      const res = await whileApproved(proposal, writes[kind]);
+      const shown = await publishedAs(id);
+      assert.notEqual(shown, null);
+      mayNotWrite(res);
+      const after = await stored(shown);
+      assert.deepEqual(after.rows, before.rows);
+      assert.deepEqual(after.log, before.log);
+    });
+
+  /** Orders sent to Public, and the first one's link to a supplier not among them. */
+  const linking = async () => {
+    const at = await world();
+    const proposal = ok(
+      await submit(at.orders, {
+        rows: "move",
+        sourceAnswers: [{ source: at.suppliers, answer: "show" }],
+      }),
+      201,
+    );
+    const { version } = (await read(at.orders)).rows.find(
+      (one) => one.id === at.first,
+    );
+    return {
+      ...at,
+      proposal,
+      pick: (extra = {}) =>
+        send(author, "PATCH", rowsPath(at.orders), {
+          rows: [{ rowId: at.first, version, cells: { sup: "Hushhush" } }],
+          ...extra,
+        }),
+    };
+  };
+  const confirmed = async (shown) =>
+    (
+      await w.db.query(
+        "SELECT details FROM audit WHERE resource_id=$1 AND action='table.exposure.confirm'",
+        [shown],
+      )
+    ).rows.map(({ details }) => details);
+
+  // Expected red without the line with `heldBy`: 200, the link saved without a
+  // question.
+  await t.test(
+    "the question is asked though the table just moved",
+    async () => {
+      const { suppliers, secret, orders, proposal, pick } = await linking();
+      const before = await stored(orders);
+      const res = await whileApproved(proposal, () => pick());
+      const shown = await publishedAs(orders);
+      assert.notEqual(shown, null);
+      assert.equal(res.status, 409, res.body);
+      assert.equal(res.json.code, "needs-confirmation");
+      assert.deepEqual(res.json.shows, [
+        {
+          documentId: suppliers,
+          title: "Suppliers",
+          columns: ["Name", "Phone", "Day rate", "Level"],
+          rows: [{ id: secret, text: "Hushhush" }],
+          count: 1,
+        },
+      ]);
+      const after = await stored(shown);
+      assert.deepEqual(after.rows, before.rows);
+      assert.deepEqual(after.log, before.log);
+      assert.deepEqual(await confirmed(shown), []);
+      // The same request with the yes goes through.
+      ok(await pick({ confirm: true }));
+      assert.equal((await cells(shown, eva))[0].sup[0].text, "Hushhush");
+      assert.deepEqual(await confirmed(shown), [
+        { source: suppliers, rows: 1 },
+      ]);
+    },
+  );
+
+  // Expected red without the line with `heldBy`: 200 as well, but the yes is
+  // lost. Public does not show the supplier, and no entry says that its author
+  // agreed.
+  await t.test("a yes counts though the table just moved", async () => {
+    const { suppliers, orders, proposal, pick } = await linking();
+    ok(await whileApproved(proposal, () => pick({ confirm: true })));
+    const shown = await publishedAs(orders);
+    assert.notEqual(shown, null);
+    assert.equal((await cells(shown, eva))[0].sup?.[0]?.text, "Hushhush");
+    assert.deepEqual(await confirmed(shown), [{ source: suppliers, rows: 1 }]);
+  });
+
+  /** The kept answers under a retry key, by the operation that kept them. */
+  const keptUnder = async (key) =>
+    (
+      await w.db.query(
+        "SELECT operation FROM idempotency_results WHERE key=$1 ORDER BY operation",
+        [key],
+      )
+    ).rows.map(({ operation }) => operation);
+
+  // A try that was stopped leaves nothing. Expected red without the line with
+  // `heldBy`: nothing is done again (`again` is 0) and the yes is not kept.
+  await t.test(
+    "a new row made while the table moved is there once, with all that belongs to it",
+    async () => {
+      const { suppliers, orders, proposal } = await linking();
+      const before = await stored(orders);
+      const key = randomUUID();
+      const post = () =>
+        send(
+          author,
+          "POST",
+          rowsPath(orders),
+          {
+            rows: [{ cells: { no: "A3", days: 1, sup: "Hushhush" } }],
+            confirm: true,
+          },
+          { "Idempotency-Key": key },
+        );
+      const first = ok(await whileApproved(proposal, post), 201);
+      assert.equal(again, 1);
+      const shown = await publishedAs(orders);
+      const after = await stored(shown);
+      assert.equal(after.rows.length, before.rows.length + 1);
+      assert.equal(after.log.length, before.log.length + 1);
+      assert.deepEqual(await confirmed(shown), [
+        { source: suppliers, rows: 1 },
+      ]);
+      assert.deepEqual(await keptUnder(key), ["table.rows.add"]);
+      // The same key answers the row that is there, and makes none.
+      assert.deepEqual(ok(await post(), 201), first);
+      assert.deepEqual(await stored(shown), after);
+      assert.equal((await confirmed(shown)).length, 1);
+    },
+  );
+
+  // Nobody's rows are there yet: a store made for the draft now would hide
+  // Public's from it. Expected red without `publishedAs` in `createStore`
+  // (table-rows.mjs). That `writeOnce` hands it over is held by
+  // scripts/tests/managed-table-erasure.test.mjs.
+  await t.test(
+    "no first row's store is made beside the one that moved",
+    async () => {
+      const id = await table("Moved empty", suppliersText("Moved empty"));
+      const shown = await publish(id, { rows: "move" });
+      await assert.rejects(
+        createStore(w.db, { tenantId, documentId: id, publishedAs: null }),
+        (error) => error.typesChanged === true,
+      );
+      assert.deepEqual(await stores("document_id=ANY($1)", [[id, shown]]), [
+        { kind: "table", document_id: shown, shown_in: null, n: 0 },
+      ]);
+      await add(id, [{ name: "First" }]);
+      assert.deepEqual(await cells(shown, eva), [{ name: "First" }]);
+      // Read as it is, a table gets its store.
+      const alone = await table("Never sent", suppliersText("Never sent"));
+      await createStore(w.db, {
+        tenantId,
+        documentId: alone,
+        publishedAs: null,
+      });
+      assert.deepEqual(await stores("document_id=$1", [alone]), [
+        { kind: "table", document_id: alone, shown_in: null, n: 0 },
+      ]);
+    },
+  );
+
+  /**
+   * Every kind of row write on `id` by `who`, each of them done at once: a
+   * stable table that counted as moved would be tried three times and refused.
+   */
+  const eachOnce = async (state, id, who, { history = true } = {}) => {
+    const at = rowsPath(id);
+    const once = async (what, method, path, body) => {
+      let tries = 0;
+      duringWrite = () => {
+        tries += 1;
+      };
+      let res;
+      try {
+        res = await send(who, method, path, body);
+      } finally {
+        duringWrite = null;
+      }
+      const title = `${state}, ${what}`;
+      assert.ok([200, 201].includes(res.status), `${title}: ${res.body}`);
+      assert.equal(tries, 1, title);
+      return res.json;
+    };
+    const versionOf = async (rowId) =>
+      (await read(id, who)).rows.find((row) => row.id === rowId).version;
+    const made = await once("add", "POST", at, {
+      rows: [{ cells: { name: "New", rate: 1 } }],
+    });
+    const rowId = made.rows[0].id;
+    const empty = (
+      await once("add an empty row", "POST", at, { rows: [{ cells: {} }] })
+    ).rows[0].id;
+    await once("change", "PATCH", at, {
+      rows: [{ rowId, version: await versionOf(rowId), cells: { rate: 2 } }],
+    });
+    await once("move", "PATCH", at, {
+      rows: [{ rowId: empty, version: await versionOf(empty), after: null }],
+    });
+    if (history)
+      await once("restore", "POST", `/api/v1/tables/${id}/restore`, {
+        scope: "cell",
+        rowId,
+        key: "rate",
+        seq: made.changeSeq,
+      });
+    await once("delete", "DELETE", at, {
+      rows: [{ rowId, version: await versionOf(rowId) }],
+    });
+    if (history)
+      await once("undelete", "POST", `${at}/undelete`, { ids: [rowId] });
+    await once("erase", "POST", `${at}/erase`, { rows: [{ rowId: empty }] });
+  };
+
+  /** A save by Erin that stays unpublished. */
+  const unpublished = async (shown, edit) => {
+    const before = await publicationOf(shown);
+    ok(await write(shown, edit, erin), 201);
+    assert.equal(await publicationOf(shown), before, "nothing was published");
+  };
+
+  // A table in Public without a version, and one read as published whose rows
+  // are with another table in Public, are in scripts/tests/table-type-check.test.mjs.
+  // Expected red with `heldBy` of `writeOnce` or of `restorable` as
+  // `store?.documentId`: the one in the Trash; and as `d.id`: the two drafts
+  // whose rows are in Public.
+  await t.test(
+    "an ordinary write is done once, wherever the rows are",
+    async () => {
+      const plain = (title) => table(title, suppliersText(title));
+      const alone = await plain("Once alone");
+      await eachOnce("a draft only, from its first row", alone, author);
+
+      const copied = await plain("Once copied");
+      await add(copied, [{ name: "One" }]);
+      await publish(copied, { rows: "copy" });
+      await eachOnce("a draft beside a fixed copy", copied, author);
+
+      const id = await plain("Once moved");
+      await add(id, [{ name: "One" }]);
+      const shown = await publish(id, { rows: "move" });
+      await eachOnce("a draft whose rows are in Public", id, author);
+      await eachOnce("the table in Public", shown, erin);
+      assert.equal((await trash(shown, erin)).status, 204);
+      await eachOnce("the same draft, Public in the Trash", id, author);
+
+      const open = await table(
+        "Once read",
+        suppliersText("Once read").replace(
+          "columns:",
+          "rows: { change: readers }\ncolumns:",
+        ),
+      );
+      await add(open, [{ name: "One" }]);
+      const readers = await publish(open, { rows: "move" });
+      // Who reads only what is published restores nothing.
+      const only = { history: false };
+      await eachOnce("read as published", readers, eva, only);
+      await outOfPublic(readers, "Once read moved out");
+      await unpublished(readers, (yaml) =>
+        yaml.replace("label: Phone", "label: Telephone"),
+      );
+      await eachOnce("the same with a newer version", readers, eva, only);
+    },
+  );
+
   // ----- DG-593: a draft's column that Public does not have -----
 
   const without = (yaml) => yaml.replace(/.*key: who.*\n/, "");
@@ -3818,12 +4230,6 @@ test("DG-588 a table published to Public with its rows", async (t) => {
 
   // ----- DG-593: a linked table whose publication is older than its text -----
 
-  /** A save by Erin that stays unpublished. */
-  const unpublished = async (shown, edit) => {
-    const before = await publicationOf(shown);
-    ok(await write(shown, edit, erin), 201);
-    assert.equal(await publicationOf(shown), before, "nothing was published");
-  };
   const evasOwn = async () =>
     (
       await personalFolders(folders, {
@@ -3906,6 +4312,68 @@ test("DG-588 a table published to Public with its rows", async (t) => {
       body,
     });
   };
+  // As the browser's above, for an assistant that brings a retry key. Expected
+  // red without the line with `heldBy` in `check` (table-type-check.mjs).
+  await t.test(
+    "an assistant's write made while the table moved is there once, under its key",
+    async () => {
+      const { secret } = ok(
+        await send(author, "POST", "/api/v1/me/api-keys", {
+          name: "writes while it moves",
+          validity: "7d",
+        }),
+        201,
+      );
+      const { suppliers, orders, first, proposal } = await linking();
+      const { version } = (await read(orders)).rows.find(
+        (one) => one.id === first,
+      );
+      const before = await stored(orders);
+      const key = randomUUID();
+      const pick = async () => {
+        const res = await asked(
+          {
+            verb: "write",
+            table: orders,
+            operations: [
+              {
+                op: "set",
+                rowId: first,
+                expectedVersion: version,
+                cells: { sup: "Hushhush" },
+              },
+            ],
+            confirm: true,
+            idempotencyKey: key,
+          },
+          secret,
+        );
+        return { status: res.status, body: res.body, told: res.json?.result };
+      };
+      const said = ({ status, body, told }) => {
+        assert.equal(status, 200, body);
+        assert.notEqual(told.isError, true, body);
+        return JSON.parse(told.content[0].text);
+      };
+      assert.equal(
+        said(await whileApproved(proposal, pick)).idempotencyKey,
+        key,
+      );
+      assert.equal(again, 1);
+      const shown = await publishedAs(orders);
+      const after = await stored(shown);
+      assert.equal(after.rows.length, before.rows.length);
+      assert.equal(after.log.length, before.log.length + 1);
+      assert.deepEqual(await confirmed(shown), [
+        { source: suppliers, rows: 1 },
+      ]);
+      assert.deepEqual(await keptUnder(key), ["mcp.write"]);
+      // Sent again under its key nothing is written, though the version is old.
+      assert.equal(said(await pick()).replayed, true);
+      assert.deepEqual(await stored(shown), after);
+      assert.equal((await confirmed(shown)).length, 1);
+    },
+  );
   /** The rows of `id` as Eva's assistant reads them. */
   const askedRows = (id) => asked({ verb: "read", table: id });
   /** `id` gets another name, as its page does it. */
@@ -5146,6 +5614,76 @@ test("DG-588 a table published to Public with its rows", async (t) => {
     }
     return null;
   };
+
+  /** Whether `n` connections to this database wait for a lock, asked until they do. */
+  const waiting = async (n) => {
+    for (let i = 0; i < 80; i += 1) {
+      const { rows } = await w.db.query(
+        "SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock'",
+      );
+      if (rows[0].n >= n) return true;
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    return false;
+  };
+
+  // An approval holds the documents and then the store; an erase holds the
+  // store and never asks for a document (its comment in table-row-services.mjs
+  // has the whole order). Expected red when the erase locks the table's
+  // document after the store: the database stops one of the two.
+  for (const order of [
+    ["approval", "erase"],
+    ["erase", "approval"],
+  ])
+    await t.test(
+      `an approval and an erase at once both finish, the ${order[0]} first`,
+      async (s) => {
+        const title = `Raced ${order[0]}`;
+        const id = await table(title, suppliersText(title));
+        const [keep, gone] = await add(id, [
+          { name: "Keep" },
+          { name: "Gone" },
+        ]);
+        const proposal = ok(await submit(id, { rows: "move" }), 201);
+        const calls = {
+          approval: () => w.approve(erin, proposal),
+          erase: () =>
+            send(author, "POST", `${rowsPath(id)}/erase`, {
+              rows: [{ rowId: gone }],
+            }),
+        };
+        // Both come to the store while another holds it, one after the other.
+        const gate = await holding(
+          s,
+          "SELECT id FROM table_stores WHERE document_id=$1 FOR UPDATE",
+          [id],
+        );
+        const running = {};
+        const waited = [];
+        try {
+          for (const [i, name] of order.entries()) {
+            running[name] = calls[name]();
+            running[name].catch(() => {});
+            waited.push(await waiting(i + 1));
+          }
+        } finally {
+          await gate.end();
+          await Promise.allSettled(Object.values(running));
+        }
+        assert.deepEqual(waited, [true, true], "both wait for the rows");
+        const approval = await running.approval;
+        assert.ok([200, 201].includes(approval.status), approval.body);
+        assert.equal(ok(await running.erase).erased, 1);
+        const shown = await publishedAs(id);
+        assert.deepEqual(
+          (await stored(shown)).rows.map((row) => row.id),
+          [keep],
+        );
+        assert.deepEqual(await stores("document_id=ANY($1)", [[id, shown]]), [
+          { kind: "table", document_id: shown, shown_in: null, n: 1 },
+        ]);
+      },
+    );
 
   // Published again without a new copy, a table keeps its copy and gets other
   // columns. With that copy compared instead of the publication the columns were

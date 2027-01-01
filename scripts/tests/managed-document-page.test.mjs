@@ -814,6 +814,8 @@ test("the client's source format and size limit follow the server's kind registr
       "table",
       // DG-587: a workbook holds tables that belong together; its text is plain text too.
       "workbook",
+      // DG-590: a form is plain text here; nothing opens one yet.
+      "form",
     ].sort(),
   );
   // DG-326: both design kinds are held as plain text, so a draft saves exactly what was typed
@@ -834,7 +836,8 @@ test("the client's source format and size limit follow the server's kind registr
             kind.id === "whiteboard" ||
             kind.id === "chart" ||
             kind.id === "design-package" ||
-            kind.id === "workbook"
+            kind.id === "workbook" ||
+            kind.id === "form"
           ? "descriptor"
           : "yaml",
       kind.id,

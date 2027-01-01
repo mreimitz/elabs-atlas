@@ -67,6 +67,7 @@ export const PUBLISH_LABELS = {
     "design-package": "theme package",
     table: "table",
     workbook: "workbook",
+    form: "form",
   } satisfies Record<DocumentKind, string>,
 } as const;
 
@@ -193,6 +194,8 @@ export const PUBLIC_SLOTS: Record<DocumentKind, readonly FolderSlot[]> = {
   table: ANY_KIND,
   // DG-587: a workbook too.
   workbook: ANY_KIND,
+  // DG-590: no Public place takes a form yet (the server's `refusedSlots`).
+  form: [],
 };
 
 /**

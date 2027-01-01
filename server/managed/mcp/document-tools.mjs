@@ -23,6 +23,7 @@ import {
   STORY_KIND,
   refuseWhiteboardKind,
   refuseChartKind,
+  refuseFormKind,
   storyAsset,
   withDesign,
 } from "./documents.mjs";
@@ -1064,6 +1065,7 @@ function readTools({
     // its etag goes only to a person who may read its head (imageHead).
     refuseWhiteboardKind(document.kind);
     refuseChartKind(document.kind);
+    refuseFormKind(document.kind);
     if (document.kind !== DOCUMENT_KIND) throw wrongKind(document.kind);
     // The publication route names the revision's own pins "approved".
     const resolved = await references.publicationReferences({
@@ -1869,6 +1871,7 @@ function readTools({
         // DG-533: a board has no tool yet, so the refusal names none.
         refuseWhiteboardKind(value.kind);
         refuseChartKind(value.kind);
+        refuseFormKind(value.kind);
         if (value.kind !== DOCUMENT_KIND) throw wrongKind(value.kind);
         const revisionId = args.revisionId ?? value.headRevisionId;
         const { yaml: markdown, ...revision } = await reads.getRevision({

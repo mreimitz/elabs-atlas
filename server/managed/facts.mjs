@@ -548,6 +548,9 @@ export function createFactsLoader(config) {
         // DG-301: a render read that marks parts the reader cannot read as
         // not available instead of failing (history.read, asset.read).
         "partial",
+        // DG-590: a read that answers a title and a place only (policy.mjs
+        // `formText`). Server code sets it, never a request.
+        "identityOnly",
       ]);
       if (
         !POLICY_ACTIONS.includes(action) ||

@@ -43,6 +43,8 @@ export const KIND_COVERAGE = Object.freeze({
   table: { restore: "restored" },
   // DG-587: its text comes back first, then its tables in their order.
   workbook: { restore: "restored" },
+  // DG-590: its text. It takes answers again once its author publishes it.
+  form: { restore: "restored" },
 });
 
 /** The kinds the operator restore writes back. */
@@ -380,6 +382,12 @@ export const TABLE_COVERAGE = Object.freeze({
   table_links: { backup: "carried", restore: "restored" },
   // DG-590: whose answer of a form a row is; it belongs to its row.
   form_answers: { backup: "carried", restore: "restored" },
+  // DG-590: a form as it was sent out; the form's text is in its revisions.
+  published_forms: {
+    backup: "excluded",
+    reason:
+      "a form as it was sent out; a restored form takes no answers until its author publishes it again (DG-590)",
+  },
   // DG-588: what the author of a publication answered about its tables. The
   // copies those answers made are stores of `table_stores` and come back.
   table_publication_answers: {

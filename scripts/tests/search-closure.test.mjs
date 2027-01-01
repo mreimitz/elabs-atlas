@@ -93,9 +93,12 @@ test("the closure walk's kind lists are the registry's and the policy's", () => 
     ...recomputeStatements.matchAll(/\bd\.kind IN \(([^)]*)\)/g),
   ];
   assert.equal(passed.length, 2);
-  for (const m of passed)
+  // DG-590: no form existed before its migration, so that one computes no row anew and the newest
+  // that does (173) knows no form. The walk itself names every kind.
+  const newSinceRecompute = [[], ["form"]];
+  for (const [at, m] of passed.entries())
     assert.deepEqual(
-      listed(m[1]),
+      [...listed(m[1]), ...newSinceRecompute[at]].sort(),
       kindsOf((k) => k.references === "none"),
     );
   // A cycle walks past the policy's largest depth limit (facts.mjs, 128).

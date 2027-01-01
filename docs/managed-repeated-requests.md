@@ -28,7 +28,9 @@ listed below exactly once, so a new write cannot be added without saying what it
   a key the repeat is 412, because the first withdrew the stale proposal) and
   `publishFolderDesignSystem` (DG-611: the same key and request answer the first published
   version again) and `startTableImport` (DG-592: required; the same key and file answer the same
-  unfinished import again, while it is kept). The test
+  unfinished import again, while it is kept) and `sendFormAnswer` (DG-590: required; the same key
+  and answers store one answer and say so again, also where a form takes several answers from one
+  person and after the form closed; the kept result names no row). The test
   reads this list from the contract and compares it with this one. Every other route refuses the header (400), so a client cannot
   believe it is protected when it is not.
 - **`If-Match`.** An operation that requires the resource's ETag (every edit, save, rename, move,
@@ -169,6 +171,8 @@ A repeat leaves the same state, or only plans, reads or signs in again.
 - `muteCommentThread`: sets the same muted state.
 - `editCommentEntry`: sets the same text.
 - `deleteCommentEntry`: the entry stays a placeholder.
+- `changeFormAnswer`: writes the same whole answer (DG-590); once the form closed, a repeat is 409
+  `form-closed`.
 - `runDueJobs`: a second call the same day answers both lists empty.
 - `putSetupOrganization`: stores the same value.
 - `putSetupSignIn`: stores the same value.

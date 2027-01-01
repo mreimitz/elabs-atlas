@@ -82,6 +82,8 @@ import {
   PRODUCT_HINT,
   PRODUCT_REFUSAL,
   PUBLICATION_DECISION_HINT,
+  FORM_HINT,
+  FORM_REFUSAL,
   documentRefusal,
   toolError,
 } from "../../server/managed/mcp/errors.mjs";
@@ -3473,6 +3475,22 @@ test("diagram_trash: a document a published version came from says so, in the ro
     value.error,
     "A published version came from this document, so it stays.",
   );
+});
+
+// Reverts: in mcp/protocol.mjs take `refuseFormKind` out of the failed validation.
+test("DG-590: a document tool asked to create a form refuses it in a sentence, and offers none", async (t) => {
+  const { mcp, calls } = build({ rateLimit: unlimited });
+  const port = await serve(t, { mcp });
+  for (const name of ["diagram_create", "document_create"]) {
+    const { isError, value } = await tool(port, name, {
+      ...VALID[name],
+      kind: "form",
+    });
+    assert.equal(isError, true, name);
+    assert.deepEqual(value.issues, [FORM_REFUSAL], name);
+    assert.equal(value.hint, FORM_HINT, name);
+  }
+  assert.deepEqual(calls, []);
 });
 
 test("DG-343: invalid arguments name the allowed values and, where safe, the value sent", async (t) => {

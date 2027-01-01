@@ -170,6 +170,18 @@ export const CHART_REFUSAL =
 /** The refusal's `hint` for a chart. */
 export const CHART_HINT =
   'A chart (kind "chart") is one drawn chart with its data table, headline and marks. The chart tool reads it and changes it; it is in the charts group: add it with tools_enable if your tool list does not show it.';
+/**
+ * DG-590: `instead` for a form (kind `form`), a page of questions whose answers
+ * are rows of a table. No tool reads or changes it yet, and the refusal names
+ * neither its table nor a question.
+ */
+export const FORM_FILE = "form-file";
+/** The refusal of every tool on a form. */
+export const FORM_REFUSAL =
+  "This is a form, not a diagram or a Markdown document: no tool creates, reads or changes a form yet.";
+/** The refusal's `hint` for a form. */
+export const FORM_HINT =
+  'A form (kind "form") is a page of questions people answer in Atlas. No tool works on it yet.';
 /** A tool name: lower-case words joined by underscores. */
 const TOOL_NAME = /^[a-z]+(?:_[a-z]+)+$/;
 
@@ -192,6 +204,7 @@ export function documentRefusal(instead) {
   if (instead === PRODUCT_FILE) return PRODUCT_REFUSAL;
   if (instead === WHITEBOARD_FILE) return WHITEBOARD_REFUSAL;
   if (instead === CHART_FILE) return CHART_REFUSAL;
+  if (instead === FORM_FILE) return FORM_REFUSAL;
   return typeof instead === "string" && TOOL_NAME.test(instead)
     ? `Use ${instead} for a document (kind "doc").`
     : 'Use the document tools (document_read, document_write) for a document (kind "doc").';
@@ -226,7 +239,9 @@ export class DocumentReadOnlyError extends ToolArgumentError {
                     ? WHITEBOARD_HINT
                     : instead === CHART_FILE
                       ? CHART_HINT
-                      : DOCUMENT_HINT;
+                      : instead === FORM_FILE
+                        ? FORM_HINT
+                        : DOCUMENT_HINT;
   }
 }
 

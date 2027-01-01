@@ -301,6 +301,7 @@ test("a write stops when Public changes a column and removes it while it waits f
         revisionId: head,
         behind: same,
       },
+      there.head.documentId,
     )(["who"]);
   await check(publicOf(without, yaml(PERSON)));
   await assert.rejects(
@@ -488,23 +489,22 @@ test("a write stops when Public changes one of its columns while it waits for th
   const own = tableOf(yaml(PERSON));
   const head = randomUUID();
   const now = randomUUID();
-  const waiting = (shown, text, behind) => {
+  const waiting = (shown, text, behind, home = behind?.documentId ?? null) => {
+    const draft = randomUUID();
     const tx = {
       async query(sql) {
         if (sql.includes("head_revision_id AS id"))
-          return { rows: [{ id: head, shown }] };
+          return { rows: [{ id: head, shown, home }] };
         if (sql.startsWith("SELECT source_bytes"))
           return { rows: [{ source_bytes: Buffer.from(text) }] };
         return pairs.query(sql);
       },
     };
-    return typeCheck(tx, {
-      d: { id: randomUUID() },
-      table: own,
-      own,
-      revisionId: head,
-      behind,
-    });
+    return typeCheck(
+      tx,
+      { d: { id: draft }, table: own, own, revisionId: head, behind },
+      behind?.documentId ?? draft,
+    );
   };
   const same = await behindOf(PERSON, PERSON);
   const stopped = (error) => error.typesChanged === true;
@@ -513,9 +513,16 @@ test("a write stops when Public changes one of its columns while it waits for th
   await waiting(now, yaml(TEXT), same)(["no"]);
   await assert.rejects(waiting(now, yaml(TEXT), same)(["who"]), stopped);
   // The rows went to Public meanwhile, or came back.
-  await assert.rejects(waiting(now, yaml(TEXT), null)(["who"]), stopped);
+  const there = randomUUID();
+  await assert.rejects(waiting(now, yaml(TEXT), null, there)(["who"]), stopped);
   const apart = await behindOf(PERSON, TEXT);
-  await assert.rejects(waiting(null, "", apart)(["who"]), stopped);
+  await assert.rejects(waiting(null, "", apart, null)(["who"]), stopped);
+  // Then no column has to be another one, or even be touched.
+  await assert.rejects(
+    waiting(now, yaml(PERSON), null, there)(["no"]),
+    stopped,
+  );
+  await assert.rejects(waiting(null, "", same, null)([]), stopped);
 });
 
 /** The refusal of `run`, as a person reads it. */
@@ -633,6 +640,7 @@ test("a write through a publication is measured against the version it was prepa
         },
       },
       { ...opened, d: read.d },
+      read.d.id,
     )(keys);
   const since = await published(yaml(TEXT), yaml(PERSON));
   // What was different before is `refuseRetyped`'s; here only what came later stops it.

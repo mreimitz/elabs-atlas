@@ -37,6 +37,9 @@
  *   `workbook` (DG-587) is a workbook's name, purpose and shared choice
  *   lists, YAML (`workbook: 1`), checked on every save by the same
  *   `loadTable`; its tables are documents that belong to it;
+ *   `form` (DG-590) is a form's YAML source (`form: 1`), checked on every
+ *   save by form-source-check.mjs `checkFormSource`; its answers are rows of
+ *   the table it names, never in it;
  *   `design-package` (DG-547) is a theme package's small YAML (its name,
  *   label, version, theme and member designs), checked by
  *   server/managed/design-packages.mjs `validatePackage`.
@@ -583,6 +586,31 @@ const ENTRIES = [
     exportExtension: ".yaml",
     proposalSlots: OPEN_PROPOSAL_SLOTS,
     refusedSlots: CATALOG_ONLY,
+    refusedOwnSlots: PROJECTS_TOP,
+    fragments: null,
+    flatten: null,
+  },
+  {
+    // DG-590 (RS-45 contract §3.3): a form, one small YAML source
+    // (src/spec/form-source.mjs, docs/form-format.md) that asks columns of one
+    // table as questions. The table is named in the text and never pinned: a
+    // reader of the form learns nothing of it (policy.mjs `formText`). A form
+    // belongs to no other document. Public takes none until 590-C publishes a
+    // form with its stored questions: Public publishes every save by itself.
+    id: "form",
+    mediaType: "application/yaml",
+    maxBytes: 1000000,
+    format: "form",
+    catalog: false,
+    dependencies: false,
+    references: "none",
+    dependencySource: null,
+    schemaVersion: "1",
+    compare: "yaml",
+    exportRoot: "forms",
+    exportExtension: ".yaml",
+    proposalSlots: [],
+    refusedSlots: ["catalog-root", "public-root"],
     refusedOwnSlots: PROJECTS_TOP,
     fragments: null,
     flatten: null,

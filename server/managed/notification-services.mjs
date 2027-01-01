@@ -1399,7 +1399,7 @@ export function createInbox(config) {
       throw e;
     }
   }
-  const decide = (facts, actor, state, action, resource) =>
+  const decide = (facts, actor, state, action, resource, operation = {}) =>
     allows(
       evaluatePolicy({
         facts,
@@ -1407,7 +1407,7 @@ export function createInbox(config) {
         now: state.now,
         action,
         resource,
-        operation: {},
+        operation,
       }),
     );
 
@@ -1422,6 +1422,12 @@ export function createInbox(config) {
     return allows(access) && draftAccess(access, d, actor.id) !== null;
   }
 
+  /**
+   * DG-590: an entry names a document's title and never its text, so a form's
+   * reader, who may not read its text (policy.mjs `formText`), still gets it.
+   * `usingDocument` and `publication` answer a record for its title alone.
+   */
+  const IDENTITY_ONLY = Object.freeze({ identityOnly: true });
   /** The using document, readable as GET /documents/{id}; null otherwise. */
   async function usingDocument(tx, actor, state, id) {
     const facts = await factsOrNull(tx, actor, state, "document.read", {
@@ -1430,11 +1436,14 @@ export function createInbox(config) {
       }),
       d = facts?.documents?.[id];
     if (!d || d.deletedAt != null) return null;
-    return decide(facts, actor, state, "document.read", {
-      kind: "document",
-      id,
-      revisionId: d.headRevisionId,
-    }) && authors(facts, actor, state, d)
+    return decide(
+      facts,
+      actor,
+      state,
+      "document.read",
+      { kind: "document", id, revisionId: d.headRevisionId },
+      IDENTITY_ONLY,
+    ) && authors(facts, actor, state, d)
       ? d
       : null;
   }
@@ -1442,7 +1451,10 @@ export function createInbox(config) {
   async function publication(tx, actor, state, partId, id) {
     const resource = { kind: "publication", id },
       facts = await factsOrNull(tx, actor, state, "publication.read", resource);
-    if (!facts || !decide(facts, actor, state, "publication.read", resource))
+    if (
+      !facts ||
+      !decide(facts, actor, state, "publication.read", resource, IDENTITY_ONLY)
+    )
       return null;
     const p = facts.publications[id];
     return p?.documentId === partId ? p : null;

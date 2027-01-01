@@ -14,6 +14,7 @@ import { createBackupExportServices } from "../../../server/managed/backup-expor
 import { createContentCompatibility } from "../../../server/managed/content-compatibility.mjs";
 import { createCatalogCompatibility } from "../../../server/managed/catalog-compatibility.mjs";
 import { createGroupAdministratorEvidence } from "../../../server/managed/facts.mjs";
+import { formTableIn } from "../../../server/managed/form-source-check.mjs";
 import { createRestoreServices } from "../../../server/managed/restore-services.mjs";
 import { createBackupWriter } from "../../backup-managed.mjs";
 import { runRestoreCli } from "../../restore-managed.mjs";
@@ -392,6 +393,8 @@ export async function withRestoreWorld(run, { tenantId = randomUUID() } = {}) {
             schemaVersion: "1",
             rendererVersion: extra.rendererVersion ?? "fixture",
             assetIds: extra.assetIds ?? [],
+            // DG-590: no person proved a form's table here, as in an operator's restore.
+            ...formTableIn(extra.kind ?? "diagram", text),
             // What the first version shows, written before it is pinned (blocks).
             ...(extra.before
               ? {
@@ -422,6 +425,7 @@ export async function withRestoreWorld(run, { tenantId = randomUUID() } = {}) {
             valid: true,
             schemaVersion: "1",
             rendererVersion: "fixture",
+            ...formTableIn(cur.kind, text),
           },
           audit: {
             actorId: who.id,

@@ -18,6 +18,7 @@ import { parsePackage } from "./design-packages.mjs";
 import { loadWhiteboard } from "../../src/spec/whiteboard-source.mjs";
 import { loadChart } from "../../src/spec/chart-source.mjs";
 import { loadTable, parseTable } from "../../src/spec/table-source.mjs";
+import { checkFormSource } from "./form-source-check.mjs";
 import { illustrationIconSet } from "./organization.mjs";
 import {
   YAML_WRITE_LIMITS,
@@ -543,6 +544,14 @@ function inspectWorkbook(yamlText) {
   return found.map((d) => ({ stage: "dialect", severity: "error", ...d }));
 }
 
+/** DG-590: a form's diagnostics; what it asks of its table is checked where it is published. */
+const inspectForm = (yamlText) =>
+  checkFormSource(yamlText).problems.map((d) => ({
+    stage: "dialect",
+    severity: "error",
+    ...d,
+  }));
+
 function inspectDesign(format, yamlText) {
   const { diagnostics } =
     format === "theme"
@@ -877,6 +886,11 @@ export function createContentCompatibility({
     if (format === "workbook") {
       noDependencies(yamlText, dependencies);
       return inspected(kind, yamlText, inspectWorkbook(yamlText));
+    }
+    // DG-590: a form.
+    if (format === "form") {
+      noDependencies(yamlText, dependencies);
+      return inspected(kind, yamlText, inspectForm(yamlText));
     }
     if (format === "story") {
       noDependencies(yamlText, dependencies);

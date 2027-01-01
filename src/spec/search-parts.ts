@@ -36,6 +36,7 @@ import {
   asString,
   CHART_KIND,
   chartSearchFields,
+  FORM_KIND,
   imageSearchFields,
   productSearchFields,
   projectSearchFields,
@@ -395,6 +396,8 @@ function yamlParts(parsed: unknown, kind: string | undefined): RawPart[] {
   const root = asMap(parsed);
   if (!root) return [];
   if (kind === WHITEBOARD_KIND) return whiteboardParts(root);
+  // DG-590: no part, not even the title its text holds: the document's own title is found.
+  if (kind === FORM_KIND) return [];
   if (
     kind === "image" ||
     kind === CHART_KIND ||

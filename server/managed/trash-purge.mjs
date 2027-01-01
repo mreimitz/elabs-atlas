@@ -123,6 +123,8 @@ export const PURGE_FOREIGN_KEYS = Object.freeze({
   "table_stores.table_stores_shown_in_fkey": "owner",
   "table_publication_answers.table_publication_answers_proposal_id_fkey":
     "cascade",
+  // DG-590: a form as it was sent out goes with the form.
+  "published_forms.published_forms_form_id_fkey": "cascade",
   "table_rows.table_rows_store_id_fkey": "partition-owner",
   "table_row_changes.table_row_changes_store_id_fkey": "owner",
   "table_links.table_links_store_id_fkey": "owner",
@@ -449,6 +451,13 @@ export const PURGE_SOFT_COLUMNS = Object.freeze({
   // DG-590: whose answer of a form a row is goes with the row's store. It has
   // no foreign key; the triggers of migration 179 then find nothing to do.
   "form_answers.store_id": { use: "owner", target: ["table_stores"] },
+  // DG-590: the publication a form went out with is the form's own, so the row
+  // goes with the form (its foreign key, above).
+  // `published_forms.table_id` needs no entry: SOFT_COLUMN_PATTERN does not
+  // match the name, and an entry for a column the scan does not report stops
+  // every purge as unclassified. A purged table never keeps a form alive, and
+  // the form then takes no answers (published-forms.mjs, form-answers.mjs).
+  "published_forms.publication_id": { use: "ignore" },
   // DG-615: the receipts of erased rows outlive their table.
   "table_erasures.store_id": { use: "ignore" },
   "table_erasure_runs.store_id": { use: "ignore" },

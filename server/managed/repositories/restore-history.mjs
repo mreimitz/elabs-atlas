@@ -225,6 +225,10 @@ export function restoreHistoryRepositories(tx) {
         );
       },
       /**
+       * DG-590: the one writer of a form's text that does not ask form-source-check.mjs: a whole
+       * history is stored as it was. A form that hides names is kept by it, and can be neither
+       * published (`publications.insert`, platform.mjs) nor answered (published-forms.mjs).
+       *
        * One version a document had; `insertRevisionParts` adds what it was saved with.
        * `chainRevisionId` is the version a whiteboard's set of every id it ever held goes on
        * from (DG-533).

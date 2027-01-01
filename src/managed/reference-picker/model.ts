@@ -128,6 +128,7 @@ export const KIND_DETAIL: Readonly<Record<DocumentKind, string>> = {
   "design-package": "Theme package",
   table: "Table",
   workbook: "Workbook",
+  form: "Form",
 };
 
 /**

@@ -545,6 +545,9 @@ export function createTableHistoryServices(config) {
   // Test seam: runs inside a restore's transaction after its decision and
   // before its first guarded statement.
   const beforeWrite = config.beforeWrite ?? null;
+  // Test seam: runs inside a restore's or an undelete's transaction after its
+  // decision and before it locks the store (an approval in that gap is provable).
+  const beforeLock = config.beforeLock ?? null;
 
   /**
    * The table, read as `actor` on its head (the rows API's rule):
@@ -735,15 +738,20 @@ export function createTableHistoryServices(config) {
   }
 
   /**
-   * The store whose changes the table `d` shows: `{ id, from, documentId }`
-   * or null. DG-588: a table that moved to Public has one history. In Public
+   * The store whose changes the table `d` shows: `{ id, from, documentId,
+   * ownerId }` or null; `ownerId` is the document that holds it. DG-588: a table that moved to Public has one history. In Public
    * it starts after change `from`, the move; its draft shows all of it. A
    * fixed copy has none. `found` is its own store as `withPublicTypes` read
    * it, null for none.
    */
   async function storeAt(tx, d, found = undefined) {
     if (found?.tenant === tenantId)
-      return { id: found.id, from: Number(found.from ?? 0), documentId: d.id };
+      return {
+        id: found.id,
+        from: Number(found.from ?? 0),
+        documentId: d.id,
+        ownerId: d.id,
+      };
     const { rows } =
       found === null
         ? { rows: [] }
@@ -756,16 +764,23 @@ export function createTableHistoryServices(config) {
         id: rows[0].id,
         from: Number(rows[0].history_from ?? 0),
         documentId: d.id,
+        ownerId: d.id,
       };
     if (!d.publishedAs) return null;
     const moved = await storeBehind(tx, { documentId: d.id, tenantId });
     return moved?.kind === "table"
-      ? { id: moved.id, from: 0, documentId: moved.documentId }
+      ? {
+          id: moved.id,
+          from: 0,
+          documentId: moved.documentId,
+          ownerId: moved.ownerId,
+        }
       : null;
   }
 
   /**
-   * What a restore may change, `{ ownOnly, store, from }`. The rows of a
+   * What a restore may change, `{ ownOnly, store, from, heldBy }`, `heldBy`
+   * the document `typeCheck` has to find the store with. The rows of a
    * table in Public are changed from its draft only by who may change them
    * there: its owner, or someone who keeps the Public document.
    */
@@ -774,7 +789,12 @@ export function createTableHistoryServices(config) {
     const store = await storeAt(tx, d, ownStore);
     if (store && store.documentId !== d.id && d.ownerId !== actor.id)
       throw new StoreError("forbidden");
-    return { ...right, store: store?.id ?? null, from: store?.from ?? 0 };
+    return {
+      ...right,
+      store: store?.id ?? null,
+      from: store?.from ?? 0,
+      heldBy: store?.ownerId ?? d.id,
+    };
   }
 
   async function enter(tx, given) {
@@ -1038,7 +1058,7 @@ export function createTableHistoryServices(config) {
           c.store.transaction(async (tx) => {
             const { actor, state } = await enter(tx, input.actor);
             const opened = await readable(tx, actor, state, documentId);
-            const { ownOnly, store, from } = await restorable(
+            const { ownOnly, store, from, heldBy } = await restorable(
               tx,
               actor,
               state,
@@ -1063,10 +1083,16 @@ export function createTableHistoryServices(config) {
             // The store is locked first (after the transaction's policy lock,
             // the guarded statements' own order): the list and the writes see
             // one state, and no other write lands between them.
+            if (beforeLock) await beforeLock(tx, { actor, documentId });
             const changeSeq = (await lockStore(tx, store)) ?? 0;
-            // The plan below reads the cells by their columns' types.
+            // The plan below reads the cells by their columns' types, and the
+            // rows must still be those the right was decided for.
             if (store)
-              await typeCheck(tx, opened)(scope === "cell" ? [key] : keys);
+              await typeCheck(
+                tx,
+                opened,
+                heldBy,
+              )(scope === "cell" ? [key] : keys);
             if (scope === "cell") refuseRetyped(opened.behind, [key]);
             if (basedOn !== null && basedOn !== changeSeq)
               throw new TableRowsError("cell-changed", { rows: [] });
@@ -1304,7 +1330,7 @@ export function createTableHistoryServices(config) {
             // refused whatever they send, and someone limited to their own
             // rows learns nothing about anyone else's (live, expired or
             // unknown) before not-own-row refuses them.
-            const { ownOnly, store, from } = await restorable(
+            const { ownOnly, store, from, heldBy } = await restorable(
               tx,
               actor,
               state,
@@ -1318,9 +1344,11 @@ export function createTableHistoryServices(config) {
                 rows: ids.map((rowId) => ({ rowId, reason: "unknown" })),
               });
             }
+            if (beforeLock) await beforeLock(tx, { actor, documentId });
             await lockStore(tx, store);
-            // What comes back is read by its columns' types.
-            await typeCheck(tx, opened)(storedKeys(opened.table));
+            // What comes back is read by its columns' types, and goes where
+            // the right was decided for.
+            await typeCheck(tx, opened, heldBy)(storedKeys(opened.table));
             // Who added each row (`creatorsOf`). An undelete gives the row
             // back to them. Someone limited to their own rows brings back only
             // rows they added; a row whose creator the log no longer names, or

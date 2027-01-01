@@ -356,3 +356,56 @@ test("an erase by anyone who may change every row still names the table, its sto
     );
   }
 });
+
+// DG-593: an approval can move the table to Public between the decision and
+// the erase. That it waits for the lock is proven by the database suite.
+test("an erase holds the store, then asks who holds the rows, before it counts or erases", async () => {
+  const order = (sent) =>
+    sent.flatMap((text) => {
+      if (
+        /^SELECT id FROM table_stores WHERE id=.* FOR NO KEY UPDATE$/.test(text)
+      )
+        return ["lock"];
+      if (text.startsWith("SELECT d.head_revision_id AS id")) return ["ask"];
+      if (text.includes("erase_table_rows(")) return ["erase"];
+      return text.includes("AS foreign_rows") ? ["count"] : [];
+    });
+  const erase = (w, dryRun) =>
+    w.services.erase({
+      actor: w.people.bob,
+      documentId: IDS.table,
+      rows: [{ rowId: IDS.rows[0] }],
+      requestId: "request-1",
+      ...(dryRun ? { dryRun } : {}),
+    });
+  const still = eraseWorld();
+  await erase(still);
+  assert.deepEqual(order(still.sent), ["lock", "ask", "count", "erase"]);
+  for (const dryRun of [false, true]) {
+    const moved = eraseWorld({ home: STORE });
+    await assert.rejects(erase(moved, dryRun), {
+      code: "transaction-retry-required",
+    });
+    // Three tries, and none of them counted, erased or recorded anything.
+    assert.deepEqual(order(moved.sent), Array(3).fill(["lock", "ask"]).flat());
+    assert.deepEqual(moved.events, []);
+  }
+});
+
+test("a first row makes no store for a table that went to Public meanwhile", async () => {
+  const w = eraseWorld({ stored: false });
+  await assert.rejects(
+    w.services.add({
+      actor: w.people.bob,
+      documentId: IDS.table,
+      rows: [{ cells: { no: "A1" } }],
+    }),
+    { code: "transaction-retry-required" },
+  );
+  const made = w.sent.filter((text) =>
+    text.startsWith("INSERT INTO table_stores"),
+  );
+  assert.equal(made.length, 3);
+  for (const text of made)
+    assert.match(text, /d\.published_as IS NOT DISTINCT/);
+});

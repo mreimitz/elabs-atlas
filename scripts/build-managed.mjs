@@ -1941,6 +1941,9 @@ export function opsImportAllowed(file) {
       // save with, and the constants it imports (and the runtime dependency yaml only).
       "src/spec/table-source.mjs",
       "src/spec/table-schema.mjs",
+      // DG-590: the form format, which the restore of a history checks a form with (imports the
+      // two files above and yaml only).
+      "src/spec/form-source.mjs",
       // DG-583: the formula columns of a table, which the source checks every save with and the
       // rows API works out every read with (imports the formula language above only).
       "src/spec/table-formula.mjs",

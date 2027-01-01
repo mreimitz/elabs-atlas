@@ -159,6 +159,8 @@ const actionRequests = {
   "table.rows.write": [d(), "bob", { rows: { change: "contributors" } }],
   "table.download": [d(), "bob", { downloadAllowed: true }],
   "table.download.manage": [d(), "dana"],
+  "form.answer": [d(), "alice", { publicationId: "p8" }],
+  "form.answers.read": [d(), "bob"],
   "document.delete": [d(), "carol"],
   "document.deleted.read": [d(), "carol"],
   "document.restore": [d(), "carol"],
@@ -222,7 +224,9 @@ for (const action of POLICY_ACTIONS)
       shared: { complete: true, hasRetainedForeignPublication: false },
     };
     // DG-584, DG-591: the table actions are decided on a table document.
-    if (action.startsWith("table."))
+    // DG-590: answering is decided on the form, reading the answers on the table.
+    if (action === "form.answer") f.facts.documents.shared.kind = "form";
+    if (action.startsWith("table.") || action === "form.answers.read")
       f.facts.documents.shared = { ...f.facts.documents.shared, kind: "table" };
     let [resource, actor = "alice", operation = {}] = actionRequests[action];
     operation = { ...operation };
@@ -2206,4 +2210,185 @@ test("DG-591 the table of a chart in a private document is its author's alone", 
   denied(takes(f, "dana", true));
   denied(sets(f, "bob", DATA), "owned-by-parent");
   denied(sets(f, "dana", DATA));
+});
+
+/** DG-590: `shared` is a form published as p8 (draft above it), `table` its table elsewhere. */
+const formFixture = (role = null, principal = {}) => {
+  const f = fixture();
+  const { documents, revisions, history, publicationHistory, assetGrants } =
+    f.facts;
+  documents.shared.kind = "form";
+  for (const id of ["r7", "r8"])
+    Object.assign(revisions[id], { dependencies: [], assetIds: [] });
+  documents.table = {
+    ...documents.shared,
+    id: "table",
+    kind: "table",
+    folderId: "restricted",
+    ownerId: "restricted-owner",
+    authorId: "restricted-owner",
+    headRevisionId: "table-1",
+    publicationId: null,
+  };
+  revisions["table-1"] = {
+    ...structuredClone(revisions.draft),
+    id: "table-1",
+    documentId: "table",
+    reviewBasePublicationId: null,
+  };
+  history.table = ["table-1"];
+  publicationHistory.table = [];
+  assetGrants.table = [];
+  // Erin has no right in the folder; she is named on the form alone.
+  if (role)
+    assetGrants.shared = [
+      {
+        id: "g",
+        role,
+        principal: {
+          tenantId: "T",
+          type: "user",
+          objectId: f.actors.erin.objectId,
+          ...principal,
+        },
+      },
+    ];
+  return f;
+};
+const answers = (f, who, publicationId) =>
+  run(f, "form.answer", d("shared", "draft"), who, { publicationId });
+
+test("DG-590 form.answer: readers of the publication and people named on the form", () => {
+  const f = formFixture();
+  for (const who of ["alice", "bob", "carol", "dana"])
+    allowed(answers(f, who, "p8"));
+  denied(answers(f, "restricted-owner", "p8"), "forbidden");
+  denied(answers(f, "erin", "p8"), "forbidden");
+  // Sent to chosen people: a right in the folder is no invitation, its owner's neither.
+  for (const who of ["alice", "bob", "carol", "dana", "erin"])
+    denied(answers(f, who, null), "forbidden");
+  for (const role of ["reader", "contributor", "co-owner"])
+    for (const publicationId of [null, "p8"])
+      allowed(answers(formFixture(role), "erin", publicationId));
+  // A group by name counts; everyone signed in is nobody by name.
+  const group = formFixture("reader", { type: "group", objectId: "staff" });
+  denied(answers(group, "erin", null), "forbidden");
+  group.actors.erin.groupIds = ["staff"];
+  allowed(answers(group, "erin", null));
+  const everyone = { type: "everyone-signed-in", objectId: "T" };
+  denied(answers(formFixture("reader", everyone), "erin", null), "forbidden");
+});
+
+test("DG-590 form.answer needs the stored publication, a shared form, and a form", () => {
+  const named = formFixture("reader");
+  for (const operation of [{}, { publicationId: "" }, { publicationId: 1 }])
+    denied(
+      run(named, "form.answer", d("shared", "draft"), "erin", operation),
+      "invalid-scope",
+    );
+  // An earlier publication is not the one the form is out with.
+  denied(answers(formFixture(), "alice", "p7"), "invalid-scope");
+  const draft = formFixture("reader");
+  draft.facts.documents.shared.visibility = "private";
+  denied(answers(draft, "erin", null), "forbidden");
+  // Nor through the publication, for somebody who reads it.
+  allowed(answers(formFixture(), "alice", "p8"));
+  denied(answers(draft, "alice", "p8"), "forbidden");
+  const other = formFixture("reader");
+  other.facts.documents.shared.kind = "table";
+  denied(answers(other, "erin", null), "invalid-scope");
+  const trash = formFixture("reader");
+  trash.facts.documents.shared.deletedAt = NOW;
+  denied(answers(trash, "erin", null));
+});
+
+test("DG-590 form.answers.read is decided on the table, and answering gives nothing there", () => {
+  const f = formFixture("co-owner");
+  const TABLE = d("table", "table-1");
+  allowed(run(f, "form.answers.read", TABLE, "restricted-owner"));
+  for (const who of ["alice", "bob", "carol", "dana", "erin"])
+    for (const action of [
+      "form.answers.read",
+      "document.read",
+      "history.read",
+      "document.write",
+    ])
+      denied(run(f, action, TABLE, who), "forbidden");
+  denied(
+    run(f, "form.answers.read", d("shared", "draft"), "erin"),
+    "invalid-scope",
+  );
+});
+
+test("DG-590 form.answers.read: a publication of the table never opens the answers", () => {
+  const f = fixture();
+  f.facts.documents.shared.kind = "table";
+  for (const id of ["r7", "r8"])
+    Object.assign(f.facts.revisions[id], { dependencies: [], assetIds: [] });
+  // Everybody signed in reads what is published; only the folder's readers read the head.
+  f.facts.documents.shared.folderId = "public";
+  const P8 = { kind: "publication", id: "p8" };
+  allowed(run(f, "publication.read", P8, "restricted-owner"));
+  for (const revision of ["draft", "r8"])
+    denied(
+      run(f, "form.answers.read", d("shared", revision), "restricted-owner"),
+    );
+  const team = fixture();
+  team.facts.documents.shared.kind = "table";
+  for (const publicationId of ["p8", "p7", null])
+    denied(
+      run(team, "form.answers.read", d(), "bob", { publicationId }),
+      "invalid-scope",
+    );
+});
+
+test("DG-590 a form's text is for whoever may change it; a list still names the form", () => {
+  const P8 = { kind: "publication", id: "p8" },
+    HEAD = d("shared", "draft"),
+    R8 = d("shared", "r8"),
+    card = { identityOnly: true };
+  const reads = (f, who, head) => {
+    denied(run(f, "document.read", head, who), "forbidden");
+    denied(run(f, "history.read", head, who), "forbidden");
+    denied(
+      run(f, "export.create", head, who, { acknowledgeUngoverned: true }),
+      "forbidden",
+    );
+    allowed(run(f, "document.read", head, who, card));
+    // Only the two reads a list makes take the flag.
+    denied(run(f, "history.read", head, who, card), "invalid-scope");
+  };
+  const f = formFixture("reader");
+  reads(f, "erin", HEAD);
+  reads(f, "alice", R8);
+  denied(run(f, "publication.read", P8, "alice"), "forbidden");
+  allowed(run(f, "publication.read", P8, "alice", card));
+  denied(
+    run(f, "history.read", R8, "alice", {
+      view: "publication",
+      publicationId: "p8",
+    }),
+    "forbidden",
+  );
+  denied(
+    run(f, "copy.create", P8, "alice", {
+      authorId: "alice",
+      destinationFolderId: "alice-personal",
+    }),
+    "forbidden",
+  );
+  // The flag opens nothing: no right, no card.
+  denied(run(f, "document.read", HEAD, "restricted-owner", card), "forbidden");
+  // Contributor, folder owner, and a named Contributor read it.
+  for (const who of ["bob", "dana"]) {
+    allowed(run(f, "history.read", HEAD, who));
+    allowed(run(f, "publication.read", P8, who));
+  }
+  allowed(run(formFixture("contributor"), "history.read", HEAD, "erin"));
+  // Its owner reads what is published, as a reader of the folder does today.
+  allowed(run(f, "publication.read", P8, "carol"));
+  // Any other kind answers as before, with the flag and without it.
+  const diagram = fixture();
+  for (const operation of [{}, card])
+    allowed(run(diagram, "publication.read", P8, "alice", operation));
 });

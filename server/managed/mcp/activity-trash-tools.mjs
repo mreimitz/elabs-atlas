@@ -279,7 +279,8 @@ export function activityFacade({
           kind: {
             type: "string",
             enum: ASSET_KIND_IDS.filter(
-              (id) => !RECENT_EXCLUDED_KINDS.includes(id),
+              // DG-590: no tool offers a form yet.
+              (id) => !RECENT_EXCLUDED_KINDS.includes(id) && id !== "form",
             ),
             description: "Only documents of this asset kind.",
           },

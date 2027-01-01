@@ -7,7 +7,7 @@ import {
   refuseRetyped,
   retypedColumns,
 } from "./table-in-public.mjs";
-import { TableRowsError, runStatement } from "./table-rows.mjs";
+import { runStatement, startAgain } from "./table-rows.mjs";
 
 /**
  * DG-593: a row write is prepared from the table's definition before it holds
@@ -23,6 +23,14 @@ import { TableRowsError, runStatement } from "./table-rows.mjs";
  * - A write looks at the definition in force again once it holds the store
  *   (`typeCheck`). When a column it touches is of another type now, it writes
  *   nothing and the server does the whole write again (`repeatOnTypeChange`).
+ *
+ * An approval that moves the table to Public takes the same gap: it shares the
+ * policy lock with a write, so it can commit once the write has decided what
+ * the person may do and before the write holds the store. The store then
+ * belongs to the document in Public, with other rights and other readers. So
+ * the same look also asks whether the store is still held by the document it
+ * was held by when the right was decided, and the whole write, its right and
+ * its questions, is done again when it is not (`heldBy` of `typeCheck`).
  */
 
 /** How often the server does a write in all before it answers `transaction-retry-required`. */
@@ -70,11 +78,36 @@ const meaning = (column) =>
  * there, so that document's head counts as well (`behind`, and `own` the
  * draft's definition, table-in-public.mjs): a column it reads otherwise than
  * when the write was prepared stops the write, and the next try refuses it.
+ *
+ * `heldBy` is the document that held the store when the caller decided the
+ * right: `ownerId` of the store it decided for (`storeOf`, `storeAt`), and the
+ * table's own id where it found none or made one. It is not the document whose
+ * rights count: while the document in Public is in the Trash those are the
+ * draft's, and the store is still Public's. When another document holds the
+ * store now, the write stops whatever it touches, `check([])` included.
+ *
+ * What a new caller (form answers, an import) has to do:
+ * - decide the right and find the store first, then make this check with the
+ *   `ownerId` of that very store. Without it this throws at once: a write that
+ *   cannot say what it was decided for must not go on unchecked;
+ * - make a missing store with `createStore` and `publishedAs`, the draft's
+ *   document in Public as it was read, so that no second store is made beside
+ *   one that moved meanwhile;
+ * - hand `check` to `addRows`, `setRows` or `restoreRows`, or, where it writes
+ *   in another way, lock the store in a statement of its own and call
+ *   `check(keys)` after it, `check([])` when no cell is touched;
+ * - run the whole transaction in `repeatOnTypeChange`, the decision included,
+ *   and keep nothing from one try to the next outside of it.
  */
 export function typeCheck(
   tx,
   { d, table, own = table, revisionId, publicationId = null, behind = null },
+  heldBy,
 ) {
+  if (typeof heldBy !== "string" || !heldBy)
+    throw new TypeError(
+      "typeCheck needs the document that held the store when the right was decided.",
+    );
   // The columns this write was prepared from, and the version that has them.
   const itself = behind !== null && behind.documentId === d.id;
   const from = itself
@@ -98,6 +131,8 @@ export function typeCheck(
     const { rows } = await runStatement(tx, HEAD, [d.id]);
     const id = rows[0]?.id ?? null;
     const shown = rows[0]?.shown ?? null;
+    // `home` is null where the table has a store of its own, or none at all.
+    if ((rows[0]?.home ?? d.id) !== heldBy) throw startAgain();
     const moved = shown !== place;
     if ((id === from.revisionId || elsewhere) && !moved) return;
     const was = new Map(from.columns.map((column) => [column.key, column]));
@@ -126,8 +161,7 @@ export function typeCheck(
     for (const key of keys)
       if (meaning(was.get(key)) !== meaning(now.get(key))) {
         // What a caller answers when every try met another change; never why.
-        const changed = new TableRowsError("transaction-retry-required");
-        changed.typesChanged = true;
+        const changed = startAgain();
         // The ids sent for these were people: `asSent` needs to know it.
         changed.people = keys.filter(
           (touched) =>
@@ -157,13 +191,8 @@ export function typeCheck(
         )
       : new Map();
     for (const key of keys)
-      if (meaning(before.get(key)?.shown) !== meaning(after.get(key)?.shown)) {
-        const changed = new TableRowsError("transaction-retry-required");
-        changed.typesChanged = true;
-        changed.people = [];
-        changed.texts = [];
-        throw changed;
-      }
+      if (meaning(before.get(key)?.shown) !== meaning(after.get(key)?.shown))
+        throw startAgain();
   };
   // Without a version to compare with, only `check` itself can tell.
   check.prepared =

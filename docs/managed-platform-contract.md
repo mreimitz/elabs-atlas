@@ -1764,6 +1764,29 @@ Status: the server decides what a file may hold, answers its rows and records it
 - **Assistants.** The routes stay browser only. MCP offers the plan (`table` and `workbook` verb `download-plan`) and the switch (`downloadAllowed` of `asset_access_get` and `asset_access_set`) through the same services, so the same people may and the same refusals come back. It offers no file and not the rows of one: the person downloads in Atlas ([managed-mcp.md](managed-mcp.md)).
 - **Refusals.** 404 `not-found`; 403 `download-not-allowed`; 403 `hidden-source` (the view filters by a column from a table the person cannot open); 422 `view-uses-internal` with `key`, `table` and `column`; 403 `forbidden` (changing the switch without owning the document); 400 `invalid-request`, `invalid-cursor`. A cursor ends when the request, the definition or anyone's access changes: start again from the first page.
 
+### Answering a form (DG-590)
+
+Status: the server stores, reads, shares, copies, moves and trashes a form (kind `form`, [form-format.md](form-format.md)), and answers the four routes below. Making one is reachable over the API: `POST /api/v1/documents` with kind `form` takes it from every signed-in person who may create a document in that folder and may read and change the table the form names. No screen and no assistant tool offers the kind until slice B2; MCP refuses to create one. Nothing publishes a form yet, so every route answers 404 until DG-590's slice 590-C writes the first published form.
+
+| Route                                     | Does                                                                                                                            |
+| ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `GET  /forms/{formId}/fill`               | The published questions, whether the form takes answers, and the caller's own answers (`readFormToFill`).                       |
+| `POST /forms/{formId}/answers`            | Send one answer, `{answers: {[question id]: value}}`, with a required `Idempotency-Key` (`sendFormAnswer`). 201 `{sent: true}`. |
+| `PUT  /forms/{formId}/answers/{answerId}` | The caller's own answer again, whole (`changeFormAnswer`). 200 `{saved: true}`.                                                 |
+| `GET  /forms/{formId}/totals`             | How often each choice was given, or `{totals: null}` without a reason (`readFormTotals`).                                       |
+
+- **Right.** All four need `form.answer` on the form ([managed-policy.md](managed-policy.md#forms-dg-590)). The person needs no right to the table and is given none.
+- **What a respondent learns.** The form's own words, the questions as they were published, and the person's own answers. A question has an opaque `id`; the table's id and name, a column's key and a row number are never sent. A question whose column is gone is left out.
+- **Not found.** An unknown form, one that was never published, lies in the Trash, is closed to the person or hides names gives the same 404. So does changing an unknown answer and somebody else's.
+- **Closed.** 409 `form-closed` when the owner closed the form, its last day has passed (the organization's date), no question is left, or its table cannot take answers: in the Trash, removed for good, or a fixed copy. The answer never says which. A table that comes back from the Trash takes answers again.
+- **One answer a person.** 409 `already-answered` where the form takes one. The same request sent again with its key is answered the same and stored once, also when the form takes several.
+- **Order.** A write locks the table's row store first, and only then reads the published form, whether it is closed, and the table's definition. So an answer is stored before the form closes or not at all.
+- **Other refusals.** 400 `invalid-answer` with `reason` and, where it is about one question, `question`; 409 `idempotency-conflict`; 429 `capacity-exceeded`.
+- **No row beside the person.** Neither the audit, the logs, the live notices nor the kept answer of a request names the row that an answer became.
+- **Trash.** A form in the Trash takes no answers, and takes them again when it comes back. Removing a form for good removes its published form; the answers stay in the table. Removing the table for good leaves the form, which then takes no answers.
+- **Storing a form.** Creating, saving, restoring a version and copying need the right to read and change the table the text names (422 `invalid-content`, `table-not-yours`). `hideNames: true` is refused (`hidden-names-unavailable`) until Atlas keeps names hidden everywhere, and `hideNames` cannot change once the form has an answer (`names-settled`). A form cannot be proposed for Public yet.
+- **Search and lists.** Search finds a form by its title only, for everybody, its author too: the index holds one entry a document, not one a person. A form has no references, so "Used in" on the table does not name it.
+
 ### Not built yet
 
 - **Publishing tables.** Not yet: a table placed in a document's text (DG-593), and answers about source tables for a whole folder. A view's hidden columns are display only, not a rights rule.

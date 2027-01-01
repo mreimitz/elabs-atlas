@@ -25,7 +25,7 @@ import type { DocumentKind } from "./guards";
 
 /**
  * Whether a document's page asks the references route for its pinned parts. An Image asset and a
- * brand template pin nothing, nor do a table and a workbook (the registry's `references: "none"`; the route answers 404 for
+ * brand template pin nothing, nor do a table, a workbook and a form (the registry's `references: "none"`; the route answers 404 for
  * them, and so does the reader-marks visit, which reads the same parts), so their pages never
  * ask.
  */
@@ -34,7 +34,8 @@ export function asksReferences(kind: DocumentKind): boolean {
     kind !== "image" &&
     kind !== "story-template" &&
     kind !== "table" &&
-    kind !== "workbook"
+    kind !== "workbook" &&
+    kind !== "form"
   );
 }
 

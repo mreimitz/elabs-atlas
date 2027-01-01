@@ -14,6 +14,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import test from "node:test";
 import { loadTable } from "../../src/spec/table-source.mjs";
 import { SHOWN_IN_PUBLIC } from "../../server/managed/table-in-public.mjs";
+import { storeBehind } from "../../server/managed/table-published.mjs";
 import {
   addRows,
   createStore,
@@ -75,7 +76,7 @@ const changed = (people) => (error) => {
 
 test("a write goes on beside a change that is none of its columns' types", async () => {
   const same = documentAt(undefined);
-  await typeCheck(same.tx, same.opened)(["who", "firm"]);
+  await typeCheck(same.tx, same.opened, same.opened.d.id)(["who", "firm"]);
   assert.equal(same.sent.length, 1, "the same version is not read again");
   for (const now of [
     yaml([WHO, FIRM], "Trips"),
@@ -85,7 +86,7 @@ test("a write goes on beside a change that is none of its columns' types", async
     yaml([WHO, FIRM]).replace("label: No, type: text", "label: No, type: date"),
   ]) {
     const w = documentAt(now);
-    await typeCheck(w.tx, w.opened)(["who", "firm"]);
+    await typeCheck(w.tx, w.opened, w.opened.d.id)(["who", "firm"]);
   }
 });
 
@@ -100,10 +101,126 @@ test("a write stops when a column it touches has another type, points elsewhere 
   ]) {
     const w = documentAt(now);
     await assert.rejects(
-      typeCheck(w.tx, w.opened)(keys),
+      typeCheck(w.tx, w.opened, w.opened.d.id)(keys),
       changed(people),
       now ?? "no document",
     );
+  }
+});
+
+test("a check that is not told what the right was decided for is a program error, at once", () => {
+  const { tx, opened, sent } = documentAt(undefined);
+  for (const missing of [undefined, null, "", {}, 1])
+    assert.throws(
+      () => typeCheck(tx, opened, missing),
+      (error) =>
+        error instanceof TypeError &&
+        /the document that held the store/.test(error.message),
+      String(missing),
+    );
+  assert.deepEqual(sent, [], "thrown before anything is asked");
+});
+
+// A stable state must never count as moved: every write there would be refused
+// as busy. Each state as the server reads it, and then the same table with its
+// rows held by another document.
+test("an ordinary write goes on in every state a table can be in, and stops in each once another document holds the rows", async () => {
+  const [draft, there] = [randomUUID(), randomUUID()];
+  const [head, older, shown] = [randomUUID(), randomUUID(), randomUUID()];
+  const table = tableOf(BEFORE);
+  const inPublic = (documentId, revisionId) => ({
+    documentId,
+    revisionId,
+    columns: table.columns,
+    retyped: new Map(),
+  });
+  // While the document in Public is in the Trash, the rights are the draft's.
+  const trashed = await storeBehind(
+    {
+      query: async () => ({
+        rows: [
+          {
+            id: randomUUID(),
+            kind: "table",
+            document_id: there,
+            created_at: new Date(0),
+            in_trash: true,
+          },
+        ],
+      }),
+    },
+    { documentId: draft, tenantId: randomUUID() },
+  );
+  assert.deepEqual([trashed.documentId, trashed.ownerId], [draft, there]);
+  const opened = { d: { id: draft }, table, revisionId: head };
+  const own = { id: head, shown: null, home: null };
+  const moved = { id: head, shown, home: there };
+  const behind = inPublic(there, shown);
+  for (const [state, read, now, heldBy] of [
+    ["a draft only, its first row too", opened, own, draft],
+    [
+      "a draft beside a fixed copy in Public",
+      { ...opened, d: { id: draft, publishedAs: there } },
+      own,
+      draft,
+    ],
+    [
+      "the table in Public itself",
+      { ...opened, d: { id: draft, publicationId: randomUUID() } },
+      own,
+      draft,
+    ],
+    ["a draft whose rows are in Public", { ...opened, behind }, moved, there],
+    [
+      "the same, the document in Public in the Trash",
+      { ...opened, behind },
+      moved,
+      trashed.ownerId,
+    ],
+    // `withPublicTypes` answers no `behind` then.
+    [
+      "the same, the document in Public without a version",
+      opened,
+      { ...moved, shown: null },
+      there,
+    ],
+    [
+      "read as published, its rows in Public",
+      { ...opened, revisionId: older, publicationId: randomUUID(), behind },
+      moved,
+      there,
+    ],
+    [
+      "read as published, its rows here and its newest version another one",
+      {
+        ...opened,
+        revisionId: older,
+        publicationId: randomUUID(),
+        behind: { ...inPublic(draft, head), published: true },
+      },
+      own,
+      draft,
+    ],
+  ]) {
+    const check = (home) =>
+      typeCheck(
+        {
+          async query(text) {
+            assert.match(text, /^SELECT d\.head_revision_id AS id/, state);
+            return { rows: [{ ...now, home }] };
+          },
+        },
+        read,
+        heldBy,
+      );
+    for (const keys of [["who", "firm"], []]) {
+      await check(now.home)(keys);
+      for (const home of [
+        randomUUID(),
+        ...(now.home === null ? [there] : [null]),
+      ])
+        await assert.rejects(check(home)(keys), changed([]), state);
+    }
   }
 });
 
@@ -330,6 +447,29 @@ test("a write asks in its own statement whether the definition still stands", as
   }
 });
 
+// Nothing of the definition counts for these, but the rows may be in Public by now.
+test("a write that touches no cell asks too, in its own statement", async () => {
+  const prepared = { document: randomUUID(), head: randomUUID(), shown: null };
+  const row = { id: randomUUID(), version: 1 };
+  for (const [what, write, rows] of [
+    ["an empty new row", addRows, [{ cells: {} }]],
+    ["a row that only moves", setRows, [{ ...row, cells: {}, position: "5" }]],
+  ])
+    for (const [unchanged, asks] of [
+      [true, []],
+      [false, [[]]],
+    ]) {
+      const { sent, asked } = await written(
+        write,
+        rows,
+        { admitted: 1, unchanged },
+        prepared,
+      );
+      assert.match(sent[0].text, /table_definition_unchanged/, what);
+      assert.deepEqual(asked, asks, what);
+    }
+});
+
 test("what a write was prepared from, where it writes", () => {
   const id = randomUUID();
   const [old, shown] = [randomUUID(), randomUUID()];
@@ -341,7 +481,7 @@ test("what a write was prepared from, where it writes", () => {
     columns: table.columns,
     retyped: new Map(),
   });
-  const of = (more) => typeCheck(null, { ...opened, ...more }).prepared;
+  const of = (more) => typeCheck(null, { ...opened, ...more }, id).prepared;
   assert.deepEqual(of({}), { document: id, head: old, shown: null });
   // A draft whose rows are in Public: both versions count, and the draft is asked about.
   assert.deepEqual(of({ behind: behind(randomUUID()) }), {
@@ -407,6 +547,42 @@ test("the first row's store is made under a shared lock on its document", async 
   );
 });
 
+test("no store is made for a table that went to Public since it was read", async () => {
+  const [documentId, publishedAs] = [randomUUID(), randomUUID()];
+  const make = async (given, made) => {
+    const sent = [];
+    const done = createStore(
+      {
+        async query(text, values) {
+          sent.push({ text, values });
+          return { rows: made && sent.length === 1 ? [{ id: made }] : [] };
+        },
+      },
+      { documentId, ...given },
+    );
+    return { sent, done };
+  };
+  const clause = /AND d\.published_as IS NOT DISTINCT FROM \$4::uuid FOR SHARE/;
+  const store = randomUUID();
+  for (const given of [null, publishedAs]) {
+    const { sent, done } = await make(
+      { publishedAs: given, storeId: store },
+      store,
+    );
+    assert.deepEqual(await done, { storeId: store });
+    assert.equal(sent.length, 1, "no statement more than before");
+    assert.match(sent[0].text, clause);
+    assert.equal(sent[0].values[3], given);
+    const gone = await make({ publishedAs: given });
+    await assert.rejects(gone.done, changed([]));
+  }
+  // Who does not say asks nothing, and is answered as before.
+  const plain = await make({});
+  await assert.rejects(plain.done, { code: "invalid-input" });
+  assert.doesNotMatch(plain.sent[0].text, /published_as/);
+  assert.equal(plain.sent[0].values.length, 3);
+});
+
 // Every call of a writer of cells. One without `check` must be named here with its reason.
 test("no writer of cells goes without the check", () => {
   const folder = new URL("../../server/managed/", import.meta.url);
@@ -449,7 +625,7 @@ test("no writer of cells goes without the check", () => {
   for (const { index } of locks)
     assert.match(
       history.slice(index, index + 400),
-      /await typeCheck\(tx, opened\)\(/,
+      /await typeCheck\(\s*tx,\s*opened,\s*heldBy,?\s*\)\(/,
     );
   assert.equal(history.match(/repeatOnTypeChange\(/g).length, 2);
   const services = readFileSync(
@@ -511,7 +687,9 @@ test("every place where an approval can write a table's text lets its rows follo
   // A fixed copy is asked about by the publication that follows. The one place
   // that publishes nothing asks at once.
   const atOnce = follows.filter(({ index }) =>
-    /^await rowsFollow\([^;]*\{\s*publishes: false,?\s*\}\);/.test(code.slice(index)),
+    /^await rowsFollow\([^;]*\{\s*publishes: false,?\s*\}\);/.test(
+      code.slice(index),
+    ),
   );
   assert.deepEqual(
     atOnce.map(({ index }) => inside(index)),

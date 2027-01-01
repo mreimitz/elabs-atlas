@@ -196,6 +196,20 @@ export class TableRowsError extends Error {
 }
 
 const invalid = (reason) => new TableRowsError("invalid-input", { reason });
+
+/**
+ * DG-593: what ends a try of a write whose ground moved while it waited, with
+ * nothing written. `repeatOnTypeChange` (table-type-check.mjs) knows it by
+ * `typesChanged` and does the whole write again; a caller sees it only when
+ * every try met another change. `people` and `texts` are for `asSent`.
+ */
+export function startAgain() {
+  return Object.assign(new TableRowsError("transaction-retry-required"), {
+    typesChanged: true,
+    people: [],
+    texts: [],
+  });
+}
 /** PostgreSQL errors a caller retries: serialization, deadlock, lock and statement timeouts. */
 const RETRY_CODES = ["40001", "40P01", "55P03", "57014"];
 
@@ -1848,7 +1862,8 @@ const touchedKeys = (input) => [
  * DG-593: asks in the write's own statement whether the definition is still
  * the one the write was prepared from (`check.prepared`, `typeCheck`), so an
  * unchanged table costs no statement of its own. Null when `check` does not
- * say, or nothing is touched.
+ * say. Asked also when no cell is touched (an empty new row, a row that only
+ * moves): its answer is how a write learns that the rows went to Public.
  *
  * It must see what was committed while the statement waited for the store. The
  * function takes a new snapshot for its query (migration 183), and it is
@@ -1858,9 +1873,9 @@ const touchedKeys = (input) => [
  * call in the WHERE of `s` could have run before the wait. Without a row of
  * `s` (a refused write) nothing is called and `unchanged` is null.
  */
-function unchangedSql(bind, check, input) {
+function unchangedSql(bind, check) {
   const from = check?.prepared;
-  if (!from || !touchedKeys(input).length) return null;
+  if (!from) return null;
   const id = (value) => `${bind(value)}::uuid`;
   return {
     cte: `fits AS MATERIALIZED (SELECT public.table_definition_unchanged(s.id, ${id(from.document)}, ${id(from.head)}, ${id(from.shown)}) AS unchanged FROM s)`,
@@ -2028,12 +2043,12 @@ function lostLinks(row) {
  * (scripts/tests/table-type-check.test.mjs lists them).
  *
  * `unchanged` is what the statement itself answered (`unchangedSql`): true
- * settles it, and with anything else `check` reads for itself what changed.
+ * settles it, and with anything else `check` reads for itself what changed,
+ * also for a write that touches no cell: the rows may be in Public by now.
  */
 async function checkTypes(check, input, unchanged) {
   if (!check || unchanged === true) return;
-  const touched = touchedKeys(input);
-  if (touched.length) await check(touched);
+  await check(touchedKeys(input));
 }
 
 /** A write that touched a row the person may not change: `not-own-row`. */
@@ -2055,10 +2070,16 @@ function notOwn(chk) {
  * own order (document, then store). A save that changes a column's type holds
  * the document and finds no store to lock, so without this the first row could
  * be written next to it, as the old type.
+ *
+ * `publishedAs`, when given, is the document in Public (null for none) the
+ * caller read for this one. An approval can have moved the table there since,
+ * and a store made here then would hide the rows in Public from their own
+ * draft for good. With another one now, nothing is made and the write starts
+ * again (`startAgain`); the insert itself asks, once it holds the document.
  */
 export async function createStore(
   db,
-  { storeId = randomUUID(), tenantId, documentId },
+  { storeId = randomUUID(), tenantId, documentId, publishedAs },
 ) {
   const id = uuid(storeId, "store");
   const tenant = tenantId === undefined ? null : uuid(tenantId, "tenant");
@@ -2066,10 +2087,18 @@ export async function createStore(
   // Two first rows can race to make the store: the loser's insert does
   // nothing (ON CONFLICT on the unique document_id) and both callers answer
   // the one store. The read after it runs on the same tenant and table rules.
+  const asked = publishedAs !== undefined;
   const { rows } = await runStatement(
     db,
-    "INSERT INTO table_stores(id, tenant_id, document_id) SELECT $1::uuid, u.tenant_id, d.id FROM documents d JOIN subjects u ON u.id=d.owner_id WHERE d.id=$3::uuid AND d.kind='table' AND d.deleted_at IS NULL AND ($2::uuid IS NULL OR u.tenant_id=$2::uuid) FOR SHARE OF d ON CONFLICT (document_id) DO NOTHING RETURNING id",
-    [id, tenant, document],
+    `INSERT INTO table_stores(id, tenant_id, document_id) SELECT $1::uuid, u.tenant_id, d.id FROM documents d JOIN subjects u ON u.id=d.owner_id WHERE d.id=$3::uuid AND d.kind='table' AND d.deleted_at IS NULL AND ($2::uuid IS NULL OR u.tenant_id=$2::uuid)${asked ? " AND d.published_as IS NOT DISTINCT FROM $4::uuid" : ""} FOR SHARE OF d ON CONFLICT (document_id) DO NOTHING RETURNING id`,
+    asked
+      ? [
+          id,
+          tenant,
+          document,
+          publishedAs === null ? null : uuid(publishedAs, "document"),
+        ]
+      : [id, tenant, document],
   );
   if (rows.length) return { storeId: id };
   const existing = await runStatement(
@@ -2077,7 +2106,8 @@ export async function createStore(
     "SELECT ts.id FROM table_stores ts JOIN documents d ON d.id=ts.document_id JOIN subjects u ON u.id=d.owner_id WHERE ts.document_id=$2::uuid AND d.kind='table' AND d.deleted_at IS NULL AND ts.tenant_id=u.tenant_id AND ($1::uuid IS NULL OR u.tenant_id=$1::uuid)",
     [tenant, document],
   );
-  if (!existing.rows.length) throw invalid("document");
+  // A document that is gone is refused by the next try's own decision.
+  if (!existing.rows.length) throw asked ? startAgain() : invalid("document");
   return { storeId: existing.rows[0].id };
 }
 
@@ -2151,7 +2181,7 @@ export async function addRows(
     : G.actor;
   const keys = `${bind(personKeys([...map.values()]))}::text[]`;
   const people = personMark(peopleIn(keys, "nw.cells ? pk.k"));
-  const fits = unchangedSql(bind, check, input);
+  const fits = unchangedSql(bind, check);
   const sql = `WITH ${[
     ...G.ctes,
     ...(fits ? [fits.cte] : []),
@@ -2275,7 +2305,7 @@ export async function setRows(
   );
   const changed = (side) =>
     `COALESCE((SELECT jsonb_object_agg(k, nw.${side}->k) FROM jsonb_object_keys(nw.old || nw.cells) k WHERE nw.old->k IS DISTINCT FROM nw.cells->k), '{}'::jsonb) || CASE WHEN nw.old_position IS DISTINCT FROM nw.position THEN jsonb_build_object('${POSITION_KEY}', nw.${side === "old" ? "old_position" : "position"}::text) ELSE '{}'::jsonb END || ${people}${form ? ` || ${privateMark("nw")}` : ""}`;
-  const fits = unchangedSql(bind, check, input);
+  const fits = unchangedSql(bind, check);
   const sql = `WITH ${[
     ...G.ctes,
     ...(fits ? [fits.cte] : []),
@@ -3398,7 +3428,7 @@ export async function restoreRows(
     : G.actor;
   const keys = `${bind(personKeys([...map.values()]))}::text[]`;
   const people = personMark(peopleIn(keys, "inp.cells ? pk.k"));
-  const fits = unchangedSql(bind, check, input);
+  const fits = unchangedSql(bind, check);
   const sql = `WITH ${[
     ...G.ctes,
     ...(fits ? [fits.cte] : []),

@@ -29,6 +29,10 @@ import {
   reusedWhiteboardIdProblems,
   whiteboardIdSets,
 } from "../whiteboard-ids.mjs";
+import {
+  refuseFormSource,
+  refuseUnprovenTable,
+} from "../form-source-check.mjs";
 import { placementIndex } from "../whiteboard-placement-index.mjs";
 import {
   addedColumnKeys,
@@ -381,6 +385,14 @@ export function contentRepositories(tx) {
         parentRevisionId,
         bytes.toString("utf8"),
       );
+    // DG-590: no form is stored whose text is not one, or that hides who answered.
+    refuseFormSource(doc.kind, bytes.toString("utf8"));
+    // DG-590: nor one that points at a table its writer did not prove the right to.
+    refuseUnprovenTable(
+      doc.kind,
+      bytes.toString("utf8"),
+      input.formTableId ?? null,
+    );
     // DG-588: approval publishes the columns that were sent, a restore's too.
     if (assetKind(doc.kind)?.format === "table" && parentRevisionId)
       await refuseColumnsWhileWaiting(

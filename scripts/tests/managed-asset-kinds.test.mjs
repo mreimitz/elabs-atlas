@@ -82,7 +82,9 @@ const BEFORE_TABLE = [...BEFORE_PACKAGE, "design-package"];
 // kind checks) belongs to the row store's slice of the item.
 const BEFORE_WORKBOOK = [...BEFORE_TABLE, "table"];
 // DG-587: the workbook kind (migration 173), which owns the tables it holds.
-const KNOWN = [...BEFORE_WORKBOOK, "workbook"];
+const BEFORE_FORM = [...BEFORE_WORKBOOK, "workbook"];
+// DG-590: the form kind (migration 184), whose answers are rows of a table.
+const KNOWN = [...BEFORE_FORM, "form"];
 const UNKNOWN = [
   "document",
   "markdown",
@@ -663,6 +665,7 @@ test("an unknown kind id, including prototype keys and non-strings, resolves to 
     "design-package": "design-packages",
     table: "tables",
     workbook: "workbooks",
+    form: "forms",
   });
 });
 
@@ -710,6 +713,7 @@ test("export roots and history paths are the former literals, and nothing sorts 
     "design-package": "design-packages",
     table: "tables",
     workbook: "workbooks",
+    form: "forms",
   });
   assert.ok(Object.isFrozen(KIND_ROOTS));
   // DG-297: an item created at the Personal top stays there; nothing sorts
@@ -750,6 +754,7 @@ test("export paths name each kind's root and extension; an unknown kind is refus
       ["diagram", "p/diagrams/Team/Same title.yaml"],
       ["document-design", "p/document-designs/Team/Same title.yaml"],
       ["doc", "p/documents/Team/Same title.md"],
+      ["form", "p/forms/Team/Same title.yaml"],
       ["image", "p/images/Team/Same title.yaml"],
       ["product", "p/products/Team/Same title.yaml"],
       ["project", "p/projects/Team/Same title.yaml"],
@@ -1270,10 +1275,10 @@ test("drift: registry ids equal every stored-kind enum in the contract and migra
   // creates a whiteboard, blank or from a starter.
   // DG-554: and a chart, from a starter or a given source; DG-574: in a folder
   // or in the document, story or whiteboard it belongs to. DG-584: and a table,
-  // in a folder only (an owned table needs its parent's shape first).
+  // in a folder only (an owned table needs its parent's shape first). DG-590: and a form.
   assert.deepEqual(
     create.sort(),
-    [...BEFORE_IMAGE, "whiteboard", "chart", "chart", "table"].sort(),
+    [...BEFORE_IMAGE, "whiteboard", "chart", "chart", "table", "form"].sort(),
   );
   const sql = readFileSync(
     new URL(
@@ -1733,7 +1738,7 @@ test("drift: registry ids equal every stored-kind enum in the contract and migra
     sql150,
     /_dependencies_kind_check|ADD COLUMN|PRIMARY KEY|DROP COLUMN|UPDATE public/,
   );
-  // DG-587: migration 173, the newest kind CHECK, widens the same four lists by
+  // DG-587: migration 173 widens the same four lists by
   // `workbook` alone, lets a table have a parent and adds the order of a
   // parent's tables.
   const sql173 = readFileSync(
@@ -1756,10 +1761,10 @@ test("drift: registry ids equal every stored-kind enum in the contract and migra
     ]),
   );
   assert.deepEqual(lists173, {
-    documents_kind_check: [...KNOWN].sort(),
-    proposal_display_metadata_submitted_kind_check: [...KNOWN].sort(),
-    publication_display_metadata_kind_check: [...KNOWN].sort(),
-    reference_edges_kind_check: KNOWN.filter(
+    documents_kind_check: [...BEFORE_FORM].sort(),
+    proposal_display_metadata_submitted_kind_check: [...BEFORE_FORM].sort(),
+    publication_display_metadata_kind_check: [...BEFORE_FORM].sort(),
+    reference_edges_kind_check: BEFORE_FORM.filter(
       (k) => k !== "component" && k !== "catalog",
     ).sort(),
   });
@@ -1773,6 +1778,36 @@ test("drift: registry ids equal every stored-kind enum in the contract and migra
   assert.deepEqual(sql173.match(/^ *(UPDATE|DELETE FROM|TRUNCATE) .*$/gm), [
     "UPDATE public.document_search_text s SET closure_revision_id = NULL",
   ]);
+  // DG-590: migration 184, the newest kind CHECK, widens the same four lists by
+  // `form` alone and changes no stored row.
+  const sql184 = readFileSync(
+    new URL("../../server/managed/migrations/184-forms.sql", import.meta.url),
+    "utf8",
+  );
+  assert.match(sql184, /^-- rollback: add-only\n/);
+  const lists184 = Object.fromEntries(
+    [
+      ...sql184.matchAll(/ADD CONSTRAINT (\w+) CHECK \(\w+ IN \(([^)]*)\)\)/g),
+    ].map((m) => [
+      m[1],
+      m[2]
+        .split(",")
+        .map((v) => v.trim().replace(/^'|'$/g, ""))
+        .sort(),
+    ]),
+  );
+  assert.deepEqual(lists184, {
+    documents_kind_check: [...KNOWN].sort(),
+    proposal_display_metadata_submitted_kind_check: [...KNOWN].sort(),
+    publication_display_metadata_kind_check: [...KNOWN].sort(),
+    reference_edges_kind_check: KNOWN.filter(
+      (k) => k !== "component" && k !== "catalog",
+    ).sort(),
+  });
+  assert.doesNotMatch(
+    sql184,
+    /_dependencies_kind_check|ADD COLUMN|DROP COLUMN|^ *(UPDATE|DELETE FROM|TRUNCATE) /m,
+  );
 });
 
 // DG-554: the registry's byte limit for a chart is the chart format's own, so a chart the
@@ -1819,6 +1854,19 @@ test("a workbook is a stored definition read as a table's is", () => {
   assert.equal(workbook.catalog, false);
   assert.equal(workbook.exportRoot, "workbooks");
   assert.equal(workbook.schemaVersion, "1");
+});
+
+// DG-590: a form's answers are rows of its table; its text names the table and pins nothing.
+test("a form is a stored definition read as a table's is", () => {
+  const form = assetKind("form");
+  assert.equal(form.format, "form");
+  assert.equal(form.compare, "yaml");
+  assert.equal(form.dependencies, false);
+  assert.equal(form.references, "none");
+  assert.equal(form.catalog, false);
+  assert.deepEqual(form.proposalSlots, []);
+  assert.equal(form.exportRoot, "forms");
+  assert.equal(form.schemaVersion, "1");
 });
 
 test("compareExactTexts reads the compare mode and limit from the registry", () => {

@@ -259,8 +259,14 @@ const LOCK_SITES = {
   // DG-586: a definition save that changes a link column does the same.
   // DG-593: a delete locks its table's store first, so it finds the copies
   // committed while it waited. A save that changes a column's type locks the
-  // store also when it rewrites no cell.
-  "table-row-services.mjs": ["table_stores", "table_stores", "table_stores"],
+  // store also when it rewrites no cell. An erase locks the store before it
+  // asks whether the table moved to Public meanwhile (DG-593).
+  "table-row-services.mjs": [
+    "table_stores",
+    "table_stores",
+    "table_stores",
+    "table_stores",
+  ],
   // DG-143: a reader's marks for one document, locked before they are replaced.
   "reader-marks-services.mjs": ["reader_marks"],
   // DG-397 B3: an open email invitation, locked by the sign-in that
@@ -659,6 +665,10 @@ test("seals, receipts and migration records are read-only; nothing is truncatabl
   // already marked, by the restore, or by keep_form_answers for a deleted
   // answer that has none.
   assert.deepEqual([...grants.tables.form_answers], ["SELECT"]);
+  // DG-590 (schema 184): a form as it was sent out is read only, until
+  // publishing a form writes it.
+  assert.deepEqual([...grants.tables.published_forms], ["SELECT"]);
+  assert.ok(!hasUpdate("published_forms"));
   // DG-339 (schema 90): access marks are inserted and pruned, never updated;
   // the database refuses to delete the newest mark of a group.
   assert.deepEqual([...grants.tables.access_marks].sort(), [

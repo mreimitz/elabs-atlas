@@ -57,7 +57,12 @@ const { RevisionBody, REVISION_LABELS } = await load(
 const { createManagedClient, ManagedApiError } = await load(
   "src/managed/client.ts",
 );
-const { LOADER_TIMEOUT_MS } = await load("src/managed/timed-loader.ts");
+const { LOADER_LABELS, LOADER_TIMEOUT_MS } = await load(
+  "src/managed/timed-loader.ts",
+);
+const { COMPARE_BODY_LABELS, useCompareReview } = await load(
+  "src/history/compare/compare-review-body.tsx",
+);
 const { PREVIEW_LABELS } = await load("src/managed/revision-preview.tsx");
 const { replacePartReader } = await load("src/managed/figures/part-content.ts");
 const { CompareReview, COMPARE_LABELS } = await load(
@@ -1503,4 +1508,198 @@ test("History's comparison of the same versions draws both from their pins and n
   });
   assert.equal(asked.length, 0);
   assert.deepEqual(pins.map(([id]) => id).sort(), [LIVE, REVISION].sort());
+});
+
+// ── The comparison's own read has a time limit ────────────────────────────────────────────
+
+/** `run` with the read limit held: `limits` are the deadlines started, each fired by hand. */
+async function heldLimits(run) {
+  const limits = [];
+  const realSetTimeout = globalThis.setTimeout;
+  globalThis.setTimeout = (callback, ms, ...args) => {
+    if (ms !== LOADER_TIMEOUT_MS) return realSetTimeout(callback, ms, ...args);
+    limits.push(callback);
+    return realSetTimeout(() => undefined, 0);
+  };
+  try {
+    await run(limits);
+  } finally {
+    globalThis.setTimeout = realSetTimeout;
+  }
+}
+const expire = async (limits) => {
+  await act(async () => limits.splice(0).forEach((limit) => limit()));
+  await tick();
+};
+/**
+ * The comparison's three reads, each held until the test answers it; `late()` answers those of
+ * the first round. `signals` are what they were given.
+ */
+function heldComparison() {
+  const { rest } = comparison();
+  const signals = [];
+  const held = [];
+  const holding = new Set([1]);
+  let round = 0;
+  const hold = (read, args, signal) => {
+    signals.push(signal);
+    if (!holding.has(round)) return read(...args);
+    const answer = deferred();
+    held.push(() => answer.settle(read(...args)));
+    return answer.promise;
+  };
+  return {
+    signals,
+    holding,
+    late: async () => {
+      for (const settle of held.splice(0, 3)) await settle();
+      await tick();
+    },
+    rest: {
+      ...rest,
+      historyCompare: (id, from, to, signal) => {
+        round += 1;
+        return hold(rest.historyCompare, [id, from, to], signal);
+      },
+      getRevision: (id, revisionId, signal) =>
+        hold(rest.getRevision, [id, revisionId], signal),
+    },
+  };
+}
+const historyDialog = () =>
+  h(CompareReview, {
+    open: true,
+    onOpenChange: () => undefined,
+    document: {
+      id: DOC,
+      title: "Report",
+      kind: "doc",
+      headRevisionId: REVISION,
+    },
+    etag: '"1"',
+    canRestore: false,
+    pair: { from: LIVE, to: REVISION },
+    onPairChange: () => undefined,
+    onRestored: () => undefined,
+  });
+
+test("a comparison never answered fails in time, a late answer changes nothing, and Try again reads anew", async () => {
+  const reads = heldComparison();
+  pageClient(seen, reads.rest);
+  await heldLimits(async (limits) => {
+    await mounted(async (_host, show) => {
+      await show(historyDialog());
+      await tick();
+      assert.ok(document.body.textContent.includes(COMPARE_LABELS.loading));
+      assert.equal(limits.length, 1, "one limit for the three reads");
+      assert.equal(reads.signals.length, 3);
+      await expire(limits);
+      const failed = () => {
+        assert.ok(document.body.textContent.includes(COMPARE_LABELS.failed));
+        assert.ok(document.body.textContent.includes(LOADER_LABELS.timedOut));
+        assert.ok(button(document.body, COMPARE_LABELS.retry), "Try again");
+        assert.equal(hasTab(document, COMPARE_LABELS.visual), false);
+      };
+      failed();
+      assert.deepEqual(
+        reads.signals.map((signal) => signal.aborted),
+        [true, true, true],
+      );
+      await reads.late();
+      failed();
+      await click(button(document.body, COMPARE_LABELS.retry));
+      await until(
+        () => hasTab(document, COMPARE_LABELS.visual),
+        "the comparison",
+      );
+      assert.equal(limits.length, 1, "a new limit");
+      await expire(limits);
+      assert.ok(hasTab(document, COMPARE_LABELS.visual), "it stays");
+    });
+  });
+});
+
+test("closing or changing the pair before the limit shows no error, and the old limit changes nothing", async () => {
+  const reads = heldComparison();
+  pageClient(seen, reads.rest);
+  let state;
+  const Probe = ({ active, from }) => {
+    state = useCompareReview({
+      documentId: DOC,
+      kind: "doc",
+      pair: { from, to: REVISION },
+      active,
+    });
+    return null;
+  };
+  await heldLimits(async (limits) => {
+    await mounted(async (_host, show) => {
+      await show(h(Probe, { active: true, from: LIVE }));
+      await show(h(Probe, { active: false, from: LIVE }));
+      assert.deepEqual(
+        reads.signals.map((signal) => signal.aborted),
+        [true, true, true],
+      );
+      const closed = state.result;
+      await expire(limits);
+      await reads.late();
+      assert.equal(state.result, closed);
+      assert.equal(closed.kind, "loading");
+      // Another pair: the first one's limit and late answer never land on it.
+      reads.holding.clear();
+      reads.holding.add(2);
+      await show(h(Probe, { active: true, from: LIVE }));
+      await show(h(Probe, { active: true, from: uuid(760) }));
+      await until(() => state.result.kind === "ready", "the newer comparison");
+      const newer = state.result;
+      await expire(limits);
+      await reads.late();
+      assert.equal(state.result, newer);
+    });
+  });
+});
+
+test("where the comparison is never answered after a stopped approval, the review's own body shows the charts again", async () => {
+  const { rest } = comparison();
+  let compared = 0;
+  await heldLimits(async (limits) => {
+    await suggested(
+      async (_url, call) =>
+        call === 1
+          ? seen()
+          : respond(
+              200,
+              answer([named(0, A, "Newer chart")], {
+                publishedChartsDigest: LATER,
+              }),
+            ),
+      async (host, { sent }) => {
+        await openTab(host, COMPARE_LABELS.visual);
+        await until(() => host.textContent.includes("Seen chart"), "the chart");
+        await stoppedThenReload(host);
+        await until(() => compared === 2, "the comparison is read again");
+        assert.ok(host.textContent.includes(COMPARE_BODY_LABELS.loading));
+        await expire(limits);
+        await until(
+          () => host.textContent.includes("Newer chart"),
+          "the charts as they are now",
+        );
+        assert.ok(hasTab(host, REVIEW_LABELS.submitted));
+        await approveNow(host);
+        assert.deepEqual(
+          sent.map((input) => input.publishedChartsDigest),
+          [DIGEST, LATER],
+        );
+      },
+      (attempt) => (attempt === 1 ? conflict() : null),
+      {
+        historyCompare: (...args) => {
+          compared += 1;
+          return compared > 1
+            ? new Promise(() => undefined)
+            : rest.historyCompare(...args);
+        },
+      },
+    );
+  });
 });

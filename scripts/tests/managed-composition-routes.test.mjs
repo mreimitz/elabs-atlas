@@ -795,6 +795,8 @@ test("personal API keys and hosted MCP share the composition's one credential re
     "catalog_read",
   ])
     assert.ok(tools.includes(name), name);
+  // DG-557: a document from a template, charts included, is made over /mcp too.
+  assert.ok(tools.includes("document_create"), "document_create");
   // The tools name web addresses on the configured public origin.
   const listed = await mcp.protocol.request(
     classifyMessage({ jsonrpc: "2.0", id: 1, method: "tools/list" }),

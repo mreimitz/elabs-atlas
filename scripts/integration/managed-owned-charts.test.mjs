@@ -27,7 +27,11 @@ import { createGroupAdministratorEvidence } from "../../server/managed/facts.mjs
 import { aggregateEtag } from "../../server/managed/preconditions.mjs";
 import { IdentityError } from "../../server/managed/identity-errors.mjs";
 import { OWNED_CHART_REFUSALS } from "../../server/managed/owned-charts.mjs";
-import { MCP_PATH, mcpAdapter } from "../../server/managed/routes/mcp.mjs";
+import {
+  MCP_PATH,
+  flowAdapter,
+  mcpAdapter,
+} from "../../server/managed/routes/mcp.mjs";
 import { runTrashPurge } from "../../server/managed/trash-purge.mjs";
 import { CHART_STARTERS } from "../../src/spec/chart-starters.mjs";
 import { loadChart } from "../../src/spec/chart-source.mjs";
@@ -274,6 +278,8 @@ test("DG-574 on PostgreSQL: charts that belong to a document", async (t) => {
     mcp: mcpAdapter({
       ...composed.dependencies,
       allowedOrigins: [ORIGIN],
+      // As the composition passes it: document_create is offered with it.
+      flow: flowAdapter({ loadEngine }),
       appOrigin: ORIGIN,
       authenticateBearer: async (key) => {
         const actor = apiKeys.get(key);

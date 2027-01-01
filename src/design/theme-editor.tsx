@@ -1269,8 +1269,11 @@ export function ThemeEditor({
             <AlertTitle>
               {conflictBy?.themes ? (
                 <>
-                  <PersonName person={conflictBy.themes} /> published version{" "}
-                  {theirs} while you were editing
+                  <PersonName
+                    person={conflictBy.themes}
+                    line={`Published version ${theirs}`}
+                  />{" "}
+                  published version {theirs} while you were editing
                 </>
               ) : (
                 <>Version {theirs} was published while you were editing</>
@@ -2148,8 +2151,11 @@ function CompareDialog({
           <DialogDescription>
             {conflictBy?.themes ? (
               <>
-                <PersonName person={conflictBy.themes} /> published{" "}
-                {theirsVersion} while you edited.
+                <PersonName
+                  person={conflictBy.themes}
+                  line={`Published version ${theirsVersion}`}
+                />{" "}
+                published {theirsVersion} while you edited.
               </>
             ) : (
               <>Version {theirsVersion} was published while you edited.</>

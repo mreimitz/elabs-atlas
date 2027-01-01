@@ -8,7 +8,7 @@ import type { DesignData } from "./design-data";
 import { themeVariables } from "./design-model";
 import { DocumentThumbnail } from "./document-look";
 import type { DocumentLook } from "./design-fixtures";
-import { PersonLine } from "./design-shared";
+import { designOwnerLine, PersonLine } from "./design-shared";
 import { StoryCover } from "./story-design-editor";
 import { PageThumbnail } from "./theme-preview";
 
@@ -88,7 +88,12 @@ export function DesignOwners({ data }: { data: DesignData }) {
     <ul className="mt-1 flex flex-col gap-1.5" data-slot="design-owners">
       {owners.map(({ person, scope }) => (
         <li key={person.id} className="flex min-w-0">
-          <PersonLine person={person} detail={scope} />
+          <PersonLine
+            person={person}
+            detail={scope}
+            place="owner"
+            line={designOwnerLine(scope)}
+          />
         </li>
       ))}
     </ul>

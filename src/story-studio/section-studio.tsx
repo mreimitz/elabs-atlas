@@ -66,8 +66,7 @@ import type { StorySection } from "../../server/managed/story-envelope.mjs";
 import { sectionRemovalPlan } from "../spec/story-ops/section-ops";
 import type { SectionInputDeclaration } from "../spec/story-ops/section-ops";
 import { ListCutLine } from "../managed/list-cut-line";
-import { NAV_LABELS } from "../managed/nav-labels";
-import { PersonCardAvatar } from "../managed/person-card";
+import { PersonButton } from "../managed/person-card";
 import { DialogShell } from "../shell/dialog-shell";
 import { TWO_PANE_HEIGHT_CLASS } from "../shell/dialog-sizes";
 import type {
@@ -780,10 +779,11 @@ function InstanceDetails({
               className="flex min-w-0 items-center gap-1 text-meta"
               data-slot="section-owner"
             >
-              <PersonCardAvatar
+              <PersonButton
                 person={entry.owner}
-                label={NAV_LABELS.ownerCard(entry.owner.name)}
-                detail={SECTION_STUDIO_LABELS.owner}
+                size="xs"
+                place="owner"
+                line={SECTION_STUDIO_LABELS.owner}
               />
               <span className="truncate">{entry.owner.name}</span>
             </span>

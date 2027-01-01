@@ -31,7 +31,7 @@ import { DialogShell } from "../../shell/dialog-shell";
 import { isAbort, isManagedApiError, managedErrorMessage } from "../client";
 import { loginUrl } from "../session-api";
 import { managedClient } from "../store";
-import { PersonFace } from "../person-face";
+import { PersonButton } from "../person-card";
 import { PeoplePicker } from "../people-picker";
 import { useSignInMethods } from "../sign-in/sign-in-methods";
 import { SEARCH_DEBOUNCE_MS, searchText } from "../share-dialog";
@@ -65,6 +65,8 @@ export const INVITE_LABELS = {
   added: "Added",
   addName: (name: string) => `Add ${name}`,
   chips: "People to invite",
+  /** DG-665: the line of one person's card among them. */
+  willBeInvited: "Will be invited",
   chipsEmpty: "Nobody added yet. Search above and add the people to invite.",
   removeName: (name: string) => `Remove ${name}`,
   role: "Role",
@@ -850,12 +852,17 @@ export function InviteDialog({
                       className="gap-1 pr-1"
                       data-slot="admin-invite-chip"
                     >
-                      {/* The halo that parts the face from the chip's fill. */}
-                      <span className="inline-flex rounded-full ring-2 ring-background">
-                        <PersonFace
-                          subjectId={entry.subjectId}
-                          name={entry.displayName}
+                      {/* The halo that parts the face from the chip's fill. It keeps
+                          the face's 16 px; the 24 px button lies centred over it. */}
+                      <span className="inline-flex size-4 items-center justify-center rounded-full ring-2 ring-background">
+                        <PersonButton
+                          person={{
+                            subjectId: entry.subjectId,
+                            name: entry.displayName,
+                          }}
                           size="2xs"
+                          place="other"
+                          line={INVITE_LABELS.willBeInvited}
                         />
                       </span>
                       {entry.displayName}

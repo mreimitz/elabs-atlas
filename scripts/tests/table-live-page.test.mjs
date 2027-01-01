@@ -448,7 +448,7 @@ test("too many people: the line says so once; the table draws no presence of its
   ])
     assert.doesNotMatch(
       readFileSync(`${root}src/managed/tables/${file}`, "utf8"),
-      /PresenceAvatars|AvatarGroup|markerColor|data-viewer/,
+      /PresenceAvatars|PeopleList|FaceStack|AvatarGroup|markerColor|data-viewer/,
       file,
     );
 });

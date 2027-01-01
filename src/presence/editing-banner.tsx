@@ -10,7 +10,7 @@ import { Lock } from "lucide-react";
 import { Button, Text } from "@elabs-ai/components-ui";
 import { bannerKind, presenceStore } from "./presence-store";
 import { presence } from "./presence-host";
-import { PersonFace } from "../managed/person-face";
+import { PersonButton } from "../managed/person-card";
 
 export const BANNER_LABELS = {
   editing: (name: string) => `${name} is editing`,
@@ -43,6 +43,10 @@ export function EditingBanner({ documentId }: { documentId: string }) {
   const request = lock.takeoverRequest;
   const face =
     kind === "takeover-request" && request ? request.requestedBy : lock.holder;
+  const sentence =
+    kind === "takeover-request" && request
+      ? BANNER_LABELS.request(request.requestedBy.displayName)
+      : BANNER_LABELS.editing(lock.holder.displayName);
   return (
     <div
       role={kind === "takeover-request" ? "alert" : "status"}
@@ -50,17 +54,16 @@ export function EditingBanner({ documentId }: { documentId: string }) {
       className="mx-4 mt-2 flex flex-wrap items-center gap-3 rounded-md border bg-muted px-3 py-2"
     >
       <Lock aria-hidden="true" className="size-4 shrink-0" />
-      <PersonFace
-        subjectId={face.id}
-        // No ring: the words beside it say who is editing (a state is shown once).
-        name={face.displayName}
+      {/* No ring: the words beside it say who is editing (a state is shown once). */}
+      <PersonButton
+        // Another person is another card: an open one closes.
+        key={face.id}
+        person={{ subjectId: face.id, name: face.displayName }}
+        place="other"
+        line={sentence}
       />
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <Text className="font-medium">
-          {kind === "takeover-request" && request
-            ? BANNER_LABELS.request(request.requestedBy.displayName)
-            : BANNER_LABELS.editing(lock.holder.displayName)}
-        </Text>
+        <Text className="font-medium">{sentence}</Text>
         <Text variant="meta" tone="muted">
           {kind === "takeover-request"
             ? BANNER_LABELS.requestHint

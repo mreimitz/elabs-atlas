@@ -185,7 +185,7 @@ import {
 } from "./sidebar-media";
 import { explorerActions, useExplorer } from "../explorer/explorer-store"; // DG-153
 import { DocumentBlocksNode } from "./sidebar-blocks"; // DG-165
-import { PersonCardAvatar } from "./person-card";
+import { PersonButton, sharedOwnerLine } from "./person-card";
 import {
   isProfileFolder,
   offeredOnProfileFolder,
@@ -1144,7 +1144,7 @@ function FolderNode({
     ? sharedFolderLabel(folder)
     : { name: folder.name, from: null };
   // Issue #26 (owner 2026-11-06): a colleague's shared folder is one line; its owner shows as an
-  // avatar at the row's end, with their card on hover or focus. Where it lives stays in the
+  // avatar at the row's end, with their name and card on hover, focus or a click (DG-665). Where it lives stays in the
   // row's accessible name and its tooltip.
   const owner = shared ? sharedFolderOwner(folder) : null;
   // DG-153: in the explorer's tree (only one tree is mounted at a time), the browser's current
@@ -1317,19 +1317,19 @@ function FolderNode({
               // Owner rule 2026-10-27: a person shows with their avatar. Outside the row's
               // button, so the row still opens, drags and takes its menus as before; before the
               // "…" button, which keeps its place at the end.
-              <PersonCardAvatar
-                person={owner}
-                label={NAV_LABELS.ownerCard(owner.name)}
-                detail={
-                  isColleaguePersonalRoot(folder)
-                    ? NAV_LABELS.ownerCardPersonal
-                    : NAV_LABELS.ownerCardFolder
-                }
+              <span
                 className={cn(
-                  "absolute top-1 group-data-[collapsible=icon]:hidden",
+                  "absolute top-1 flex group-data-[collapsible=icon]:hidden",
                   hasMenu ? "end-7" : "end-1",
                 )}
-              />
+              >
+                <PersonButton
+                  person={owner}
+                  size="xs"
+                  place="owner"
+                  line={sharedOwnerLine(isColleaguePersonalRoot(folder))}
+                />
+              </span>
             ) : null}
             {mark ? (
               <SharedMark

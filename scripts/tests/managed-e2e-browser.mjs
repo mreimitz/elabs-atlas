@@ -1478,6 +1478,121 @@ function recordFinishedRequests(page) {
 }
 
 /**
+ * DG-665: the API addresses `page` asks for from now on, without their queries. `take()` gives
+ * those since the last call: `asked`, all of them, and `fresh`, the ones never asked for before.
+ * What a page asks for on a timer (who is here, new comments) is in `asked` only.
+ */
+function recordAddresses(page) {
+  const known = new Set();
+  let asked = [];
+  let fresh = [];
+  page.on("request", (request) => {
+    const { pathname } = new URL(request.url());
+    if (!pathname.startsWith("/api/")) return;
+    const address = `${request.method()} ${pathname}`;
+    asked.push(address);
+    if (known.has(address)) return;
+    known.add(address);
+    fresh.push(address);
+  });
+  return {
+    take() {
+      const since = { asked, fresh };
+      asked = [];
+      fresh = [];
+      return since;
+    },
+  };
+}
+
+/**
+ * DG-665: a person's card on a real screen, in the theme the page is in. Resting the pointer on
+ * the face unrolls the name and then opens the card, inside the window; with the keyboard alone,
+ * Enter opens it and moves into it, Tab past its last control and Escape lead back to the face.
+ * `first` is the card's first action, `addresses` the page's `recordAddresses`. Opening asks the
+ * server for nothing: no new address, and none that comes with each of the three openings.
+ */
+async function personCardCheck(
+  page,
+  face,
+  { where, theme, name, line, first, addresses, picture },
+) {
+  const pop = page.locator('[data-slot="person-pop"]');
+  const card = page.getByRole("dialog", { name, exact: true });
+  const action = card.getByRole("button", { name: first, exact: true });
+  const openings = [];
+  const opened = () => {
+    const { asked, fresh } = addresses.take();
+    openings.push(asked);
+    if (fresh.length > 0)
+      throw new Error(`the page asked for ${fresh.join(", ")}`);
+  };
+  const shown = async () => {
+    await expect(card).toBeVisible({ timeout: 10000 });
+    await expect(pop).toHaveCount(1);
+    await expect(card.locator('[data-slot="person-pop-name"]')).toHaveText(
+      name,
+    );
+    await expect(card.locator('[data-slot="person-pop-line"]')).toHaveText(
+      line,
+    );
+    await expect(card.locator('[data-slot="person-avatar"]')).toHaveCount(1);
+    await expect(action).toBeVisible();
+  };
+  await verify(
+    `${where}: resting on ${name}'s face opens their card, inside the window, with nothing new asked of the server`,
+    async () => {
+      await face.scrollIntoViewIfNeeded();
+      await expect(face).toHaveAccessibleName(name);
+      await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+      addresses.take();
+      await face.hover();
+      await shown();
+      await shot(page, picture);
+      const box = await card.boundingBox();
+      const view = page.viewportSize();
+      if (
+        !box ||
+        box.x < 0 ||
+        box.y < 0 ||
+        box.x + box.width > view.width ||
+        box.y + box.height > view.height
+      )
+        throw new Error(`the card leaves the window: ${JSON.stringify(box)}`);
+      opened();
+      await page.mouse.move(0, 0);
+      await expect(pop).toHaveCount(0, { timeout: 10000 });
+    },
+  );
+  await verify(
+    `${where}: by keyboard, Enter moves into ${name}'s card; Tab past its end and Escape return to the face`,
+    async () => {
+      for (const back of ["Tab", "Escape"]) {
+        addresses.take();
+        await face.press("Enter");
+        await shown();
+        await expect(action).toBeFocused({ timeout: 5000 });
+        opened();
+        const stops = await card.getByRole("button").count();
+        const presses = back === "Tab" ? stops : 1;
+        for (let n = 0; n < presses; n++) await page.keyboard.press(back);
+        await expect(pop).toHaveCount(0, { timeout: 10000 });
+        await expect(face).toBeFocused({ timeout: 5000 });
+      }
+    },
+  );
+  await verify(`${where}: no request comes with each opening`, () => {
+    if (openings.length !== 3)
+      throw new Error(`the card opened ${openings.length} times, not 3`);
+    const each = openings[0].filter((address) =>
+      openings.every((asked) => asked.includes(address)),
+    );
+    if (each.length > 0)
+      throw new Error(`each opening asked for ${each.join(", ")}`);
+  });
+}
+
+/**
  * DG-338: what a page read of one asset its resolve named (`documentId`, `publicationId`,
  * `headRevisionId`, contract 1.3.0): reads of the document itself (the older first hop), reads
  * of its content at the named version (the publication's snapshot, the head revision or its
@@ -8088,9 +8203,10 @@ async function sharedOwnerRowCheck(reader, readerName) {
     `${readerName}: hovering Bea's avatar opens her card with her avatar and name`,
     async () => {
       await avatar.hover();
-      const card = reader.locator('[data-slot="person-card-content"]');
+      // The name unrolls first and becomes the card while the pointer stays (DG-665).
+      const card = reader.locator('[data-slot="person-pop"][data-mode="card"]');
       await expect(card).toBeVisible({ timeout: 10000 });
-      await expect(card.locator('[data-slot="person-card-name"]')).toHaveText(
+      await expect(card.locator('[data-slot="person-pop-name"]')).toHaveText(
         "Bea Author",
       );
       await expect(card.locator('[data-slot="person-avatar"]')).toBeVisible();
@@ -8099,7 +8215,10 @@ async function sharedOwnerRowCheck(reader, readerName) {
       ).toBeVisible();
       await shot(reader, "dana-shared-row-owner-card");
       await reader.mouse.move(0, 0);
-      await expect(card).toHaveCount(0, { timeout: 10000 });
+      // Neither the card nor the name stays.
+      await expect(reader.locator('[data-slot="person-pop"]')).toHaveCount(0, {
+        timeout: 10000,
+      });
     },
   );
 }
@@ -70081,15 +70200,42 @@ async function draftLockWalk(browser, origin, { ownerName }) {
       await expect(banner(owner)).toContainText("Dana Reviewer is editing", {
         timeout: 25000,
       });
+      await expect(faces(owner)).toHaveAccessibleName(
+        "People with this open: Dana Reviewer, editing",
+        { timeout: 5000 },
+      );
       await expect(
-        faces(owner).getByRole("img", {
-          name: "Dana Reviewer, editing",
-          exact: true,
-        }),
-      ).toHaveAttribute("data-state", "editing", { timeout: 5000 });
+        faces(owner).locator('[data-slot="person-avatar"]'),
+      ).toHaveAttribute("data-state", "editing");
     },
   );
   await shot(owner, "draft-lock-owner-banner");
+  await verify(
+    "Owner: the faces open a list that says Dana is editing; Escape closes it, back to the button",
+    async () => {
+      const people = owner.getByRole("dialog", {
+        name: "People with this open",
+        exact: true,
+      });
+      await faces(owner).press("Enter");
+      await expect(people).toBeVisible({ timeout: 5000 });
+      const rows = people.getByRole("listitem");
+      await expect(rows).toHaveCount(1);
+      await expect(rows.getByText("Editing", { exact: true })).toBeVisible();
+      await expect(
+        rows.getByText("Dana Reviewer", { exact: true }),
+      ).toBeVisible();
+      await expect(
+        rows
+          .getByRole("button", { name: "Dana Reviewer, editing", exact: true })
+          .locator('[data-slot="person-avatar"]'),
+      ).toHaveAttribute("data-state", "editing");
+      await shot(owner, "draft-lock-owner-people");
+      await owner.keyboard.press("Escape");
+      await expect(people).toHaveCount(0, { timeout: 5000 });
+      await expect(faces(owner)).toBeFocused();
+    },
+  );
   await verify(
     "Owner: can still read and switch lens while Dana edits",
     async () => {
@@ -70191,6 +70337,7 @@ async function draftLockWalk(browser, origin, { ownerName }) {
  */
 async function diagramCommentsWalk(browser, origin, { ownerName }) {
   const { page: owner } = await person(browser, "comments-owner");
+  const ownerAddresses = recordAddresses(owner);
   await signIn(owner, origin, ownerName);
   const { page: dana } = await person(browser, "comments-dana");
   await dana
@@ -70418,6 +70565,21 @@ async function diagramCommentsWalk(browser, origin, { ownerName }) {
   const ownerCard = panel(owner).locator(`li[data-thread="${posted?.id}"]`);
   await verify("Owner: the new thread appears within 20 seconds", () =>
     expect(ownerCard).toBeVisible({ timeout: 25000 }),
+  );
+  await personCardCheck(
+    owner,
+    ownerCard.locator(
+      '[data-slot="comment-author-face"] [data-slot="person-button"]',
+    ),
+    {
+      where: "Owner: a comment's author (light)",
+      theme: LIGHT,
+      name: "Dana Reviewer",
+      line: /^Wrote this · \S/,
+      first: "Reply",
+      addresses: ownerAddresses,
+      picture: "person-card-comment-light",
+    },
   );
   // DG-273: the closed card's Reply link opens it in place with the reply field focused.
   await ownerCard.locator('[data-slot="comment-reply-link"]').click();
@@ -70977,6 +71139,7 @@ async function commentSearchWalk(browser, origin, { ownerName }) {
  */
 async function historyTimelineWalk(browser, origin, { ownerName }) {
   const { page: owner } = await person(browser, "history-timeline-owner");
+  const ownerAddresses = recordAddresses(owner);
   await signIn(owner, origin, ownerName);
   const { page: reader } = await person(browser, "history-timeline-reader");
   await signIn(reader, origin, "Dana Reviewer");
@@ -71651,7 +71814,11 @@ async function historyTimelineWalk(browser, origin, { ownerName }) {
     notes.status === 201 && risks.status === 201,
     `${notes.status} ${notes.body?.code ?? ""}, ${risks.status} ${risks.body?.code ?? ""}`,
   );
+  await preferTheme(owner, DARK);
   await openHistory(notes.body?.id, notesTitle);
+  await expect(owner.locator("html")).toHaveAttribute("data-theme", DARK, {
+    timeout: 30000,
+  });
   const risksRow = rowOf(risks.body?.id);
   await verify(
     "History timeline: a colleague's version shows their name and avatar",
@@ -71661,9 +71828,22 @@ async function historyTimelineWalk(browser, origin, { ownerName }) {
       ).toHaveText("Chris Colleague");
       await expect(
         risksRow.locator(
-          '[data-slot="history-entry-toggle"] [data-slot="person-avatar"]',
+          '[data-slot="person-button"] [data-slot="person-avatar"]',
         ),
       ).toHaveCount(1);
+    },
+  );
+  await personCardCheck(
+    owner,
+    risksRow.locator('[data-slot="person-button"]'),
+    {
+      where: "History timeline: a version's author (dark)",
+      theme: DARK,
+      name: "Chris Colleague",
+      line: /^Saved this version · \S/,
+      first: "Compare",
+      addresses: ownerAddresses,
+      picture: "person-card-history-dark",
     },
   );
   await risksRow.locator('[data-slot="history-entry-toggle"]').click();

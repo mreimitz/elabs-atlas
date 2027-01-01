@@ -200,9 +200,12 @@ test("DG-506 The owner change has no Change owner… button; with a person stage
   assert.doesNotMatch(text, /Change owner…/);
   assert.deepEqual(
     [...staged.host.querySelectorAll("button")].map((b) =>
-      b.textContent.trim(),
+      // DG-665: the staged person's face opens their card; it is named, not lettered.
+      b.dataset.slot === "person-button"
+        ? b.getAttribute("aria-label")
+        : b.textContent.trim(),
     ),
-    ["Keep the current owner"],
+    ["Bea Author", "Keep the current owner"],
   );
   await staged.unmount();
 });

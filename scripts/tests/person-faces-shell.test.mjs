@@ -234,39 +234,54 @@ test("tab strip and banner: the strip rings only the person editing, the banner 
     notice: {},
   });
   const strip = await mount(
-    h(ui.PresenceAvatars, { path: ui.managedPath(id) }),
+    h(
+      ui.TooltipProvider,
+      null,
+      h(ui.PresenceAvatars, { path: ui.managedPath(id) }),
+    ),
   );
   const banner = await mount(h(ui.EditingBanner, { documentId: id }));
   try {
-    const list = strip.host.querySelector(
-      '[data-slot="presence-avatars"] [role="list"]',
+    const button = strip.host.querySelector(
+      'button[data-slot="presence-avatars"]',
     );
-    assert.equal(list.getAttribute("aria-label"), "People with this open");
-    const faces = [...list.querySelectorAll('[data-slot="person-avatar"]')];
+    // One button says who is there; the faces in it are decoration (people-list.test.mjs).
+    assert.equal(
+      button.getAttribute("aria-label"),
+      "People with this open: Dana Reviewer, editing; Omar Owner; Bea Author; Chris Reader; 1 more",
+    );
+    const faces = [...button.querySelectorAll('[data-slot="person-avatar"]')];
     assert.deepEqual(
       faces.map((face) => [
-        face.getAttribute("aria-label"),
+        face.querySelector('[data-slot="avatar-image"]').getAttribute("src"),
         face.getAttribute("data-state"),
         face.getAttribute("data-face-size"),
+        face.closest('[aria-hidden="true"]') !== null,
       ]),
       [
-        ["Dana Reviewer, editing", "editing", "sm"],
-        ["Omar Owner", null, "xs"],
-        ["Bea Author", null, "xs"],
-        ["Chris Reader", null, "xs"],
+        ["/api/avatars/dana", "editing", "sm", true],
+        ["/api/avatars/Omar%20Owner", null, "xs", true],
+        ["/api/avatars/Bea%20Author", null, "xs", true],
+        ["/api/avatars/Chris%20Reader", null, "xs", true],
       ],
     );
-    assert.equal(count(list, '[data-slot="person-face-ring"]'), 1);
+    assert.equal(count(button, '[data-slot="person-face-ring"]'), 1);
     assert.equal(
-      list.querySelector('[data-slot="face-stack-more"]').textContent,
+      button.querySelector('[data-slot="face-stack-more"]').textContent,
       "+1 more",
     );
     const holder = banner.host.querySelector('[data-slot="person-avatar"]');
-    // The banner's words say who is editing: no second ring, and the face is decoration.
+    // The banner's words say who is editing: no second ring. The face is a button with the name.
     assert.match(banner.host.textContent, /Dana Reviewer is editing/);
     assert.equal(holder.getAttribute("data-state"), null);
     assert.equal(count(banner.host, '[data-slot="person-face-ring"]'), 0);
     assert.equal(holder.getAttribute("aria-hidden"), "true");
+    assert.equal(
+      holder
+        .closest('button[data-slot="person-button"]')
+        .getAttribute("aria-label"),
+      "Dana Reviewer",
+    );
   } finally {
     await strip.unmount();
     await banner.unmount();

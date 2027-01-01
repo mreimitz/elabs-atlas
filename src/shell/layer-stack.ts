@@ -46,10 +46,11 @@ export function overlayOpen(
 /**
  * The open layers that take the keyboard: dialogs, alerts, menus and dropdown lists. A node's
  * details card is a popover (`role="dialog"`) that a resting pointer opens; it takes no keys
- * but its own Escape, so it is not one.
+ * but its own Escape, so it is not one. Nor is a person's card (`person-card.tsx`) that a resting
+ * pointer opened; one that holds the keyboard's focus is.
  */
 const MODAL_OVERLAY = [
-  '[role="dialog"][data-state="open"]:not([data-slot="details-card"])',
+  '[role="dialog"][data-state="open"]:not([data-slot="details-card"]):not([data-slot="person-pop"]:not(:focus-within))',
   '[role="alertdialog"][data-state="open"]',
   '[role="menu"][data-state="open"]',
   '[role="listbox"][data-state="open"]',
@@ -71,11 +72,12 @@ export function modalOverlayOpen(
 
 /**
  * A card a resting pointer opens that takes no keys and shows nothing to act on (the title's
- * trail card, `top-bar.tsx`). Radix closes it on Escape and marks the key used, but the same
- * Escape still reaches the layer beneath it: owner decision 2026-10-25, one Escape closes the
- * Details panel while the card shows.
+ * trail card, `top-bar.tsx`; a person's name unrolled from their face, `person-card.tsx`). Radix
+ * closes it on Escape and marks the key used, but the same Escape still reaches the layer beneath
+ * it: owner decision 2026-10-25, one Escape closes the Details panel while the card shows.
  */
-const PASS_THROUGH_OVERLAY = '[data-slot="breadcrumb-trail-card"]';
+const PASS_THROUGH_OVERLAY =
+  '[data-slot="breadcrumb-trail-card"], [data-slot="person-pop"][data-mode="name"]';
 
 /** The Escapes a pass-through card closed on (its `onEscapeKeyDown` adds them). */
 const passedThrough = new WeakSet<object>();

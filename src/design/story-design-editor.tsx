@@ -2407,8 +2407,11 @@ export function StoryDesignEditor({
             <AlertTitle>
               {conflictBy?.stories ? (
                 <>
-                  <PersonName person={conflictBy.stories} /> published version{" "}
-                  {theirs} while you were editing
+                  <PersonName
+                    person={conflictBy.stories}
+                    line={`Published version ${theirs}`}
+                  />{" "}
+                  published version {theirs} while you were editing
                 </>
               ) : (
                 <>Version {theirs} was published while you were editing</>
@@ -2641,7 +2644,13 @@ export function StoryDesignEditor({
                   />
                 ) : null}
                 <span className="order-4 sm:order-3 sm:w-60 sm:shrink-0">
-                  <PersonLine person={entry.by} detail={entry.when} />
+                  <PersonLine
+                    person={entry.by}
+                    detail={entry.when}
+                    // `by` is the design's owner; who published it is not known here.
+                    place="owner"
+                    line="Owner"
+                  />
                 </span>
                 {/* One slot per row, so the person column lines up whether or not a badge shows. */}
                 <span

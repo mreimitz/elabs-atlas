@@ -18,7 +18,7 @@ import {
   type ManagedClient,
 } from "./client";
 import type { ManagedDocument, PrincipalDisplay } from "./guards";
-import { PersonFace } from "./person-face";
+import { PersonButton } from "./person-card";
 import { PeoplePicker } from "./people-picker";
 import {
   colleagueOptions,
@@ -151,7 +151,15 @@ export function ChangeOwner({
     <Alert variant="warning" role="status" data-slot="owner-confirm">
       <AlertDescription className="flex flex-col items-start gap-1">
         <span className="flex flex-wrap items-center gap-2 font-medium">
-          <PersonFace subjectId={staged.subjectId} name={staged.displayName} />
+          <PersonButton
+            person={{
+              subjectId: staged.subjectId,
+              name: staged.displayName,
+            }}
+            // Not the owner until Done.
+            place="other"
+            line={OWNER_LABELS.staged(staged.displayName)}
+          />
           {OWNER_LABELS.staged(staged.displayName)}
         </span>
         {/* DG-506: one wording for everything staged, as on the rows. */}

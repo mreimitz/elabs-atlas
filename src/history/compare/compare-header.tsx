@@ -5,8 +5,9 @@
 import { ArrowLeftRight, RotateCcw } from "lucide-react";
 import { Button, IconButton } from "@elabs-ai/components-ui";
 import type { ManagedRevision } from "../../managed/guards";
-import { PersonFace } from "../../managed/person-face";
+import { PersonButton } from "../../managed/person-card";
 import { formatWhen } from "../../managed/session";
+import { TIMELINE_LABELS } from "../timeline-entry";
 
 export const HEADER_LABELS = {
   swap: "Swap the two versions",
@@ -42,11 +43,18 @@ function Pill({
       <span className="font-medium">{formatWhen(revision.createdAt)}</span>
       <span className="flex min-w-0 items-center gap-1.5 text-meta text-muted-foreground">
         {revision.author?.displayName ? (
-          <PersonFace
-            subjectId={revision.author.id}
-            name={revision.author.displayName}
-            size="2xs"
-          />
+          // The button is 24 px around a 16 px face; the row keeps the face's size.
+          <span className="-m-1 inline-flex shrink-0">
+            <PersonButton
+              person={{
+                subjectId: revision.author.id,
+                name: revision.author.displayName,
+              }}
+              size="2xs"
+              place="history"
+              line={TIMELINE_LABELS.versionFrom(formatWhen(revision.createdAt))}
+            />
+          </span>
         ) : null}
         <span className="truncate">
           {revision.author?.displayName

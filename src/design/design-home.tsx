@@ -25,10 +25,12 @@ import { Download, LayoutGrid, List, MoreHorizontal, Plus } from "lucide-react";
 import { useState } from "react";
 import { PersonFace } from "../managed/person-face";
 import { FaceStack } from "../managed/person-face-stack";
+import { PersonButton } from "../managed/person-card";
 import { WithTooltip } from "../shell/with-tooltip";
 import { useDesignData } from "./design-data";
 import {
   DesignBar,
+  designOwnerLine,
   PartError,
   PersonLine,
   useDesignView,
@@ -44,26 +46,43 @@ import {
   type SystemRow,
 } from "./design-system-model";
 
+/** DG-665: the card's line on a design system's owner. */
+const OWNER_LINE = "Owner";
+
 /** Owners as overlapping faces, then how many. */
 export function OwnerFaces({
   owners,
   label,
+  cards = false,
 }: {
   owners: readonly { id: string; name: string }[];
   label: string | null;
+  /** DG-665: each face opens its card; not inside a card that opens as a whole. */
+  cards?: boolean;
 }) {
   if (owners.length === 0) return null;
   return (
     <span className="inline-flex items-center gap-2" data-system-owners="">
       <span className="relative flex items-center gap-1">
-        {owners.slice(0, 3).map((owner) => (
-          <PersonFace
-            key={owner.id}
-            subjectId={owner.id}
-            name={owner.name}
-            standalone
-          />
-        ))}
+        {owners
+          .slice(0, 3)
+          .map((owner) =>
+            cards ? (
+              <PersonButton
+                key={owner.id}
+                person={{ subjectId: owner.id, name: owner.name }}
+                place="owner"
+                line={OWNER_LINE}
+              />
+            ) : (
+              <PersonFace
+                key={owner.id}
+                subjectId={owner.id}
+                name={owner.name}
+                standalone
+              />
+            ),
+          )}
         {owners.length > 3 ? (
           // The owners without a face, for assistive technology.
           <span className="sr-only">
@@ -73,13 +92,30 @@ export function OwnerFaces({
               .join(", ")}
           </span>
         ) : null}
-        {/* Every name for a pointer. The faces say them to assistive technology, once. */}
-        <span
-          aria-hidden="true"
-          data-system-owner-names=""
-          title={owners.map((owner) => owner.name).join(", ")}
-          className="absolute inset-0 z-[2]"
-        />
+        {cards ? (
+          // A layer over the faces would take the pointer from them: the rest are a count.
+          // A label already says how many there are.
+          owners.length > 3 && !label ? (
+            <span
+              aria-hidden="true"
+              data-system-owner-more=""
+              title={owners
+                .slice(3)
+                .map((owner) => owner.name)
+                .join(", ")}
+            >
+              +{owners.length - 3}
+            </span>
+          ) : null
+        ) : (
+          // Every name for a pointer. The faces say them to assistive technology, once.
+          <span
+            aria-hidden="true"
+            data-system-owner-names=""
+            title={owners.map((owner) => owner.name).join(", ")}
+            className="absolute inset-0 z-[2]"
+          />
+        )}
       </span>
       {label ? (
         <span
@@ -293,7 +329,7 @@ function SystemTable({
                 <td className="py-2 text-muted-foreground">{row.livesIn}</td>
                 <td className="py-2 text-muted-foreground">{row.usage}</td>
                 <td className="py-2">
-                  <OwnerFaces owners={row.owners} label={null} />
+                  <OwnerFaces owners={row.owners} label={null} cards />
                 </td>
                 <td className="py-2">
                   <RowMenu row={row} />
@@ -390,7 +426,11 @@ function OwnersPanel() {
         <ul className="flex flex-col divide-y divide-border">
           {owners.map(({ person, scope }) => (
             <li key={person.id} className="flex flex-col gap-0.5 py-2">
-              <PersonLine person={person} />
+              <PersonLine
+                person={person}
+                place="owner"
+                line={designOwnerLine(scope)}
+              />
               <span className="ps-8 text-caption text-muted-foreground">
                 {scope}
               </span>

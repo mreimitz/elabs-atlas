@@ -21,7 +21,7 @@ import {
   useCommandGuard,
 } from "./common";
 import type { AdminUser } from "./guards";
-import { PersonFace } from "../person-face";
+import { PersonButton } from "../person-card";
 import { SUSPENSION_REASON_MAX, reasonError } from "./suspension-reason";
 import { personStatus } from "./users-model";
 
@@ -44,6 +44,8 @@ export const BULK_LABELS = {
   signedOutDetail: (sessions: number, keys: number) =>
     `Ended ${sessions} ${sessions === 1 ? "session" : "sessions"} and revoked ${keys} API ${keys === 1 ? "key" : "keys"}.`,
   people: "People affected",
+  /** DG-665: the line of one person's card in that list. */
+  affected: "Affected by this change",
   stale:
     "Someone changed one of these people at the same moment, so nobody was changed. Reload the list and ask again.",
   cancel: "Cancel",
@@ -54,16 +56,25 @@ function PeopleList({ people }: { people: readonly AdminUser[] }) {
     <ul
       aria-label={BULK_LABELS.people}
       data-slot="admin-bulk-people"
-      className="flex max-h-40 flex-col gap-1 overflow-y-auto text-meta"
+      // The padding keeps a face's focus ring clear of the scrolling edge.
+      className="-m-1 flex max-h-40 flex-col gap-1 overflow-y-auto p-1 text-meta"
     >
       {people.map((person) => (
         <li key={person.id} className="flex min-w-0 items-center gap-2">
-          <PersonFace
-            subjectId={person.id}
-            name={person.displayName}
-            kind={personStatus(person) === "invited" ? "invited" : "person"}
-            size="xs"
-          />
+          {/* The button is 24 px; the margin takes the room back. */}
+          <span className="-m-0.5 inline-flex">
+            <PersonButton
+              person={{
+                subjectId: person.id,
+                name: person.displayName,
+                kind:
+                  personStatus(person) === "invited" ? "invited" : undefined,
+              }}
+              size="xs"
+              place="other"
+              line={BULK_LABELS.affected}
+            />
+          </span>
           <span className="truncate" title={person.displayName}>
             {person.displayName}
           </span>

@@ -70,6 +70,17 @@ test("open dialogs, menus, lists and popover content count as overlays; closed o
   assert.equal(api.escapeOwnedByOverlay(escape()), false);
 });
 
+test("DG-665: a person's card is a layer for the keyboard only while it holds the focus", () => {
+  const clear = overlay(
+    '<div data-radix-popper-content-wrapper><div role="dialog" data-slot="person-pop" data-mode="card" data-state="open"><button>Reply</button></div></div>',
+  );
+  assert.equal(api.modalOverlayOpen(), false, "a resting pointer opened it");
+  assert.equal(api.escapeOwnedByOverlay(escape()), true, "Escape is its own");
+  body.querySelector("button").focus();
+  assert.equal(api.modalOverlayOpen(), true, "the keyboard is in it");
+  clear();
+});
+
 test("registered app layers close top first, one per Escape, and never under an overlay", () => {
   const closed = [];
   const offA = api.registerLayer({ id: "a", close: () => closed.push("a") });
@@ -86,6 +97,26 @@ test("registered app layers close top first, one per Escape, and never under an 
   assert.deepEqual(closed, ["b", "a"]);
   offA();
   assert.equal(api.popTopLayer(escape()), false);
+});
+
+test("DG-665: a person's name leaves Escape to the app layer beneath it; their card does not", () => {
+  const closed = [];
+  const off = api.registerLayer({
+    id: "details-panel",
+    close: () => closed.push("details-panel"),
+  });
+  const pop = (mode) =>
+    `<div data-radix-popper-content-wrapper><div data-slot="person-pop" data-mode="${mode}" data-state="open"></div></div>`;
+  for (const [mode, closes] of [
+    ["name", true],
+    ["card", false],
+  ]) {
+    const clear = overlay(pop(mode));
+    assert.equal(api.popTopLayer(escape()), closes, mode);
+    clear();
+  }
+  assert.deepEqual(closed, ["details-panel"]);
+  off();
 });
 
 test("the title's trail card leaves Escape to the app layer beneath it; a menu beside it does not", () => {

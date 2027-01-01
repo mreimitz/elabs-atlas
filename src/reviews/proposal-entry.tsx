@@ -37,7 +37,7 @@ import {
   cn,
   toast,
 } from "@elabs-ai/components-ui";
-import { AuthorAvatar } from "../comments/thread-card";
+import { PersonButton } from "../managed/person-card";
 import {
   MEMBER_WORDS,
   memberVersions,
@@ -753,10 +753,17 @@ function ProposalEntry({
           </Text>
         ) : null}
         <div className="flex min-w-0 items-center gap-2">
-          <AuthorAvatar
-            subjectId={proposal.author.id}
-            name={proposal.author.displayName}
-            resolved={false}
+          <PersonButton
+            person={{
+              subjectId: proposal.author.id,
+              name: proposal.author.displayName,
+            }}
+            size="md"
+            place="other"
+            line={REVIEW_LABELS.submittedBy(
+              proposal.author.displayName,
+              formatWhen(proposal.createdAt),
+            )}
           />
           <Text variant="meta" tone="muted">
             {REVIEW_LABELS.submittedBy(
@@ -794,10 +801,18 @@ function ProposalEntry({
         ) : null}
         {proposal.decisionActor && proposal.decisionAt ? (
           <div className="flex min-w-0 items-center gap-2">
-            <AuthorAvatar
-              subjectId={proposal.decisionActor.id}
-              name={proposal.decisionActor.displayName}
-              resolved={false}
+            <PersonButton
+              person={{
+                subjectId: proposal.decisionActor.id,
+                name: proposal.decisionActor.displayName,
+              }}
+              size="md"
+              place="other"
+              line={REVIEW_LABELS.decidedBy(
+                REVIEW_LABELS.status[proposal.status],
+                proposal.decisionActor.displayName,
+                formatWhen(proposal.decisionAt),
+              )}
             />
             <Text
               variant="meta"

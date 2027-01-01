@@ -71,11 +71,7 @@ import type { SceneOperation } from "../spec/story-ops/scene-ops";
 import type { AnyStoryOperation } from "../spec/story-ops/dispatch";
 import type { StorySection } from "../../server/managed/story-envelope.mjs";
 import { ListCutLine } from "../managed/list-cut-line";
-import { NAV_LABELS } from "../managed/nav-labels";
-import {
-  PersonCardAvatar,
-  type PersonCardPerson,
-} from "../managed/person-card";
+import { PersonButton, type PersonCardPerson } from "../managed/person-card";
 import { DialogShell } from "../shell/dialog-shell";
 import { TWO_PANE_HEIGHT_CLASS } from "../shell/dialog-sizes";
 import type {
@@ -1470,10 +1466,11 @@ function assetAccessory(
       </span>
       {owner ? (
         <>
-          <PersonCardAvatar
+          <PersonButton
             person={owner}
-            label={NAV_LABELS.ownerCard(owner.name)}
-            detail={CHOOSER_LABELS.ownerDetail}
+            size="xs"
+            place="owner"
+            line={CHOOSER_LABELS.ownerDetail}
           />
           <span className="hidden max-w-36 truncate text-caption text-muted-foreground sm:inline">
             {owner.name}
@@ -1660,10 +1657,11 @@ function sectionRows(
               className="inline-flex min-w-0 items-center gap-1"
               data-slot="chooser-section-owner"
             >
-              <PersonCardAvatar
+              <PersonButton
                 person={entry.owner}
-                label={NAV_LABELS.ownerCard(entry.owner.name)}
-                detail={CHOOSER_LABELS.sectionOwnerDetail}
+                size="xs"
+                place="owner"
+                line={CHOOSER_LABELS.sectionOwnerDetail}
               />
               {/* P7: the asset rows' pattern; a phone shows the avatar only, so the title keeps
                   the row's width. */}
@@ -1724,10 +1722,11 @@ function storyPartRows(
             className="inline-flex min-w-0 items-center gap-1"
             data-slot="chooser-story-owner"
           >
-            <PersonCardAvatar
+            <PersonButton
               person={story.owner}
-              label={NAV_LABELS.ownerCard(story.owner.name)}
-              detail={CHOOSER_LABELS.storyOwnerDetail}
+              size="xs"
+              place="owner"
+              line={CHOOSER_LABELS.storyOwnerDetail}
             />
             <span className="hidden max-w-36 truncate text-caption text-muted-foreground sm:inline">
               {story.owner.name}

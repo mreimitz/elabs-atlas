@@ -28,7 +28,7 @@ import { ASSET_KINDS, kindLabel, kindListIcon } from "./asset-kinds";
 import { PageEmptyState } from "./page-grid";
 import { createPager, usePager } from "./pager";
 import type { DeletedDocument, DeletedFolder, Page } from "./guards";
-import { PersonFace } from "./person-face";
+import { PersonButton } from "./person-card";
 import { formatWhen } from "./session";
 import { managedClient, managedNavActions, useKnownFolders } from "./store";
 import { folderPath } from "./folder-path";
@@ -415,11 +415,18 @@ export function TrashContents() {
                     tone="muted"
                     className="flex flex-wrap items-center gap-1"
                   >
-                    <PersonFace
-                      subjectId={item.deletedBy.id}
-                      name={item.deletedBy.displayName}
-                      size="2xs"
-                    />
+                    {/* The button is 24 px; the margin takes the room back. */}
+                    <span className="-m-1 inline-flex">
+                      <PersonButton
+                        person={{
+                          subjectId: item.deletedBy.id,
+                          name: item.deletedBy.displayName,
+                        }}
+                        size="2xs"
+                        place="other"
+                        line={`${TRASH_LABELS.deletedBy(item.deletedBy.displayName)} · ${TRASH_LABELS.deleted(formatWhen(item.deletedAt))}`}
+                      />
+                    </span>
                     {TRASH_LABELS.deletedBy(item.deletedBy.displayName)}
                     {" · "}
                     <time dateTime={item.deletedAt}>
@@ -530,11 +537,18 @@ export function TrashContents() {
                     tone="muted"
                     className="flex flex-wrap items-center gap-1"
                   >
-                    <PersonFace
-                      subjectId={item.owner.id}
-                      name={item.owner.displayName}
-                      size="2xs"
-                    />
+                    {/* The button is 24 px; the margin takes the room back. */}
+                    <span className="-m-1 inline-flex">
+                      <PersonButton
+                        person={{
+                          subjectId: item.owner.id,
+                          name: item.owner.displayName,
+                        }}
+                        size="2xs"
+                        place="other"
+                        line={`${TRASH_LABELS.owner(item.owner.displayName)} · ${TRASH_LABELS.deleted(formatWhen(item.deletedAt))}`}
+                      />
+                    </span>
                     {TRASH_LABELS.owner(item.owner.displayName)}
                     {" · "}
                     <time dateTime={item.deletedAt}>

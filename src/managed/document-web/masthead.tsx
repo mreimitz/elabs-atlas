@@ -7,8 +7,9 @@
  * page hands its facts down (`useMastheadFacts`, through the layout extension); without them (a
  * page that has none) a field is left out, never invented. The reading time and the publication
  * state are always written: a document without a publication is a draft. Owner 2026-11-29: the
- * strip holds no references chip and no buttons; Copy link and Copy Markdown are the document
- * bar's More menu entries (`ITEM_ACTIONS`).
+ * strip holds no references chip and no actions; Copy link and Copy Markdown are the document
+ * bar's More menu entries (`ITEM_ACTIONS`). Its one button is the owner's face, which opens
+ * their card (DG-665).
  *
  * A picture the masthead could draw is checked against `heroPicture` once its size is known: it
  * stays hidden until then, and is dropped when it is a sliver or too small for the wide track.
@@ -16,7 +17,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Badge } from "@elabs-ai/components-ui";
 import { coverFields } from "../document-export/cover-fields";
-import { PersonFace } from "../person-face";
+import { PersonButton } from "../person-card";
 import { heroPicture } from "./hero-picture";
 import { readingMinutes } from "./reading-time";
 
@@ -37,6 +38,8 @@ export interface MastheadFacts {
 
 export const MASTHEAD_LABELS = {
   published: "Published",
+  /** DG-665: the line on the owner's card, here and in the hero byline. */
+  owner: "Owner",
   draft: "Draft",
   version: (version: string) => `Version ${version}`,
   updated: (date: string) => `Updated ${date}`,
@@ -107,7 +110,11 @@ export function TrustStrip({
     >
       {owner?.name ? (
         <span data-field="owner" className="inline-flex items-center gap-2">
-          <PersonFace subjectId={owner.id} name={owner.name} />
+          <PersonButton
+            person={{ subjectId: owner.id, name: owner.name }}
+            place="owner"
+            line={L.owner}
+          />
           <span className="text-foreground">{owner.name}</span>
         </span>
       ) : null}

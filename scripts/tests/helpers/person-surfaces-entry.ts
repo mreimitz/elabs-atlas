@@ -21,5 +21,11 @@ export {
   personInk,
   threadInk,
 } from "../../../src/comments/marks/ink";
-// Issue #26: the avatar that opens a person's card (the Shared tree's owner avatar).
-export { PersonCardAvatar } from "../../../src/managed/person-card";
+// Issue #26, DG-665: the face that opens a person's card, and two of its places: the Shared tree
+// and the reference picker's tree.
+export { PersonButton } from "../../../src/managed/person-card";
+export { ManagedNavigation } from "../../../src/managed/navigation";
+export { configureManaged, managedNavStore } from "../../../src/managed/store";
+export { sectionRows } from "../../../src/managed/reference-picker/reference-picker-dialog";
+export { GateSessionProvider } from "../../../src/shell/sign-in-screen";
+export { SidebarProvider, Tree } from "@elabs-ai/components-ui";

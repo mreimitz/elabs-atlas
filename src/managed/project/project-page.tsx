@@ -68,7 +68,7 @@ import { useDocumentChanges } from "../document-changes";
 import { IMAGE_PAGE_LABELS } from "../image-asset-page";
 import { managedClient } from "../store";
 import { useManagedSession } from "../session";
-import { PersonFace } from "../person-face";
+import { PersonButton } from "../person-card";
 import { isAdministratorSession } from "../../settings/settings-tabs";
 import { useShownManagedDocument } from "../document-store";
 import { useMarkdownText } from "../markdown-document-workspace";
@@ -156,6 +156,8 @@ import {
 export const PROJECT_PAGE_LABELS = {
   page: (name: string) => `Project ${name}`,
   untitled: "Untitled project",
+  /** DG-665: the line on the byline owner's card. */
+  ownerLine: "Owner",
   stage: "Stage",
   type: "Type",
   name: "Project name",
@@ -718,7 +720,7 @@ function ProjectLogo({ image }: { image: PictureView | null }) {
 }
 
 /** The quiet line under the title: the owner, the stage, the followers, when it last changed. */
-function Byline({
+export function Byline({
   owner,
   stage,
   followerCount,
@@ -757,7 +759,14 @@ function Byline({
       className="m-0 flex flex-wrap items-center gap-x-2 text-caption text-muted-foreground"
     >
       {owner ? (
-        <PersonFace subjectId={owner.id} name={owner.displayName ?? ""} />
+        <PersonButton
+          person={{
+            subjectId: owner.id,
+            name: owner.displayName ?? L.someone,
+          }}
+          place="owner"
+          line={L.ownerLine}
+        />
       ) : null}
       {items.map((item, index) => (
         <span key={index} className="flex items-center">

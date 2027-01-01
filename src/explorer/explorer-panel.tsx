@@ -53,6 +53,7 @@ import { DocumentFieldsPanel } from "../managed/document-fields-panel";
 import { MANAGED_FILE_LABELS } from "../managed/document-permissions";
 import type { DrawnMenuEntry } from "../managed/menu-entries";
 import { PersonFace } from "../managed/person-face";
+import { PersonButton, type PersonPlace } from "../managed/person-card";
 import type {
   ManagedDocument,
   ManagedFolder,
@@ -384,15 +385,20 @@ function PersonLine({
   name,
   role,
   meta,
+  place,
+  line,
 }: {
   subjectId: string | null;
   name: string;
   role: string;
   meta?: string;
+  place: PersonPlace;
+  /** The card's line (DG-665). */
+  line: string;
 }) {
   return (
     <li data-slot="detail-person" className="flex min-w-0 items-center gap-2">
-      <PersonFace subjectId={subjectId} name={name} />
+      <PersonButton person={{ subjectId, name }} place={place} line={line} />
       <span className="flex min-w-0 flex-1 flex-col">
         <span className="truncate" title={name}>
           {name}
@@ -428,12 +434,24 @@ function PeopleInline({
           key={person.subjectId ?? `${person.name}-${index}`}
           className="flex min-w-0 items-center gap-1.5"
         >
-          <PersonFace
-            subjectId={person.subjectId}
-            name={person.name}
-            kind={person.kind}
-            size="xs"
-          />
+          {person.kind === "team" ? (
+            // A team is no person: its face has no card.
+            <PersonFace
+              subjectId={person.subjectId}
+              name={person.name}
+              kind={person.kind}
+              size="xs"
+            />
+          ) : (
+            <span className="-m-0.5 inline-flex shrink-0">
+              <PersonButton
+                person={{ subjectId: person.subjectId, name: person.name }}
+                size="xs"
+                place="owner"
+                line={EXPLORER_LABELS.roleOwner}
+              />
+            </span>
+          )}
           <span className="truncate">{person.name}</span>
         </span>
       ))}
@@ -1051,6 +1069,8 @@ function DocumentPeople({
             subjectId={ownerId}
             name={owner}
             role={EXPLORER_LABELS.roleOwner}
+            place="owner"
+            line={EXPLORER_LABELS.roleOwner}
           />
         ) : null}
         {contributors.map((person) => (
@@ -1060,6 +1080,8 @@ function DocumentPeople({
             name={person.name}
             role={EXPLORER_LABELS.contributor}
             meta={EXPLORER_LABELS.versions(person.versions)}
+            place="other"
+            line={`${EXPLORER_LABELS.contributor} · ${EXPLORER_LABELS.versions(person.versions)}`}
           />
         ))}
       </ul>
@@ -1102,11 +1124,21 @@ function RecentActivity({ history }: { history: HistoryState }) {
             const author = revisionAuthor(revision, self);
             return (
               <li key={revision.id} className="flex min-w-0 gap-2">
-                <span className="mt-0.5 flex shrink-0">
-                  <PersonFace
-                    subjectId={revision.actorId}
-                    name={author}
+                <span className="-mx-0.5 -mb-0.5 flex shrink-0 self-start">
+                  <PersonButton
+                    person={{
+                      subjectId: revision.actorId,
+                      // The row says "You"; a card is titled with the name.
+                      name:
+                        session && revision.actorId === self
+                          ? session.subject.displayName
+                          : author,
+                    }}
                     size="xs"
+                    place="history"
+                    line={EXPLORER_LABELS.versionFrom(
+                      formatWhen(revision.createdAt),
+                    )}
                   />
                 </span>
                 <span className="flex min-w-0 flex-col">

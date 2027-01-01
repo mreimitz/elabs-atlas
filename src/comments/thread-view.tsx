@@ -13,7 +13,7 @@
  * that resolves and a more menu with Edit, Copy link and Mute; under it the replies, joined by
  * a thin thread line, then the reply field.
  */
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
   Button,
   DropdownMenu,
@@ -32,10 +32,13 @@ import {
   Link,
   MoreHorizontal,
   Pencil,
+  Reply as ReplyIcon,
   RotateCcw,
   Trash2,
   X,
 } from "lucide-react";
+import { PersonButton } from "../managed/person-card";
+import { FACE_LABELS } from "../managed/person-face-parts";
 import { formatWhen } from "../managed/session";
 import { diagramStore } from "../state/diagram-store";
 import { copyLink } from "../io/document-controls";
@@ -51,7 +54,7 @@ import {
   type CommentThreadView,
 } from "./model";
 import { comments } from "./store";
-import { AuthorAvatar, replyFocus } from "./thread-card";
+import { CARD_LABELS, focusReplyField, replyFocus } from "./thread-card";
 import { ageLabel } from "./marks-seam";
 
 export const THREAD_LABELS = {
@@ -148,21 +151,37 @@ function Reply({
   entry,
   rights,
   readOnly,
+  onReply,
 }: {
   entry: CommentEntry;
   rights: CommentRights;
   readOnly: boolean;
+  /** Puts the keyboard in the thread's reply field; absent where it has none. */
+  onReply?: () => void;
 }) {
   const [editing, setEditing] = useState(false);
   const name = entry.author?.displayName ?? "";
   const deleted = entry.deletedAt !== null;
   return (
     <li data-entry={entry.id} className="flex gap-2">
-      <AuthorAvatar
-        subjectId={entry.authorId}
-        name={name}
-        resolved={false}
-        small
+      <PersonButton
+        person={{
+          subjectId: entry.authorId,
+          name: name || FACE_LABELS.unnamed,
+        }}
+        place="comment"
+        line={CARD_LABELS.wrote(ageLabel(entry.createdAt, Date.now()))}
+        actions={
+          onReply
+            ? [
+                {
+                  label: CARD_LABELS.reply,
+                  icon: <ReplyIcon aria-hidden="true" />,
+                  onSelect: onReply,
+                },
+              ]
+            : []
+        }
       />
       <div className="flex min-w-0 flex-1 flex-col gap-1">
         <span className="flex min-w-0 items-start gap-1">
@@ -302,6 +321,8 @@ export function ThreadView({
     if (asked) replyFocus.threadId = null;
     return asked;
   });
+  const mayReply = !resolved && !readOnly;
+  const body = useRef<HTMLDivElement>(null);
   const mayEditFirst =
     !readOnly &&
     first !== undefined &&
@@ -378,6 +399,7 @@ export function ThreadView({
         </DropdownMenu>
       </div>
       <div
+        ref={body}
         data-slot="comment-thread-body"
         className="col-span-2 flex flex-col gap-3 px-3 pb-3"
       >
@@ -437,6 +459,9 @@ export function ThreadView({
                 entry={entry}
                 rights={rights}
                 readOnly={readOnly}
+                onReply={
+                  mayReply ? () => focusReplyField(body.current) : undefined
+                }
               />
             ))}
           </ol>
@@ -446,7 +471,7 @@ export function ThreadView({
             {THREAD_LABELS.truncated}
           </Text>
         ) : null}
-        {!resolved && !readOnly ? (
+        {mayReply ? (
           <CommentComposer
             kind="reply"
             documentId={thread.documentId}

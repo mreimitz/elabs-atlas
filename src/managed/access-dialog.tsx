@@ -175,7 +175,7 @@ import {
 } from "./asset-access";
 import { nearestSlot } from "./folder-slots";
 import { LockoutWarning } from "./lockout-warning";
-import { PersonFace } from "./person-face";
+import { PersonButton } from "./person-card";
 
 export {
   ChangeOwner,
@@ -1898,6 +1898,7 @@ function OwnerFact({
   document: Extract<AccessTarget, { kind: "document" }>["document"];
   selfId: string | null;
 }) {
+  const session = useManagedSession();
   const self = selfId !== null && document.ownerId === selfId;
   const named = !self && document.owner?.id === document.ownerId;
   const noun = accessNoun({ kind: "document", document });
@@ -1910,9 +1911,16 @@ function OwnerFact({
     return <Text tone="muted">{line}</Text>;
   return (
     <span className="flex items-center gap-2" data-slot="diagram-owner">
-      <PersonFace
-        subjectId={document.ownerId}
-        name={self ? "You" : (document.owner?.displayName ?? "")}
+      <PersonButton
+        person={{
+          subjectId: document.ownerId,
+          // The line says "You"; the card is titled with the name.
+          name: self
+            ? (session?.subject.displayName ?? "You")
+            : (document.owner?.displayName ?? ""),
+        }}
+        place="owner"
+        line={line}
       />
       <Text tone="muted">{line}</Text>
     </span>

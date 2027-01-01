@@ -13,7 +13,13 @@
  * (`story-scene-tiles.tsx`).
  */
 import { useState, type KeyboardEvent, type ReactNode } from "react";
-import { Check, ChevronDown, ChevronRight, RotateCcw } from "lucide-react";
+import {
+  Check,
+  ChevronDown,
+  ChevronRight,
+  GitCompare,
+  RotateCcw,
+} from "lucide-react";
 import {
   Badge,
   Button,
@@ -30,8 +36,8 @@ import {
 } from "@elabs-ai/components-ui";
 import { managedErrorMessage } from "../managed/client";
 import type { DocumentKind } from "../managed/guards";
-import { PersonFace } from "../managed/person-face";
-import { formatWhen } from "../managed/session";
+import { PersonButton, type PersonAction } from "../managed/person-card";
+import { formatWhen, useManagedSession } from "../managed/session";
 import { StoryRevisionScenes } from "./story-scene-tiles";
 import {
   historyClient,
@@ -66,6 +72,13 @@ export const TIMELINE_LABELS = {
   open: "open",
   openLabel: (name: string) => `Show ${name} in the diagram`,
   compareWithPrevious: "Compare with previous",
+  // DG-665: the author's card.
+  compare: "Compare",
+  savedVersion: (when: string) => `Saved this version · ${when}`,
+  /** Where the reader cannot know whether Atlas converted the version: its author is not its saver. */
+  versionFrom: (when: string) => `Version from ${when}`,
+  session: (title: string, from: string, to: string) =>
+    `${title} · ${from === to ? from : `${from}–${to}`}`,
   restore: "Restore as new draft…",
   restoreLabel: (when: string) =>
     `Restore the version of ${when} as a new draft`,
@@ -120,6 +133,53 @@ export function entryAuthor(
     return document.owner.displayName;
   return TIMELINE_LABELS.colleague;
 }
+
+/**
+ * DG-665: the author's face, opening into their card. It stands over the empty place the row's
+ * toggle keeps for it (`FacePlace`): beside that button, never inside it, so that a click on the
+ * face opens the card and not the version.
+ */
+function AuthorFace({
+  actorId,
+  author,
+  line,
+  actions,
+  className,
+}: {
+  actorId: string | null;
+  author: string;
+  line: string;
+  actions?: readonly PersonAction[];
+  /** Where the toggle's place for it is. */
+  className: string;
+}) {
+  const self = useManagedSession()?.subject;
+  // The row says "You"; the card names the person.
+  const name =
+    actorId !== null && self?.id === actorId ? self.displayName : author;
+  return (
+    <span
+      className={cn(
+        "absolute flex h-[1lh] min-h-4 w-4 items-center justify-center text-meta",
+        className,
+      )}
+    >
+      <PersonButton
+        person={{ subjectId: actorId, name }}
+        size="2xs"
+        place="history"
+        line={line}
+        actions={actions}
+      />
+    </span>
+  );
+}
+
+/** The room in a row's toggle for the author's face. */
+// On the last line when the words wrap, where the face is pinned.
+const FacePlace = () => (
+  <span aria-hidden="true" className="h-[1lh] min-h-4 w-4 shrink-0 self-end" />
+);
 
 function plural(kind: string, n: number): string {
   if (n === 1) return kind;
@@ -299,47 +359,64 @@ export function TimelineEntry({
                 onCheckedChange={(value) => onCheckedChange(value === true)}
                 className="mt-0.5"
               />
-              <CollapsibleTrigger asChild>
-                <button
-                  type="button"
-                  data-slot="history-entry-toggle"
-                  data-history-nav=""
-                  aria-controls={bodyId}
-                  className="focus-ring flex min-w-0 flex-1 items-start gap-1 rounded-sm text-start"
-                >
-                  {expanded ? (
-                    <ChevronDown
-                      aria-hidden="true"
-                      className="mt-0.5 size-4 shrink-0 text-muted-foreground"
-                    />
-                  ) : (
-                    <ChevronRight
-                      aria-hidden="true"
-                      className="mt-0.5 size-4 shrink-0 text-muted-foreground"
-                    />
-                  )}
-                  <span className="flex min-w-0 flex-col gap-0.5">
-                    <span
-                      data-slot="history-entry-summary"
-                      className="font-medium break-words"
-                    >
-                      {entry.summary || TIMELINE_LABELS.noSummary}
-                    </span>
-                    <span className="flex items-center gap-1.5 text-meta text-muted-foreground">
-                      <PersonFace
-                        subjectId={entry.converted ? null : entry.actorId}
-                        name={author}
-                        size="2xs"
+              <div className="relative flex min-w-0 flex-1">
+                <CollapsibleTrigger asChild>
+                  <button
+                    type="button"
+                    data-slot="history-entry-toggle"
+                    data-history-nav=""
+                    aria-controls={bodyId}
+                    className="focus-ring flex min-w-0 flex-1 items-start gap-1 rounded-sm text-start"
+                  >
+                    {expanded ? (
+                      <ChevronDown
+                        aria-hidden="true"
+                        className="mt-0.5 size-4 shrink-0 text-muted-foreground"
                       />
-                      <span data-slot="history-entry-author">{author}</span>
-                      <span aria-hidden="true">·</span>
-                      <time dateTime={entry.createdAt} title={when}>
-                        {formatTime(entry.createdAt)}
-                      </time>
+                    ) : (
+                      <ChevronRight
+                        aria-hidden="true"
+                        className="mt-0.5 size-4 shrink-0 text-muted-foreground"
+                      />
+                    )}
+                    <span className="flex min-w-0 flex-col gap-0.5">
+                      <span
+                        data-slot="history-entry-summary"
+                        className="font-medium break-words"
+                      >
+                        {entry.summary || TIMELINE_LABELS.noSummary}
+                      </span>
+                      <span className="flex items-center gap-1.5 text-meta text-muted-foreground">
+                        <FacePlace />
+                        <span data-slot="history-entry-author">{author}</span>
+                        <span aria-hidden="true">·</span>
+                        <time dateTime={entry.createdAt} title={when}>
+                          {formatTime(entry.createdAt)}
+                        </time>
+                      </span>
                     </span>
-                  </span>
-                </button>
-              </CollapsibleTrigger>
+                  </button>
+                </CollapsibleTrigger>
+                <AuthorFace
+                  actorId={entry.converted ? null : entry.actorId}
+                  author={author}
+                  line={TIMELINE_LABELS.savedVersion(
+                    formatTime(entry.createdAt),
+                  )}
+                  actions={
+                    onComparePrevious
+                      ? [
+                          {
+                            label: TIMELINE_LABELS.compare,
+                            icon: <GitCompare aria-hidden="true" />,
+                            onSelect: onComparePrevious,
+                          },
+                        ]
+                      : undefined
+                  }
+                  className="start-5 bottom-0"
+                />
+              </div>
             </div>
             <EntryMarks
               entry={entry}
@@ -652,42 +729,54 @@ export function AutosaveSession({
       className={DOT_CLASS.autosave}
       detail={
         <Collapsible open={expanded} onOpenChange={onExpandedChange}>
-          <CollapsibleTrigger asChild>
-            <button
-              type="button"
-              data-slot="managed-revision-group-toggle"
-              data-history-nav=""
-              aria-controls={listId}
-              className="focus-ring flex w-full items-start gap-1 rounded-sm p-1 text-start"
-            >
-              {expanded ? (
-                <ChevronDown
-                  aria-hidden="true"
-                  className="mt-0.5 size-4 shrink-0 text-muted-foreground"
-                />
-              ) : (
-                <ChevronRight
-                  aria-hidden="true"
-                  className="mt-0.5 size-4 shrink-0 text-muted-foreground"
-                />
-              )}
-              <span className="flex min-w-0 flex-col gap-0.5">
-                <span className="font-medium">
-                  {TIMELINE_LABELS.sessionTitle(count)}
-                </span>
-                <span className="flex items-center gap-1.5 text-meta text-muted-foreground">
-                  <PersonFace subjectId={actorId} name={author} size="2xs" />
-                  <span data-slot="history-session-span">
-                    {TIMELINE_LABELS.sessionSpan(
-                      author,
-                      formatTime(oldestAt),
-                      formatTime(newestAt),
-                    )}
+          <div className="relative">
+            <CollapsibleTrigger asChild>
+              <button
+                type="button"
+                data-slot="managed-revision-group-toggle"
+                data-history-nav=""
+                aria-controls={listId}
+                className="focus-ring flex w-full items-start gap-1 rounded-sm p-1 text-start"
+              >
+                {expanded ? (
+                  <ChevronDown
+                    aria-hidden="true"
+                    className="mt-0.5 size-4 shrink-0 text-muted-foreground"
+                  />
+                ) : (
+                  <ChevronRight
+                    aria-hidden="true"
+                    className="mt-0.5 size-4 shrink-0 text-muted-foreground"
+                  />
+                )}
+                <span className="flex min-w-0 flex-col gap-0.5">
+                  <span className="font-medium">
+                    {TIMELINE_LABELS.sessionTitle(count)}
+                  </span>
+                  <span className="flex items-center gap-1.5 text-meta text-muted-foreground">
+                    <FacePlace />
+                    <span data-slot="history-session-span">
+                      {TIMELINE_LABELS.sessionSpan(
+                        author,
+                        formatTime(oldestAt),
+                        formatTime(newestAt),
+                      )}
+                    </span>
                   </span>
                 </span>
-              </span>
-            </button>
-          </CollapsibleTrigger>
+              </button>
+            </CollapsibleTrigger>
+            <AuthorFace
+              actorId={actorId}
+              author={author}
+              line={TIMELINE_LABELS.session(
+                TIMELINE_LABELS.sessionTitle(count),
+                formatTime(oldestAt),
+                formatTime(newestAt),
+              )}
+              className="start-6 bottom-1"
+            />
+          </div>
           <CollapsibleContent id={listId}>
             <TimelineRoot
               variant="plain"

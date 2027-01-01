@@ -6,6 +6,7 @@ import type { FeedbackKind, FeedbackShape, FeedbackStatus } from "./client";
 
 export const FEEDBACK_LABELS = {
   button: "Send feedback",
+  sender: "Sends this feedback",
   capturing: "Capturing the screen…",
   captureFailed: "Atlas could not capture the screen",
   captureFailedDetail:
@@ -121,6 +122,7 @@ export const FEEDBACK_LIST_LABELS = {
   testRights: (issues: boolean, contents: boolean) =>
     `Issues: ${issues ? "can write" : "cannot write"}. Contents: ${contents ? "can write" : "cannot write"}.`,
   saveBeforeTest: "Save changes before testing.",
+  sentBy: (when: string) => `Sent this feedback · ${when}`,
   updatedBy: (name: string, when: string) => `Changed by ${name}, ${when}`,
   submissions: "Submissions",
   submissionsDescription:

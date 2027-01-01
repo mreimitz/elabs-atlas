@@ -56,7 +56,7 @@ import {
   TriangleAlert,
   Undo2,
 } from "lucide-react";
-import { PersonFace } from "../managed/person-face";
+import { PersonButton, type PersonPlace } from "../managed/person-card";
 import { readMotion } from "../motion";
 import { WithTooltip } from "../shell/with-tooltip";
 import type { DesignPage } from "../routes/use-hash";
@@ -270,14 +270,23 @@ export function PersonLine({
   person,
   detail,
   className,
+  place,
+  line,
 }: {
   person: Person;
   detail?: ReactNode;
   className?: string;
+  /** Where the face is shown, and the card's line (DG-665). */
+  place: PersonPlace;
+  line: string;
 }) {
   return (
     <span className={cn("inline-flex min-w-0 items-center gap-2", className)}>
-      <PersonFace subjectId={person.id} name={person.name} />
+      <PersonButton
+        person={{ subjectId: person.id, name: person.name }}
+        place={place}
+        line={line}
+      />
       <span className="truncate text-body text-foreground">{person.name}</span>
       {detail ? (
         <span className="truncate text-caption text-muted-foreground">
@@ -289,17 +298,34 @@ export function PersonLine({
 }
 
 /** A person named inside a sentence (an alert title): their avatar, then their name. */
-export function PersonName({ person }: { person: Person }) {
+export function PersonName({
+  person,
+  line,
+}: {
+  person: Person;
+  /** The card's line: what the sentence says of them (DG-665). */
+  line: string;
+}) {
   return (
     <span
       className="inline-flex items-center gap-1.5 align-middle"
       data-person-name=""
     >
-      <PersonFace subjectId={person.id} name={person.name} size="xs" />
+      <span className="-m-0.5 inline-flex shrink-0">
+        <PersonButton
+          person={{ subjectId: person.id, name: person.name }}
+          size="xs"
+          place="other"
+          line={line}
+        />
+      </span>
       {person.name}
     </span>
   );
 }
+
+/** DG-665: the card's line on a design owner: the word, and what they own. */
+export const designOwnerLine = (scope: string): string => `Owner · ${scope}`;
 
 /** §6 restricted: who can change it, and the one thing a reader can do. */
 export function RestrictedNotice({ onPropose }: { onPropose?: () => void }) {
@@ -311,7 +337,13 @@ export function RestrictedNotice({ onPropose }: { onPropose?: () => void }) {
       <AlertDescription>
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
           {DESIGN_OWNERS.map(({ person, scope }) => (
-            <PersonLine key={person.id} person={person} detail={scope} />
+            <PersonLine
+              key={person.id}
+              person={person}
+              detail={scope}
+              place="owner"
+              line={designOwnerLine(scope)}
+            />
           ))}
           {onPropose ? (
             <Button size="sm" variant="outline" onClick={onPropose}>
@@ -457,7 +489,12 @@ export function ProposeDialog({
             <p className="text-caption text-muted-foreground">Reviewers</p>
             <div className="flex flex-wrap gap-4">
               {DESIGN_OWNERS.map((owner) => (
-                <PersonLine key={owner.person.id} person={owner.person} />
+                <PersonLine
+                  key={owner.person.id}
+                  person={owner.person}
+                  place="owner"
+                  line={designOwnerLine(owner.scope)}
+                />
               ))}
             </div>
           </div>

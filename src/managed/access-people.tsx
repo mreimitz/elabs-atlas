@@ -32,6 +32,7 @@ import {
   ShieldCheck,
   Trash2,
   UserCog,
+  UserPen,
   UserPlus,
   Users,
 } from "lucide-react";
@@ -66,6 +67,7 @@ import {
   colleagueStatus,
   useColleagueSearch,
 } from "./share-dialog";
+import { PersonButton } from "./person-card";
 import { PersonFace } from "./person-face";
 import { PeoplePicker } from "./people-picker";
 import { CANONICAL_UUID } from "./uuid";
@@ -92,6 +94,8 @@ export const PEOPLE_LABELS = {
   removeAccess: "Remove access",
   makeOwner: "Make owner",
   demoteAction: "Change role",
+  /** DG-665: on a person's card; it opens the row's own role menu. */
+  changeRole: "Change role",
   keep: "Keep",
 } as const;
 
@@ -349,6 +353,7 @@ export function PersonRow({
   const roles = rolesFor(row.principal.type, inPublic, hidden);
   // Inside Public the one role there is shows as text; outside it every row keeps its choice.
   const choose = onRole && !row.inert && (roles.length > 1 || !inPublic);
+  const [menuOpen, setMenuOpen] = useState(false);
   const states = [
     owner ? (
       <span key="owner" data-slot="access-owner-mark">
@@ -368,10 +373,28 @@ export function PersonRow({
     >
       <div className="flex items-center gap-3">
         {row.principal.type === "user" ? (
-          <PersonFace
-            subjectId={row.principal.subjectId}
-            name={name}
+          <PersonButton
+            person={{ subjectId: row.principal.subjectId, name }}
             size="md"
+            place="access"
+            line={[
+              ROLE_LABELS[row.role],
+              row.saved === false ? CHOICE_LABELS.pending : null,
+              row.inert ? PEOPLE_LABELS.inert : null,
+            ]
+              .filter(Boolean)
+              .join(" · ")}
+            actions={
+              choose
+                ? [
+                    {
+                      label: PEOPLE_LABELS.changeRole,
+                      icon: <UserPen aria-hidden="true" />,
+                      onSelect: () => setMenuOpen(true),
+                    },
+                  ]
+                : []
+            }
           />
         ) : row.principal.type === "group" ? (
           <PersonFace kind="team" subjectId={null} name={name} size="md" />
@@ -391,7 +414,7 @@ export function PersonRow({
           ) : null}
         </div>
         {choose || onRemove || onMakeOwner ? (
-          <DropdownMenu>
+          <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
             <DropdownMenuTrigger asChild>
               <Button
                 variant="ghost"
@@ -527,10 +550,12 @@ export function InheritedRows({
             className="flex items-center gap-3 py-1"
           >
             {row.principal.type === "user" ? (
-              <PersonFace
-                subjectId={row.principal.subjectId}
-                name={name}
+              // No action: a role passed down is not changed here.
+              <PersonButton
+                person={{ subjectId: row.principal.subjectId, name }}
                 size="md"
+                place="access"
+                line={`${ROLE_LABELS[row.role]} · ${through}`}
               />
             ) : row.principal.type === "group" ? (
               <PersonFace kind="team" subjectId={null} name={name} size="md" />

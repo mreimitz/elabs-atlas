@@ -613,7 +613,7 @@ test("Shared labels a colleague's Personal area by its owner", () => {
   assert.doesNotMatch(alice.button, /data-slot="person-avatar"/);
   assert.match(
     alice.end,
-    /<button[^>]*aria-label="Owner: Alice Example"[^>]*data-slot="person-card-trigger"[^>]*>.*data-slot="person-avatar"/,
+    /<button[^>]*aria-label="Owner: Alice Example"[^>]*data-slot="person-button"[^>]*data-place="owner"[^>]*>.*data-slot="person-avatar"/,
   );
   // A separately shared subfolder keeps its own name; where it lives is no second line but
   // stays in its accessible name and its tooltip (wave-2 review of DG-56); it is never
@@ -627,7 +627,7 @@ test("Shared labels a colleague's Personal area by its owner", () => {
   assert.doesNotMatch(html, /data-slot="managed-folder-owner"/);
   assert.match(
     bea.end,
-    /<button[^>]*aria-label="Owner: Bea Author"[^>]*data-slot="person-card-trigger"[^>]*>.*data-slot="person-avatar"/,
+    /<button[^>]*aria-label="Owner: Bea Author"[^>]*data-slot="person-button"[^>]*data-place="owner"[^>]*>.*data-slot="person-avatar"/,
   );
   // Room for the avatar and the "…" button: the name truncates before both.
   assert.match(
@@ -642,7 +642,7 @@ test("Shared labels a colleague's Personal area by its owner", () => {
   );
   assert.doesNotMatch(html, /Bea Author’s Personal"/);
   // A team folder names no owner: no avatar.
-  assert.equal(html.match(/data-slot="person-card-trigger"/g)?.length, 2);
+  assert.equal(html.match(/data-slot="person-button"/g)?.length, 2);
   // A folder the caller does not own offers no sharing or move: without "New diagram",
   // its menu holds only Access…, while the caller's own Personal folders keep theirs.
   const noCreate = render(

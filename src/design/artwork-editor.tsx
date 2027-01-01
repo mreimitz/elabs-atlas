@@ -356,8 +356,11 @@ export function ArtworkDraftEditor({ name }: { name: string }) {
             <AlertTitle>
               {conflictBy?.themes ? (
                 <>
-                  <PersonName person={conflictBy.themes} /> published version{" "}
-                  {theirs} while you were editing
+                  <PersonName
+                    person={conflictBy.themes}
+                    line={`Published version ${theirs}`}
+                  />{" "}
+                  published version {theirs} while you were editing
                 </>
               ) : (
                 <>Version {theirs} was published while you were editing</>

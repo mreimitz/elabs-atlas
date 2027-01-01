@@ -99,7 +99,7 @@ import {
   FolderBatchProgress,
   useFolderBatches,
 } from "./folder-publish-progress";
-import { PersonFace } from "./person-face";
+import { PersonButton } from "./person-card";
 import { PROPOSAL_LABELS, UnfinishedSubmitWarning } from "./proposals";
 import {
   KindIcon,
@@ -978,7 +978,11 @@ function PersonRow({
 }) {
   return (
     <li className="flex min-w-0 items-center gap-2.5 px-2.5 py-1.5 [&+li]:border-t [&+li]:border-border">
-      <PersonFace subjectId={subjectId} name={name} />
+      <PersonButton
+        person={{ subjectId, name }}
+        place="other"
+        line={detail ?? tag ?? L.canSee}
+      />
       <span className="flex min-w-0 flex-1 flex-col">
         <span className="truncate" title={name}>
           {name}
@@ -1513,11 +1517,18 @@ function Review({
                   key={`${person.subjectId ?? index}`}
                   className="inline-flex min-w-0 items-center gap-1.5"
                 >
-                  <PersonFace
-                    size="xs"
-                    subjectId={person.subjectId}
-                    name={person.displayName}
-                  />
+                  {/* The button is 24 px; the margin takes the room back. */}
+                  <span className="-m-0.5 inline-flex">
+                    <PersonButton
+                      size="xs"
+                      person={{
+                        subjectId: person.subjectId,
+                        name: person.displayName,
+                      }}
+                      place="other"
+                      line={L.canSee}
+                    />
+                  </span>
                   <span className="[overflow-wrap:anywhere]">
                     {person.displayName}
                   </span>
@@ -1542,21 +1553,30 @@ function Review({
           <span className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
             <span className="inline-flex items-center gap-1.5">
               {you ? (
-                <PersonFace
-                  size="xs"
-                  subjectId={you.id}
-                  name={you.displayName}
-                />
+                <span className="-m-0.5 inline-flex">
+                  <PersonButton
+                    size="xs"
+                    person={{ subjectId: you.id, name: you.displayName }}
+                    place="other"
+                    line={L.owner}
+                  />
+                </span>
               ) : null}
               {L.you}
             </span>
             {coOwner ? (
               <span className="inline-flex min-w-0 items-center gap-1.5">
-                <PersonFace
-                  size="xs"
-                  subjectId={coOwner.subjectId}
-                  name={coOwner.name}
-                />
+                <span className="-m-0.5 inline-flex">
+                  <PersonButton
+                    size="xs"
+                    person={{
+                      subjectId: coOwner.subjectId,
+                      name: coOwner.name,
+                    }}
+                    place="other"
+                    line={L.coOwnerChip(coOwner.name, coOwner.folder)}
+                  />
+                </span>
                 <span className="[overflow-wrap:anywhere]">
                   {L.coOwnerChip(coOwner.name, coOwner.folder)}
                 </span>

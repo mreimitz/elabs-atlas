@@ -41,12 +41,15 @@ import {
   type Application,
   type ProjectResolved,
 } from "./project-guards";
-import { PersonFace } from "../person-face";
+import { PersonButton } from "../person-card";
 import { formatReleaseDay } from "../../settings/release-timeline";
 import { WithTooltip } from "../../shell/with-tooltip";
 import { PROFILE_PHONE_TARGET, ProfileSection } from "../profile/profile-page";
 import { DeclineApplicationDialog } from "./decline-application-dialog";
-import { ProjectPersonDialog } from "./project-person-dialog";
+import {
+  ProjectPersonDialog,
+  type PersonCandidate,
+} from "./project-person-dialog";
 import {
   coOwnerRows,
   coOwnerSubjects,
@@ -63,6 +66,8 @@ export const PEOPLE_LABELS = {
   unknownPerson: "Someone not resolved yet",
   since: (date: string) => `since ${date}`,
   coOwner: "co-owner",
+  /** DG-665: the line on the card of a co-owner who does not contribute. */
+  coOwnerRole: "Co-owner",
   makeCoOwner: "Make co-owner",
   makeCoOwnerOf: (name: string) => `Make ${name} a co-owner`,
   making: "Saving…",
@@ -198,10 +203,14 @@ function PersonLine({
       data-person={person.id}
       className="flex min-h-10 min-w-0 items-center gap-2.5 py-1"
     >
-      <PersonFace
-        subjectId={person.id}
-        name={person.displayName ?? ""}
+      <PersonButton
+        person={{
+          subjectId: person.id,
+          name: person.displayName ?? PEOPLE_LABELS.unknownPerson,
+        }}
         size="md"
+        place="other"
+        line={detail ?? ""}
       />
       <div className="flex min-w-0 flex-1 flex-col">
         <Text className="min-w-0 truncate font-medium">
@@ -454,8 +463,13 @@ export function ProjectPeople({
   );
   // The owner hands over to a co-owner: the contributors, and anyone else the folder's grants
   // make one (with a name to show).
-  const transferCandidates: PersonView[] = [
-    ...contributors,
+  const transferCandidates: PersonCandidate[] = [
+    ...contributors.map((p) => ({
+      ...p,
+      role: grantCoOwners.has(p.id)
+        ? `${PEOPLE_LABELS.contributor} · ${PEOPLE_LABELS.coOwnerRole}`
+        : PEOPLE_LABELS.contributor,
+    })),
     ...(access.kind === "manages"
       ? access.grants
           .filter(
@@ -468,6 +482,7 @@ export function ProjectPeople({
           .map((grant) => ({
             id: grant.principal.subjectId ?? "",
             displayName: grant.principal.displayName,
+            role: PEOPLE_LABELS.coOwnerRole,
           }))
       : []),
   ];
@@ -500,10 +515,16 @@ export function ProjectPeople({
                   className="flex flex-col gap-2 border-t border-rule pt-2 first:border-t-0 first:pt-0"
                 >
                   <div className="flex min-w-0 items-center gap-2.5">
-                    <PersonFace
-                      subjectId={application.applicant.id}
-                      name={name}
+                    <PersonButton
+                      person={{
+                        subjectId: application.applicant.id,
+                        name,
+                      }}
                       size="md"
+                      place="other"
+                      line={PEOPLE_LABELS.applied(
+                        formatWhen(application.createdAt),
+                      )}
                     />
                     <div className="flex min-w-0 flex-1 flex-col">
                       <Text className="truncate font-medium">{name}</Text>

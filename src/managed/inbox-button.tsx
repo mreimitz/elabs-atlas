@@ -45,7 +45,7 @@ import {
 import { createPager, usePager, type Pager, type PagerState } from "./pager";
 import { DeclineApplicationDialog } from "./project/decline-application-dialog";
 import { formatWhen, useManagedSession } from "./session";
-import { PersonFace } from "./person-face";
+import { PersonButton } from "./person-card";
 import { managedClient } from "./store";
 import {
   sharedPollCadence,
@@ -513,9 +513,13 @@ export function InboxRows({
               >
                 <div className="flex items-start gap-2">
                   {row.person ? (
-                    <PersonFace
-                      subjectId={row.person.id}
-                      name={row.person.displayName}
+                    <PersonButton
+                      person={{
+                        subjectId: row.person.id,
+                        name: row.person.displayName,
+                      }}
+                      place="other"
+                      line={row.line}
                     />
                   ) : null}
                   <span className="line-clamp-3 min-w-0 flex-1 break-words">
@@ -827,6 +831,7 @@ function HostedInboxButton() {
   const inbox = sharedInbox();
   const headingId = useId();
   const [open, setOpen] = useState(false);
+  const content = useRef<HTMLDivElement>(null);
   const { value: count } = useSyncExternalStore(
     inbox.count.subscribe,
     inbox.count.get,
@@ -875,10 +880,27 @@ function HostedInboxButton() {
         </Button>
       </PopoverTrigger>
       <PopoverContent
+        ref={content}
         align="end"
         data-slot="managed-inbox"
         aria-labelledby={headingId}
         className="flex w-96 max-w-[calc(100vw-2rem)] flex-col p-0"
+        onOpenAutoFocus={(event) => {
+          // The inbox, not its first face: that one would unroll over the row it stands in.
+          event.preventDefault();
+          content.current?.focus({ preventScroll: true });
+        }}
+        onKeyDown={(event) => {
+          // Back from the inbox itself is the bell, not the end of the page.
+          if (
+            event.key !== "Tab" ||
+            !event.shiftKey ||
+            event.target !== content.current
+          )
+            return;
+          event.preventDefault();
+          setOpen(false);
+        }}
       >
         <InboxPanel
           headingId={headingId}

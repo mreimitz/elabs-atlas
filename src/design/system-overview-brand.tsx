@@ -148,7 +148,7 @@ export function SystemHero({
             : "relative flex flex-wrap items-center gap-x-3 gap-y-1 text-caption text-muted-foreground"
         }
       >
-        <OwnerFaces owners={owners} label={ownersLabel} />
+        <OwnerFaces owners={owners} label={ownersLabel} cards />
         {published ? (
           <>
             {owners.length > 0 ? <span aria-hidden="true">·</span> : null}

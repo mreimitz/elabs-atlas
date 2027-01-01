@@ -572,7 +572,7 @@ test("DG-373: the typographic masthead is on the body track for every kind", asy
   }
 });
 
-test("DG-373: the trust strip says who, what state, when and how long; no references chip and no buttons (owner 2026-11-29)", async () => {
+test("DG-373: the trust strip says who, what state, when and how long; no references chip, no button but the owner's face (owner 2026-11-29, DG-665)", async () => {
   const text = [
     "---",
     "title: T",
@@ -604,7 +604,16 @@ test("DG-373: the trust strip says who, what state, when and how long; no refere
   );
   const fields = [...strip.matchAll(/data-field="([a-z]+)"/g)].map((m) => m[1]);
   assert.deepEqual(fields, ["owner", "publication", "updated", "reading"]);
-  assert.doesNotMatch(strip, /<button/, "the strip holds no buttons");
+  // DG-665: the owner's face opens their card. It is the strip's one button.
+  assert.deepEqual(
+    [...strip.matchAll(/<button[^>]*?data-slot="([a-z-]+)"/g)].map((m) => m[1]),
+    ["person-button"],
+  );
+  assert.equal(
+    strip.match(/<button/g).length,
+    1,
+    "the strip holds no other button",
+  );
   assert.doesNotMatch(strip, /live reference|Copy link|Copy Markdown/);
   const said = (field) =>
     strip
@@ -614,7 +623,7 @@ test("DG-373: the trust strip says who, what state, when and how long; no refere
       ?.replace(/<[^>]+>/g, "");
   assert.match(
     strip,
-    /data-field="owner"[^>]*><span[^>]*data-slot="person-avatar"/,
+    /data-field="owner"[^>]*><button[^>]*data-slot="person-button"[^>]*>(<span[^>]*>){2}<span[^>]*data-slot="person-avatar"/,
   );
   assert.match(
     strip,
@@ -639,6 +648,7 @@ test("DG-373: the trust strip says who, what state, when and how long; no refere
     [...bare.matchAll(/data-field="([a-z]+)"/g)].map((m) => m[1]),
     ["publication", "reading"],
   );
+  assert.doesNotMatch(bare.slice(bare.indexOf('data-part="strip"')), /<button/);
   assert.match(bare, /data-field="publication"[\s\S]*?>Draft · Version 2\.1</);
 });
 

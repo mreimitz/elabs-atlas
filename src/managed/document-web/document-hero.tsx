@@ -38,7 +38,8 @@ import {
   BAND_FILL_LIGHT,
   BAND_FILL_TEAL,
 } from "../blocks/whitepaper-blocks";
-import { PersonFace } from "../person-face";
+import { PersonButton } from "../person-card";
+import { MASTHEAD_LABELS } from "./masthead";
 import { schemeAttributes } from "../../themes/app-theme";
 import { claimPageTitle } from "../../shell/page-title-store";
 import { SinceVisitNotice } from "./since-visit";
@@ -265,7 +266,11 @@ export function DocumentHero({
             className="flex flex-wrap items-center gap-x-2 text-caption text-muted-foreground"
           >
             {avatar ? (
-              <PersonFace subjectId={avatar.subjectId} name={avatar.name} />
+              <PersonButton
+                person={avatar}
+                place="owner"
+                line={MASTHEAD_LABELS.owner}
+              />
             ) : null}
             {byline.map((item, i) => (
               <span key={i}>

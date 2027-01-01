@@ -15,6 +15,8 @@ import {
 
 export const PRODUCT_PAGE_LABELS = {
   updated: (when: string) => `Updated ${when}`,
+  /** DG-665: the line on the byline owner's card. */
+  ownerLine: "Owner",
   factsJump: "People and product facts",
   nothingYet:
     "Nothing here yet. Edit in the toolbar adds an illustration, documentation, people and facts.",

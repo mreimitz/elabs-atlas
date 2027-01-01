@@ -61,11 +61,13 @@ test("DG-664: a face beside a written name is decoration, at its named size", ()
     [h(ui.PersonLine, { person }), "sm"],
     [h(ui.PersonName, { person }), "xs"],
     [
-      h(ui.PersonCardDetails, {
+      // The button around it says the name (its card's own face: person-card.test.mjs).
+      h(ui.PersonButton, {
         person: { subjectId: person.id, name: person.name },
-        detail: "Owner",
+        place: "owner",
+        line: "Owner",
       }),
-      "lg",
+      "sm",
     ],
   ]) {
     const view = draw(element);

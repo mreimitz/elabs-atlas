@@ -875,7 +875,7 @@ function PhoneBoard({
 const NARROW_HIDDEN = "@max-3xl:hidden";
 const NAME_CELL = "w-full max-w-0";
 
-function ProjectList({ cards }: { cards: readonly BoardCard[] }) {
+export function ProjectList({ cards }: { cards: readonly BoardCard[] }) {
   const L = PROJECTS_BOARD_LABELS;
   return (
     <div className="@container" data-slot="projects-list">

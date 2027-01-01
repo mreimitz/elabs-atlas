@@ -25,7 +25,7 @@ import { useLayer } from "../shell/layer-stack";
 import { ArtworkPicture } from "./design-overview";
 import type { ArtworkPiece as DesignArtworkPiece } from "./design-fixtures";
 import { WithTooltip } from "../shell/with-tooltip";
-import { PersonFace } from "../managed/person-face";
+import { PersonButton } from "../managed/person-card";
 import {
   anchoringLabel,
   decorationSnippet,
@@ -192,7 +192,14 @@ export function ArtworkDetail({
         ) : null}
         {piece.author ? (
           <Row label="Added by">
-            <PersonFace subjectId={piece.author.id} name={piece.author.name} />
+            <PersonButton
+              person={{
+                subjectId: piece.author.id,
+                name: piece.author.name,
+              }}
+              place="other"
+              line="Added this artwork"
+            />
             {piece.author.name}
           </Row>
         ) : null}

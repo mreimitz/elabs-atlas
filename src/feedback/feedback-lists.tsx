@@ -50,7 +50,7 @@ import {
   managedErrorMessage,
 } from "../managed/client";
 import { LoadFailure } from "../managed/load-failure";
-import { PersonFace } from "../managed/person-face";
+import { PersonButton } from "../managed/person-card";
 import { formatWhen } from "../managed/session";
 import {
   feedbackClient,
@@ -74,11 +74,19 @@ export function feedbackStatus(status: Feedback["status"]) {
   };
 }
 
-/** The sender, with their avatar. */
-function Submitter({ person }: { person: Feedback["submitter"] }) {
+/** The sender, with their face; it lies above the row's own click area, as the issue link does. */
+function Submitter({ item }: { item: Feedback }) {
+  const person = item.submitter;
   return (
     <span className="flex min-w-0 items-center gap-1.5">
-      <PersonFace subjectId={person.id} name={person.displayName} size="xs" />
+      <span className="relative -m-0.5 inline-flex shrink-0">
+        <PersonButton
+          person={{ subjectId: person.id, name: person.displayName }}
+          size="xs"
+          place="other"
+          line={FEEDBACK_LIST_LABELS.sentBy(formatWhen(item.createdAt))}
+        />
+      </span>
       <Text as="span" variant="meta" className="truncate">
         {person.displayName}
       </Text>
@@ -143,7 +151,7 @@ export function FeedbackRow({
           <StatusBadge status={feedbackStatus(item.status)} size="sm" />
         </div>
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-          {submitter ? <Submitter person={item.submitter} /> : null}
+          {submitter ? <Submitter item={item} /> : null}
           <Text as="span" variant="meta" tone="muted">
             {FEEDBACK_LABELS.kinds[item.kind]}
           </Text>
@@ -566,11 +574,20 @@ function FeedbackSettingsSection({
               </Text>
             ) : settings?.updatedBy && settings.updatedAt ? (
               <span className="flex min-w-0 items-center gap-1.5">
-                <PersonFace
-                  subjectId={settings.updatedBy.id}
-                  name={settings.updatedBy.displayName}
-                  size="xs"
-                />
+                <span className="-m-0.5 inline-flex shrink-0">
+                  <PersonButton
+                    person={{
+                      subjectId: settings.updatedBy.id,
+                      name: settings.updatedBy.displayName,
+                    }}
+                    size="xs"
+                    place="other"
+                    line={FEEDBACK_LIST_LABELS.updatedBy(
+                      settings.updatedBy.displayName,
+                      formatWhen(settings.updatedAt),
+                    )}
+                  />
+                </span>
                 <Text as="span" variant="meta" tone="muted">
                   {FEEDBACK_LIST_LABELS.updatedBy(
                     settings.updatedBy.displayName,
@@ -698,7 +715,7 @@ export function FeedbackDetail({
         </DialogDescription>
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 pt-1">
           <StatusBadge status={feedbackStatus(item.status)} size="sm" />
-          <Submitter person={item.submitter} />
+          <Submitter item={item} />
           <Text as="span" variant="meta" tone="muted">
             {FEEDBACK_LABELS.kinds[item.kind]}
           </Text>

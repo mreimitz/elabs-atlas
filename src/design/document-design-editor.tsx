@@ -673,8 +673,11 @@ export function DocumentDesignEditor({
               <AlertTitle>
                 {conflictBy?.documents ? (
                   <>
-                    <PersonName person={conflictBy.documents} /> published
-                    version {theirs} while you were editing
+                    <PersonName
+                      person={conflictBy.documents}
+                      line={`Published version ${theirs}`}
+                    />{" "}
+                    published version {theirs} while you were editing
                   </>
                 ) : (
                   <>Version {theirs} was published while you were editing</>
@@ -1773,8 +1776,11 @@ function DocumentCompareDialog({
           <DialogDescription>
             {conflictBy?.documents ? (
               <>
-                <PersonName person={conflictBy.documents} /> published{" "}
-                {theirsVersion} while you edited.
+                <PersonName
+                  person={conflictBy.documents}
+                  line={`Published version ${theirsVersion}`}
+                />{" "}
+                published {theirsVersion} while you edited.
               </>
             ) : (
               <>Version {theirsVersion} was published while you edited.</>

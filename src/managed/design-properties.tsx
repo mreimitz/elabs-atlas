@@ -59,7 +59,7 @@ import {
   setDiagramTheme,
   setPackagePin,
 } from "../story-player/compare/template-pin";
-import { PersonFace } from "./person-face";
+import { PersonButton } from "./person-card";
 import { DialogShell } from "../shell/dialog-shell";
 import { useKeptTop } from "../shell/kept-top";
 import { useNestedDialogEscape } from "../shell/layer-stack";
@@ -125,6 +125,38 @@ const FIELD_TRIGGER = "w-full [&>span]:min-w-0 [&>svg]:shrink-0";
 
 /** How far a menu stays from the screen's edge: the dialog's own margin on a phone. */
 const DIALOG_GUTTER = 16;
+
+/** One version newer than the pinned one. Its author proposed it; who approved it may differ. */
+export function NewerVersion({ entry }: { entry: DesignVersion }) {
+  const published = publishedOn(entry.publication.createdAt);
+  return (
+    <>
+      <VersionCell version={entry.version} />
+      <PersonButton
+        person={{
+          subjectId: entry.publication.author.id,
+          name: entry.publication.author.displayName,
+        }}
+        place="history"
+        line={[
+          "Proposed this version",
+          published ? `published ${published}` : null,
+        ]
+          .filter(Boolean)
+          .join(" · ")}
+      />
+      <Text as="span" variant="meta" tone="muted" className="min-w-0 truncate">
+        {entry.publication.author.displayName}
+        {published ? (
+          <>
+            {" · "}
+            <time dateTime={entry.publication.createdAt}>{published}</time>
+          </>
+        ) : null}
+      </Text>
+    </>
+  );
+}
 
 /**
  * A part of the line: it wraps whole, and breaks inside only when alone it cannot fit. Each part
@@ -1057,31 +1089,7 @@ export function DocumentDesignPanel({
               listClassName="grid grid-cols-[max-content_auto_minmax(0,1fr)] gap-x-2 gap-y-1.5"
               rowClassName="col-span-full grid grid-cols-subgrid items-center"
               label={(entry) => <VersionCell version={entry.version} />}
-              row={(entry) => (
-                <>
-                  <VersionCell version={entry.version} />
-                  <PersonFace
-                    subjectId={entry.publication.author.id}
-                    name={entry.publication.author.displayName}
-                  />
-                  <Text
-                    as="span"
-                    variant="meta"
-                    tone="muted"
-                    className="min-w-0 truncate"
-                  >
-                    {entry.publication.author.displayName}
-                    {publishedOn(entry.publication.createdAt) ? (
-                      <>
-                        {" · "}
-                        <time dateTime={entry.publication.createdAt}>
-                          {publishedOn(entry.publication.createdAt)}
-                        </time>
-                      </>
-                    ) : null}
-                  </Text>
-                </>
-              )}
+              row={(entry) => <NewerVersion entry={entry} />}
             />
           ) : null
         }

@@ -21,7 +21,7 @@ import {
   colleagueStatus,
   useColleagueSearch,
 } from "../share-dialog";
-import { PersonFace } from "../person-face";
+import { PersonButton } from "../person-card";
 import { PeoplePicker } from "../people-picker";
 import type { PersonView } from "./project-view";
 
@@ -45,6 +45,9 @@ export interface PersonChoice {
   subjectId: string | null;
   displayName: string;
 }
+
+/** Someone the dialog offers by name, with what they are in the project (their card's line). */
+export type PersonCandidate = PersonView & { readonly role: string };
 
 /** A refusal `onSubmit` words itself: the dialog shows its message as it stands. */
 export class PersonDialogRefusal extends Error {}
@@ -74,7 +77,7 @@ export function ProjectPersonDialog({
   /** The project folder: the colleague search runs against it. */
   folderId: string;
   /** When given, only these people are offered (no search). */
-  candidates?: readonly PersonView[];
+  candidates?: readonly PersonCandidate[];
   /** Subjects never offered (the owner and the contributors already on the list). */
   exclude: readonly string[];
   /** Resolve when written; throw to keep the dialog open with the error shown. */
@@ -191,7 +194,11 @@ export function ProjectPersonDialog({
                       data-candidate={person.id}
                       className="flex items-center gap-2.5 px-2 py-1.5"
                     >
-                      <PersonFace subjectId={person.id} name={name} />
+                      <PersonButton
+                        person={{ subjectId: person.id, name }}
+                        place="other"
+                        line={person.role}
+                      />
                       <span className="min-w-0 flex-1 truncate">{name}</span>
                       {chooseButton({
                         person: person.id,

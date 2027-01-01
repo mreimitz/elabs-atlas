@@ -1388,6 +1388,182 @@ html[data-overlay-input="keyboard"]
   line-height: 1;
 }
 
+/* DG-665 — a face unrolls into its name and opens into a card (src/managed/person-card.tsx): one
+   element over the face, whose corner stays where it was. The pen outline, in the person's ink, is
+   its one border. Lengths in `rem` are the ones `POP` there places the face by, or are measured
+   from the face, which does not follow the density; the others are the theme's. */
+[data-slot="person-button-face"],
+[data-slot="person-pop-face"] {
+  display: flex;
+  flex-shrink: 0;
+}
+/* The face in the pop is out of the React root that holds it, which hears nothing from there: the
+   pointer on it is the pop's. It stays at the corner when the words beside it are taller. */
+[data-slot="person-pop-face"] {
+  align-self: flex-start;
+  pointer-events: none;
+}
+[data-side="top"]
+  > [data-slot="person-pop-head"]
+  > [data-slot="person-pop-face"] {
+  align-self: flex-end;
+}
+[data-mode="name"]
+  > [data-slot="person-pop-head"]
+  > [data-slot="person-pop-face"] {
+  align-self: center;
+}
+[data-slot="person-pop"] {
+  --face-surface: var(--popover);
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  width: max-content;
+  max-width: 18rem;
+  border-radius: 1.25rem;
+  box-shadow:
+    inset 0 0 0 1.5px var(--pop-ink),
+    var(--popover-shadow);
+  /* Drawn where the system replaces shadows and colours (forced colours). */
+  outline: 1px solid transparent;
+  animation: none;
+}
+[data-slot="person-pop"][data-mode="name"] {
+  padding-block: 0.25rem;
+  padding-inline: var(--pop-inset) calc(var(--spacing) * 3.5);
+  cursor: pointer;
+}
+[data-slot="person-pop"][data-mode="name"][data-align="end"] {
+  padding-inline: calc(var(--spacing) * 3.5) var(--pop-inset);
+}
+/* The name lies over its button, so it wears the button's focus ring (the theme's `focus-ring`). */
+body:has([data-slot="person-button"][data-shows="name"]:focus-visible)
+  [data-slot="person-pop"][data-mode="name"] {
+  box-shadow:
+    0 0 0 var(--focus-ring-width) var(--focus-ring-color, var(--ring)),
+    inset 0 0 0 1.5px var(--pop-ink),
+    var(--popover-shadow);
+  outline-color: var(--ring-contour);
+  outline-offset: var(--focus-ring-width);
+}
+[data-slot="person-pop"][data-mode="card"] {
+  /* Room for a state's second ring, which stands 0.7rem outside the grown face. */
+  gap: 1rem;
+  width: 18rem;
+  padding: 0.875rem;
+  border-radius: var(--radius-2xl);
+}
+[data-slot="person-pop"][data-side="top"] {
+  flex-direction: column-reverse;
+}
+[data-slot="person-pop-head"] {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--spacing) * 2);
+  min-height: 2rem;
+}
+[data-mode="card"] > [data-slot="person-pop-head"] {
+  gap: 0.75rem;
+}
+[data-align="end"] > [data-slot="person-pop-head"] {
+  flex-direction: row-reverse;
+  text-align: end;
+}
+[data-slot="person-pop-words"] {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+[data-slot="person-pop-name"] {
+  overflow: hidden;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+[data-mode="name"] [data-slot="person-pop-name"],
+[data-mode="name"] [data-slot="person-pop-line"] {
+  overflow: hidden;
+  line-height: 1rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+[data-slot="person-pop-actions"] {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing);
+}
+
+/* The morph, only where a face may move (`data-morph`). The layout is the final one from the first
+   frame, so the place is worked out once; only what shows of it grows. */
+[data-slot="person-pop"][data-morph][data-mode="name"] {
+  animation: person-pop-name-start var(--t-base) var(--ease-entrance);
+}
+[data-slot="person-pop"][data-morph][data-mode="name"][data-align="end"] {
+  animation-name: person-pop-name-end;
+}
+[data-slot="person-pop"][data-morph][data-mode="card"] {
+  animation: person-pop-card-down var(--t-base) var(--ease-entrance);
+}
+[data-slot="person-pop"][data-morph][data-mode="card"][data-side="top"] {
+  animation-name: person-pop-card-up;
+}
+[data-morph][data-mode="card"] [data-slot="person-button-face"] {
+  transform-origin: left top;
+  animation: person-pop-face-grow var(--t-base) var(--ease-entrance);
+}
+[data-morph][data-mode="card"][data-align="end"]
+  [data-slot="person-button-face"] {
+  transform-origin: right top;
+}
+[data-morph][data-mode="card"][data-side="top"]
+  [data-slot="person-button-face"] {
+  transform-origin: left bottom;
+}
+[data-morph][data-mode="card"][data-side="top"][data-align="end"]
+  [data-slot="person-button-face"] {
+  transform-origin: right bottom;
+}
+@keyframes person-pop-name-start {
+  from {
+    clip-path: inset(0 calc(100% - 2.5rem) 0 0 round 1.25rem);
+  }
+  to {
+    clip-path: inset(-1.5rem round 1.25rem);
+  }
+}
+@keyframes person-pop-name-end {
+  from {
+    clip-path: inset(0 0 0 calc(100% - 2.5rem) round 1.25rem);
+  }
+  to {
+    clip-path: inset(-1.5rem round 1.25rem);
+  }
+}
+@keyframes person-pop-card-down {
+  from {
+    clip-path: inset(0 0 calc(100% - 3rem) 0 round 1.25rem);
+  }
+  to {
+    clip-path: inset(-1.5rem round 1.25rem);
+  }
+}
+@keyframes person-pop-card-up {
+  from {
+    clip-path: inset(calc(100% - 3rem) 0 0 0 round 1.25rem);
+  }
+  to {
+    clip-path: inset(-1.5rem round 1.25rem);
+  }
+}
+@keyframes person-pop-face-grow {
+  from {
+    scale: var(--pop-grow-from);
+  }
+  to {
+    scale: 1;
+  }
+}
+
 /* Only a face that may move carries `data-face-motion`: reduced motion and a quiet view leave
    every ring drawn and standing still. */
 [data-face-motion] [data-moves="draw"] {

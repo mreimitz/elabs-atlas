@@ -11,6 +11,7 @@ import { explorerActions } from "../../explorer/explorer-store";
 import { productName } from "../../pack/wording";
 import type { SinceRow } from "../guards";
 import { openInbox } from "../inbox-button";
+import { PersonButton } from "../person-card";
 import { PersonFace } from "../person-face";
 import { managedClient } from "../store";
 import { useTimedLoader } from "../timed-loader";
@@ -122,10 +123,21 @@ function SinceItem({ row, now }: { row: SinceRow; now: number }) {
     );
   return (
     <div data-slot="home-since-row" className="flex min-w-0 gap-3 py-3">
-      <PersonFace
-        subjectId={row.actor?.id ?? null}
-        name={row.actor?.displayName ?? productName}
-      />
+      {row.actor ? (
+        <span className="inline-flex shrink-0 self-start">
+          <PersonButton
+            person={{
+              subjectId: row.actor.id,
+              name: row.actor.displayName,
+            }}
+            place="other"
+            line={text.detail}
+          />
+        </span>
+      ) : (
+        // No person to name: the product's own row stays a picture.
+        <PersonFace subjectId={null} name={productName} />
+      )}
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
         <Text variant="caption" className="break-words">
           {sentence}

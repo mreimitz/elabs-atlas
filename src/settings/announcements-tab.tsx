@@ -48,7 +48,7 @@ import {
 } from "../managed/admin/common";
 import { isAbort, isManagedApiError } from "../managed/client";
 import { LoadFailure } from "../managed/load-failure";
-import { PersonFace } from "../managed/person-face";
+import { PersonButton } from "../managed/person-card";
 import { formatWhen } from "../managed/session";
 import { loginUrl } from "../managed/session-api";
 import {
@@ -944,11 +944,18 @@ export function AnnouncementRow({
       </div>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <span className="flex min-w-0 items-center gap-1.5">
-          <PersonFace
-            subjectId={item.sender.id}
-            name={item.sender.displayName}
-            size="xs"
-          />
+          {/* The button is 24 px; the margin takes the room back. */}
+          <span className="-m-0.5 inline-flex">
+            <PersonButton
+              person={{
+                subjectId: item.sender.id,
+                name: item.sender.displayName,
+              }}
+              size="xs"
+              place="other"
+              line={`${formatWhen(item.createdAt)} · ${ANNOUNCEMENT_LABELS.recipients(item.recipients)}`}
+            />
+          </span>
           <Text as="span" variant="meta" className="truncate">
             {item.sender.displayName}
           </Text>

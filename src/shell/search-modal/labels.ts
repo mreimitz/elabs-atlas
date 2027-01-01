@@ -154,6 +154,9 @@ export const SEARCH_LABELS = {
     more: (n: number) => `${n} more`,
     updated: (when: string) => `Updated ${when}`,
     created: (when: string) => `Created ${when}`,
+    /** DG-665: the lines on a face's card. */
+    ownerLine: "Owner",
+    wrote: (when: string) => `Wrote this · ${when}`,
     published: "Published",
     draft: "Draft",
     copy: "Your copy",

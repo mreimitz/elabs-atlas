@@ -18,7 +18,7 @@
  * Everything comes from `GET /api/v1/products/{documentId}` (DG-256) and is drawn with the
  * components that already draw it: the diagram renderer and the Image asset picture for the
  * illustration and the gallery, the DG-251 lightbox for expansion (the gallery as one DG-252
- * sequence), the inline Markdown document for the documentation, `PersonFace` for every
+ * sequence), the inline Markdown document for the documentation, `PersonButton` for every
  * person. Used in (DG-258) is the server's usage read (`listProductUses`, `product-uses.ts`): its
  * counts, three representative links and View all with the whole list; no uses, no block. The
  * inline slide waits for DG-223.
@@ -67,7 +67,7 @@ import { usePageRead } from "../page-cache";
 import { useDocumentChanges } from "../document-changes";
 import { CLEAN_LOOK } from "../document-embeds";
 import { useShownManagedDocument } from "../document-store";
-import { PersonFace } from "../person-face";
+import { PersonButton } from "../person-card";
 import type { Tagged } from "../client";
 import { managedClient } from "../store";
 import { createPager, usePager } from "../pager";
@@ -634,7 +634,7 @@ export function Gallery({ gallery }: { gallery: readonly ProductPicture[] }) {
 }
 
 /** People by category, in the margin: a caption per category, each person with their avatar. */
-function People({ product }: { product: ResolvedProduct }) {
+export function People({ product }: { product: ResolvedProduct }) {
   const groups = peopleGroups(product.people);
   if (groups.length === 0) return null;
   return (
@@ -655,10 +655,14 @@ function People({ product }: { product: ResolvedProduct }) {
                     key={person.id}
                     className="flex min-h-10 min-w-0 items-center gap-2.5 py-1"
                   >
-                    <PersonFace
-                      subjectId={person.id}
-                      name={person.displayName}
+                    <PersonButton
+                      person={{
+                        subjectId: person.id,
+                        name: person.displayName,
+                      }}
                       size="md"
+                      place="other"
+                      line={group.label}
                     />
                     <Text className="min-w-0 font-semibold break-words">
                       {person.displayName}
@@ -1218,7 +1222,7 @@ function jumpToFacts(from: HTMLElement) {
 }
 
 /** The quiet line under the title: the owner with their avatar, and when it last changed. */
-function Byline({ resolved }: { resolved: ProductResolved }) {
+export function Byline({ resolved }: { resolved: ProductResolved }) {
   const owner = resolved.document.owner;
   const updated = updatedOn(
     resolved.document.updatedAt ??
@@ -1237,7 +1241,11 @@ function Byline({ resolved }: { resolved: ProductResolved }) {
       className="m-0 flex flex-wrap items-center gap-x-2 text-caption text-muted-foreground"
     >
       {owner ? (
-        <PersonFace subjectId={owner.id} name={owner.displayName} />
+        <PersonButton
+          person={{ subjectId: owner.id, name: owner.displayName }}
+          place="owner"
+          line={L.ownerLine}
+        />
       ) : null}
       {items.map((item, index) => (
         <span key={index}>

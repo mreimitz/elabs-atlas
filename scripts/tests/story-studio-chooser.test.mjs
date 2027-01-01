@@ -483,6 +483,29 @@ const press = (element, key) =>
 const inDialog = (name) =>
   document.querySelector(`[data-slot="studio-chooser"] [data-slot="${name}"]`);
 
+/** DG-665: the one owner's face in `box` is a button; its card says who and what they own. */
+async function ownerOpens(box, name, line) {
+  const faces = [...box.querySelectorAll('[data-slot="person-button"]')];
+  assert.deepEqual(
+    faces.map((face) => [
+      face.getAttribute("aria-label"),
+      face.getAttribute("data-place"),
+      face.parentElement.closest("button, a, [role=option]") ? "inside" : "",
+    ]),
+    [[`Owner: ${name}`, "owner", ""]],
+    "one face, a button inside no other control",
+  );
+  const card = () =>
+    document.querySelector('[data-slot="person-pop"][data-mode="card"]');
+  const part = (slot) =>
+    card()?.querySelector(`[data-slot="person-pop-${slot}"]`)?.textContent;
+  await click(faces[0]);
+  assert.deepEqual([part("name"), part("line")], [name, line]);
+  assert.equal(card().querySelectorAll("button").length, 0, "nothing to do");
+  await press(card(), "Escape");
+  assert.equal(document.querySelectorAll('[data-slot="person-pop"]').length, 0);
+}
+
 function chooserElement(request, findAssets = async () => CHOOSER_ASSETS) {
   return h(chooser.StudioChooser, {
     request,
@@ -538,10 +561,11 @@ test("chooser: assets are tree rows; a restricted one is reachable, unnamed and 
     "the why is shown, not clipped",
   );
   // Every owner shown has the shared avatar.
-  const owners = [
-    ...tree.querySelectorAll('[data-slot="person-card-trigger"]'),
-  ].map((el) => el.getAttribute("aria-label"));
+  const owners = [...tree.querySelectorAll('[data-slot="person-button"]')].map(
+    (el) => el.getAttribute("aria-label"),
+  );
   assert.deepEqual(owners, ["Owner: Dana Reyes"]);
+  await ownerOpens(tree, "Dana Reyes", "Owns this asset");
   // The arrow keys reach the restricted row; choosing it chooses nothing.
   rows[0].focus();
   await press(rows[0], "ArrowDown");
@@ -880,6 +904,11 @@ test("DG-613 chooser: Other story lists a story's routes and scenes and inserts 
     ["Onboarding", "Main", "Hello", "Setup"],
     "the story, its route, then its scenes",
   );
+  await ownerOpens(
+    tree.querySelector('[data-slot="chooser-story-owner"]'),
+    "Ana Author",
+    "Owns this story",
+  );
   assert.equal(
     tree
       .querySelector(
@@ -916,6 +945,84 @@ test("DG-613 chooser: Other story lists a story's routes and scenes and inserts 
   assert.equal(insert.source.kind, "route");
   assert.match(calls.announce[0], /Added Main/);
   await view.unmount();
+});
+
+test("DG-665: a shared section's owner opens into a card, in the chooser and in the panel", async () => {
+  const entry = {
+    link: `ws/${OTHER_ID}#sec-governance`,
+    access: "available",
+    title: "Governance",
+    owner: { subjectId: "o-1", name: "Ana Author" },
+    exits: ["done"],
+    inputs: [],
+    scenes: [],
+  };
+  const library = {
+    findSections: async () => ({ sections: [entry], cut: null }),
+    sourceOf: () => ({ state: "available", entry }),
+    sourceHref: () => "#",
+    readSource: async () => ({ text: "" }),
+  };
+  const { context } = contextOf(MIXED);
+  const view = await render(
+    h(chooser.StudioChooser, {
+      request: { at: at("sc-arch"), context },
+      onClose() {},
+      layouts: LAYOUTS,
+      findAssets: async () => [],
+      assetHref: () => "",
+      sections: library,
+    }),
+  );
+  await settle(20);
+  await click(document.querySelector('[data-kind="reuse"]'));
+  await settle(260);
+  await ownerOpens(
+    document.querySelector('[data-slot="chooser-section-owner"]'),
+    "Ana Author",
+    "Owns the source story",
+  );
+  assert.ok(
+    document.querySelector('[data-slot="studio-chooser"]'),
+    "the card's Escape leaves the chooser open",
+  );
+  await view.unmount();
+
+  const studio = await server.ssrLoadModule(
+    "/scripts/tests/helpers/story-studio-entry.ts",
+  );
+  const { sectionStudio } = await server.ssrLoadModule(
+    "/src/story-studio/section-studio.tsx",
+  );
+  const { ThemeProvider } = await import("@elabs-ai/components-tokens");
+  const path = "/stories/section-owner";
+  const page = await render(
+    h(
+      ThemeProvider,
+      { storageKey: null, motionStorageKey: null },
+      h(studio.StoryStudio, {
+        path,
+        text: read("tests/fixtures/stories/edits/section-recover-host.md"),
+        onSourceEdit() {},
+        editable: true,
+        phone: false,
+        extensions: sectionStudio({ library, scene: panel.scenePanel() }),
+      }),
+    ),
+  );
+  await act(async () => studio.studioActions.select(path, "in-gov", true));
+  await settle(20);
+  const toggle = document.querySelector('[data-slot="studio-panel-toggle"]');
+  if (toggle && !document.querySelector('[data-slot="section-instance"]'))
+    await click(toggle);
+  await settle(20);
+  await ownerOpens(
+    document.querySelector('[data-slot="section-owner"]'),
+    "Ana Author",
+    "Owns the source story",
+  );
+  await page.unmount();
+  studio.studioActions.reset();
 });
 
 test("DG-613 chooser: a scene inserts as Insert stop; a library without stories offers no Other story", async () => {

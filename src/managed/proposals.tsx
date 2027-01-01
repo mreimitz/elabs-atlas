@@ -63,7 +63,7 @@ import {
   PUBLISH_LABELS,
   publicDestinations,
 } from "./publish-to-public";
-import { PersonFace } from "./person-face";
+import { PersonButton } from "./person-card";
 import {
   FactCard,
   KindIcon,
@@ -1018,9 +1018,13 @@ function PublishDocumentDialog({
                 <span className="flex min-w-0 flex-col gap-1.5">
                   <span className="flex min-w-0 items-center gap-2">
                     {session ? (
-                      <PersonFace
-                        subjectId={session.subject.id}
-                        name={session.subject.displayName}
+                      <PersonButton
+                        person={{
+                          subjectId: session.subject.id,
+                          name: session.subject.displayName,
+                        }}
+                        place="other"
+                        line={design?.youOwn ?? S.youOwn}
                       />
                     ) : null}
                     <span className="min-w-0">
@@ -1029,9 +1033,17 @@ function PublishDocumentDialog({
                   </span>
                   {coOwner ? (
                     <span className="flex min-w-0 items-center gap-2">
-                      <PersonFace
-                        subjectId={coOwner.subjectId}
-                        name={coOwner.name}
+                      <PersonButton
+                        person={{
+                          subjectId: coOwner.subjectId,
+                          name: coOwner.name,
+                        }}
+                        place="other"
+                        line={S.coOwnerFact(
+                          coOwner.name,
+                          `“${coOwner.folder}”`,
+                          false,
+                        )}
                       />
                       <span className="min-w-0">
                         {S.coOwnerFact(
@@ -1196,19 +1208,35 @@ export function PublicationsList({
                 </time>
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-meta">
                   <span className="inline-flex items-center gap-1">
-                    <PersonFace
-                      subjectId={publication.author.id}
-                      name={publication.author.displayName}
-                      size="2xs"
-                    />
+                    <span className="-m-1 inline-flex shrink-0">
+                      <PersonButton
+                        person={{
+                          subjectId: publication.author.id,
+                          name: publication.author.displayName,
+                        }}
+                        size="2xs"
+                        place="other"
+                        line={PROPOSAL_LABELS.authoredBy(
+                          publication.author.displayName,
+                        )}
+                      />
+                    </span>
                     {PROPOSAL_LABELS.authoredBy(publication.author.displayName)}
                   </span>
                   <span className="inline-flex items-center gap-1">
-                    <PersonFace
-                      subjectId={publication.approver.id}
-                      name={publication.approver.displayName}
-                      size="2xs"
-                    />
+                    <span className="-m-1 inline-flex shrink-0">
+                      <PersonButton
+                        person={{
+                          subjectId: publication.approver.id,
+                          name: publication.approver.displayName,
+                        }}
+                        size="2xs"
+                        place="other"
+                        line={PROPOSAL_LABELS.approvedBy(
+                          publication.approver.displayName,
+                        )}
+                      />
+                    </span>
                     {PROPOSAL_LABELS.approvedBy(
                       publication.approver.displayName,
                     )}

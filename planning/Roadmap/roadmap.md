@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2027-01-01T05:11:37Z"
+timestamp: "2027-01-01T05:23:33Z"
 status: "active"
 ---
 
@@ -108,7 +108,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-661-live-object-kinds](DG-661-live-object-kinds/item.md) — Live editing for diagrams, charts, stories and whiteboards · `planned`
 * [DG-662-live-fields-remaining-kinds](DG-662-live-fields-remaining-kinds/item.md) — Live editing for field pages and the remaining kinds · `planned`
 * [DG-663-people-parts-contract](DG-663-people-parts-contract/item.md) — People parts: contract and design target · `planned`
-* [DG-665-person-name-card-people-list](DG-665-person-name-card-people-list/item.md) — Name, card and people list · `planned`
+* [DG-665-person-name-card-people-list](DG-665-person-name-card-people-list/item.md) — Name, card and people list · `active`
 * [DG-666-person-facts-and-reach](DG-666-person-facts-and-reach/item.md) — Person facts: role, team, local time, account state · `planned`
 * [DG-667-status-active-or-out](DG-667-status-active-or-out/item.md) — Status: Active or Out · `planned`
 * [DG-668-who-has-seen-an-asset](DG-668-who-has-seen-an-asset/item.md) — Who has seen an asset · `planned`

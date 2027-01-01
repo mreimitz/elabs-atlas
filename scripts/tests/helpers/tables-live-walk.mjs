@@ -163,10 +163,13 @@ export async function tablesLiveWalk(
   const faces = admin.locator(
     '[data-slot="doc-tabs"] [data-slot="presence-avatars"]',
   );
-  // The face says the name to assistive technology; what is written in it is initials.
-  const chrisFace = faces.locator(
-    `[role="img"][aria-label^=${JSON.stringify(chrisName)}]`,
-  );
+  // The button's name says who is there, and that nobody is editing; written in it are initials.
+  const chrisFace = admin
+    .locator('[data-slot="doc-tabs"]')
+    .getByRole("button", {
+      name: `People with this open: ${chrisName}`,
+      exact: true,
+    });
   const question = admin.locator('[data-slot="table-clash"]');
   const waiting = admin.locator('[data-slot="table-live-waiting"]');
   const open = async (page) => {
@@ -205,6 +208,27 @@ export async function tablesLiveWalk(
       `L1 ${who}: ${other}'s face is in the top right within 10 s of opening`,
       () => expect(chrisFace).toBeVisible({ timeout: 10000 }),
       `${Date.now() - opened} ms with the page's own load`,
+    );
+    await verify(
+      `L1 ${who}: the faces open a list that says ${other} has the table open`,
+      async () => {
+        const people = admin.getByRole("dialog", {
+          name: "People with this open",
+          exact: true,
+        });
+        await chrisFace.press("Enter");
+        const rows = people.getByRole("listitem");
+        await expect(rows).toHaveCount(1, { timeout: 5000 });
+        await expect(rows.getByText(chrisName, { exact: true })).toBeVisible();
+        await expect(
+          rows.getByText("Has it open", { exact: true }),
+        ).toBeVisible();
+        await expect(
+          rows.getByRole("button", { name: chrisName, exact: true }),
+        ).toBeVisible();
+        await admin.keyboard.press("Escape");
+        await expect(people).toHaveCount(0, { timeout: 5000 });
+      },
     );
     await verify(`L1 ${who}: the table itself draws no faces`, () =>
       expect(

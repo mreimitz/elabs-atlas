@@ -8,6 +8,9 @@
  * how many replies it has, and a small Reply link that opens it with the reply field focused.
  * The card's button (`comment-card`) is a direct child of its list item.
  *
+ * DG-665: the author's face opens into their card. It is a button too, so it lies beside the
+ * card's button, over the space that one keeps for it.
+ *
  * DG-273 visual design (owner 2026-10-27, examples 6–8): a raised card on the panel's tinted
  * surface that lifts on hover, the author's face (their picture, else initials washed in their
  * ink, the colour of their marks on the canvas), who and when above where and what, a long
@@ -18,7 +21,9 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Badge, Button, Text, cn } from "@elabs-ai/components-ui";
 import { MapPin, MessageSquare, Reply } from "lucide-react";
+import { PersonButton } from "../managed/person-card";
 import { PersonFace } from "../managed/person-face";
+import { FACE_LABELS } from "../managed/person-face-parts";
 import { FaceStack } from "../managed/person-face-stack";
 import { ageLabel } from "./marks-seam";
 import {
@@ -73,6 +78,8 @@ export const CARD_LABELS = {
   reply: "Reply",
   replies: (n: number) => (n === 1 ? "1 reply" : `${n} replies`),
   showAll: "Show all",
+  /** The line under the author's name in their card. */
+  wrote: (when: string) => `Wrote this · ${when}`,
   participants: (names: string[], more = 0) =>
     `In this thread: ${[...names, ...(more > 0 ? [`+${more} more`] : [])].join(", ")}`,
 } as const;
@@ -182,6 +189,13 @@ function useClamped(text: string, clamped: boolean) {
  */
 export const replyFocus: { threadId: string | null } = { threadId: null };
 
+/** Puts the keyboard in the reply field of the open thread `within` holds. */
+export function focusReplyField(within: HTMLElement | null): void {
+  within
+    ?.querySelector<HTMLElement>('[data-slot="comment-composer"] textarea')
+    ?.focus();
+}
+
 /** The card's face, inside its button: who, where, the badges, the change and the words. */
 export function CardFace({
   thread,
@@ -192,6 +206,7 @@ export function CardFace({
   unread,
   open,
   reading = false,
+  faceApart = false,
 }: {
   thread: CommentThread;
   number: number;
@@ -203,6 +218,8 @@ export function CardFace({
   open: boolean;
   /** The card is in the reader panel, whose faces are smaller. */
   reading?: boolean;
+  /** DG-665: the author's face is a button beside this one; only its space is kept here. */
+  faceApart?: boolean;
 }) {
   const pill = publicationPill(thread, shownPublication);
   const resolved = thread.status === "resolved";
@@ -219,12 +236,20 @@ export function CardFace({
           open && "pe-14",
         )}
       >
-        <AuthorAvatar
-          subjectId={thread.createdBy}
-          name={author}
-          resolved={resolved}
-          small={reading}
-        />
+        {faceApart ? (
+          <span
+            aria-hidden="true"
+            data-slot="comment-face-space"
+            className={cn("shrink-0", reading ? "size-6" : "size-8")}
+          />
+        ) : (
+          <AuthorAvatar
+            subjectId={thread.createdBy}
+            name={author}
+            resolved={resolved}
+            small={reading}
+          />
+        )}
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
           <span className="flex min-w-0 items-baseline gap-1.5">
             <Text
@@ -439,10 +464,24 @@ export function ThreadCard({
   const first = firstLine(thread.firstEntry?.body);
   // The open card lists its replies and has its own reply field.
   const replies = expanded ? 0 : (thread.entryCount ?? 1) - 1;
-  const reply =
-    !expanded && inPanel && canReply === true && thread.status === "open";
+  const mayReply = inPanel && canReply === true && thread.status === "open";
+  const reply = !expanded && mayReply;
+  const openReply = () => {
+    replyFocus.threadId = thread.id;
+    comments.openThread(thread.id);
+  };
+  const item = useRef<HTMLLIElement>(null);
+  // An open thread has its reply field once it is read, as it has its words (`body`).
+  const replyFromFace = !mayReply
+    ? undefined
+    : !expanded
+      ? openReply
+      : body !== undefined
+        ? () => focusReplyField(item.current)
+        : undefined;
   return (
     <li
+      ref={item}
       {...cardItemProps(thread.id, thread.status, inPanel)}
       data-comment-conversation=""
       data-expanded={expanded || undefined}
@@ -453,6 +492,8 @@ export function ThreadCard({
         CARD_CLASS,
         thread.status === "resolved" && !expanded && CARD_RESOLVED_CLASS,
         expanded ? CARD_SELECTED_CLASS : focused && CARD_FOCUSED_CLASS,
+        // The reader panel's card is flat, its face at the very edge: its focus ring stays whole.
+        reading && "overflow-visible",
       )}
     >
       <button
@@ -482,8 +523,39 @@ export function ThreadCard({
           unread={unread}
           open={expanded}
           reading={reading}
+          faceApart
         />
       </button>
+      {/* At the button's own padding, which the reader panel makes smaller. */}
+      <span
+        data-slot="comment-author-face"
+        className={cn(
+          "absolute inline-flex",
+          reading ? "start-0 top-1" : "start-3 top-3",
+        )}
+      >
+        <PersonButton
+          person={{
+            subjectId: thread.createdBy,
+            name: author || FACE_LABELS.unnamed,
+          }}
+          size={reading ? "sm" : "md"}
+          place="comment"
+          line={CARD_LABELS.wrote(ageLabel(thread.createdAt, Date.now()))}
+          resolved={thread.status === "resolved"}
+          actions={
+            replyFromFace
+              ? [
+                  {
+                    label: CARD_LABELS.reply,
+                    icon: <Reply aria-hidden="true" />,
+                    onSelect: replyFromFace,
+                  },
+                ]
+              : []
+          }
+        />
+      </span>
       {expanded ? open : null}
       {replies > 0 || reply || canReattach ? (
         <div
@@ -519,10 +591,7 @@ export function ThreadCard({
               size="sm"
               className="ms-auto"
               data-slot="comment-reply-link"
-              onClick={() => {
-                replyFocus.threadId = thread.id;
-                comments.openThread(thread.id);
-              }}
+              onClick={openReply}
             >
               <Reply aria-hidden="true" />
               {CARD_LABELS.reply}

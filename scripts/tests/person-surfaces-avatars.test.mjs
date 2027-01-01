@@ -13,6 +13,7 @@ import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { JSDOM } from "jsdom";
 import ts from "typescript";
+import { folder, managedSession } from "./helpers/managed-ui-fixtures.mjs";
 
 const dom = new JSDOM("<!doctype html><html><body></body></html>", {
   pretendToBeVisual: true,
@@ -30,6 +31,20 @@ for (const key of Object.getOwnPropertyNames(window)) {
 globalThis.window = window;
 globalThis.document = window.document;
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+// Radix's popper measures its content, and the side bar asks for the window's width; jsdom does
+// neither. Radix's layers dispatch a CustomEvent on the page's elements: jsdom's, not Node's own.
+globalThis.ResizeObserver ??= class {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+};
+window.matchMedia ??= (query) => ({
+  media: query,
+  matches: false,
+  addEventListener() {},
+  removeEventListener() {},
+});
+globalThis.CustomEvent = window.CustomEvent;
 // The banner's lock client asks the server on mount; an answer that never comes keeps the
 // scripted lock below in place.
 globalThis.fetch = () => new Promise(() => {});
@@ -632,31 +647,18 @@ test("DG-664: no person is drawn but by the face, at its own sizes", () => {
 });
 
 test("issue #26: the owner's avatar opens their card on focus and on a tap, and Escape closes it", async () => {
-  // Radix's popper measures its content; jsdom has no ResizeObserver.
-  globalThis.ResizeObserver ??= class {
-    observe() {}
-    unobserve() {}
-    disconnect() {}
-  };
-  // Radix's layer dispatches a CustomEvent on the document: jsdom's, not Node's own.
-  const nodeCustomEvent = globalThis.CustomEvent;
-  globalThis.CustomEvent = window.CustomEvent;
-  after(() => {
-    globalThis.CustomEvent = nodeCustomEvent;
-  });
   const view = await mount(
-    h(ui.PersonCardAvatar, {
+    h(ui.PersonButton, {
       person: { subjectId: dana.id, name: dana.displayName },
-      detail: "Shares this folder from their Personal area",
-      label: "Owner: Dana Reviewer",
+      size: "xs",
+      place: "owner",
+      line: "Shares this folder from their Personal area",
     }),
   );
-  const card = () =>
-    document.body.querySelector('[data-slot="person-card-content"]');
+  // Its name on focus, its card on a tap: one element (DG-665).
+  const card = () => document.body.querySelector('[data-slot="person-pop"]');
   try {
-    const trigger = view.host.querySelector(
-      '[data-slot="person-card-trigger"]',
-    );
+    const trigger = view.host.querySelector('[data-slot="person-button"]');
     assert.equal(trigger.tagName, "BUTTON");
     assert.equal(trigger.getAttribute("aria-label"), "Owner: Dana Reviewer");
     assert.ok(trigger.querySelector('[data-slot="person-avatar"]'));
@@ -670,7 +672,7 @@ test("issue #26: the owner's avatar opens their card on focus and on a tap, and 
     // Portaled to the page, so the scrolling sidebar never clips it.
     assert.equal(view.host.contains(card()), false);
     assert.equal(
-      card().querySelector('[data-slot="person-card-name"]').textContent,
+      card().querySelector('[data-slot="person-pop-name"]').textContent,
       "Dana Reviewer",
     );
     assert.match(
@@ -694,5 +696,208 @@ test("issue #26: the owner's avatar opens their card on focus and on a tap, and 
     assert.ok(card(), "a click opens the card");
   } finally {
     await view.unmount();
+  }
+});
+
+/**
+ * DG-665: the places that had the old card, and what each face is there. None stands inside another
+ * control: the side bar's is beside its row's button, and the picker's and the chooser's trees have
+ * a slot for controls of their own. The story studio's four are in story-studio-chooser.test.mjs.
+ */
+const OWNER_PLACES = {
+  "src/managed/navigation.tsx": 1,
+  "src/managed/reference-picker/reference-picker-dialog.tsx": 1,
+  "src/story-studio/section-studio.tsx": 1,
+  "src/story-studio/studio-chooser.tsx": 3,
+};
+
+test("DG-665: an owner's face is a button in the six places that had the old card", () => {
+  for (const [file, uses] of Object.entries(OWNER_PLACES)) {
+    assert.equal(source(file).split("<PersonButton").length - 1, uses, file);
+    assert.equal(source(file).split('place="owner"').length - 1, uses, file);
+  }
+  const old = readdirSync(new URL("../../src/", import.meta.url), {
+    recursive: true,
+  })
+    .filter((file) => /\.tsx?$/.test(file))
+    .filter((file) =>
+      /PersonCard(?:Avatar|Details)\b/.test(source(`src/${file}`)),
+    );
+  assert.deepEqual(old, [], "the old card is gone");
+});
+
+/**
+ * DG-665: every face that opens no card, by file: how many, and why. All others are `PersonButton`.
+ * A control cannot hold another one, so a face inside a row, link, option or menu entry that opens
+ * as a whole stays a picture; groups and product names are not people with a card.
+ */
+const PICTURES = {
+  "src/comments/comment-composer.tsx": [
+    2,
+    "yourself above your own draft; a mention's option",
+  ],
+  "src/comments/comments-panel.tsx": [1, "inside Add comment"],
+  "src/comments/marks/comment-chip.tsx": [2, "inside a mark's button"],
+  "src/comments/thread-card.tsx": [
+    3,
+    "AuthorAvatar itself; the participants' pile and a listed comment, inside a card's button",
+  ],
+  "src/design/design-home.tsx": [
+    3,
+    "a system's owners and editors, inside its card; a waiting row's button",
+  ],
+  "src/explorer/explorer-browser.tsx": [2, "inside a row that opens"],
+  "src/explorer/explorer-item-parts.tsx": [1, "inside a card that opens"],
+  "src/explorer/explorer-panel.tsx": [1, "a team"],
+  "src/managed/access-people.tsx": [2, "a group"],
+  "src/managed/admin/common.tsx": [1, "no screen draws it today"],
+  "src/managed/admin/handover-tab.tsx": [1, "the former owners' pile"],
+  "src/managed/admin/users-table.tsx": [1, "inside a row that opens"],
+  "src/managed/home/since-slot.tsx": [1, "the product's own row"],
+  "src/managed/people-picker.tsx": [1, "inside an option"],
+  "src/managed/project/project-card.tsx": [1, "inside a card that opens"],
+  "src/managed/project/projects-board.tsx": [1, "a cell of the list"],
+  "src/managed/tables/table-cell-editors.tsx": [1, "a cell, edited in place"],
+  "src/presence/people-list.tsx": [1, "inside the list's own button"],
+  "src/reviews/proposal-list.tsx": [1, "inside a row's link"],
+  "src/shell/access-section.tsx": [1, "inside the account menu's button"],
+  "src/shell/search-modal/result-row.tsx": [2, "inside a result"],
+  "src/story-player/explore/story-board.tsx": [
+    1,
+    "the page knows the owner by name only",
+  ],
+};
+/** The face, its pile and its card are made of plain faces. */
+const PARTS = [
+  FACE,
+  "src/managed/person-face-stack.tsx",
+  "src/managed/person-card.tsx",
+];
+
+test("DG-665: a face opens its card, except the listed ones", () => {
+  const plain = {};
+  for (const name of readdirSync(new URL("../../src/", import.meta.url), {
+    recursive: true,
+  })) {
+    const file = `src/${name}`;
+    if (!file.endsWith(".tsx") || PARTS.includes(file)) continue;
+    const count = source(file).match(
+      /<(?:PersonFace|FaceStack|AuthorAvatar)\b/g,
+    )?.length;
+    if (count) plain[file] = count;
+  }
+  assert.deepEqual(
+    plain,
+    Object.fromEntries(
+      Object.entries(PICTURES).map(([file, [count]]) => [file, count]),
+    ),
+  );
+});
+
+test("DG-665: a design's version names the design's owner, not who published it", () => {
+  const list = source("src/design/story-design-editor.tsx")
+    .split("design.versions.map")[1]
+    .split("</ol>")[0];
+  assert.match(
+    list,
+    /person=\{entry\.by\}[\s\S]*?place="owner"\s+line="Owner"/,
+  );
+});
+
+/** Clicks the one owner's face in `host` and reads its card. */
+async function ownerCard(host) {
+  const [face, ...more] = host.querySelectorAll('[data-slot="person-button"]');
+  assert.equal(more.length, 0);
+  assert.equal(
+    Boolean(face.parentElement.closest("button, a, [role=option]")),
+    false,
+    "inside no other control",
+  );
+  await act(async () => face.click());
+  const card = document.querySelector(
+    '[data-slot="person-pop"][data-mode="card"]',
+  );
+  return [
+    face.getAttribute("aria-label"),
+    card.querySelector('[data-slot="person-pop-name"]').textContent,
+    card.querySelector('[data-slot="person-pop-line"]').textContent,
+    card.querySelectorAll("button").length,
+  ];
+}
+const SHARED_LINES = [
+  [false, "Owner · Shares this folder from their Personal area"],
+  [true, "Owner · Shares their Personal area with you"],
+];
+
+test("DG-665: a shared folder's owner opens into a card in the side bar", async () => {
+  ui.configureManaged({
+    client: new Proxy({}, { get: () => () => new Promise(() => {}) }),
+  });
+  for (const [personal, line] of SHARED_LINES) {
+    const shared = folder({
+      name: personal ? "Personal" : "Deployment designs",
+      ...(personal ? { accessMode: "restricted" } : {}),
+      ownerDisplay: "Bea Author",
+    });
+    ui.managedNavStore.set({
+      shared: { status: "ready", error: null, folders: [shared], cursor: null },
+    });
+    const view = await mount(
+      h(
+        ui.GateSessionProvider,
+        { value: managedSession() },
+        h(ui.SidebarProvider, null, h(ui.ManagedNavigation)),
+      ),
+    );
+    try {
+      assert.deepEqual(await ownerCard(view.host), [
+        "Owner: Bea Author",
+        "Bea Author",
+        line,
+        0,
+      ]);
+    } finally {
+      await view.unmount();
+    }
+  }
+});
+
+test("DG-665: a shared folder's owner opens into a card in the reference picker", async () => {
+  for (const [personal, line] of SHARED_LINES) {
+    const { nodes } = ui.sectionRows(
+      [
+        {
+          id: "shared",
+          label: "Shared with me",
+          nodes: [
+            {
+              id: "folder:1",
+              label: "Deployment designs",
+              owner: { subjectId: "o-1", name: "Bea Author", personal },
+              children: [],
+            },
+          ],
+        },
+      ],
+      null,
+    );
+    const view = await mount(
+      h(ui.Tree, {
+        nodes,
+        selectionMode: "single",
+        selectedIds: [],
+        expandedIds: ["section:shared"],
+      }),
+    );
+    try {
+      assert.deepEqual(await ownerCard(view.host), [
+        "Owner: Bea Author",
+        "Bea Author",
+        line,
+        0,
+      ]);
+    } finally {
+      await view.unmount();
+    }
   }
 });

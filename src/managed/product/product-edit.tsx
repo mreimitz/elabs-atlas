@@ -72,7 +72,7 @@ import { createPromoteKeys } from "../authoring/image-promote";
 import { afterCreate, documentCreateBody } from "../create-target";
 import { declaredVersion } from "../editing/managed-editing";
 import { moveErrorMessage } from "../move-dialog";
-import { PersonFace } from "../person-face";
+import { PersonButton } from "../person-card";
 import { managedClient, useKnownFolders } from "../store";
 import { WithTooltip } from "../../shell/with-tooltip";
 import { CatalogChooser } from "../reference-picker/catalog-chooser";
@@ -802,10 +802,11 @@ export function PeopleEditor({
                           key={subject}
                           className="flex min-h-10 min-w-0 items-center gap-2.5 py-1"
                         >
-                          <PersonFace
-                            subjectId={subject}
-                            name={name}
+                          <PersonButton
+                            person={{ subjectId: subject, name }}
                             size="md"
+                            place="other"
+                            line={label}
                           />
                           <Text className="min-w-0 flex-1 font-semibold break-words">
                             {name}

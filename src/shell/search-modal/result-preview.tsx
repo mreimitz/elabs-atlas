@@ -27,7 +27,7 @@ import type {
 } from "../../managed/guards";
 import { TagList } from "../../managed/item-tags";
 import { ArchMark } from "../../nodes/arch-mark";
-import { PersonFace } from "../../managed/person-face";
+import { PersonButton } from "../../managed/person-card";
 import { shortcutText } from "../keymap";
 import { WithTooltip } from "../with-tooltip";
 import { SEARCH_LABELS } from "./labels";
@@ -125,11 +125,17 @@ function Meta({
       ) : null}
       {hit.owner ? (
         <span className="inline-flex items-center gap-1.5">
-          <PersonFace
-            subjectId={hit.owner.id}
-            name={hit.owner.displayName}
-            size="2xs"
-          />
+          <span className="-m-1 inline-flex shrink-0">
+            <PersonButton
+              person={{
+                subjectId: hit.owner.id,
+                name: hit.owner.displayName,
+              }}
+              size="2xs"
+              place="owner"
+              line={SEARCH_LABELS.preview.ownerLine}
+            />
+          </span>
           {hit.owner.displayName}
         </span>
       ) : null}
@@ -485,7 +491,14 @@ function CommentPreview({
     <div className="rounded-sm border bg-card p-3.5" data-search-thread="">
       <p className="flex items-center gap-2 text-body">
         {comment.author ? (
-          <PersonFace subjectId={comment.author.id} name={name} size="xs" />
+          <span className="-m-0.5 inline-flex shrink-0">
+            <PersonButton
+              person={{ subjectId: comment.author.id, name }}
+              size="xs"
+              place="comment"
+              line={SEARCH_LABELS.preview.wrote(shortDate(comment.createdAt))}
+            />
+          </span>
         ) : (
           <MessageSquare
             aria-hidden="true"
@@ -570,7 +583,14 @@ function ThreadEntry({
     >
       <p className="flex items-center gap-2 text-body">
         {entry.author ? (
-          <PersonFace subjectId={entry.authorId} name={name} size="xs" />
+          <span className="-m-0.5 inline-flex shrink-0">
+            <PersonButton
+              person={{ subjectId: entry.authorId, name }}
+              size="xs"
+              place="comment"
+              line={SEARCH_LABELS.preview.wrote(shortDate(entry.createdAt))}
+            />
+          </span>
         ) : (
           <MessageSquare
             aria-hidden="true"

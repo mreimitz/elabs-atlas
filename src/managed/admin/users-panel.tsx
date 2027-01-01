@@ -8,7 +8,7 @@
 import { X } from "lucide-react";
 import { Button, Text } from "@elabs-ai/components-ui";
 import { formatWhen } from "../session";
-import { PersonFace } from "../person-face";
+import { PersonButton } from "../person-card";
 import { isAdministrator, type AdminUser } from "./guards";
 import { personStatus } from "./users-model";
 import { TABLE_LABELS, type RowAction } from "./users-table";
@@ -109,11 +109,15 @@ export function UserPanel({
       className="flex min-w-0 flex-col gap-4 rounded-md bg-surface-muted p-4"
     >
       <div className="flex items-start gap-3">
-        <PersonFace
-          subjectId={user.id}
-          name={user.displayName}
-          kind={status === "invited" ? "invited" : "person"}
+        <PersonButton
+          person={{
+            subjectId: user.id,
+            name: user.displayName,
+            kind: status === "invited" ? "invited" : undefined,
+          }}
           size="lg"
+          place="other"
+          line={user.email ?? TABLE_LABELS.statuses[status]}
         />
         <div className="flex min-w-0 flex-1 flex-col">
           <span className="truncate font-medium" title={user.displayName}>

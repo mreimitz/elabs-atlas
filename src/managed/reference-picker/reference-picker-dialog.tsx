@@ -83,7 +83,7 @@ import {
 import { kindIcon } from "../asset-kinds";
 import { NAV_LABELS } from "../nav-labels";
 import { NAV_AREA_ICONS, navFolderIcon } from "../nav-tree";
-import { PersonCardAvatar } from "../person-card";
+import { PersonButton, sharedOwnerLine } from "../person-card";
 import { ProfileGlyph } from "../profile/profile-picture";
 import { useRecent } from "../recent-store";
 import {
@@ -406,12 +406,11 @@ function rowAccessory(node: TreeNode): ReactNode {
     <span className="inline-flex items-center gap-1">
       {text ? rowDetail(text) : null}
       {/* Owner rule 2026-10-27: a person shows with their avatar, as in the side bar. */}
-      <PersonCardAvatar
+      <PersonButton
         person={person}
-        label={NAV_LABELS.ownerCard(person.name)}
-        detail={
-          personal ? NAV_LABELS.ownerCardPersonal : NAV_LABELS.ownerCardFolder
-        }
+        size="xs"
+        place="owner"
+        line={sharedOwnerLine(personal)}
       />
     </span>
   );

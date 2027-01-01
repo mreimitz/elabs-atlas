@@ -53,7 +53,7 @@ import {
 } from "@elabs-ai/components-ui";
 import type { FolderSlot } from "./guards";
 import type { DestinationOption } from "./move-destinations";
-import { PersonFace } from "./person-face";
+import { PersonButton } from "./person-card";
 
 export type PublishStepId = "where" | "who" | "review";
 
@@ -390,11 +390,18 @@ export function PublishSide({
               data-slot="publish-side-co-owner"
               className="flex min-w-0 items-start gap-2 text-meta text-muted-foreground"
             >
-              <PersonFace
-                subjectId={coOwner.subjectId}
-                name={coOwner.name}
-                size="xs"
-              />
+              {/* The button is 24 px; the margin takes the room back. */}
+              <span className="-m-0.5 inline-flex shrink-0">
+                <PersonButton
+                  person={{
+                    subjectId: coOwner.subjectId,
+                    name: coOwner.name,
+                  }}
+                  size="xs"
+                  place="other"
+                  line={S.coOwner(coOwner.name, `“${coOwner.folder}”`, again)}
+                />
+              </span>
               <span className="min-w-0 break-words">
                 {S.coOwner(coOwner.name, `“${coOwner.folder}”`, again)}
               </span>

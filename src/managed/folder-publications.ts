@@ -746,6 +746,8 @@ export const FOLDER_PUBLISH_LABELS = {
     "Every document in this folder is the same as its Public copy. Change a document, then publish the folder again.",
   // The Review step's tree (owner request 2026-11-06, mock approved the same day).
   seenBy: "Seen by",
+  /** DG-665: the line of one chosen person's card. */
+  canSee: "Chosen to see this folder",
   everyoneAtlas: "Everyone signed in to Atlas",
   andOwners: "and the owners",
   coOwnerChip: (name: string, folder: string) =>

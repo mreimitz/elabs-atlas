@@ -100,6 +100,8 @@ export const EXPLORER_LABELS = {
   contributorsPartial: (count: number) =>
     `From the last ${count} saved versions.`,
   activity: "Recent activity",
+  /** DG-665: the line on the card of a version's author, who did not save it if Atlas converted it. */
+  versionFrom: (when: string) => `Version from ${when}`,
   facts: "Details",
   /** The list's column of "…" menus, read but not shown. */
   actionsColumn: "Actions",

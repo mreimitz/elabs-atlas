@@ -103,6 +103,8 @@ import {
   type SearchReferencePage,
   parsePublicationSnapshot,
   parseReview,
+  parseProposalMerge,
+  type ProposalMerge,
   parseReviewProposal,
   parseReviewProposalPage,
   type FolderRole,
@@ -1866,6 +1868,8 @@ export interface ManagedClient {
     from?: number,
     signal?: AbortSignal,
   ): Promise<ApprovalCharts>;
+  /** DG-315/DG-610: what an approval would publish now, and the digest that names it. */
+  getProposalMerge(id: string, signal?: AbortSignal): Promise<ProposalMerge>;
   decideProposal(
     id: string,
     input: DecisionInput,
@@ -4166,6 +4170,12 @@ export function createManagedClient(
       const next = etagOf(response);
       return { value: await json(response, parseReviewProposal), etag: next };
     },
+    getProposalMerge: async (proposalId, signal) =>
+      get(
+        `${V1}/proposals/${id(proposalId)}/merge`,
+        parseProposalMerge,
+        signal,
+      ),
     approveProposal: async (proposalId, input, etag, idempotencyKey) => {
       // Exactly one canonical UUID per approval attempt; anything else is never sent.
       const key = id(idempotencyKey);
@@ -4181,6 +4191,9 @@ export function createManagedClient(
             ...(input.publishedChartsDigest === undefined
               ? {}
               : { publishedChartsDigest: input.publishedChartsDigest }),
+            ...(input.publishedTextDigest === undefined
+              ? {}
+              : { publishedTextDigest: input.publishedTextDigest }),
           },
           etag,
           extra: { "Idempotency-Key": key },

@@ -144,7 +144,9 @@ export async function publishHostedComponent({
   const proposal = await client.submitProposal(
     proposalInput(document, head, ""),
   );
-  if (!approve) return { kind: "submitted", proposalId: proposal.id };
+  // DG-610: a redrawn text is approved in the review, by someone who was shown it.
+  if (!approve || proposal.redrawDesign)
+    return { kind: "submitted", proposalId: proposal.id };
   const review = await client.getReview(proposal.id);
   if (
     review.value.access.capabilities["publication.approve"]?.allowed === false

@@ -11,7 +11,14 @@
  * stay open on the published document.
  */
 import { whiteboardReusedIdRefusal } from "../whiteboard/approval-refusal";
-import { useCallback, useEffect, useId, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type RefObject,
+} from "react";
 import {
   Label,
   RadioGroup,
@@ -45,8 +52,13 @@ import {
 import { managedClient, managedNavActions } from "../managed/store";
 import { newUuid } from "../managed/uuid";
 import { DESIGN_IMPACT_LABELS, type ApprovalGate } from "./design-impact-model";
-import { folderTrail, REVIEWS_MODAL_LABELS } from "./reviews-model";
+import {
+  folderTrail,
+  REDRAW_LABELS,
+  REVIEWS_MODAL_LABELS,
+} from "./reviews-model";
 import { OVER_THE_DIALOG } from "./reviews-store";
+import { publishedText, type MergeRead } from "./use-proposal-merge";
 
 export type ProposalDecision =
   "approve" | "request-changes" | "reject" | "withdraw";
@@ -138,16 +150,54 @@ export function applyApprovalGate(
   );
 }
 
+/** Why Approve waits for the redrawn text, or null once the approver can read what publishes. */
+export function redrawWaiting(read: MergeRead): string | null {
+  if (read.status === "loading") return REDRAW_LABELS.loading;
+  if (read.status === "failed") return REDRAW_LABELS.waitsFailed;
+  const { redraw, publishedTextDigest } = read.merge;
+  if (redraw?.status === "unavailable") return REDRAW_LABELS.outdated;
+  if (!redraw || publishedTextDigest === null) return REDRAW_LABELS.blocked;
+  return null;
+}
+
+/**
+ * DG-610: Approve on a proposal with a redraw follows the read of the text it would publish, not
+ * the base status: a stale one the server can merge is approvable. A folder proposal has nothing
+ * to merge with, so there the base status still decides.
+ */
+export function applyRedrawGate(
+  choices: readonly DecisionChoice<ProposalDecision>[],
+  read: MergeRead | null,
+  proposal: Pick<ReviewProposal, "targetFolderId" | "baseStatus">,
+): DecisionChoice<ProposalDecision>[] {
+  if (!read) return [...choices];
+  const folderStale =
+    proposal.targetFolderId !== null && proposal.baseStatus === "stale";
+  return choices.map((choice) =>
+    choice.value === "approve"
+      ? {
+          ...choice,
+          disabled: folderStale,
+          // The server checks the text first, so its reason comes first; the report's stays.
+          waiting: redrawWaiting(read) ?? choice.waiting ?? null,
+        }
+      : choice,
+  );
+}
+
 /**
  * DG-557: Approve waits while the charts it would name are loading, so that what is sent is what
- * was seen. Only loading holds it: a failed read or leaving the text lets go of it.
+ * was seen. Only loading holds it: a failed read or leaving the text lets go of it. An Approve
+ * that waits for another reason keeps that one: one reason is shown at a time.
  */
 export function holdForCharts(
   choices: readonly DecisionChoice<ProposalDecision>[],
   charts: ShownCharts | null,
 ): DecisionChoice<ProposalDecision>[] {
   return choices.map((choice) =>
-    choice.value === "approve" && charts?.status === "loading"
+    choice.value === "approve" &&
+    !choice.waiting &&
+    charts?.status === "loading"
       ? { ...choice, held: APPROVAL_CHART_LABELS.waiting }
       : choice,
   );
@@ -254,19 +304,22 @@ const ownedChartRefusal = (caught: unknown): string | null => {
 /** The confirmation's words for a proposal decision; an approval names its open threads. */
 export function proposalDecisionText(
   decision: ProposalDecision,
-  proposal: Pick<ReviewProposal, "targetFolderPath">,
+  proposal: Pick<ReviewProposal, "targetFolderPath" | "redrawDesign">,
   openThreads: number | null,
   approval?: ApprovalGate | null,
 ): DecisionText {
   const text = proposalText()[decision];
   if (decision !== "approve") return text;
+  const { targetFolderPath: path, redrawDesign: redrawn } = proposal;
   const base =
     approval?.outcome ??
-    (proposal.targetFolderPath
-      ? REVIEW_LABELS.approveNewDescription(
-          folderTrail(proposal.targetFolderPath),
-        )
-      : text.description);
+    (path
+      ? (redrawn
+          ? REDRAW_LABELS.approveNewDescription
+          : REVIEW_LABELS.approveNewDescription)(folderTrail(path))
+      : redrawn
+        ? REDRAW_LABELS.approveDescription
+        : text.description);
   return {
     ...text,
     confirm: approval?.confirm ?? text.confirm,
@@ -323,6 +376,9 @@ function DecisionForm<D extends string>({
   onDecide,
   hint,
   onOpenReport,
+  landing,
+  redraw = null,
+  notice = null,
   openThreads = null,
 }: {
   choices: DecisionChoice<D>[];
@@ -335,6 +391,12 @@ function DecisionForm<D extends string>({
   hint?: string | null;
   /** DG-326: opens the report a waiting choice is waiting for; null when nothing can cure it. */
   onOpenReport?: (() => void) | null;
+  /** DG-610: where focus goes once a refused approval has been read again. */
+  landing?: RefObject<HTMLParagraphElement | null>;
+  /** DG-610: says that the published text differs from the submitted one. */
+  redraw?: string | null;
+  /** DG-610: why the last approval was not recorded. */
+  notice?: string | null;
   /** How many threads are open on what is being decided, when it has threads. */
   openThreads?: number | null;
 }) {
@@ -394,6 +456,22 @@ function DecisionForm<D extends string>({
         placeholder={REVIEWS_MODAL_LABELS.notePlaceholder}
         onChange={(event) => onNote(event.target.value)}
       />
+      {redraw ? (
+        <Text variant="meta" data-slot="reviews-redraw-notice">
+          {redraw}
+        </Text>
+      ) : null}
+      {notice ? (
+        <Text
+          ref={landing}
+          tabIndex={-1}
+          variant="meta"
+          role="alert"
+          data-slot="reviews-redraw-changed"
+        >
+          {notice}
+        </Text>
+      ) : null}
       {gated ? (
         <Text
           variant="meta"
@@ -403,7 +481,9 @@ function DecisionForm<D extends string>({
           className={waiting ? undefined : "sr-only"}
         >
           {waiting ??
-            (value === "approve" ? DESIGN_IMPACT_LABELS.nowAvailable : "")}
+            (value === "approve" && held === null
+              ? DESIGN_IMPACT_LABELS.nowAvailable
+              : "")}
         </Text>
       ) : null}
       {waiting && onOpenReport ? (
@@ -514,6 +594,22 @@ export function proposalRefusal(
   };
 }
 
+/** The server's 409 for texts that clash, or merge into content that is not valid. */
+const textClashed = (caught: unknown) =>
+  isManagedApiError(caught) && caught.code === "merge-conflict";
+
+/**
+ * The 409s that say the text shown does not publish: the clash, and the bare one, which also
+ * answers a digest that is not of the text the approval would publish.
+ */
+const textRefused = (caught: unknown) =>
+  textClashed(caught) ||
+  (isManagedApiError(caught) &&
+    caught.code === "conflict" &&
+    !caught.rule &&
+    !whiteboardReusedIdRefusal(caught) &&
+    !explainedConflict(caught));
+
 /** A proposal's Decision block. Renders nothing when the person has nothing to decide. */
 export function ProposalDecisionBlock({
   review,
@@ -528,6 +624,8 @@ export function ProposalDecisionBlock({
   onApproved,
   charts = null,
   draft,
+  merge = null,
+  onTextRefused,
 }: {
   review: Review;
   etag: string;
@@ -547,16 +645,44 @@ export function ProposalDecisionBlock({
   charts?: ShownCharts | null;
   /** The note, where it outlives this block: a reload after a refusal keeps it. */
   draft?: { note: string; setNote: (note: string) => void };
+  /** DG-610: the read of what would publish; null for a proposal without a redraw. */
+  merge?: MergeRead | null;
+  /**
+   * DG-610: the approved text was refused: what would publish has to be read again. With
+   * `lookAgain` the approval named charts as well and the refusal may be about them.
+   */
+  onTextRefused?: (lookAgain: boolean) => void;
 }) {
   const { proposal } = review;
   const isPackage = proposal.kind === "design-package";
-  const choices = holdForCharts(
+  // The digest of the text on screen, and of no other: never fetched at the click.
+  const digest =
+    merge?.status === "ready" ? merge.merge.publishedTextDigest : null;
+  // The digest the server refused, until the next read is approved or the proposal changes.
+  const [refused, setRefused] = useState<{
+    proposalId: string;
+    digest: string;
+    clashed: boolean;
+    /** The refused approval named charts, and the answer does not say what had changed. */
+    charts: boolean;
+  } | null>(null);
+  // A text the server could not merge stays unapprovable, whatever the merge read says of it.
+  const clashed = refused?.proposalId === proposal.id && refused.clashed;
+  const gatedChoices = applyRedrawGate(
     applyApprovalGate(
       proposalChoices(review, subjectId, openThreads),
       approval,
     ),
-    charts,
+    merge,
+    proposal,
+  ).map((choice) =>
+    choice.value === "approve" && clashed && digest === refused.digest
+      ? { ...choice, waiting: REDRAW_LABELS.blocked }
+      : choice,
   );
+  const choices = holdForCharts(gatedChoices, charts);
+  const waiting =
+    choices.find((choice) => choice.value === "approve")?.waiting ?? null;
   // An unfinished story cannot be approved: Request changes is the likely decision (N8).
   const [value, setValue] = useDecisionPick(
     choices,
@@ -573,6 +699,46 @@ export function ProposalDecisionBlock({
   // nothing hidden is sent with the change request (N7).
   const [wayOnTaken, setWayOnTaken] = useState(false);
   useEffect(() => setOwnNote(""), [proposal.id]);
+  // Said once the new read is there. Only a new text is offered to be read.
+  const refusedRead =
+    refused?.proposalId === proposal.id && merge && merge.status !== "loading"
+      ? merge
+      : null;
+  const shown =
+    refusedRead?.status === "ready" ? publishedText(refusedRead.merge) : null;
+  const notice = !refusedRead
+    ? null
+    : shown && digest !== refused?.digest
+      ? refused?.charts
+        ? REDRAW_LABELS.changedWithCharts
+        : REDRAW_LABELS.changed
+      : shown && !clashed
+        ? refused?.charts
+          ? REDRAW_LABELS.checkChartsAgain
+          : REDRAW_LABELS.checkAgain
+        : choices.some((choice) => choice.value === "request-changes")
+          ? `${REDRAW_LABELS.notRecorded} ${REDRAW_LABELS.otherDecisions}`
+          : REDRAW_LABELS.notRecorded;
+  // The dialog gives focus back to Approve, which waits while the text is read again.
+  const keepFocus = useRef(false);
+  const landing = useRef<HTMLParagraphElement>(null);
+  const landed = useRef<object | null>(null);
+  const landingDue = notice !== null && landed.current !== refused;
+  useEffect(() => {
+    if (!landingDue) return;
+    const timer = setTimeout(() => {
+      landed.current = refused;
+      // Not taken from someone who has moved on to another control.
+      const active = document.activeElement;
+      if (
+        !active?.closest('[data-slot="managed-decision"]') &&
+        active?.matches("input, textarea, a[href], button:not(:disabled)")
+      )
+        return;
+      landing.current?.focus();
+    });
+    return () => clearTimeout(timer);
+  }, [landingDue, refused]);
   if (choices.length === 0)
     return approval?.note ? (
       <Text variant="meta" tone="muted" data-slot="reviews-approve-hint">
@@ -593,9 +759,21 @@ export function ProposalDecisionBlock({
         }}
         openThreads={openThreads}
         hint={
-          approval?.note ?? (value === "approve" ? chartsHint(charts) : null)
+          approval?.note ??
+          (value === "approve" && !waiting ? chartsHint(charts) : null)
         }
-        onOpenReport={approval?.needsOpening ? onOpenReport : null}
+        onOpenReport={
+          approval?.needsOpening && waiting === approval.reason
+            ? onOpenReport
+            : null
+        }
+        landing={landing}
+        redraw={
+          merge && proposal.redrawDesign
+            ? REDRAW_LABELS.notice(proposal.redrawDesign)
+            : null
+        }
+        notice={notice}
       />
       <CommentDecisionDialog
         text={
@@ -619,6 +797,7 @@ export function ProposalDecisionBlock({
           onDone();
         }}
         onStale={onStale}
+        keepFocus={keepFocus}
         wayOn={
           choices.some((choice) => choice.value === "request-changes")
             ? {
@@ -634,17 +813,39 @@ export function ProposalDecisionBlock({
         run={async (comment) => {
           if (deciding === "approve") {
             // A fresh key for every click: the server replays only an exact retry of one attempt.
-            const { value } = await managedClient().approveProposal(
-              proposal.id,
-              {
-                expectedPublicationId: proposal.expectedPublicationId,
-                submittedRevisionId: proposal.submittedRevisionId,
-                comment,
-                ...(seenCharts ? { publishedChartsDigest: seenCharts } : {}),
-              },
-              etag,
-              newUuid(),
-            );
+            let value: Publication;
+            try {
+              ({ value } = await managedClient().approveProposal(
+                proposal.id,
+                {
+                  expectedPublicationId: proposal.expectedPublicationId,
+                  submittedRevisionId: proposal.submittedRevisionId,
+                  comment,
+                  ...(digest === null ? {} : { publishedTextDigest: digest }),
+                  ...(seenCharts ? { publishedChartsDigest: seenCharts } : {}),
+                },
+                etag,
+                newUuid(),
+              ));
+            } catch (caught) {
+              if (digest === null || !textRefused(caught)) throw caught;
+              const clashed = textClashed(caught);
+              // One bare 409 answers a changed text, changed charts and both: all is read again.
+              const lookAgain = seenCharts !== null && !clashed;
+              // The note stays; the person reads the new text and approves it themselves.
+              setRefused({
+                proposalId: proposal.id,
+                digest,
+                clashed,
+                charts: lookAgain,
+              });
+              setDeciding(null);
+              setWayOnTaken(false);
+              keepFocus.current = true;
+              if (lookAgain) onStopped?.();
+              onTextRefused?.(lookAgain);
+              return false;
+            }
             if (proposal.targetFolderId !== null) {
               // Approval created a new Public document (DG-128): open it (the modal closes).
               toast.success(REVIEW_LABELS.publishedNew);

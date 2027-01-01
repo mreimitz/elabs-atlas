@@ -795,3 +795,23 @@ test("replace sends only the selection and reports written and failed documents"
     error: "Lakehouse: Request conflicts with current state.",
   });
 });
+
+// DG-610: a redrawn text is approved in the review, by someone who was shown it.
+test("a proposal with a redraw is left submitted, never approved in one go", async () => {
+  const { client, calls } = fakeClient();
+  const submit = client.submitProposal;
+  client.submitProposal = async (input) => ({
+    ...(await submit(input)),
+    redrawDesign: "public-style",
+  });
+  const result = await ui.publishHostedComponent({
+    client,
+    documentId: DOC,
+    catalogRef: CATALOG,
+    me: SUBJECT,
+    approve: true,
+    settle: settled,
+  });
+  assert.deepEqual(result, { kind: "submitted", proposalId: PROPOSAL });
+  assert.ok(!names(calls).includes("approveProposal"));
+});

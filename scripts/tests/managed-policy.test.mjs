@@ -10,6 +10,7 @@ import {
   authorizePublicationApprover,
   authorizeOwnerChange,
 } from "../../server/managed/policy.mjs";
+import { approvalHint } from "../../server/managed/read-services.mjs";
 import { API_KEY_ACTIONS } from "../../server/managed/api-keys.mjs";
 import { SCHEDULER_ACTIONS } from "../../server/managed/scheduler-trigger.mjs";
 import { SETUP_ACTIONS } from "../../server/managed/setup.mjs";
@@ -1231,6 +1232,60 @@ test("stored approval retry checks current authority before stale workflow preco
       now: NOW,
     }),
   );
+});
+
+test("DG-610: a review says stale-base only to someone who may otherwise approve", () => {
+  const proposal = { kind: "proposal", id: "self" };
+  const hint = (f, actor) =>
+    approvalHint(f.facts, f.actors[actor], NOW, proposal.id);
+  const current = fixture();
+  assert.deepEqual(hint(current, "carol"), {
+    allowed: true,
+    reason: "allowed",
+  });
+  assert.equal(hint(current, "alice").reason, "forbidden");
+  // Another version was published since: the policy refuses both with the same code.
+  const stale = fixture();
+  stale.facts.documents.shared.publicationId = "p7";
+  for (const actor of ["carol", "alice"])
+    denied(run(stale, "publication.approve", proposal, actor), "stale-base");
+  assert.deepEqual(hint(stale, "carol"), {
+    allowed: false,
+    reason: "stale-base",
+  });
+  assert.deepEqual(hint(stale, "alice"), {
+    allowed: false,
+    reason: "forbidden",
+  });
+  // The author of a proposal who may not approve it is anyone else here.
+  const own = fixture();
+  const author = own.facts.proposals.q.authorId;
+  const ofAuthor = (f) => approvalHint(f.facts, f.actors[author], NOW, "q");
+  assert.deepEqual(ofAuthor(own), { allowed: false, reason: "forbidden" });
+  own.facts.documents.shared.publicationId = "p7";
+  denied(
+    run(own, "publication.approve", { kind: "proposal", id: "q" }, author),
+  );
+  assert.deepEqual(ofAuthor(own), { allowed: false, reason: "forbidden" });
+  // A decided proposal is not waiting for an approval, out of date or not.
+  for (const f of [current, stale]) {
+    const decided = structuredClone(f.facts);
+    decided.proposals.self.status = "rejected";
+    assert.deepEqual(approvalHint(decided, f.actors.carol, NOW, proposal.id), {
+      allowed: false,
+      reason: "forbidden",
+    });
+  }
+  // Nobody signed in is told so before anything about the proposal.
+  assert.equal(
+    approvalHint(stale.facts, null, NOW, proposal.id).reason,
+    approvalHint(current.facts, null, NOW, proposal.id).reason,
+  );
+  // An approver whose role ended is told what anyone else is.
+  stale.facts.grants.team = stale.facts.grants.team.filter(
+    (g) => g.principal.objectId !== "entra-carol",
+  );
+  assert.equal(hint(stale, "carol").reason, "forbidden");
 });
 
 test("current folder owners can create and restrict a child with eligible explicit owners", () => {

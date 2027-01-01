@@ -92,7 +92,15 @@ const AT = "2026-12-31T00:00:00.000Z";
  * whose published text (p8) still holds its old charts; carol proposes the
  * draft (`self`), dana reviews it, and alice reads the folder only.
  */
-function world({ records, draft, submitted = null, submittedTitle = "Sales" }) {
+function world({
+  records,
+  draft,
+  submitted = null,
+  submittedTitle = "Sales",
+  // The publication now current; `self` was sent against p8.
+  current = "p8",
+  owner = "carol",
+}) {
   const { facts, actors } = named(fixture());
   facts.administrator = null;
   facts.limits.maxClosureBytes = 1_000_000;
@@ -105,6 +113,8 @@ function world({ records, draft, submitted = null, submittedTitle = "Sales" }) {
     title: "Sales",
     createdAt: AT,
     updatedAt: AT,
+    publicationId: id(current),
+    ownerId: id(owner),
   });
   // A version sent before the draft went on.
   if (submitted)
@@ -338,4 +348,33 @@ test("a proposal's converted charts take the title it was submitted with, not th
   assert.match(shown, /Sales in spring/);
   // Where none is recorded, the document's present title stands as before.
   assert.equal(await named(null), shown.replaceAll("Sales in spring", "Sales"));
+});
+
+test("DG-610: the review of an out-of-date proposal says so only to who may approve it", async () => {
+  const said = async (person, current) => {
+    const review = await world({
+      records: RECORD_SETS["both unchanged"],
+      draft: doc(place(FIRST)),
+      current,
+      owner: "dana",
+    }).review(person);
+    validateManagedModel("Review", review);
+    assert.deepEqual(Object.keys(review.access.capabilities), [
+      "proposal.read",
+      "publication.approve",
+    ]);
+    return [
+      review.proposal.baseStatus,
+      review.access.capabilities["publication.approve"],
+    ];
+  };
+  const no = (reason) => ({ allowed: false, reason });
+  assert.deepEqual(await said("dana", "p8"), [
+    "current",
+    { allowed: true, reason: "allowed" },
+  ]);
+  assert.deepEqual(await said("dana", "p7"), ["stale", no("stale-base")]);
+  // Carol wrote it and may read its review, not approve it: neither document nor folder is hers.
+  assert.deepEqual(await said("carol", "p8"), ["current", no("forbidden")]);
+  assert.deepEqual(await said("carol", "p7"), ["stale", no("forbidden")]);
 });

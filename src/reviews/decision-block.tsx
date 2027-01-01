@@ -84,8 +84,10 @@ export interface DecisionChoice<D extends string> {
 
 /**
  * The choices on a proposal, in the order the review page offered them: only while it waits,
- * Approve unless the server refuses it (and disabled while out of date), Request changes and
- * Reject unless decide is refused, Withdraw for its author.
+ * Approve unless the server refuses it, Request changes and Reject unless decide is refused,
+ * Withdraw for its author. An approver of an out-of-date proposal is refused as `stale-base`, and
+ * only an approver is: with a redraw Approve stays for them, and follows the read of what it would
+ * publish (`applyRedrawGate`). A new document in a folder has nothing to merge with.
  */
 export function proposalChoices(
   review: Pick<Review, "proposal" | "access">,
@@ -98,7 +100,11 @@ export function proposalChoices(
   const allowed = (name: "publication.approve" | "proposal.decide") =>
     access.capabilities[name]?.allowed !== false;
   const choices: DecisionChoice<ProposalDecision>[] = [];
-  if (allowed("publication.approve"))
+  const merges =
+    access.capabilities["publication.approve"]?.reason === "stale-base" &&
+    Boolean(proposal.redrawDesign) &&
+    proposal.targetFolderId === null;
+  if (allowed("publication.approve") || merges)
     choices.push({
       value: "approve",
       label: REVIEW_LABELS.confirmApprove,

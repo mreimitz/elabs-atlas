@@ -1,9 +1,9 @@
 ---
 description: Advance the Atlas roadmap — pick the next DG items, implement them in parallel worktree subagents, validate, and retire finished items
-argument-hint: "[DG-NN ...] [release=internal-v1|v2|all] [maxAgents=6]"
+argument-hint: "[DG-NN ...] [release=all|internal-v1|v2] [maxAgents=6]"
 ---
 
-Target: **$ARGUMENTS** (empty means: the Internal V1 release, chosen by readiness and delivery order).
+Target: **$ARGUMENTS** (empty means: every open item, chosen by readiness and delivery order).
 
 This command is a thin pointer. The workflow, guardrails and defaults live in the **`next-wp`
 skill** ([`.claude/skills/next-wp/SKILL.md`](../skills/next-wp/SKILL.md)); keep one source so

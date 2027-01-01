@@ -57,7 +57,7 @@ Preserve shipped local functionality, the organization Bright/Dark/System, src/c
 
 ## Ordered delivery
 
-Order set by the owner on 2027-01-01, from the [implementation plan](2027-01-01-implementation-plan.md): close what is open, then three lanes side by side; when a lane is free, its next deliverable starts. Item dependencies win over this order. The runner takes it for release `all`.
+Order set by the owner on 2027-01-01, from the [implementation plan](2027-01-01-implementation-plan.md): close what is open, then three lanes side by side; when a lane is free, its next deliverable starts. Item dependencies win over this order. The runner lists every release by default since that day.
 
 Runner order, the three lanes interleaved: DG-597, DG-529, DG-531, DG-578, DG-164, DG-557, DG-62, DG-625, DG-624, DG-652, DG-651, DG-674, DG-675, DG-682, DG-683, DG-653, DG-593, DG-676, DG-684, DG-590, DG-677, DG-685, DG-591, DG-679, DG-687, DG-592, DG-678, DG-686, DG-595, DG-681, DG-692, DG-680, DG-688, DG-689, DG-691, DG-690, DG-634, DG-648, DG-532, DG-646, DG-655, DG-647, DG-656, DG-663, DG-654, DG-665, DG-657, DG-658, DG-659, DG-660, DG-627, DG-661, DG-662, DG-672, DG-530, DG-666, DG-630, DG-667, DG-631, DG-668, DG-635, DG-669, DG-633, DG-670, DG-632, DG-671, DG-636, DG-637, DG-638, DG-639, DG-640, DG-641, DG-642, DG-643, DG-644, DG-645, DG-456, DG-125, DG-610, DG-404, DG-394.
 

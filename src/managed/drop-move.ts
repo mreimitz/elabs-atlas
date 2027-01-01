@@ -4,8 +4,8 @@
  * without a browser.
  *
  * A drop never moves anything by itself: it asks the server for the same move preview as
- * "Move to…", and `decideDrop` says what the preview allows. A move that would show unpublished
- * history to new people is refused; one that widens who can see the item opens the Move
+ * "Move to…", and `decideDrop` says what the preview allows. A move that may show someone else's
+ * unpublished versions to new people is refused; one that widens who can see the item opens the Move
  * dialog with that destination and preview, so the person ticks the same confirmation as
  * today; so does one that locks people out of diagrams (DG-132), where "I understand" is
  * ticked; anything else commits at once.

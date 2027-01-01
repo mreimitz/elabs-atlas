@@ -5,8 +5,8 @@
  * (`moveDestinationGroups`).
  *
  * - The preview (`POST …/move-preview`) reports whether the move widens who can see the item
- *   (`broadensAccess`) and whether it is blocked because it would expose restricted history
- *   (`blockedRestrictedHistory`). A widening move needs an explicit confirmation checkbox;
+ *   (`broadensAccess`) and whether it is blocked because it may show someone else's
+ *   unpublished versions to new people (`blockedRestrictedHistory`). A widening move needs an explicit confirmation checkbox;
  *   the commit then sends `acknowledgeExposure: true`, otherwise always `false`. When people
  *   come to read the mover's own unpublished drafts (`opensDrafts`, always with
  *   `broadensAccess`), the same checkbox names the drafts (`ExposureWarning`).
@@ -94,13 +94,13 @@ export const MOVE_LABELS = {
   confirmDrafts: "I understand that more people may be able to read my drafts.",
   blockedTitle: "This move is not possible",
   blocked:
-    "It would show unpublished history to people who cannot see it today. Publish or remove those drafts first, or choose another folder.",
+    "This move may show unpublished versions by someone else to people who cannot see them now. Choose another folder.",
   expires: (when: string) => `This check is valid until ${when}.`,
   expired: "This check has expired. Check the move again.",
   stale:
     "Something changed since the check. Check the move again before moving.",
   refused:
-    "Atlas did not move it: something changed since the check, or the move would show other people’s drafts to new people. Check the move again, or choose another folder.",
+    "Atlas did not move it: something changed since the check, or the move may show unpublished versions by someone else to people who cannot see them now. Check the move again, or choose another folder.",
   busy: "You have too many move checks open. Wait a few minutes, then try again.",
 } as const;
 

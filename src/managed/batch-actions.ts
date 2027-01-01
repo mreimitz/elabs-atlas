@@ -29,7 +29,7 @@ export const BATCH_LABELS = {
     "Choose where they go. Atlas checks each move first and tells you if anyone may get more access.",
   blockedTitle: "Some items cannot move there",
   blocked: (names: string) =>
-    `These would show unpublished history to people who cannot see it today, and stay where they are: ${names}.`,
+    `Staying in place: ${names}. A move there may show unpublished versions by someone else to people who cannot see them now. Choose another folder.`,
   /** Items the check refused, with the reason it gave. */
   refused: (names: string, reason: string) => `${names}: ${reason}`,
   checkFailed: "Atlas could not check this move. Try again.",
@@ -131,7 +131,7 @@ export async function previewBatchMove(
 export interface BatchPreviewSummary {
   /** The items that may move, with their previews. */
   ready: { target: MoveTarget; preview: MovePreview }[];
-  /** Names of items whose move would expose restricted history: they stay. */
+  /** Names of items whose move may show others' unpublished versions: they stay. */
   blocked: string[];
   /** Items whose check was refused or failed, together when the reason is the same: they stay. */
   refused: { names: string[]; reason: string }[];

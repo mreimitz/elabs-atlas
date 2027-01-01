@@ -57,7 +57,12 @@ interface Named {
 
 export type TileView =
   | ({ readonly status: "loading" } & Named)
-  | ({ readonly status: "partial" | "ready"; readonly body: TileBody } & Named)
+  | ({
+      readonly status: "partial" | "ready";
+      readonly body: TileBody;
+      /** DG-593: a line shown on the content. */
+      readonly note?: string;
+    } & Named)
   | ({ readonly status: "error" } & Named)
   | { readonly status: "restricted" }
   | { readonly status: "missing" };

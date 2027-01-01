@@ -25,6 +25,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { lazy, Suspense } from "react";
 import { resolveThemeIsDark, ThemeProvider } from "@elabs-ai/components-tokens";
 import type { ResolvedEmbed } from "../document-embeds";
+import type { ChartVersion } from "../charts/chart-rows";
 import { NO_CONVERTED_CHARTS, type ConvertedCharts } from "../converted-charts";
 import { appThemes, themeName } from "../../themes/app-theme";
 import { loadChart } from "../../spec/chart-source.mjs";
@@ -49,7 +50,15 @@ const loadSheet = () => import("./chart-figure-sheet");
 const ChartFigureSheet = lazy(loadSheet);
 
 /** The chart texts the slides' elements draw, by key; a draw's `release` forgets its own. */
-const texts = new Map<string, { text: string; theme: FigureTheme | null }>();
+const texts = new Map<
+  string,
+  {
+    text: string;
+    theme: FigureTheme | null;
+    /** DG-593: the saved version, for a chart that loads its rows; none in print. */
+    version?: ChartVersion;
+  }
+>();
 let keys = 0;
 
 /** The width the sheet is laid out at before it is scaled into its region. */
@@ -126,7 +135,18 @@ export async function drawSlideCharts(
       if (text === null) throw new Error("no chart text");
       await (await loadSheet()).preloadChart(text);
       const key = `chart-${++keys}`;
-      texts.set(key, { text, theme: theme ?? null });
+      texts.set(key, {
+        text,
+        theme: theme ?? null,
+        version:
+          strict || listed !== undefined
+            ? undefined
+            : {
+                documentId: target!.documentId,
+                revisionId: target!.revisionId,
+                publicationId: target!.publicationId ?? null,
+              },
+      });
       own.push(key);
       drawn.set(ref, {
         kind: "chart",
@@ -189,7 +209,11 @@ function SlideChartElement() {
         return;
       }
       this.setAttribute("data-render-pending", "");
-      this.#stop = this.#mount(registered.text, schemeOf(registered.theme));
+      this.#stop = this.#mount(
+        registered.text,
+        schemeOf(registered.theme),
+        registered.version,
+      );
     }
 
     disconnectedCallback() {
@@ -197,7 +221,11 @@ function SlideChartElement() {
       this.#stop = null;
     }
 
-    #mount(text: string, theme: FigureTheme): () => void {
+    #mount(
+      text: string,
+      theme: FigureTheme,
+      version?: ChartVersion,
+    ): () => void {
       const doc = this.ownerDocument;
       const rootNode = this.getRootNode();
       const shadowHost =
@@ -284,6 +312,7 @@ function SlideChartElement() {
               <ChartFigureSheet
                 text={text}
                 paper
+                target={version}
                 hideHeading={this.dataset.heading === "false"}
                 invalid={(note) => (
                   <p

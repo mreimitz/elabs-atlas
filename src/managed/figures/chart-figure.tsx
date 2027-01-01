@@ -138,6 +138,8 @@ export function ChartFigure({
           invalid={invalid}
           hideHeading={attributes?.heading === false}
           walkthrough
+          // DG-593: paper keeps the sentence; a converted chart has no saved version.
+          target={paper || converted ? undefined : entry.part}
         />
       </Suspense>
       <ReferenceFooter>{attributes?.caption || null}</ReferenceFooter>

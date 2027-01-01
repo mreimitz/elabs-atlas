@@ -23,7 +23,7 @@ import { pictureOfCanvas, svgBlob, type Picture } from "../../io/export";
 import { ChartSheet, type SheetWidth } from "../../chart/chart-sheet";
 import {
   chartOf,
-  preloadChart,
+  preloadDrawing,
   unloadedNote,
   type LoadedChart,
 } from "../../managed/figures/chart-figure-sheet";
@@ -141,17 +141,18 @@ function layoutsOf(chart: Chart): SheetWidth[] {
 }
 
 async function chart(
-  text: string,
+  source: string | Chart,
   theme: TileTheme,
   signal: AbortSignal,
   aspect: number,
 ): Promise<Blob | { readonly note: string } | null> {
-  const read = chartOf(text);
+  // DG-593: a chart that reads a table comes resolved, with its rows.
+  const read = typeof source === "string" ? chartOf(source) : source;
   if (!read) {
-    const note = unloadedNote(text);
+    const note = unloadedNote(source as string);
     return note ? { note } : null;
   }
-  await preloadChart(text);
+  await preloadDrawing(read);
   return inTurn(signal, () => drawChart(read, theme, signal, aspect));
 }
 

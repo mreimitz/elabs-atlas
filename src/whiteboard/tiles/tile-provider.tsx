@@ -17,6 +17,7 @@ import {
   readDocumentOrPublished,
 } from "../../managed/published-read";
 import type { DocumentKind } from "../../managed/guards";
+import { onReturn } from "../../managed/on-return";
 import { managedClient } from "../../managed/store";
 import { tabChangeStream } from "../../managed/tab-change-stream";
 import { navigate } from "../../routes/use-hash";
@@ -33,7 +34,7 @@ import type { TileSource } from "./tile-model";
 import { BoardTilesContext, type BoardTilesValue } from "./tiles-context";
 import "./tiles.css";
 
-export { parsePlacementStates };
+export { onReturn, parsePlacementStates };
 
 /** How long a picture just replaced stays readable for the frame that still shows it. */
 const SWAP_MS = 1_000;
@@ -133,27 +134,6 @@ export function hostedTileDeps(
     },
     later: (task) => void setTimeout(task, SWAP_MS),
     now: () => Date.now(),
-  };
-}
-
-/** A browser reports one return to the page as up to two events, close together. */
-const RETURN_MS = 1_000;
-
-/** Runs `task` once each time the page is looked at again, until the returned function is called. */
-export function onReturn(task: () => void): () => void {
-  let last = -Infinity;
-  const looked = () => {
-    if (document.visibilityState !== "visible") return;
-    const now = performance.now();
-    if (now - last < RETURN_MS) return;
-    last = now;
-    task();
-  };
-  window.addEventListener("focus", looked);
-  document.addEventListener("visibilitychange", looked);
-  return () => {
-    window.removeEventListener("focus", looked);
-    document.removeEventListener("visibilitychange", looked);
   };
 }
 

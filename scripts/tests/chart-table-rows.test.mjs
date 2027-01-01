@@ -259,6 +259,7 @@ test("given rows are not used for a chart with its own rows", () => {
   assert.deepEqual(resolveChart(inline, { table: null, rows: [] }), {
     ...loadChart(inline),
     gaps: [],
+    omittedColumns: [],
   });
 });
 
@@ -538,12 +539,7 @@ test("the names of linked rows are read as the server answers them", async () =>
     assert.deepEqual(codes(without.diagnostics), [
       ["column-not-readable", "warning", "data.table.columns[0].key"],
     ]);
-    assert.deepEqual(
-      without.gaps,
-      rows.length === 0
-        ? []
-        : [{ column: "value", reason: "not-usable", count: rows.length }],
-    );
+    assert.deepEqual(without.gaps, []);
   }
   // Another column of the table that is closed takes nothing from this chart.
   assert.deepEqual(
@@ -692,9 +688,8 @@ test("a column closed to this person is left out whole: its mark is no value", (
       beside.diagnostics[0].message,
       "The values of Region are closed to you, so Region is left out of the chart.",
     );
-    assert.deepEqual(beside.gaps, [
-      { column: "region", reason: "not-usable", count: 3 },
-    ]);
+    assert.deepEqual(beside.gaps, [], name);
+    assert.deepEqual(beside.omittedColumns, ["region"], name);
     for (const word of ["North", "South", "hidden-source"])
       assert.ok(!text([answer, beside]).includes(word), name);
   }
@@ -721,6 +716,42 @@ test("a column closed to this person is left out whole: its mark is no value", (
   );
 });
 
+test("a column left out whole is no gap; one whose cells do not fit still counts them", () => {
+  const drop = (v) => delete v.encoding.series;
+  const cells = [
+    [["North"], 1],
+    [["South"], 2],
+  ];
+  const beside = regions(cells, { hidden: ["region"] }, drop);
+  assert.ok(beside.chart);
+  assert.deepEqual(codes(beside.diagnostics), [
+    ["column-not-readable", "warning", "data.table.columns[1].key"],
+  ]);
+  assert.deepEqual(beside.gaps, []);
+  // Not one cell of this column is a number, so nothing of it is drawn; the column stays.
+  const misfits = read("formula", "number", ["a", "b"], {
+    form: "histogram",
+    ...PLAIN,
+  });
+  assert.deepEqual(misfits.gaps, [
+    { column: "value", reason: "not-usable", count: 2 },
+  ]);
+});
+
+test("a column only readers will not get is not named as left out", () => {
+  const kept = regions(
+    [
+      [["North"], 1],
+      [["South"], 2],
+    ],
+    { leavesForReaders: ["region"] },
+  );
+  assert.deepEqual(codes(kept.diagnostics), [
+    ["column-not-readable", "warning", "data.table.columns[1].key"],
+  ]);
+  assert.deepEqual(kept.omittedColumns, []);
+});
+
 test("a column worked out from people's names is left out, of any type", () => {
   const derived = {
     form: "histogram",
@@ -737,10 +768,9 @@ test("a column worked out from people's names is left out, of any type", () => {
     const result = read(from, type, cells, { ...derived, people: {} });
     const nothing = type === "text" ? "" : null;
     assert.deepEqual(result.values, Array(6).fill(nothing), name);
-    // An empty cell is no gap. No second warning says that no cell fits.
-    assert.deepEqual(result.gaps, [
-      { column: "value", reason: "not-usable", count: 5 },
-    ]);
+    // Its warning says it all: no gap, and no second warning that no cell fits.
+    assert.deepEqual(result.gaps, []);
+    assert.deepEqual(result.omittedColumns, ["value"], name);
     assert.deepEqual(codes(result.diagnostics), [
       ["column-not-readable", "warning", "data.table.columns[0].key"],
     ]);

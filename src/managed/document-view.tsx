@@ -1597,6 +1597,11 @@ export function ManagedDocumentPage({
               <ChartAssetView
                 state={{ status: "ready", text: head.yaml }}
                 path={path}
+                version={{
+                  documentId: id,
+                  revisionId: head.id,
+                  publicationId: published?.id ?? null,
+                }}
                 edit={
                   mode === "edit" && !published && Boolean(permissions?.edit)
                 }

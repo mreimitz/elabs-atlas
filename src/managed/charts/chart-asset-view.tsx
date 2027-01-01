@@ -15,6 +15,7 @@
 import { Button, StatePanel } from "@elabs-ai/components-ui";
 import { lazy, Suspense, useSyncExternalStore } from "react";
 import { markdownTextStore } from "../editing/use-managed-editing";
+import type { ChartVersion } from "./chart-rows";
 import { CHART_LABELS } from "./labels";
 
 const ChartAssetSheet = lazy(() => import("./chart-asset-sheet"));
@@ -33,6 +34,8 @@ export interface ChartAssetViewProps {
   readonly path?: string;
   /** DG-555: the page is in Edit for a person who may save the chart: the editor shows. */
   readonly edit?: boolean;
+  /** DG-593: the saved version `state.text` is, whose rows are read when it reads a table. */
+  readonly version?: ChartVersion;
 }
 
 /** The text the page holds for `path`, or null while it holds another document's. */
@@ -49,6 +52,7 @@ export function ChartAssetView({
   onRetry,
   path,
   edit = false,
+  version,
 }: ChartAssetViewProps) {
   const held = useHeldChartText(path);
   if (state.status === "failed")
@@ -81,7 +85,12 @@ export function ChartAssetView({
         className="flex size-full min-h-0 min-w-0"
       >
         <Suspense fallback={<SkeletonBody />}>
-          <ChartAssetEditor path={path} text={text} />
+          <ChartAssetEditor
+            path={path}
+            text={text}
+            saved={state.text}
+            version={version}
+          />
         </Suspense>
       </div>
     );
@@ -93,7 +102,12 @@ export function ChartAssetView({
     >
       {/* The fallback is the skeleton's body only: one chart view, in one state, at a time. */}
       <Suspense fallback={<SkeletonBody />}>
-        <ChartAssetSheet text={text} path={path} />
+        <ChartAssetSheet
+          text={text}
+          path={path}
+          saved={state.text}
+          version={version}
+        />
       </Suspense>
     </div>
   );

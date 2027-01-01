@@ -697,6 +697,8 @@ function lastRowLost(chart, made, left) {
  * that cannot be placed left out: a running total, the row before and a share of all rows stay
  * true. What is drawn may then not add up to them; `gaps` says how many rows are missing. `worked`
  * are the rows of `rows` with those computed cells, for `loadWorkedChart`.
+ * `omittedColumns` are the keys of the columns left out whole (closed, or derived): they are no
+ * gap, and a place that shows no warning says from it that the drawing is not whole.
  *
  * `state` says what became of the chart, for a caller that words it or retries:
  * - `ready`: there are rows to draw.
@@ -748,6 +750,7 @@ export function chartRowsFromTable({
     worked: null,
     diagnostics: capped([...errors, ...warnings]),
     gaps: [],
+    omittedColumns: [],
     state: ["chart", "closed"].find((state) => reasons.has(state)) ?? "data",
   });
   const warn = (code, path, message) =>
@@ -1021,13 +1024,17 @@ export function chartRowsFromTable({
   const inOrder = [...left].sort(([a], [b]) => a - b).map(([, item]) => item);
   const gaps = [];
   for (const [index, { column }] of reads.entries()) {
-    // A row left out for this cell counts here too.
-    const cells = unusable[index].filter((row) => {
-      const gone = left.get(row);
-      return (
-        !gone || (gone.reason === "not-usable" && gone.column === column.key)
-      );
-    }).length;
+    // A row left out for this cell counts here too. A column left out whole has its warning, and
+    // none of its cells is a gap.
+    const cells = outs.has(column.key)
+      ? 0
+      : unusable[index].filter((row) => {
+          const gone = left.get(row);
+          return (
+            !gone ||
+            (gone.reason === "not-usable" && gone.column === column.key)
+          );
+        }).length;
     if (cells > 0)
       gaps.push({ column: column.key, reason: "not-usable", count: cells });
     const reasons = new Map();
@@ -1042,6 +1049,7 @@ export function chartRowsFromTable({
     worked: [...kept.values()],
     diagnostics: capped(warnings),
     gaps,
+    omittedColumns: [...outs.keys()],
     state: kept.size === 0 ? "empty" : "ready",
   };
 }
@@ -1054,12 +1062,10 @@ export function chartRowsFromTable({
 export function resolveChart(text, { maxBytes, ...source } = {}) {
   const options = maxBytes === undefined ? {} : { maxBytes };
   const read = loadChartDefinition(text, options);
-  if (!read.chart?.rowsFrom) return { ...read, gaps: [] };
-  const { rows, worked, diagnostics, gaps, state } = chartRowsFromTable({
-    ...source,
-    chart: read.chart,
-  });
-  if (!rows) return { chart: null, diagnostics, gaps, state };
+  if (!read.chart?.rowsFrom) return { ...read, gaps: [], omittedColumns: [] };
+  const { rows, worked, diagnostics, gaps, omittedColumns, state } =
+    chartRowsFromTable({ ...source, chart: read.chart });
+  if (!rows) return { chart: null, diagnostics, gaps, omittedColumns, state };
   const loaded = loadWorkedChart(text, { ...options, rows, worked });
   const isError = (item) => item.severity === "error";
   return {
@@ -1070,6 +1076,7 @@ export function resolveChart(text, { maxBytes, ...source } = {}) {
       ...loaded.diagnostics.filter((item) => !isError(item)),
     ]),
     gaps,
+    omittedColumns,
     state: loaded.chart || state === "empty" ? state : "data",
   };
 }

@@ -6408,6 +6408,8 @@ export function createReviewServices(config) {
       const head = await authorized(tx, actor, state, "document.read", {
           kind: "document",
           id: target.id,
+          // A read without its revision is refused to everybody.
+          revisionId: merge.headRevisionId,
         }),
         r = head.revisions[merge.headRevisionId];
       if (!r) return null;

@@ -3,7 +3,7 @@ type: "Research Output"
 title: "Atlas editors: mockups of the shared editor parts (Drafting marks)"
 description: "Ten sheets and three editors in context that draw every part of the shared editor set (D70) in one design language for Atlas, called Drafting marks, with a motion system for how each part arrives and leaves. Forty-one parts on eight sheets, the language itself and an interactive motion sheet. People are drawn with the one face Atlas has (DG-664), not with a face of the mockups' own. Each part names what exists in the code today and what is new. Mockups, not screens of the app; nothing is built."
 tags: ["research", "output", "RS-52"]
-timestamp: "2026-12-31T23:36:00Z"
+timestamp: "2027-01-01T05:11:37Z"
 status: "review"
 ---
 
@@ -126,5 +126,5 @@ Corrected against `.claude/rules/ui-controls.md` on the same day, on every sheet
 
 - [Shared editor parts plan](2026-12-31-shared-editor-parts.md); [inventory of editor parts in the code](../notes/2027-01-01-editor-parts-inventory.md); [decision record](2026-12-31-sites-decision-record.md), D70 to D72, D77, D79, D80; [rights and record contract draft](2026-12-31-rights-and-record-contract-draft.md) for the request card, the record of changes and the hold.
 - In the repository: `DESIGN.md` (the drafting table), `src/shell/asset-bar.tsx`, `src/shell/dialog-shell.tsx`, `src/managed/person-face.tsx`, `src/managed/person-face-parts.ts`, `src/managed/person-face-stack.tsx`, `src/comments/marks/comment-chip.tsx`, `src/comments/marks/ink.ts`, `pack/neutral/theme/light.css`.
-- [DG-664](/Roadmap/DG-664-one-face-for-every-person/item.md), one face for every person.
+- [DG-664](/Roadmap/completed/DG-664-one-face-for-every-person/item.md), one face for every person.
 - The sheets and screens: [editor-parts](editor-parts/), files `01-language.html` to `10-find.html`, and `11-document.html`, `12-page.html`, `13-table.html`.

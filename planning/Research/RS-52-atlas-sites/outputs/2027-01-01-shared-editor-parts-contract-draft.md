@@ -3,7 +3,7 @@ type: "Research Output"
 title: "Atlas editors: contract for the shared editor parts, draft 1"
 description: "What a coding agent builds the shared editor parts from: the rules every part follows, fourteen words with one meaning each and the strings in the code they change, the motion tokens, each of the 41 parts with its states, keys, motion and checks, the order in which editors take them, and the tests that hold it. A draft in research, not a current contract; nothing is built."
 tags: ["research", "output", "RS-52"]
-timestamp: "2027-01-01T00:14:00Z"
+timestamp: "2027-01-01T05:11:37Z"
 status: "review"
 ---
 
@@ -702,4 +702,4 @@ Atlas Sites ([DG-648](/Roadmap/DG-648-atlas-sites/item.md)) needs DG-676 to DG-6
 
 - [Mockups of the shared editor parts](2027-01-01-editor-parts-mockups.md); [shared editor parts plan](2026-12-31-shared-editor-parts.md); [inventory of editor parts in the code](../notes/2027-01-01-editor-parts-inventory.md); [decision record](2026-12-31-sites-decision-record.md), D56, D70 to D72, D77, D79 to D88.
 - In the repository: `.claude/rules/ui-controls.md`, `DESIGN.md`, `src/index.css` (the durations, DG-285), `src/motion.ts`, `docs/keyboard.md`, `docs/managed-mcp.md`, `src/shell/asset-bar.tsx`, `scripts/tests/asset-bar.test.mjs`, `scripts/tests/person-surfaces-avatars.test.mjs`.
-- [DG-664](/Roadmap/DG-664-one-face-for-every-person/item.md), one face for every person.
+- [DG-664](/Roadmap/completed/DG-664-one-face-for-every-person/item.md), one face for every person.

@@ -552,6 +552,7 @@
 * [Database roles on Neon: plaintext password literal](DG-649-neon-db-roles-plaintext/) - Browse database roles on neon: plaintext password literal.
 * [Data lifecycle, deletion recovery, and approved retention](DG-65-data-classification-retention/) - Browse data lifecycle, deletion recovery, and approved retention.
 * [Owner sign-in form hidden until asked for](DG-650-owner-sign-in-hidden/) - Browse owner sign-in form hidden until asked for.
+* [One face for every person](DG-664-one-face-for-every-person/) - Browse one face for every person.
 * [Move a folder that has a file in the Trash](DG-673-move-folder-with-trashed-file/) - Browse move a folder that has a file in the trash.
 * [Shell polish: one title on screen, title block at reading size with description, examples carry descriptions](DG-68-shell-polish-title/) - Browse shell polish: one title on screen, title block at reading size with description, examples carry descriptions.
 * [catalog_update creates entries that have no icon (and new vendors) — the MCP can extend the catalog, not only fill it](DG-69-catalog-update-new-entries/) - Browse catalog_update creates entries that have no icon (and new vendors) — the mcp can extend the catalog, not only fill it.

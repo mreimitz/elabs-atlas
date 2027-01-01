@@ -6,6 +6,7 @@
 * **Where the build differs from the prototype, on purpose**: the ring around the idle and away faces is thin and broken, not faded; a stack covers 14% of a face, not 26%; faces on comment marks keep their ring; "+N" is plain text; loading is an open ring; the editing banner's face has no ring, because the tab strip beside it shows the state; a person known by name only, and a person found in the directory search before Atlas knows them, is grey.
 * **Initials and the type ladder** (supervisor decision): initials inside a face are part of the picture, so the story page's type-ladder check skips text inside a face and nothing else. The story page's "By" face has 9 px initials. Rerun in a browser on the landed code: passed.
 * **Share row check**: the browser check read the face's width during the dialog's opening zoom (31.824 px of 32). It now waits for the dialog to settle, and the 32 px minimum is unchanged. Rerun in a browser on the landed code: passed.
+* **Completion**: Marked done, moved to Roadmap/completed/, documented in DC-04. 0 moved or dropped step(s) ticked. (task board waived)
 
 ## 2026-12-31
 

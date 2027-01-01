@@ -3,7 +3,7 @@ type: "Documentation"
 title: "App shell and home"
 description: "The application frame: skeleton, shell, home browser, details card and title polish."
 tags: ["documentation", "DC-04"]
-timestamp: "2026-12-20T08:15:40Z"
+timestamp: "2027-01-01T05:11:36Z"
 status: "current"
 ---
 
@@ -976,6 +976,26 @@ Completed 2026-12-20. Roadmap item: [DG-616](/Roadmap/completed/DG-616-phone-hit
 - `src/shell/doc-tabs.tsx`
 - `src/story-player/chrome/story-pad.tsx`
 - `scripts/tests/helpers/whiteboard-access-walk.mjs`
+
+### DG-664 — One face for every person
+
+Completed 2027-01-01. Roadmap item: [DG-664](/Roadmap/completed/DG-664-one-face-for-every-person/item.md).
+
+**Shipped:** Every place that shows a person, an assistant or a team draws one face in six named sizes. A person has one of eight colours, which a pack can set in its theme, and one of four ring shapes, the same on every screen; a state is a shape or a badge, never a colour alone. A person's colour may change once with this release.
+
+**Planned vs delivered:** Delivered as planned.
+
+**Known gaps:** The states that need live presence, the assistant states and the guest mark are drawn and tested but no screen shows them yet; they were looked at on a page that draws the real component, not in a walk. Not seen in a browser: the invite dialog, the publish steps after the first, the single project person dialog and the story studio chooser. The sidebar's owner card was seen in the light theme only.
+
+**Where the code lives:**
+
+- `src/managed/person-face.tsx`
+- `src/managed/person-face-stack.tsx`
+- `src/comments/marks/ink.ts`
+- `src/presence/presence-avatars.tsx`
+- `src/shell/access-section.tsx`
+- `docs/organization-pack.md`
+- `scripts/tests/person-surfaces-avatars.test.mjs`
 
 ### DG-68 — Shell polish
 

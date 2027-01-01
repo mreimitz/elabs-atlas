@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Name, card and people list"
 description: "A face is a button: it unrolls into a name with one line, opens into a card that knows where it is shown, and the faces in the tab strip open one people list."
 tags: ["roadmap", "DG-665"]
-timestamp: "2026-12-31T16:59:38Z"
+timestamp: "2027-01-01T05:11:37Z"
 status: "planned"
 depends_on: ["DG-664"]
 mcp: "n/a: shows what each surface already holds; no hosted capability changes"
@@ -40,7 +40,7 @@ The hover card exists in 6 places, against 68 without ([status note](/Research/R
 - [ ] The card fetches nothing in this item: it shows what the surface already holds, as the card does today. Proof: no request on open (walk network check)
 - [ ] One card element serves the whole page, however many faces it has. Proof: unit test that a list of 200 faces mounts one card
 - [ ] The people list: the faces in the tab strip (`src/shell/doc-tabs.tsx`) become one button that opens a list of who has the asset open, the person editing first, each row a face, a name and one line. It replaces the browser tooltip that names them today. The editing banner stays. Proof: walk step with two people in one asset
-- [ ] With the system setting for reduced motion, or the quiet value of [DG-664](/Roadmap/DG-664-one-face-for-every-person/item.md), the pill and card appear without the morph. Proof: unit test
+- [ ] With the system setting for reduced motion, or the quiet value of [DG-664](/Roadmap/completed/DG-664-one-face-for-every-person/item.md), the pill and card appear without the morph. Proof: unit test
 
 ## Mockups
 
@@ -54,7 +54,7 @@ Out: any server change; role, team and local time on the card ([DG-666](/Roadmap
 
 **Size:** M: one to two weeks.
 
-**Needs:** [DG-664](/Roadmap/DG-664-one-face-for-every-person/item.md).
+**Needs:** [DG-664](/Roadmap/completed/DG-664-one-face-for-every-person/item.md).
 
 **Needed by:** [DG-666](/Roadmap/DG-666-person-facts-and-reach/item.md), [DG-667](/Roadmap/DG-667-status-active-or-out/item.md), [DG-668](/Roadmap/DG-668-who-has-seen-an-asset/item.md), [DG-669](/Roadmap/DG-669-comment-reactions-and-assignment/item.md), [DG-670](/Roadmap/DG-670-team-mentions-grouped-notifications/item.md), [DG-672](/Roadmap/DG-672-presence-beyond-the-open-asset/item.md), [DG-660](/Roadmap/DG-660-live-documents/item.md).
 

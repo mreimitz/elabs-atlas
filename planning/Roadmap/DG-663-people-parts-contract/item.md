@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "People parts: contract and design target"
 description: "Every people part that needs the server has a contract an implementer builds from, and the Ink prototype is the design target with a picture for every state."
 tags: ["roadmap", "DG-663"]
-timestamp: "2026-12-31T16:59:38Z"
+timestamp: "2027-01-01T05:11:37Z"
 status: "planned"
 mcp: "n/a: planning and design target only; each build item carries its own MCP part"
 ---
@@ -32,7 +32,7 @@ Atlas holds an id, a name and an optional picture for a person ([status note](/R
 
 In: the contract, its fixtures, the owner's answers, the pictures.
 
-Out: any code under `src/` or `server/`; any change to `docs/` (a contract page changes when the build item that implements it lands). [DG-664](/Roadmap/DG-664-one-face-for-every-person/item.md) and [DG-665](/Roadmap/DG-665-person-name-card-people-list/item.md) do not wait for this item: they need no server change and are specified in full in their own text.
+Out: any code under `src/` or `server/`; any change to `docs/` (a contract page changes when the build item that implements it lands). [DG-664](/Roadmap/completed/DG-664-one-face-for-every-person/item.md) and [DG-665](/Roadmap/DG-665-person-name-card-people-list/item.md) do not wait for this item: they need no server change and are specified in full in their own text.
 
 **Size:** M: one to two weeks.
 

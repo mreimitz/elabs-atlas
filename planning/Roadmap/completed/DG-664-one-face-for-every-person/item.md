@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "One face for every person"
 description: "Every place that shows a person, an assistant or a team draws one face component in six named sizes, with the person's ink and hand and a state that never relies on colour."
 tags: ["roadmap", "DG-664"]
-timestamp: "2027-01-01T05:11:00Z"
-status: "active"
+timestamp: "2027-01-01T05:11:36Z"
+status: "done"
 mcp: "n/a: a display component; no hosted capability changes"
 ---
 

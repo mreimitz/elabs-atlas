@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Team mentions and grouped notifications"
 description: "A comment can mention a team of up to 50 members, and the inbox folds several people doing the same thing into one row with their faces."
 tags: ["roadmap", "DG-670"]
-timestamp: "2026-12-31T17:02:08Z"
+timestamp: "2027-01-01T05:11:37Z"
 status: "planned"
 depends_on: ["DG-663", "DG-665"]
 mcp: "in-item"
@@ -23,7 +23,7 @@ Owner decision P8 of 2026-12-31: a team from the directory can be mentioned, up 
 
 - [ ] The mention picker (`src/comments/comment-composer.tsx`) lists the teams the writer may see, each with its member count. A team of at most 50 members can be chosen; a larger one is shown, cannot be chosen, and says why. A team whose members Atlas cannot list is not offered. Proof: walk step
 - [ ] The server counts the members when the comment is sent and refuses a team of more than 50 with `team-too-large` and a sentence. Each member who may read the asset gets one mention notification; a member who may not is skipped and never revealed; a person mentioned by name and through a team gets one. Stored additively on the entry. Proof: database suite: 50 members notifies, 51 is refused, mixed access
-- [ ] A team mention in a comment shows the team face of [DG-664](/Roadmap/DG-664-one-face-for-every-person/item.md); its card shows up to eight faces and the count. The two fixed groups stay as they are. Proof: walk step
+- [ ] A team mention in a comment shows the team face of [DG-664](/Roadmap/completed/DG-664-one-face-for-every-person/item.md); its card shows up to eight faces and the count. The two fixed groups stay as they are. Proof: walk step
 - [ ] The picker's rows show the face and one line. Role and team appear once [DG-666](/Roadmap/DG-666-person-facts-and-reach/item.md) has landed, "out until" once [DG-667](/Roadmap/DG-667-status-active-or-out/item.md) has. Proof: walk step
 - [ ] Grouped inbox rows: unread entries of one kind about one thread or one asset fold into one row with a face stack and "Kim, Dana and 2 others commented". Opening it, or marking it read, marks them all. Proof: database suite; walk step
 - [ ] Over MCP: `comment` takes team mentions; the people search answers teams with their member count and whether they can be mentioned; `inbox` verb `list` answers grouped rows, with the people and the count, when asked through an argument, and is unchanged without it; rows in `docs/managed-mcp.md`, contract version raised. Proof: database suite over MCP

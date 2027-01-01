@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2027-01-01T04:13:56Z"
+timestamp: "2027-01-01T05:11:37Z"
 status: "active"
 ---
 
@@ -108,7 +108,6 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-661-live-object-kinds](DG-661-live-object-kinds/item.md) — Live editing for diagrams, charts, stories and whiteboards · `planned`
 * [DG-662-live-fields-remaining-kinds](DG-662-live-fields-remaining-kinds/item.md) — Live editing for field pages and the remaining kinds · `planned`
 * [DG-663-people-parts-contract](DG-663-people-parts-contract/item.md) — People parts: contract and design target · `planned`
-* [DG-664-one-face-for-every-person](DG-664-one-face-for-every-person/item.md) — One face for every person · `active`
 * [DG-665-person-name-card-people-list](DG-665-person-name-card-people-list/item.md) — Name, card and people list · `planned`
 * [DG-666-person-facts-and-reach](DG-666-person-facts-and-reach/item.md) — Person facts: role, team, local time, account state · `planned`
 * [DG-667-status-active-or-out](DG-667-status-active-or-out/item.md) — Status: Active or Out · `planned`
@@ -680,6 +679,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-649-neon-db-roles-plaintext](completed/DG-649-neon-db-roles-plaintext/item.md) — Database roles on Neon: plaintext password literal · `done`
 * [DG-65-data-classification-retention](completed/DG-65-data-classification-retention/item.md) — Data lifecycle, deletion recovery, and approved retention · `done`
 * [DG-650-owner-sign-in-hidden](completed/DG-650-owner-sign-in-hidden/item.md) — Owner sign-in form hidden until asked for · `done`
+* [DG-664-one-face-for-every-person](completed/DG-664-one-face-for-every-person/item.md) — One face for every person · `done`
 * [DG-673-move-folder-with-trashed-file](completed/DG-673-move-folder-with-trashed-file/item.md) — Move a folder that has a file in the Trash · `done`
 * [DG-68-shell-polish-title](completed/DG-68-shell-polish-title/item.md) — Shell polish: one title on screen, title block at reading size with description, examples carry descriptions · `done`
 * [DG-69-catalog-update-new-entries](completed/DG-69-catalog-update-new-entries/item.md) — catalog_update creates entries that have no icon (and new vendors) — the MCP can extend the catalog, not only fill it · `done`

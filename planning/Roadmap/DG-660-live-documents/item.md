@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Live documents: people and assistants in one draft"
 description: "Two or more people and their assistants edit the same document draft at once, in the visual editor and in the source pane, and see each other; the one-editor lock is gone for documents."
 tags: ["roadmap", "DG-660"]
-timestamp: "2026-12-31T17:02:57Z"
+timestamp: "2027-01-01T05:11:37Z"
 status: "planned"
 depends_on: ["DG-654", "DG-659", "DG-664", "DG-665"]
 mcp: "in-item"
@@ -27,7 +27,7 @@ Owner decision D15 of 2026-12-31: the first release makes one kind live complete
 - [ ] Checkpoints are ordinary revisions with their contributors, people and assistants told apart; a checkpoint waits while the text is invalid and the document bar says so; the rule for everyone leaving while it is invalid holds. Proof: database suite, and the history walk step shows them folded as autosave sessions
 - [ ] The source pane is live: other people's carets with names, and undo that removes only one's own typing. Proof: walk step
 - [ ] The visual editor is live, as the verdict of [DG-656](/Roadmap/DG-656-live-spike-visual-editor/item.md) says, with the paragraph a person is in shown first (D9). Proof: walk step, including two people in one paragraph
-- [ ] What people see, built from the face, the stack, the card and the people list of [DG-664](/Roadmap/DG-664-one-face-for-every-person/item.md) and [DG-665](/Roadmap/DG-665-person-name-card-people-list/item.md) and drawn as in the [Ink prototype](/Research/RS-17-collaboration-comments-history-reviews-views/outputs/prototype/people-ink.html): the states on the faces, the people list with its groups, the view levels All, Quiet and Off with the switch per person, one notice slot, follow (D14), "Show my cursor" (D13), the reconnecting and offline state. The editing banner is gone on documents. The control rules hold (`.claude/rules/ui-controls.md`). Proof: walk step in both themes
+- [ ] What people see, built from the face, the stack, the card and the people list of [DG-664](/Roadmap/completed/DG-664-one-face-for-every-person/item.md) and [DG-665](/Roadmap/DG-665-person-name-card-people-list/item.md) and drawn as in the [Ink prototype](/Research/RS-17-collaboration-comments-history-reviews-views/outputs/prototype/people-ink.html): the states on the faces, the people list with its groups, the view levels All, Quiet and Off with the switch per person, one notice slot, follow (D14), "Show my cursor" (D13), the reconnecting and offline state. The editing banner is gone on documents. The control rules hold (`.claude/rules/ui-controls.md`). Proof: walk step in both themes
 - [ ] Without sight or mouse: announcements follow the view level, the people list works by keyboard, and no name relies on colour. Proof: a keyboard-only pass in the walk
 - [ ] Assistants over MCP: live reads with the participants, anchored edits, whole-text writes that merge or answer `conflict`, presence with states, pacing counted once for all replicas, the typing zone (D4), pause by anyone who may edit (D11), the asset's setting with suggest only (D12), notes, one undo for a batch, one audit row per batch. Proof: database suite over MCP, and a fresh assistant session with only MCP and the served skill that edits a document two people are typing in, recorded in the log
 - [ ] Comments and suggestions move with the live text; a suggestion goes stale only when its own words change. Proof: database suite and walk step
@@ -79,7 +79,7 @@ Out: every other kind ([DG-661](/Roadmap/DG-661-live-object-kinds/item.md), [DG-
 
 **Size:** L: more than two weeks; about 8 to 10 weeks by rough estimate. It is split by [DG-659](/Roadmap/DG-659-live-editing-contract/item.md).
 
-**Needs:** [DG-659](/Roadmap/DG-659-live-editing-contract/item.md); [DG-654](/Roadmap/DG-654-redis-and-shared-limits/item.md) More than one app replica; [DG-664](/Roadmap/DG-664-one-face-for-every-person/item.md) and [DG-665](/Roadmap/DG-665-person-name-card-people-list/item.md) for the people parts.
+**Needs:** [DG-659](/Roadmap/DG-659-live-editing-contract/item.md); [DG-654](/Roadmap/DG-654-redis-and-shared-limits/item.md) More than one app replica; [DG-664](/Roadmap/completed/DG-664-one-face-for-every-person/item.md) and [DG-665](/Roadmap/DG-665-person-name-card-people-list/item.md) for the people parts.
 
 **Needed by:** [DG-661](/Roadmap/DG-661-live-object-kinds/item.md), [DG-627](/Roadmap/DG-627-long-offline-editing-of/item.md).
 
@@ -99,7 +99,7 @@ Per work package: `pnpm gate`, the database suites it reaches, its walk steps wi
 - Build and check in hosted mode (`pnpm dev`). Follow `.claude/CLAUDE.md`: list the checks with time estimates first, fail-without-fix proof for every bug-fix test, one squash commit, READY to the supervisor.
 - Run `pnpm words:check` before READY: this work adds text.
 - The visual editor's engine is Atlas's own ([DG-158](/Roadmap/completed/DG-158-visual-document-editor-engine/item.md), done) and is later lifted into the component library ([DG-148](/Roadmap/DG-148-document-wysiwyg-editing/item.md)): keep the bridge behind the seam the spike named.
-- Reuse what exists: the face, the stack, the card and the people list of [DG-664](/Roadmap/DG-664-one-face-for-every-person/item.md) and [DG-665](/Roadmap/DG-665-person-name-card-people-list/item.md), each person's ink (`src/comments/marks/ink.ts`), the document bar for the saved state (`AssetBar`), the stream machinery of `server/managed/table-live.mjs`, the merges, the suggestions ([DG-209](/Roadmap/completed/DG-209-comment-suggestions/item.md)).
+- Reuse what exists: the face, the stack, the card and the people list of [DG-664](/Roadmap/completed/DG-664-one-face-for-every-person/item.md) and [DG-665](/Roadmap/DG-665-person-name-card-people-list/item.md), each person's ink (`src/comments/marks/ink.ts`), the document bar for the saved state (`AssetBar`), the stream machinery of `server/managed/table-live.mjs`, the merges, the suggestions ([DG-209](/Roadmap/completed/DG-209-comment-suggestions/item.md)).
 
 ## Linked research
 

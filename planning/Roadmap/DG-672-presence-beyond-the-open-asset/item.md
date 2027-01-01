@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Presence beyond the open asset"
 description: "The tree, cards, the mention picker and comment threads show who is in an asset now and who is writing a reply."
 tags: ["roadmap", "DG-672"]
-timestamp: "2026-12-31T17:02:08Z"
+timestamp: "2027-01-01T05:11:37Z"
 status: "planned"
 depends_on: ["DG-660", "DG-663", "DG-665"]
 mcp: "in-item"
@@ -22,7 +22,7 @@ Presence lives in one place today, the tab strip of the open asset ([status note
 ## Milestones
 
 - [ ] A read of who is in which asset now, for the assets of one folder view that the caller may read: per asset the editors first, then the readers, at most five faces and a count. One subscription per open folder view, never one per asset. Proof: database suite; an integration test on three replicas
-- [ ] Rows in the tree and cards in the explorer show the face stack of [DG-664](/Roadmap/DG-664-one-face-for-every-person/item.md), as in the prototype. Proof: walk step with two browsers
+- [ ] Rows in the tree and cards in the explorer show the face stack of [DG-664](/Roadmap/completed/DG-664-one-face-for-every-person/item.md), as in the prototype. Proof: walk step with two browsers
 - [ ] The mention picker's rows and a team's card say who is here now. Proof: walk step
 - [ ] "Is replying": while a person writes a reply in a thread, the others in the asset see it in that thread. The mark is never stored and ends shortly after the last keystroke or when the reply is sent; the contract of [DG-663](/Roadmap/DG-663-people-parts-contract/item.md) fixes the time. Proof: walk step with two browsers
 - [ ] A person's choices hold here too: with the view level Off the reader sees no presence of others; "Show my cursor" off does not remove a person's face (D13); the folder rules of [DG-660](/Roadmap/DG-660-live-documents/item.md) apply. Proof: database suite; walk step

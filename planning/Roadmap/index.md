@@ -69,7 +69,6 @@
 * [Live editing for diagrams, charts, stories and whiteboards](DG-661-live-object-kinds/) - Browse live editing for diagrams, charts, stories and whiteboards.
 * [Live editing for field pages and the remaining kinds](DG-662-live-fields-remaining-kinds/) - Browse live editing for field pages and the remaining kinds.
 * [People parts: contract and design target](DG-663-people-parts-contract/) - Browse people parts: contract and design target.
-* [One face for every person](DG-664-one-face-for-every-person/) - Browse one face for every person.
 * [Name, card and people list](DG-665-person-name-card-people-list/) - Browse name, card and people list.
 * [Person facts: role, team, local time, account state](DG-666-person-facts-and-reach/) - Browse person facts: role, team, local time, account state.
 * [Status: Active or Out](DG-667-status-active-or-out/) - Browse status: active or out.

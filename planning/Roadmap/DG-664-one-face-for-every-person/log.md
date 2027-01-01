@@ -1,5 +1,10 @@
 # One face for every person Update Log
 
+## 2027-01-01
+
+* **Initials and the type ladder** (supervisor decision): initials inside a face are part of the picture, so the story page's type-ladder check skips text inside a face and nothing else. The story page's "By" face has 9 px initials. The check has not been rerun in a browser yet.
+* **Share row check**: the browser check read the face's width during the dialog's opening zoom (31.824 px of 32). It now waits for the dialog to settle, and the 32 px minimum is unchanged. The check has not been rerun in a browser yet.
+
 ## 2026-12-31
 
 * **Close**: the publish-to-Public folder dialog draws `PersonFace`, and `PersonAvatar` is deleted with its temporary twin and the unused `data-person-ink` rule. The guard test now reads all of `src`: it fails on the former names, on the library's avatar anywhere but in the face, and on a class name or style given to a face. The one named exception is the profile preview in Settings, the editor of the picture. It does not see a face resized from an outside wrapper or through a rule in `src/index.css`. The look in a real browser is still open.

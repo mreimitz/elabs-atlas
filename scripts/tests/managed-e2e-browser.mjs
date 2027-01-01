@@ -2834,6 +2834,15 @@ async function beaWalk(browser, origin) {
       await expect(own).toHaveCSS("border-top-width", "0px");
       const avatar = own.locator('[data-slot="person-avatar"]');
       await expect(avatar).toBeVisible();
+      // The dialog zooms in: a box read during the zoom is smaller than the laid-out face.
+      await share.evaluate((element) =>
+        Promise.all(
+          element
+            .getAnimations({ subtree: true })
+            .filter((a) => a.effect?.getTiming().iterations !== Infinity)
+            .map((a) => a.finished.catch(() => undefined)),
+        ),
+      );
       expect((await avatar.boundingBox())?.width ?? 0).toBeGreaterThanOrEqual(
         32,
       );

@@ -94,6 +94,8 @@ async function ladderOf(page, given) {
           continue;
         if (el.closest('[data-slot="scene-preview"], [data-preview-state]'))
           continue;
+        // Initials inside a face are part of the picture, not page text.
+        if (el.closest('[data-slot="person-avatar"]')) continue;
         const size = Math.round(
           parseFloat(getComputedStyle(el).fontSize) / scale,
         );

@@ -665,11 +665,12 @@
     "RS-49",
     "RS-50",
     "RS-51",
-    "RS-52"
+    "RS-52",
+    "RS-53"
   ],
   "next_dc": 11,
   "next_rm": 684,
-  "next_rs": 53,
+  "next_rs": 54,
   "range_dc": [
     1,
     4999

@@ -53,3 +53,4 @@
 * [Design area as a first-class design system](RS-50-design-system-first-class/) - Browse design area as a first-class design system.
 * [Projects with templates: planning work in Atlas](RS-51-projects-with-templates/) - Browse projects with templates: planning work in atlas.
 * [Atlas Sites](RS-52-atlas-sites/) - Browse atlas sites.
+* [Governed reuse: trust, reuse first and change that travels](RS-53-governed-reuse-trust-reuse/) - Browse governed reuse: trust, reuse first and change that travels.

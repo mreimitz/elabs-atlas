@@ -221,6 +221,8 @@ There are 22 required V1 items (DG-100 added on 2026-10-05), thirteen V2 items (
 
 [DG-663 to DG-672 delivery plan](2026-12-31-people-parts-plan.md): how Atlas shows people, assistants and teams, in the Ink direction the owner chose. One face for every person (eight inks, four hands, every state as a shape), a name and card that know where they are shown, person facts, the Active or Out status, who has seen an asset, reactions and assignment on comments, team mentions, the profile panel, and presence beyond the open asset. DG-663 and DG-664 can start now; the face and the card come before live documents (DG-660). Unscheduled.
 
+[DG-676 to DG-681 delivery plan](2027-01-01-shared-editor-parts-plan.md): one shared set of editor parts for every Atlas editor (owner decisions D70 and D71 of 2026-12-31): the ground, the table editor, documents, the parts for pages, the canvases, and where people meet. Atlas Sites (DG-648) needs four of them. Nothing is shipped.
+
 ## Live editing (2026-12-31)
 
 [DG-653 to DG-662 delivery plan](2026-12-31-live-editing-plan.md), with DG-530 as the parent and DG-627 rewritten: several people and their assistants in one draft, for every asset kind. **Proof before build** (owner, 2026-12-31): the lock counters, Redis and more than one replica, and four spikes come first; then the contract with its work packages; then documents, the kinds with objects, and every remaining kind. DG-653, DG-654, DG-655 and DG-656 can start now. Unscheduled. Owner steps are listed in the plan.

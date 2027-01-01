@@ -1,11 +1,11 @@
 ---
 type: "Roadmap Item"
 title: "Atlas Sites: websites composed from owned assets and approved blocks"
-description: "Any AI assistant builds a website from assets the workspace owns and approved elabs blocks: a page kind holding a block tree, a site kind holding the pages and the frame, embedded assets, one reviewed brand change that reaches every following site, a static export, a basic full archive, and publish snapshot on a separate content origin. Table bindings and dashboards follow in v1."
+description: "Pages and sites as asset kinds in Atlas. A site is the front page of a folder; a page is sections of approved elabs blocks, stored as YAML, with lists, records and forms that read a table. Each has a draft and a publication, a record of what every change reaches with a way back, and a static export. An assistant builds and publishes one over MCP within its key's scope. Built from the shared editor parts."
 tags: ["roadmap", "DG-648"]
-timestamp: "2026-12-31T23:03:44Z"
+timestamp: "2027-01-01T00:45:00Z"
 status: "planned"
-depends_on: []
+depends_on: ["DG-676", "DG-677", "DG-678", "DG-679"]
 mcp: "in-item"
 ---
 
@@ -40,59 +40,49 @@ Publishing finished HTML over MCP is crowded, and several cross-model hubs alrea
 
 ## Milestones
 
-Date and owner are TBD for every milestone unless the milestone names them.
+Rewritten on 1 January 2027. The milestones of 29 December 2026 were written before the owner's decisions of 31 December and 1 January (D1 to D88) and disagreed with them: about 12 blocks where the launch now has 23 kinds, "release" where Atlas says "publish", and acts for a person only, which D75 overruled. They are in the item's history and in the [product spec of 29 December](/Research/RS-52-atlas-sites/outputs/2026-12-29-sites-prd.md).
 
-### Precondition
+The target is the [spec, second edition](/Research/RS-52-atlas-sites/outputs/2026-12-31-sites-spec.md): its section 14 holds the acceptance, and the milestones below follow the items it proposes in section 16. None of them is an item of its own yet; date and owner are open for each.
 
-- [ ] A release plan for elabs-components for the Sites work (last commit on `main`: 7 October 2026). The maintainer is decided: Manuel maintains the library (owner decision, 2026-12-29) (date: Before Phase 0; owner: Manuel)
+The sections after this one ("Launch blockers", "Scope", "Dashboards", "Assistant parity", "Acceptance", "To settle at the start") are of 29 December. They hold only where the spec and the [decision record](/Research/RS-52-atlas-sites/outputs/2026-12-31-sites-decision-record.md) do not say otherwise.
 
-### Phase 0: contract
+### Carried over from 29 December
 
-- [ ] Interviews: five design-system leads and five business/IT pairs, before build lock (date: Before build lock; owner: TBD)
-- [ ] Page contract: the block tree in the `site-safe` profile of elabs-components, the allow list, `profileVersion` stamp; site contract: frame, routes, embeds, pins
-- [ ] Launch block list (about 12) mapped to catalog types; every entry has a catalog type or a library request
-- [ ] Fixtures for the five RS-44 colour probes (`Slider.thumbProps`, `Gauge.activeFill`, a colour on a chart note, a colour on a chart series, a stroke on a chart shape); all five refused by the server
-- [ ] Design-change fixtures DS-1 to DS-7 (see Acceptance)
-- [ ] Byte budget for the sites tool group, checked with the local model used for verification; two-level `catalog`
+- [ ] A release plan for elabs-components for the Sites work; Manuel maintains the library (owner decision, 2026-12-29)
+- [ ] Interviews: five design-system leads and five business/IT pairs, before build lock
 - [ ] Compose trial with two clients besides Claude Code
 
-### Launch (MVP, rebrand wedge)
+### Before the page editor
 
-- [ ] Kind `page`: a block tree with page title, description and language, stamped with `profileVersion`; read, draw, edit, compare, publish; revisions record the person and the assistant and model
-- [ ] Kind `site`: ordered pages, home page, navigation and footer defined once, resolved design system (own choice, else nearest folder's, else workspace default, DG-611), visibility, snapshot release state
-- [ ] Three locks: stored only as blocks; an allow list that refuses unknown blocks, unknown properties, colours, fonts, `className`, `style`, HTML and script; a drawn proof that fails on non-theme colours. The validator takes a site context. The editor in the interface uses the same validator as MCP
-- [ ] Refusals name the path, the rule and the approved alternative; foreign HTML is refused and the answer returns the catalog and templates
-- [ ] About 12 launch blocks, for example: site header with navigation, footer, section, columns, stack, hero, heading, text, image, card or feature grid, call-to-action band, link and button; plus embeds of saved charts, diagrams, illustrations and document sections. Final list fixed in Phase 0
-- [ ] Two site templates in the organization pack: product page, partner microsite. The three demo sites are built from these two
-- [ ] Embeds of charts, diagrams, illustrations and document sections by id, pinned when saved as in documents (DG-469); authors see the stale notice and **Update pins** on one site; an embed the reader may not see shows a placeholder without its name
-- [ ] "Used in" lists the sites and pages that show an asset
-- [ ] Design change rule: every design change is a proposal; the impact report (DG-326) lists all affected sites and pages and marks those on the web; one human approval applies it to every site that follows the design system; minor changes roll out automatically; major changes on sites on the web wait for per-site acceptance. Design system usage (DG-603) counts sites
-- [ ] Private, Shared and Public through the existing proposal flow; the Public guard applies (`editLive: true`)
-- [ ] Human-only actions, the exception to assistant parity: design approval, approving your own proposal, release outside the organisation or on the web, access changes; confirmed in the interface, refused from API-key sessions
-- [ ] Release check before publication to Public, export or publish snapshot: private or off-brand embeds, secrets, links, and accessibility by construction (page metadata, alt text, headings, landmarks); nothing preselected
-- [ ] Static ZIP export of the drawn site, carrying the resolved tokens; visible without JavaScript
-- [ ] Basic full-archive export: site, assets, data and history
-- [ ] Export is a release: same check, secret scan, export log; brand font licences checked before public export
-- [ ] Publish snapshot: Atlas serves the checked static export at a stable URL on a separate content origin; no visitor model
-- [ ] SVG sanitized or drawn through `<img>`; Content Security Policy on served sites, previews and snapshots
-- [ ] Renderer parity test: editor surface and static renderer draw the same tree the same way
-- [ ] `site` MCP tool: `catalog`, `create`, `read`, `write`, `embed`, `repin`, `preview`, `check`, `export`, `publish-snapshot`, `request-component` (logging only); its own tool group within the size budget
-- [ ] `site` `read` marks comments written by others as untrusted content; the served skill says so
-- [ ] Assistant parity (owner rule 2026-12-18: an agent can do over MCP everything a person can do in the UI), except the human-only actions: every other row of "Assistant parity" works over MCP, documented in `docs/managed-mcp.md`, with the contract version raised; the served skill is updated as that section says; a fresh assistant session with only MCP and the served skill builds a site from a template with one embedded chart, and a second assistant continues it, recorded in the item's log
+- [ ] The shared editor parts this item is built from are retired: [DG-676](/Roadmap/DG-676-shared-editor-parts-ground/item.md), [DG-677](/Roadmap/DG-677-shared-editor-parts-table-editor/item.md), [DG-678](/Roadmap/DG-678-shared-editor-parts-documents/item.md), [DG-679](/Roadmap/DG-679-shared-editor-parts-pages/item.md) ([plan](/Roadmap/plans/2027-01-01-shared-editor-parts-plan.md))
+- [ ] Contracts: the page language, the site file, the record design, changes by id with refusals, rights and the record of changes, with fixtures and budgets. Drafts exist: the [page contract](/Research/RS-52-atlas-sites/outputs/2026-12-31-page-contract-draft.md) and the [rights and record contract](/Research/RS-52-atlas-sites/outputs/2026-12-31-rights-and-record-contract-draft.md)
+- [ ] Library: seventeen new kinds of block with static forms
 
-### v1
+### Pages and sites
 
-- [ ] Table bindings for the table list and key figure (moved from launch); lists stay live, a chart that reads a table is fixed at publishing (DG-593 rules); table "Used in"
-- [ ] Visitor model for invited outsiders, search indexing controls, custom domains
-- [ ] Pin or follow per reference with the DG-632 rule, "as approved" switch and re-approval card
-- [ ] "Update pins across sites": one listed action updates a changed asset's pins in every site that shows it
-- [ ] Multi-level impact list across table, chart and site (DG-632)
-- [ ] Saved block patterns approvable in the design system, and library requests (`site` `request-component` full)
-- [ ] Remaining blocks: callout, story scene, whiteboard tile, table as cards, pricing table, FAQ, logo strip, breadcrumb, in-page menu
-- [ ] Comments anchored to blocks
-- [ ] Full rendered-page WCAG 2.2 AA audit
-- [ ] One-command install per assistant; public compatibility matrix
-- [ ] Dashboards: a page layout with table bindings, shared metric definitions and filter blocks with one shared selection across all charts on the page (see "Dashboards (v1)")
+- [ ] Page and site on the server: stored as documents with publications and rights, and the `site` tool over MCP. Needs [DG-659](/Roadmap/DG-659-live-editing-contract/item.md) and [DG-632](/Roadmap/DG-632-reference-pins/item.md)
+- [ ] Reading in Atlas: the front page of a folder, one bar, the full view, search, the source line
+- [ ] The canvas: sections and blocks, the command menu, the edit dialog, the catalog, the YAML toggle. Needs DG-659
+- [ ] Comments on blocks, and live editing on the draft. Needs [DG-660](/Roadmap/DG-660-live-documents/item.md)
+
+### Records on a page
+
+- [ ] Lists and key figures that read a table; blocks that fill themselves; block states. Needs [DG-593](/Roadmap/DG-593-table-in-other-assets/item.md)
+- [ ] The record on a page: reading, changing, adding, deleting, undo and comments on a record. The modal itself, and its use in the table editor, is DG-677
+- [ ] The form on a page, the window, and the table owner's notice and consent. Needs [DG-590](/Roadmap/DG-590-table-forms-and-polls/item.md)
+- [ ] The record modal designer and a table's buttons, each with a draft and a publication
+- [ ] A page made from a table, in the interface and over MCP
+
+### What reaches others
+
+- [ ] The record of changes, what a change reaches, the way back and the hold; the administrator's screen. Needs DG-632; the record's row is DG-679
+- [ ] Notices to people
+- [ ] Export: drawing on the server, the static ZIP, the full archive, the export plan. Needs [DG-591](/Roadmap/DG-591-table-downloads/item.md)
+
+### Launch
+
+- [ ] Accessibility: alternative text, headings, focus and announcements, and the audit
+- [ ] Launch acceptance and the five measures of the spec
 
 ## Launch blockers: separate items
 

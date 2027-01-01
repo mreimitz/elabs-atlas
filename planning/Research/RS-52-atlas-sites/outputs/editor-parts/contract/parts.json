@@ -31,6 +31,14 @@
   "--ease-standard": "exists",
   "--ease-land": "approved, D86"
  },
+ "items": {
+  "DG-676": "planning/Roadmap/DG-676-shared-editor-parts-ground",
+  "DG-677": "planning/Roadmap/DG-677-shared-editor-parts-table-editor",
+  "DG-678": "planning/Roadmap/DG-678-shared-editor-parts-documents",
+  "DG-679": "planning/Roadmap/DG-679-shared-editor-parts-pages",
+  "DG-680": "planning/Roadmap/DG-680-shared-editor-parts-canvases",
+  "DG-681": "planning/Roadmap/DG-681-shared-editor-parts-people"
+ },
  "parts": [
   {
    "id": "3.1",
@@ -75,7 +83,8 @@
     "The bar holds at most one accent control, and none while reading",
     "The saving line shows only after 400 ms",
     "A person who edits is drawn by PersonFace with the state editing"
-   ]
+   ],
+   "item": "DG-676"
   },
   {
    "id": "3.2",
@@ -103,7 +112,8 @@
    "accept": [
     "The open view carries the tick and no filled pill",
     "Document, chart and diagram use the same component"
-   ]
+   ],
+   "item": "DG-680"
   },
   {
    "id": "3.3",
@@ -134,7 +144,8 @@
    "accept": [
     "Problems never disable Done",
     "Each problem names its place and jumps there"
-   ]
+   ],
+   "item": "DG-678"
   },
   {
    "id": "3.4",
@@ -167,7 +178,8 @@
    "accept": [
     "The tooltip names what will be undone and the key",
     "One string serves the control's name and its tooltip"
-   ]
+   ],
+   "item": "DG-676"
   },
   {
    "id": "4.1",
@@ -209,7 +221,8 @@
     "It opens the Add menu at that place",
     "It exists between two blocks, two sections, two columns, after the last column and under the last row",
     "Where tools show above a selected block, blocks stand at least 38 px apart"
-   ]
+   ],
+   "item": "DG-676"
   },
   {
    "id": "4.2",
@@ -250,7 +263,8 @@
     "Its title is Add",
     "The first row is active when it opens",
     "Esc returns focus to where it was"
-   ]
+   ],
+   "item": "DG-676"
   },
   {
    "id": "4.3",
@@ -285,7 +299,8 @@
     "A person's row draws PersonFace",
     "An asset's row shows its kind and version",
     "A mentioned person is told"
-   ]
+   ],
+   "item": "DG-678"
   },
   {
    "id": "4.4",
@@ -319,7 +334,8 @@
    "accept": [
     "Every kind has a drawing of itself in the theme's colours",
     "Choosing adds with defaults and opens no second dialog"
-   ]
+   ],
+   "item": "DG-679"
   },
   {
    "id": "4.5",
@@ -346,7 +362,8 @@
    "accept": [
     "The tool in hand carries the tick",
     "A tool's letter is in its tooltip, not beside it"
-   ]
+   ],
+   "item": "DG-680"
   },
   {
    "id": "5.1",
@@ -378,7 +395,8 @@
     "The grip only moves",
     "Its former menu is the command menu of part 6.1",
     "It shows on hover and by keyboard"
-   ]
+   ],
+   "item": "DG-678"
   },
   {
    "id": "5.2",
@@ -409,7 +427,8 @@
     "Exactly one line shows where the thing will land",
     "Words beside it say where",
     "A hatched place stays where the thing was"
-   ]
+   ],
+   "item": "DG-678"
   },
   {
    "id": "5.3",
@@ -446,7 +465,8 @@
     "Several things each get corners and one count",
     "Keyboard focus adds the focus ring",
     "A thing edited elsewhere is hatched and says where"
-   ]
+   ],
+   "item": "DG-676"
   },
   {
    "id": "5.4",
@@ -477,7 +497,8 @@
    "accept": [
     "Nothing eases while a thing is dragged",
     "A snap says what met"
-   ]
+   ],
+   "item": "DG-680"
   },
   {
    "id": "5.5",
@@ -504,7 +525,8 @@
    "rules": [],
    "accept": [
     "Four fields: letter, number, unit"
-   ]
+   ],
+   "item": "DG-680"
   },
   {
    "id": "5.6",
@@ -531,7 +553,8 @@
    "accept": [
     "Fit, minus, the number, plus, at the bottom right of every canvas",
     "Mod+0 fits on every canvas, as on the whiteboard today"
-   ]
+   ],
+   "item": "DG-680"
   },
   {
    "id": "5.7",
@@ -562,7 +585,8 @@
     "The five keys do the same in a document, on a page, a slide, a board and a table",
     "No editor binds one of them to something else",
     "Slash outside a text field stays the search, as docs/keyboard.md says"
-   ]
+   ],
+   "item": "DG-676"
   },
   {
    "id": "6.1",
@@ -598,7 +622,8 @@
     "The menu holds every action, the four tools included (D77)",
     "Order: change, arrange, then Delete last",
     "Every row shows its key"
-   ]
+   ],
+   "item": "DG-676"
   },
   {
    "id": "6.2",
@@ -626,7 +651,8 @@
    "accept": [
     "Text and a picture get the same bar",
     "It ends with all commands"
-   ]
+   ],
+   "item": "DG-678"
   },
   {
    "id": "6.3",
@@ -657,7 +683,8 @@
    "accept": [
     "Its entries come from the same list as the command menu",
     "It is headed by what was clicked"
-   ]
+   ],
+   "item": "DG-676"
   },
   {
    "id": "6.4",
@@ -690,7 +717,8 @@
    "accept": [
     "Only the open tab shows a menu button",
     "Adding is the plus after the last tab"
-   ]
+   ],
+   "item": "DG-677"
   },
   {
    "id": "6.5",
@@ -720,7 +748,8 @@
    "rules": [],
    "accept": [
     "Same order as the command menu: change, arrange, Delete last"
-   ]
+   ],
+   "item": "DG-677"
   },
   {
    "id": "7.1",
@@ -758,7 +787,8 @@
     "Done closes and is the dialog's one accent",
     "The block is drawn beside the fields and follows every key",
     "Closing returns focus to the block"
-   ]
+   ],
+   "item": "DG-678"
   },
   {
    "id": "7.2",
@@ -786,7 +816,8 @@
    "accept": [
     "Chart, slides and whiteboard keep a docked panel (D79)",
     "It uses the same field controls as the dialog"
-   ]
+   ],
+   "item": "DG-680"
   },
   {
    "id": "7.3",
@@ -822,7 +853,8 @@
     "It shows where the record is among its neighbours",
     "It can copy a link to the record",
     "The table's own buttons stand in its foot"
-   ]
+   ],
+   "item": "DG-677"
   },
   {
    "id": "7.4",
@@ -858,7 +890,8 @@
     "A choice is a filled chip without border",
     "A value that may not be changed is hatched and says who can change it",
     "An error says what is wrong and gives an example"
-   ]
+   ],
+   "item": "DG-677"
   },
   {
    "id": "8.1",
@@ -895,7 +928,8 @@
     "An asset's state shows once on a screen, in the bar",
     "The word is always there: colour never carries a state alone",
     "The eight states use exactly these words"
-   ]
+   ],
+   "item": "DG-676"
   },
   {
    "id": "8.2",
@@ -930,7 +964,8 @@
     "Every kind of block draws the six states the same way",
     "A block that cannot show its content keeps its place and height",
     "A problem is one line and offers one way out"
-   ]
+   ],
+   "item": "DG-678"
   },
   {
    "id": "8.3",
@@ -957,7 +992,8 @@
     "Every block that shows a table, a diagram or a shared block carries it",
     "It names the source, its view or publication, and live or held",
     "It stands in the same place under every such block"
-   ]
+   ],
+   "item": "DG-679"
   },
   {
    "id": "8.4",
@@ -994,7 +1030,8 @@
     "The way back is named Undo for an own edit and Take back for what others saw",
     "It stays 10 s and waits while the pointer or focus is on it",
     "Its line shows the time left"
-   ]
+   ],
+   "item": "DG-676"
   },
   {
    "id": "8.5",
@@ -1025,7 +1062,8 @@
     "Saving is said once, in the bar, in words",
     "A page's size in the definition language is a dimension with its limit",
     "Near the limit it says what to move out"
-   ]
+   ],
+   "item": "DG-679"
   },
   {
    "id": "9.1",
@@ -1052,7 +1090,8 @@
    "accept": [
     "No shared part draws a person in another way",
     "The person-surfaces test covers every shared part that shows a person"
-   ]
+   ],
+   "item": "DG-676"
   },
   {
    "id": "9.2",
@@ -1083,7 +1122,8 @@
    "accept": [
     "The mark is the one Atlas has; nothing is redrawn",
     "It can stand on a page's block and on a record's field"
-   ]
+   ],
+   "item": "DG-681"
   },
   {
    "id": "9.3",
@@ -1117,7 +1157,8 @@
     "A row says who, what, how far it reached and the way back",
     "Who is drawn by PersonFace, an assistant as an assistant",
     "The same row serves a document's history and a site's changes"
-   ]
+   ],
+   "item": "DG-679"
   },
   {
    "id": "9.4",
@@ -1152,7 +1193,8 @@
     "It says who asks, what exactly, who gains, and that it can be taken back",
     "It looks the same in the inbox and at the place it concerns",
     "The one who asked can take the request back"
-   ]
+   ],
+   "item": "DG-681"
   },
   {
    "id": "9.5",
@@ -1189,7 +1231,8 @@
     "It says what changed, who sees it, what is not ready, and the way back",
     "A warning never blocks; only a broken reference does",
     "Its buttons read Cancel and Publish"
-   ]
+   ],
+   "item": "DG-679"
   },
   {
    "id": "10.1",
@@ -1226,7 +1269,8 @@
     "A result shows where it lives and its version",
     "The chosen one is drawn before it is added",
     "Its button reads Add"
-   ]
+   ],
+   "item": "DG-681"
   },
   {
    "id": "10.2",
@@ -1256,7 +1300,8 @@
    "accept": [
     "One bar at the top right of the content in every editor",
     "The current match differs from the others by more than colour"
-   ]
+   ],
+   "item": "DG-681"
   },
   {
    "id": "10.3",
@@ -1287,7 +1332,8 @@
    "accept": [
     "The current part carries corners or the tick",
     "Adding between two parts is the add point of 4.1"
-   ]
+   ],
+   "item": "DG-680"
   },
   {
    "id": "10.4",
@@ -1315,7 +1361,8 @@
    "accept": [
     "It points at the real part and never dims the screen",
     "Skip ends it for good"
-   ]
+   ],
+   "item": "DG-679"
   },
   {
    "id": "10.5",
@@ -1344,7 +1391,8 @@
    "accept": [
     "A file shows the same landing place as a moved block",
     "Words say what will happen"
-   ]
+   ],
+   "item": "DG-678"
   },
   {
    "id": "10.6",
@@ -1378,7 +1426,8 @@
    "accept": [
     "What is cut away is hatched, not darkened",
     "The size stands under the frame"
-   ]
+   ],
+   "item": "DG-680"
   }
  ]
 }

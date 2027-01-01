@@ -13,7 +13,7 @@ status: "review"
 
 The owner decided that all Atlas editors are built from one shared set of parts (D70) and that the set is built first, as its own work (D71). The [mockups](2027-01-01-editor-parts-mockups.md) show the parts. This draft says what each part must do, in a form a test can check, so that the coding agent that builds them has little left to decide.
 
-It is a draft in research. It becomes a contract under `docs/` only with the roadmap item that builds the parts, and that item is not allocated yet.
+It is a draft in research. It becomes a contract under `docs/` only with the roadmap items that build the parts (section 8).
 
 The parts themselves are listed twice: in section 7 for reading, and in [`parts.json`](editor-parts/contract/parts.json) for a program. A [checker](editor-parts/contract/check.mjs) holds the two and the mockups together (section 10).
 
@@ -139,51 +139,51 @@ Not checked: the chart editor, slides and the story studio beyond what `docs/key
 
 ## 7. The parts
 
-41 parts: 20 exist and are kept, 18 exist and change, 3 are new. "First used by" is the editor that takes the part first in section 8.
+41 parts: 20 exist and are kept, 18 exist and change, 3 are new. "Built in" is the roadmap item of section 8 that builds the part.
 
-| Part | Status | First used by | Today |
+| Part | Status | Built in | Today |
 | --- | --- | --- | --- |
-| 3.1 The bar | change | table | `shell/asset-bar.tsx`, `managed/editing/save-status.tsx` |
-| 3.2 View switch | keep | document | `shell/asset-bar.tsx`, `chart/chart-view-switch.tsx` |
-| 3.3 Problems | keep | document | `shell/edit-problems.tsx` |
-| 3.4 Undo, redo, tooltip | keep | table | `shell/with-tooltip.tsx`, `shell/keymap.ts` |
-| 4.1 Add point | new | table | `managed/tables/table-add-column.tsx`, `story-studio/studio-chooser.tsx` |
-| 4.2 Add menu | change | document | `document-editor/slash-menu.tsx`, `managed/block-insert-dialog.tsx` and more |
-| 4.3 Reference menu | keep | document | `document-editor/mention-menu.tsx`, `managed/authoring/source-mention-menu.tsx` and more |
-| 4.4 Catalog | change | page | `document-editor/toolbar/insert-previews.tsx`, `managed/reference-picker/catalog-chooser.tsx` and more |
-| 4.5 Tool tray | keep | whiteboard | `whiteboard/` |
-| 5.1 Handle | change | document | `document-editor/block-handle.tsx` |
-| 5.2 Landing line | change | document | `document-editor/block-handle.tsx`, `story-editor/snap-lines.tsx` |
-| 5.3 Selected | change | table | `document-editor/`, `whiteboard/` and more |
-| 5.4 Size, snap and rulers | keep | slides | `story-editor/snap-lines.tsx`, `story-editor/box-layer.tsx` and more |
-| 5.5 Position and size | keep | slides | `story-editor/geometry-fields.tsx` |
-| 5.6 Zoom | keep | whiteboard | `whiteboard/zoom-control.tsx` |
-| 5.7 Keys | new | table | `shell/keymap.ts`, `document-editor/engine/keymap.ts` |
-| 6.1 Four tools and all commands | change | document | `document-editor/block-handle.tsx`, `chart/chart-editor-toolbar.tsx` and more |
-| 6.2 Bubble on a selection | keep | document | `document-editor/toolbar/floating-toolbar.tsx` |
-| 6.3 Right-click | keep | diagram | `interaction/context-menu.tsx`, `interaction/context-menu-entries.tsx` |
-| 6.4 Tabs with a menu | keep | table | `managed/tables/table-tabs.tsx`, `managed/tables/table-strip.tsx` |
-| 6.5 Header menu | keep | table | `managed/tables/table-column-menu.tsx` |
-| 7.1 Edit dialog | change | document | `document-editor/block-editor-shell.tsx`, `shell/dialog-shell.tsx` and more |
-| 7.2 Docked panel | keep | chart | `panes/panel-chrome.ts`, `chart/` and more |
-| 7.3 Record modal | change | table | `managed/tables/table-row-panel.tsx` |
-| 7.4 Field control | change | table | `managed/tables/table-cell-editors.tsx`, `managed/tables/table-cell-picker.tsx` and more |
-| 8.1 Stamp | change | table | `shell/asset-bar.tsx` |
-| 8.2 Block states | change | document | `document-editor/`, `managed/` |
-| 8.3 Source line | new | page | nothing |
-| 8.4 Toast with the way back | change | table | `managed/move-design-toast.ts`, `managed/trash-design-toast.ts` |
-| 8.5 Saved, and the budget | change | page | `managed/editing/save-status.tsx` |
-| 9.1 The face | keep | table | `managed/person-face.tsx`, `managed/person-face-stack.tsx` and more |
-| 9.2 Comment mark and card | keep | page | `comments/marks/comment-chip.tsx`, `comments/marks/comment-mark.tsx` |
-| 9.3 Record of changes | change | page | `managed/history-panel.tsx` |
-| 9.4 Request card | change | table | `managed/proposals.tsx`, `reviews/proposal-entry.tsx` and more |
-| 9.5 Publish check | change | page | `managed/publish-folder-dialog.tsx`, `managed/publish-to-public.tsx` and more |
-| 10.1 Asset picker | change | document | `managed/reference-picker/reference-picker-dialog.tsx`, `catalog/image-picker.tsx` and more |
-| 10.2 Find and replace | keep | document | `shell/find-marks/find-bar.tsx` |
-| 10.3 Strip and outline | keep | document | `story-editor/filmstrip.tsx`, `managed/document-web/web-outline-rail.tsx` and more |
-| 10.4 Walk-through | keep | page | `chart/chart-walkthrough.tsx` |
-| 10.5 Drop from outside | keep | document | `document-editor/`, `whiteboard/` |
-| 10.6 Crop | keep | document | `whiteboard/board-crop-picture.tsx`, `whiteboard/picture-crop.ts` and more |
+| 3.1 The bar | change | DG-676 | `shell/asset-bar.tsx`, `managed/editing/save-status.tsx` |
+| 3.2 View switch | keep | DG-680 | `shell/asset-bar.tsx`, `chart/chart-view-switch.tsx` |
+| 3.3 Problems | keep | DG-678 | `shell/edit-problems.tsx` |
+| 3.4 Undo, redo, tooltip | keep | DG-676 | `shell/with-tooltip.tsx`, `shell/keymap.ts` |
+| 4.1 Add point | new | DG-676 | `managed/tables/table-add-column.tsx`, `story-studio/studio-chooser.tsx` |
+| 4.2 Add menu | change | DG-676 | `document-editor/slash-menu.tsx`, `managed/block-insert-dialog.tsx` and more |
+| 4.3 Reference menu | keep | DG-678 | `document-editor/mention-menu.tsx`, `managed/authoring/source-mention-menu.tsx` and more |
+| 4.4 Catalog | change | DG-679 | `document-editor/toolbar/insert-previews.tsx`, `managed/reference-picker/catalog-chooser.tsx` and more |
+| 4.5 Tool tray | keep | DG-680 | `whiteboard/` |
+| 5.1 Handle | change | DG-678 | `document-editor/block-handle.tsx` |
+| 5.2 Landing line | change | DG-678 | `document-editor/block-handle.tsx`, `story-editor/snap-lines.tsx` |
+| 5.3 Selected | change | DG-676 | `document-editor/`, `whiteboard/` and more |
+| 5.4 Size, snap and rulers | keep | DG-680 | `story-editor/snap-lines.tsx`, `story-editor/box-layer.tsx` and more |
+| 5.5 Position and size | keep | DG-680 | `story-editor/geometry-fields.tsx` |
+| 5.6 Zoom | keep | DG-680 | `whiteboard/zoom-control.tsx` |
+| 5.7 Keys | new | DG-676 | `shell/keymap.ts`, `document-editor/engine/keymap.ts` |
+| 6.1 Four tools and all commands | change | DG-676 | `document-editor/block-handle.tsx`, `chart/chart-editor-toolbar.tsx` and more |
+| 6.2 Bubble on a selection | keep | DG-678 | `document-editor/toolbar/floating-toolbar.tsx` |
+| 6.3 Right-click | keep | DG-676 | `interaction/context-menu.tsx`, `interaction/context-menu-entries.tsx` |
+| 6.4 Tabs with a menu | keep | DG-677 | `managed/tables/table-tabs.tsx`, `managed/tables/table-strip.tsx` |
+| 6.5 Header menu | keep | DG-677 | `managed/tables/table-column-menu.tsx` |
+| 7.1 Edit dialog | change | DG-678 | `document-editor/block-editor-shell.tsx`, `shell/dialog-shell.tsx` and more |
+| 7.2 Docked panel | keep | DG-680 | `panes/panel-chrome.ts`, `chart/` and more |
+| 7.3 Record modal | change | DG-677 | `managed/tables/table-row-panel.tsx` |
+| 7.4 Field control | change | DG-677 | `managed/tables/table-cell-editors.tsx`, `managed/tables/table-cell-picker.tsx` and more |
+| 8.1 Stamp | change | DG-676 | `shell/asset-bar.tsx` |
+| 8.2 Block states | change | DG-678 | `document-editor/`, `managed/` |
+| 8.3 Source line | new | DG-679 | nothing |
+| 8.4 Toast with the way back | change | DG-676 | `managed/move-design-toast.ts`, `managed/trash-design-toast.ts` |
+| 8.5 Saved, and the budget | change | DG-679 | `managed/editing/save-status.tsx` |
+| 9.1 The face | keep | DG-676 | `managed/person-face.tsx`, `managed/person-face-stack.tsx` and more |
+| 9.2 Comment mark and card | keep | DG-681 | `comments/marks/comment-chip.tsx`, `comments/marks/comment-mark.tsx` |
+| 9.3 Record of changes | change | DG-679 | `managed/history-panel.tsx` |
+| 9.4 Request card | change | DG-681 | `managed/proposals.tsx`, `reviews/proposal-entry.tsx` and more |
+| 9.5 Publish check | change | DG-679 | `managed/publish-folder-dialog.tsx`, `managed/publish-to-public.tsx` and more |
+| 10.1 Asset picker | change | DG-681 | `managed/reference-picker/reference-picker-dialog.tsx`, `catalog/image-picker.tsx` and more |
+| 10.2 Find and replace | keep | DG-681 | `shell/find-marks/find-bar.tsx` |
+| 10.3 Strip and outline | keep | DG-680 | `story-editor/filmstrip.tsx`, `managed/document-web/web-outline-rail.tsx` and more |
+| 10.4 Walk-through | keep | DG-679 | `chart/chart-walkthrough.tsx` |
+| 10.5 Drop from outside | keep | DG-678 | `document-editor/`, `whiteboard/` |
+| 10.6 Crop | keep | DG-680 | `whiteboard/board-crop-picture.tsx`, `whiteboard/picture-crop.ts` and more |
 
 Keys follow section 6.
 
@@ -191,7 +191,7 @@ Keys follow section 6.
 
 ### 3.1 The bar
 
-Status: **change**. First used by: table. Today: `src/shell/asset-bar.tsx`, `src/managed/editing/save-status.tsx`.
+Status: **change**. Built in [DG-676](/Roadmap/DG-676-shared-editor-parts-ground/item.md). First used by: table. Today: `src/shell/asset-bar.tsx`, `src/managed/editing/save-status.tsx`.
 States: editing, saving, not valid, offline, someone else edits, changed since publication, reading.
 Takes: location, state, save status, views, tools, next step.
 Arrives: --t-base --ease-standard: the stamp's word turns. Leaves: --t-slow --ease-standard: the accent button leaves when nothing is left to do.
@@ -205,7 +205,7 @@ Words: Done, Publish.
 
 ### 3.2 View switch
 
-Status: **keep**. First used by: document. Today: `src/shell/asset-bar.tsx`, `src/chart/chart-view-switch.tsx`.
+Status: **keep**. Built in [DG-680](/Roadmap/DG-680-shared-editor-parts-canvases/item.md). First used by: document. Today: `src/shell/asset-bar.tsx`, `src/chart/chart-view-switch.tsx`.
 States: one view open.
 Keys: Left and Right move between views.
 Arrives: --t-base --ease-standard: the tick slides to the open view. Leaves: none.
@@ -215,7 +215,7 @@ Arrives: --t-base --ease-standard: the tick slides to the open view. Leaves: non
 
 ### 3.3 Problems
 
-Status: **keep**. First used by: document. Today: `src/shell/edit-problems.tsx`.
+Status: **keep**. Built in [DG-678](/Roadmap/DG-678-shared-editor-parts-documents/item.md). First used by: document. Today: `src/shell/edit-problems.tsx`.
 States: none, some, list open.
 Keys: Enter on a problem jumps to its place.
 Arrives: --t-base --ease-standard: the list opens from the button. Leaves: --t-fast --ease-standard.
@@ -226,7 +226,7 @@ Words: Done.
 
 ### 3.4 Undo, redo, tooltip
 
-Status: **keep**. First used by: table. Today: `src/shell/with-tooltip.tsx`, `src/shell/keymap.ts`.
+Status: **keep**. Built in [DG-676](/Roadmap/DG-676-shared-editor-parts-ground/item.md). First used by: table. Today: `src/shell/with-tooltip.tsx`, `src/shell/keymap.ts`.
 States: nothing to undo, can undo, can redo.
 Keys: Mod+Z undoes; Shift+Mod+Z redoes.
 Arrives: --t-fast --ease-standard after 400 ms. Leaves: at once.
@@ -239,7 +239,7 @@ Words: Undo.
 
 ### 4.1 Add point
 
-Status: **new**. First used by: table. Today: `src/managed/tables/table-add-column.tsx`, `src/story-studio/studio-chooser.tsx`.
+Status: **new**. Built in [DG-676](/Roadmap/DG-676-shared-editor-parts-ground/item.md). First used by: table. Today: `src/managed/tables/table-add-column.tsx`, `src/story-studio/studio-chooser.tsx`.
 States: far, near, on it, by keyboard, menu open.
 Takes: place, what may be added there.
 Keys: Tab reaches every add point; Enter or Space opens the Add menu; Slash opens it at a text caret; outside a text field slash stays the search.
@@ -254,7 +254,7 @@ Words: Add.
 
 ### 4.2 Add menu
 
-Status: **change**. First used by: document. Today: `src/document-editor/slash-menu.tsx`, `src/managed/block-insert-dialog.tsx`, `src/story-editor/insert-menu.tsx`, `src/story-studio/studio-chooser.tsx`, `src/document-editor/document-tools.tsx`.
+Status: **change**. Built in [DG-676](/Roadmap/DG-676-shared-editor-parts-ground/item.md). First used by: document. Today: `src/document-editor/slash-menu.tsx`, `src/managed/block-insert-dialog.tsx`, `src/story-editor/insert-menu.tsx`, `src/story-studio/studio-chooser.tsx`, `src/document-editor/document-tools.tsx`.
 States: closed, open, filtered, nothing matches.
 Keys: Up and Down move; Enter adds; Esc closes and returns focus; Typing filters.
 Arrives: --t-base --ease-standard from the caret or the plus; rows 14 ms apart. Leaves: --t-fast --ease-standard.
@@ -267,7 +267,7 @@ Words: Add.
 
 ### 4.3 Reference menu
 
-Status: **keep**. First used by: document. Today: `src/document-editor/mention-menu.tsx`, `src/managed/authoring/source-mention-menu.tsx`, `src/managed/reference-picker/use-mentions.ts`.
+Status: **keep**. Built in [DG-678](/Roadmap/DG-678-shared-editor-parts-documents/item.md). First used by: document. Today: `src/document-editor/mention-menu.tsx`, `src/managed/authoring/source-mention-menu.tsx`, `src/managed/reference-picker/use-mentions.ts`.
 States: closed, open, filtered.
 Keys: Enter adds the asset; Tab mentions only.
 Arrives: --t-base --ease-standard. Leaves: --t-fast --ease-standard.
@@ -279,7 +279,7 @@ Words: Add.
 
 ### 4.4 Catalog
 
-Status: **change**. First used by: page. Today: `src/document-editor/toolbar/insert-previews.tsx`, `src/managed/reference-picker/catalog-chooser.tsx`, `src/story-studio/studio-chooser.tsx`.
+Status: **change**. Built in [DG-679](/Roadmap/DG-679-shared-editor-parts-pages/item.md). First used by: page. Today: `src/document-editor/toolbar/insert-previews.tsx`, `src/managed/reference-picker/catalog-chooser.tsx`, `src/story-studio/studio-chooser.tsx`.
 States: all, scoped, searched.
 Keys: Arrow keys move between tiles; Enter adds.
 Arrives: --t-slow --ease-standard: the dialog rises. Leaves: --t-fast --ease-standard.
@@ -290,7 +290,7 @@ Words: Add.
 
 ### 4.5 Tool tray
 
-Status: **keep**. First used by: whiteboard. Today: `src/whiteboard/`.
+Status: **keep**. Built in [DG-680](/Roadmap/DG-680-shared-editor-parts-canvases/item.md). First used by: whiteboard. Today: `src/whiteboard/`.
 States: a tool in hand.
 Keys: One letter picks each tool.
 Arrives: --t-base --ease-standard: the tick slides between tools. Leaves: none.
@@ -302,7 +302,7 @@ Arrives: --t-base --ease-standard: the tick slides between tools. Leaves: none.
 
 ### 5.1 Handle
 
-Status: **change**. First used by: document. Today: `src/document-editor/block-handle.tsx`.
+Status: **change**. Built in [DG-678](/Roadmap/DG-678-shared-editor-parts-documents/item.md). First used by: document. Today: `src/document-editor/block-handle.tsx`.
 States: hidden, on the block, on the grip, carried.
 Keys: Alt+Up and Alt+Down move the block; Tab reaches the grip from the text.
 Arrives: --t-base --ease-standard. Leaves: --t-fast --ease-standard.
@@ -313,7 +313,7 @@ Arrives: --t-base --ease-standard. Leaves: --t-fast --ease-standard.
 
 ### 5.2 Landing line
 
-Status: **change**. First used by: document. Today: `src/document-editor/block-handle.tsx`, `src/story-editor/snap-lines.tsx`.
+Status: **change**. Built in [DG-678](/Roadmap/DG-678-shared-editor-parts-documents/item.md). First used by: document. Today: `src/document-editor/block-handle.tsx`, `src/story-editor/snap-lines.tsx`.
 States: not dragging, dragging, landed.
 Keys: Alt+Up and Alt+Down show the same line.
 Arrives: --t-base --ease-land: the line jumps between places; --t-slow --ease-standard: the drop settles. Leaves: --t-fast --ease-standard.
@@ -324,7 +324,7 @@ Arrives: --t-base --ease-land: the line jumps between places; --t-slow --ease-st
 
 ### 5.3 Selected
 
-Status: **change**. First used by: table. Today: `src/document-editor/`, `src/whiteboard/`, `src/chart/`, `src/managed/tables/`.
+Status: **change**. Built in [DG-676](/Roadmap/DG-676-shared-editor-parts-ground/item.md). First used by: table. Today: `src/document-editor/`, `src/whiteboard/`, `src/chart/`, `src/managed/tables/`.
 States: not selected, one, several, by keyboard, not yours to change.
 Keys: Arrow keys move the selection; Esc lets go and never leaves editing.
 Arrives: --t-base --ease-standard: corners travel 8 px inward; the name follows by 40 ms. Leaves: --t-fast --ease-standard.
@@ -336,7 +336,7 @@ Arrives: --t-base --ease-standard: corners travel 8 px inward; the name follows 
 
 ### 5.4 Size, snap and rulers
 
-Status: **keep**. First used by: slides. Today: `src/story-editor/snap-lines.tsx`, `src/story-editor/box-layer.tsx`, `src/spec/whiteboard-snap.d.mts`.
+Status: **keep**. Built in [DG-680](/Roadmap/DG-680-shared-editor-parts-canvases/item.md). First used by: slides. Today: `src/story-editor/snap-lines.tsx`, `src/story-editor/box-layer.tsx`, `src/spec/whiteboard-snap.d.mts`.
 States: resting, resizing, snapped.
 Keys: Arrow keys nudge by one step.
 Arrives: at once. Leaves: --t-fast --ease-standard: a snap line leaves.
@@ -346,7 +346,7 @@ Arrives: at once. Leaves: --t-fast --ease-standard: a snap line leaves.
 
 ### 5.5 Position and size
 
-Status: **keep**. First used by: slides. Today: `src/story-editor/geometry-fields.tsx`.
+Status: **keep**. Built in [DG-680](/Roadmap/DG-680-shared-editor-parts-canvases/item.md). First used by: slides. Today: `src/story-editor/geometry-fields.tsx`.
 States: resting, in use.
 Keys: Arrow keys step by one, with Shift by ten.
 Arrives: none. Leaves: none.
@@ -355,7 +355,7 @@ Arrives: none. Leaves: none.
 
 ### 5.6 Zoom
 
-Status: **keep**. First used by: whiteboard. Today: `src/whiteboard/zoom-control.tsx`.
+Status: **keep**. Built in [DG-680](/Roadmap/DG-680-shared-editor-parts-canvases/item.md). First used by: whiteboard. Today: `src/whiteboard/zoom-control.tsx`.
 States: a zoom level.
 Keys: Mod+0 fits.
 Arrives: --t-slow --ease-standard: the view glides to fit. Leaves: none.
@@ -365,7 +365,7 @@ Arrives: --t-slow --ease-standard: the view glides to fit. Leaves: none.
 
 ### 5.7 Keys
 
-Status: **new**. First used by: table. Today: `src/shell/keymap.ts`, `src/document-editor/engine/keymap.ts`.
+Status: **new**. Built in [DG-676](/Roadmap/DG-676-shared-editor-parts-ground/item.md). First used by: table. Today: `src/shell/keymap.ts`, `src/document-editor/engine/keymap.ts`.
 Keys: Alt+Up and Alt+Down move; Enter edits the selected thing; Shift+F10 opens all commands; Slash adds at a text caret; Esc lets go.
 Arrives: none. Leaves: none.
 
@@ -377,7 +377,7 @@ Arrives: none. Leaves: none.
 
 ### 6.1 Four tools and all commands
 
-Status: **change**. First used by: document. Today: `src/document-editor/block-handle.tsx`, `src/chart/chart-editor-toolbar.tsx`, `src/document-editor/toolbar/floating-toolbar.tsx`.
+Status: **change**. Built in [DG-676](/Roadmap/DG-676-shared-editor-parts-ground/item.md). First used by: document. Today: `src/document-editor/block-handle.tsx`, `src/chart/chart-editor-toolbar.tsx`, `src/document-editor/toolbar/floating-toolbar.tsx`.
 States: hidden, tools shown, menu open.
 Keys: Shift+F10 or the Menu key opens all commands; Esc closes.
 Arrives: --t-base --ease-standard: the tools follow the corners by 40 ms; the menu opens from its button. Leaves: --t-fast --ease-standard.
@@ -390,7 +390,7 @@ Words: Delete.
 
 ### 6.2 Bubble on a selection
 
-Status: **keep**. First used by: document. Today: `src/document-editor/toolbar/floating-toolbar.tsx`.
+Status: **keep**. Built in [DG-678](/Roadmap/DG-678-shared-editor-parts-documents/item.md). First used by: document. Today: `src/document-editor/toolbar/floating-toolbar.tsx`.
 States: hidden, shown.
 Keys: Esc closes.
 Arrives: --t-base --ease-standard from the selection. Leaves: --t-fast --ease-standard.
@@ -400,7 +400,7 @@ Arrives: --t-base --ease-standard from the selection. Leaves: --t-fast --ease-st
 
 ### 6.3 Right-click
 
-Status: **keep**. First used by: diagram. Today: `src/interaction/context-menu.tsx`, `src/interaction/context-menu-entries.tsx`.
+Status: **keep**. Built in [DG-676](/Roadmap/DG-676-shared-editor-parts-ground/item.md). First used by: diagram. Today: `src/interaction/context-menu.tsx`, `src/interaction/context-menu-entries.tsx`.
 States: closed, open.
 Keys: Shift+F10 opens it at the selection.
 Arrives: --t-base --ease-standard from the pointer. Leaves: --t-fast --ease-standard.
@@ -411,7 +411,7 @@ Words: Delete.
 
 ### 6.4 Tabs with a menu
 
-Status: **keep**. First used by: table. Today: `src/managed/tables/table-tabs.tsx`, `src/managed/tables/table-strip.tsx`.
+Status: **keep**. Built in [DG-677](/Roadmap/DG-677-shared-editor-parts-table-editor/item.md). First used by: table. Today: `src/managed/tables/table-tabs.tsx`, `src/managed/tables/table-strip.tsx`.
 States: a tab open, menu open.
 Keys: Left and Right move between tabs; Shift+F10 opens the tab's menu.
 Arrives: --t-base --ease-standard: the tick slides. Leaves: --t-fast --ease-standard.
@@ -422,7 +422,7 @@ Words: Add, Delete.
 
 ### 6.5 Header menu
 
-Status: **keep**. First used by: table. Today: `src/managed/tables/table-column-menu.tsx`.
+Status: **keep**. Built in [DG-677](/Roadmap/DG-677-shared-editor-parts-table-editor/item.md). First used by: table. Today: `src/managed/tables/table-column-menu.tsx`.
 States: closed, open.
 Keys: Enter opens; Esc closes.
 Arrives: --t-base --ease-standard. Leaves: --t-fast --ease-standard.
@@ -434,7 +434,7 @@ Words: Delete.
 
 ### 7.1 Edit dialog
 
-Status: **change**. First used by: document. Today: `src/document-editor/block-editor-shell.tsx`, `src/shell/dialog-shell.tsx`, `src/document-editor/block-panel-dock.tsx`.
+Status: **change**. Built in [DG-678](/Roadmap/DG-678-shared-editor-parts-documents/item.md). First used by: document. Today: `src/document-editor/block-editor-shell.tsx`, `src/shell/dialog-shell.tsx`, `src/document-editor/block-panel-dock.tsx`.
 States: closed, open, a field not valid.
 Keys: Enter on a selected block opens it; Esc closes; Tab stays inside.
 Arrives: --t-fast --ease-standard: the scrim; --t-slow --ease-standard: the sheet rises 10 px, then its rule draws. Leaves: --t-fast --ease-standard.
@@ -448,7 +448,7 @@ Words: Done.
 
 ### 7.2 Docked panel
 
-Status: **keep**. First used by: chart. Today: `src/panes/panel-chrome.ts`, `src/chart/`, `src/story-studio/`.
+Status: **keep**. Built in [DG-680](/Roadmap/DG-680-shared-editor-parts-canvases/item.md). First used by: chart. Today: `src/panes/panel-chrome.ts`, `src/chart/`, `src/story-studio/`.
 States: nothing selected, following the selection.
 Arrives: --t-fast --ease-standard: its content cross-fades. Leaves: none.
 
@@ -457,7 +457,7 @@ Arrives: --t-fast --ease-standard: its content cross-fades. Leaves: none.
 
 ### 7.3 Record modal
 
-Status: **change**. First used by: table. Today: `src/managed/tables/table-row-panel.tsx`.
+Status: **change**. Built in [DG-677](/Roadmap/DG-677-shared-editor-parts-table-editor/item.md). First used by: table. Today: `src/managed/tables/table-row-panel.tsx`.
 States: closed, open, first record, last record.
 Keys: Enter on a row opens it; Alt+Up and Alt+Down go to the previous and next record; Esc closes.
 Arrives: as the edit dialog; --t-fast --ease-standard: the next record cross-fades and the frame stays. Leaves: --t-fast --ease-standard.
@@ -470,7 +470,7 @@ Words: Close.
 
 ### 7.4 Field control
 
-Status: **change**. First used by: table. Today: `src/managed/tables/table-cell-editors.tsx`, `src/managed/tables/table-cell-picker.tsx`, `src/managed/tables/table-cell-link-picker.tsx`.
+Status: **change**. Built in [DG-677](/Roadmap/DG-677-shared-editor-parts-table-editor/item.md). First used by: table. Today: `src/managed/tables/table-cell-editors.tsx`, `src/managed/tables/table-cell-picker.tsx`, `src/managed/tables/table-cell-link-picker.tsx`.
 States: at rest, in use, not valid, not yours to change.
 Keys: Enter starts editing; Esc gives the old value back.
 Arrives: --t-base --ease-standard: a choice opens its list from the field; --t-fast --ease-standard: an error line slides in. Leaves: --t-fast --ease-standard.
@@ -485,7 +485,7 @@ Arrives: --t-base --ease-standard: a choice opens its list from the field; --t-f
 
 ### 8.1 Stamp
 
-Status: **change**. First used by: table. Today: `src/shell/asset-bar.tsx`.
+Status: **change**. Built in [DG-676](/Roadmap/DG-676-shared-editor-parts-ground/item.md). First used by: table. Today: `src/shell/asset-bar.tsx`.
 States: Draft, Published, Changes not published, Waits for approval, Waits for the owner, Held at N, On the web, Taken back.
 Arrives: --t-slow --ease-standard: the new word rolls up while the old one rolls out. Leaves: with the arriving word.
 Words: Publish, Take back.
@@ -497,7 +497,7 @@ Words: Publish, Take back.
 
 ### 8.2 Block states
 
-Status: **change**. First used by: document. Today: `src/document-editor/`, `src/managed/`.
+Status: **change**. Built in [DG-678](/Roadmap/DG-678-shared-editor-parts-documents/item.md). First used by: document. Today: `src/document-editor/`, `src/managed/`.
 States: fine, loading, empty, source is gone, waits for the owner, hidden from you.
 Arrives: --t-fast --ease-standard: the content fades in over the loading bars. Leaves: none.
 Words: Restore, Add.
@@ -508,7 +508,7 @@ Words: Restore, Add.
 
 ### 8.3 Source line
 
-Status: **new**. First used by: page. Today: nothing draws it.
+Status: **new**. Built in [DG-679](/Roadmap/DG-679-shared-editor-parts-pages/item.md). First used by: page. Today: nothing draws it.
 States: live, a fixed publication, held, a newer publication exists.
 Arrives: --t-slow --ease-standard: the line draws from the left when the block is first shown. Leaves: none.
 
@@ -518,7 +518,7 @@ Arrives: --t-slow --ease-standard: the line draws from the left when the block i
 
 ### 8.4 Toast with the way back
 
-Status: **change**. First used by: table. Today: `src/managed/move-design-toast.ts`, `src/managed/trash-design-toast.ts`.
+Status: **change**. Built in [DG-676](/Roadmap/DG-676-shared-editor-parts-ground/item.md). First used by: table. Today: `src/managed/move-design-toast.ts`, `src/managed/trash-design-toast.ts`.
 States: shown, pointer or focus on it, gone.
 Keys: Mod+Z does what Undo on the toast does.
 Arrives: --t-base --ease-standard: rises 8 px. Leaves: --t-fast --ease-standard.
@@ -531,7 +531,7 @@ Words: Undo, Take back, Delete, Publish.
 
 ### 8.5 Saved, and the budget
 
-Status: **change**. First used by: page. Today: `src/managed/editing/save-status.tsx`.
+Status: **change**. Built in [DG-679](/Roadmap/DG-679-shared-editor-parts-pages/item.md). First used by: page. Today: `src/managed/editing/save-status.tsx`.
 States: saved, saving, not saved, near the limit.
 Arrives: --t-fast --ease-standard: the fill follows typing. Leaves: none.
 Words: Save.
@@ -544,7 +544,7 @@ Words: Save.
 
 ### 9.1 The face
 
-Status: **keep**. First used by: table. Today: `src/managed/person-face.tsx`, `src/managed/person-face-stack.tsx`, `src/managed/person-face-parts.ts`.
+Status: **keep**. Built in [DG-676](/Roadmap/DG-676-shared-editor-parts-ground/item.md). First used by: table. Today: `src/managed/person-face.tsx`, `src/managed/person-face-stack.tsx`, `src/managed/person-face-parts.ts`.
 States: the states of DG-664.
 Arrives: as DG-664: the ring draws once in 480 ms. Leaves: at once.
 
@@ -553,7 +553,7 @@ Arrives: as DG-664: the ring draws once in 480 ms. Leaves: at once.
 
 ### 9.2 Comment mark and card
 
-Status: **keep**. First used by: page. Today: `src/comments/marks/comment-chip.tsx`, `src/comments/marks/comment-mark.tsx`.
+Status: **keep**. Built in [DG-681](/Roadmap/DG-681-shared-editor-parts-people/item.md). First used by: page. Today: `src/comments/marks/comment-chip.tsx`, `src/comments/marks/comment-mark.tsx`.
 States: open, resolved, several close together, thread open.
 Keys: Enter or Space opens the thread.
 Arrives: --t-base --ease-standard: the card opens from the chip. Leaves: --t-fast --ease-standard.
@@ -563,7 +563,7 @@ Arrives: --t-base --ease-standard: the card opens from the chip. Leaves: --t-fas
 
 ### 9.3 Record of changes
 
-Status: **change**. First used by: page. Today: `src/managed/history-panel.tsx`.
+Status: **change**. Built in [DG-679](/Roadmap/DG-679-shared-editor-parts-pages/item.md). First used by: page. Today: `src/managed/history-panel.tsx`.
 States: a change, a change that can be taken back, the current one.
 Keys: Enter on a row opens what changed.
 Arrives: --t-slow --ease-standard: a new row slides in. Leaves: none.
@@ -575,7 +575,7 @@ Words: Take back, Restore, Publish.
 
 ### 9.4 Request card
 
-Status: **change**. First used by: table. Today: `src/managed/proposals.tsx`, `src/reviews/proposal-entry.tsx`, `src/managed/inbox.ts`.
+Status: **change**. Built in [DG-681](/Roadmap/DG-681-shared-editor-parts-people/item.md). First used by: table. Today: `src/managed/proposals.tsx`, `src/reviews/proposal-entry.tsx`, `src/managed/inbox.ts`.
 States: waits for you, allowed, declined, taken back.
 Keys: Enter allows only when the accent button has focus.
 Arrives: --t-base --ease-standard. Leaves: --t-slow --ease-standard: the card folds to one line.
@@ -587,7 +587,7 @@ Words: Take back.
 
 ### 9.5 Publish check
 
-Status: **change**. First used by: page. Today: `src/managed/publish-folder-dialog.tsx`, `src/managed/publish-to-public.tsx`, `src/managed/publish-steps.tsx`, `src/managed/tables/publish-table.tsx`.
+Status: **change**. Built in [DG-679](/Roadmap/DG-679-shared-editor-parts-pages/item.md). First used by: page. Today: `src/managed/publish-folder-dialog.tsx`, `src/managed/publish-to-public.tsx`, `src/managed/publish-steps.tsx`, `src/managed/tables/publish-table.tsx`.
 States: ready, with a warning, blocked by a broken reference.
 Keys: Esc cancels.
 Arrives: --t-slow --ease-standard: the dialog rises; lines appear 60 ms apart. Leaves: --t-fast --ease-standard.
@@ -601,7 +601,7 @@ Words: Publish, Cancel, Take back.
 
 ### 10.1 Asset picker
 
-Status: **change**. First used by: document. Today: `src/managed/reference-picker/reference-picker-dialog.tsx`, `src/catalog/image-picker.tsx`, `src/managed/tables/table-cell-link-picker.tsx`.
+Status: **change**. Built in [DG-681](/Roadmap/DG-681-shared-editor-parts-people/item.md). First used by: document. Today: `src/managed/reference-picker/reference-picker-dialog.tsx`, `src/catalog/image-picker.tsx`, `src/managed/tables/table-cell-link-picker.tsx`.
 States: searching, a row chosen, nothing found.
 Keys: Up and Down move; Enter adds.
 Arrives: --t-fast --ease-standard: the preview cross-fades. Leaves: --t-fast --ease-standard.
@@ -614,7 +614,7 @@ Words: Add, Cancel.
 
 ### 10.2 Find and replace
 
-Status: **keep**. First used by: document. Today: `src/shell/find-marks/find-bar.tsx`.
+Status: **keep**. Built in [DG-681](/Roadmap/DG-681-shared-editor-parts-people/item.md). First used by: document. Today: `src/shell/find-marks/find-bar.tsx`.
 States: closed, finding, replacing.
 Keys: F3 goes to the next finding, Shift+F3 to the previous; Esc clears the marks.
 Arrives: --t-base --ease-standard: drops 6 px. Leaves: --t-fast --ease-standard.
@@ -624,7 +624,7 @@ Arrives: --t-base --ease-standard: drops 6 px. Leaves: --t-fast --ease-standard.
 
 ### 10.3 Strip and outline
 
-Status: **keep**. First used by: document. Today: `src/story-editor/filmstrip.tsx`, `src/managed/document-web/web-outline-rail.tsx`, `src/story-studio/studio-outline.tsx`.
+Status: **keep**. Built in [DG-680](/Roadmap/DG-680-shared-editor-parts-canvases/item.md). First used by: document. Today: `src/story-editor/filmstrip.tsx`, `src/managed/document-web/web-outline-rail.tsx`, `src/story-studio/studio-outline.tsx`.
 States: a part current.
 Keys: Up and Down move between parts.
 Arrives: --t-base --ease-standard: the tick slides. Leaves: none.
@@ -635,7 +635,7 @@ Words: Add.
 
 ### 10.4 Walk-through
 
-Status: **keep**. First used by: page. Today: `src/chart/chart-walkthrough.tsx`.
+Status: **keep**. Built in [DG-679](/Roadmap/DG-679-shared-editor-parts-pages/item.md). First used by: page. Today: `src/chart/chart-walkthrough.tsx`.
 States: a step, skipped for good.
 Keys: Esc skips.
 Arrives: --t-slow --ease-standard: the note travels along its tick line. Leaves: --t-fast --ease-standard.
@@ -645,7 +645,7 @@ Arrives: --t-slow --ease-standard: the note travels along its tick line. Leaves:
 
 ### 10.5 Drop from outside
 
-Status: **keep**. First used by: document. Today: `src/document-editor/`, `src/whiteboard/`.
+Status: **keep**. Built in [DG-678](/Roadmap/DG-678-shared-editor-parts-documents/item.md). First used by: document. Today: `src/document-editor/`, `src/whiteboard/`.
 States: nothing held, a file held over it.
 Arrives: at once. Leaves: --t-fast --ease-standard.
 Words: Add.
@@ -655,7 +655,7 @@ Words: Add.
 
 ### 10.6 Crop
 
-Status: **keep**. First used by: document. Today: `src/whiteboard/board-crop-picture.tsx`, `src/whiteboard/picture-crop.ts`, `src/document-editor/views/image-view.tsx`.
+Status: **keep**. Built in [DG-680](/Roadmap/DG-680-shared-editor-parts-canvases/item.md). First used by: document. Today: `src/whiteboard/board-crop-picture.tsx`, `src/whiteboard/picture-crop.ts`, `src/document-editor/views/image-view.tsx`.
 States: free, a fixed ratio.
 Keys: Enter applies; Esc gives the old crop back.
 Arrives: --t-slow --ease-standard: the frame eases to a chosen ratio. Leaves: none.
@@ -667,14 +667,18 @@ Words: Done, Cancel.
 
 ## 8. The order
 
-A proposal. Nothing is estimated.
+Six roadmap items, allocated on 1 January 2027 ([delivery plan](/Roadmap/plans/2027-01-01-shared-editor-parts-plan.md)). A part is built in exactly one of them; the editors then take it.
 
-1. **Ground.** The words: a test that fails on a word of the "Never" column in an on-screen string, with the eight "Finish" that stay and the bridged package listed by name. The token `--ease-land`, if approved. The stamp, the toast and the field control as components.
-2. **The table editor** (D71): field control, record modal in place of the slide-over (D80), tabs and header menu on the shared menu, the plus for a column and a row, the stamp in its bar, toasts with the way back.
-3. **Documents:** selection corners, the handle without its menu, four tools and all commands, the add point between blocks, the one Add menu, the edit dialog in place of the Block panel (D79), block states, the source line, the landing line.
-4. **Pages of a site:** built from the parts from the start; adds the catalog, the budget, the publish check and the record of changes.
-5. **Canvases** (slides, whiteboard, chart, story): selection corners, tools and commands, stamps and toasts. Their docked panels and tool trays stay.
-6. **What people see of each other:** request card and publish check across documents, folders and tables; the asset picker in place of three pickers.
+| Item | Builds | Needs |
+| --- | --- | --- |
+| [DG-676](/Roadmap/DG-676-shared-editor-parts-ground/item.md) The ground | The words and their test, the 58 strings, `--ease-land`, the tests of the rules, and eleven parts: bar, undo and tooltip, add point, Add menu, selection, keys, tools and commands, right-click, stamp, toast, the face's test | none |
+| [DG-677](/Roadmap/DG-677-shared-editor-parts-table-editor/item.md) The table editor | Field control, record modal (D80), tabs with a menu, header menu | DG-676 |
+| [DG-678](/Roadmap/DG-678-shared-editor-parts-documents/item.md) Documents | Handle, landing line, bubble, edit dialog in place of the Block panel (D79), block states, reference menu, problems, drop | DG-676 |
+| [DG-679](/Roadmap/DG-679-shared-editor-parts-pages/item.md) Parts for pages | Catalog, source line, budget, record row, publish check, walk-through | DG-676 |
+| [DG-680](/Roadmap/DG-680-shared-editor-parts-canvases/item.md) Canvases | View switch, tool tray, size and snap, position fields, zoom, docked panel, strip and outline, crop | DG-676, DG-677 |
+| [DG-681](/Roadmap/DG-681-shared-editor-parts-people/item.md) Where people meet | Request card, asset picker, find and replace, the comment mark | DG-676, DG-679 |
+
+Atlas Sites ([DG-648](/Roadmap/DG-648-atlas-sites/item.md)) needs DG-676 to DG-679.
 
 ## 9. Tests that hold it
 
@@ -685,14 +689,13 @@ A proposal. Nothing is estimated.
 
 ## 10. How this draft is held together
 
-`node planning/Research/RS-52-atlas-sites/outputs/editor-parts/contract/check.mjs`, from the repository's root, checks: 41 parts with unique numbers; each part is on the sheet it names; every file under "Today" exists in this checkout; every motion value is one of the five tokens; every word a part uses is one of the fourteen; no part and no sheet uses a word of the "Never" column (sheet 1 names them on purpose); this document lists every part; every part has at least one check.
+`node planning/Research/RS-52-atlas-sites/outputs/editor-parts/contract/check.mjs`, from the repository's root, checks: 41 parts with unique numbers; each part is on the sheet it names; every file under "Today" exists in this checkout; every motion value is one of the five tokens; every word a part uses is one of the fourteen; no part and no sheet uses a word of the "Never" column (sheet 1 names them on purpose); this document lists every part; every part has at least one check; every part is built in a roadmap item that exists.
 
 ## 11. What is open
 
 - **27 strings to confirm on the screen:** 23 "Remove" that look like Delete, 3 "Remove" in the chart editor, and "Cancel test".
 - **Keys:** Duplicate in a table, and the editors section 6 did not reach.
 - **MCP descriptions:** reworded by the item that builds the parts (D87).
-- **The roadmap item** for the shared parts is not allocated; sizes are not estimated.
 - **Dark theme** of the marks, and the parts on a touch screen, are not drawn.
 
 # Citations

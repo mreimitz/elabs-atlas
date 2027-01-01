@@ -10,6 +10,8 @@
 
 * **Decision (D86 to D88)**: what lands may overshoot once (one new easing token), MCP names stay while their descriptions follow the words, and Create stays a word, fourteen in all. The [contract draft](/Research/RS-52-atlas-sites/outputs/2027-01-01-shared-editor-parts-contract-draft.md) now carries a ruling for each of the 580 counted strings and the keys checked against the editors.
 
+* **Milestones rewritten, and what the item needs**: the milestones of 29 December are replaced by ones that follow the [spec, second edition](/Research/RS-52-atlas-sites/outputs/2026-12-31-sites-spec.md), section 16; three owner commitments of 29 December are carried over. The item now depends on the shared editor parts [DG-676](/Roadmap/DG-676-shared-editor-parts-ground/item.md), [DG-677](/Roadmap/DG-677-shared-editor-parts-table-editor/item.md), [DG-678](/Roadmap/DG-678-shared-editor-parts-documents/item.md) and [DG-679](/Roadmap/DG-679-shared-editor-parts-pages/item.md). The later sections of the item are still those of 29 December and are marked so; they were not rewritten.
+
 ## 2026-12-31
 
 * **Decision (D70 to D78, after the plan audit and the second market comparison)**: a site is the front page of a folder; assistants may publish sites and no act is for a person only; "published" everywhere; the name stays Sites; one shared set of editor parts, built first; the audit's twenty-one rules approved. See [section 17 of the decision record](/Research/RS-52-atlas-sites/outputs/2026-12-31-sites-decision-record.md) and the second edition of the [spec](/Research/RS-52-atlas-sites/outputs/2026-12-31-sites-spec.md).

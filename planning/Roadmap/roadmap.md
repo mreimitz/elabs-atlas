@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2027-01-01T00:34:40Z"
+timestamp: "2027-01-01T00:36:44Z"
 status: "active"
 ---
 
@@ -38,6 +38,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [2026-12-22-projects-with-templates-plan](plans/2026-12-22-projects-with-templates-plan.md) — Projects with templates: delivery order, dependencies and release points · `planned`
 * [2026-12-31-live-editing-plan](plans/2026-12-31-live-editing-plan.md) — Live editing: delivery order, dependencies and proof before build · `planned`
 * [2026-12-31-people-parts-plan](plans/2026-12-31-people-parts-plan.md) — People in the interface: delivery order and dependencies · `planned`
+* [2027-01-01-shared-editor-parts-plan](plans/2027-01-01-shared-editor-parts-plan.md) — Shared editor parts: delivery order and dependencies · `planned`
 * [current](plans/current.md) — Current roadmap · `active`
 * [execution-guidance](plans/execution-guidance.md) — Roadmap execution guidance · `active`
 * [item-index](plans/item-index.md) — Atlas roadmap — organization internal platform first · `active`

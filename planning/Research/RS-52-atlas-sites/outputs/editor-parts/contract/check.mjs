@@ -10,7 +10,8 @@ const doc = readFileSync(join(here, "..", "..", "2027-01-01-shared-editor-parts-
 const fails = []; let checks = 0;
 const ok = (cond, msg) => { checks++; if (!cond) fails.push(msg); };
 const text = (html) => html.replace(/<style[\s\S]*?<\/style>/g, " ").replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/\s+/g, " ");
-const { parts, vocabulary, banned, tokens } = data;
+const { parts, vocabulary, banned, tokens, items } = data;
+for (const [tag, dir] of Object.entries(items)) ok(existsSync(join(dir, "item.md")), `${tag}: ${dir} is not in this checkout`);
 ok(parts.length === 41, `41 parts expected, found ${parts.length}`);
 ok(new Set(parts.map((p) => p.id)).size === parts.length, "part numbers are not unique");
 ok(vocabulary.length === 14, `14 words expected, found ${vocabulary.length}`);
@@ -21,6 +22,7 @@ for (const p of parts) {
   const where = `${p.id} ${p.name}`;
   ok(["keep", "change", "new"].includes(p.status), `${where}: unknown status ${p.status}`);
   ok(p.accept.length >= 1, `${where}: no check`);
+  ok(p.item in items, `${where}: not built in one of the roadmap items`);
   ok(p.status === "new" || p.today.length >= 1, `${where}: exists but names no file`);
   for (const t of p.today) ok(existsSync(t), `${where}: ${t} is not in this checkout`);
   const sheet = sheetText[p.sheet];

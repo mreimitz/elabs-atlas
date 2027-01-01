@@ -1765,7 +1765,7 @@ Status: the server decides what a file may hold, answers its rows and records it
 - **Assistants.** The routes stay browser only. MCP offers the plan (`table` and `workbook` verb `download-plan`) and the switch (`downloadAllowed` of `asset_access_get` and `asset_access_set`) through the same services, so the same people may and the same refusals come back. It offers no file and not the rows of one: the person downloads in Atlas ([managed-mcp.md](managed-mcp.md)).
 - **Refusals.** 404 `not-found`; 403 `download-not-allowed`; 403 `hidden-source` (the view filters by a column from a table the person cannot open); 422 `view-uses-internal` with `key`, `table` and `column`; 403 `forbidden` (changing the switch without owning the document); 400 `invalid-request`, `invalid-cursor`. A cursor ends when the request, the definition or anyone's access changes: start again from the first page.
 
-### Answering a form (DG-590)
+### Answering a form (DG-590, API contract 1.171.0)
 
 Status: the server stores, reads, shares, copies, moves and trashes a form (kind `form`, [form-format.md](form-format.md)), and answers the four routes below. Making one is reachable over the API: `POST /api/v1/documents` with kind `form` takes it from every signed-in person who may create a document in that folder and may read and change the table the form names. No screen and no assistant tool offers the kind until slice B2; MCP refuses to create one. Nothing publishes a form yet, so every route answers 404 until DG-590's slice 590-C writes the first published form.
 

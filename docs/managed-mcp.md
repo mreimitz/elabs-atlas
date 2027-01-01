@@ -695,7 +695,9 @@ Reconciliation is a read-only session workflow, not a bulk mutation endpoint. St
 
 `guide` verb `write`'s `catalogAuthoringExample` supplies a tested generic parts example for `diagram_create` with `kind: "catalog-entry"`, `schemaVersion: "1"` and `catalogSource: {format: "atlas-catalog-v1", role: "parts", vendor: "custom"}`. The person selects the destination and source namespace. Update an existing registered source instead of creating another for the same vendor/role. Catalog YAML maps slugs to metadata and has no `diagram:` key; the create/write service validates it (`spec_validate` only validates diagrams). Governed sources use explicit dependency source pins and do not directly modify the tenant base catalog. Publication remains a separate selected action. The guide explains both revision and publication source pins.
 
-The hosted tool contract is now `5.72.0`; `5.72.0` (API contract `1.168.0`, DG-593): Saving or restoring a table definition answers `namesWritten: true` when people's names became ordinary text, and refuses a type change that a shown fixed copy cannot follow.
+The hosted tool contract is now `5.73.0`; `5.73.0` (API contract `1.170.0`, DG-593): `folder_publish_preview` and `folder_publish` answer `reads: true` on the blocker `holds-tables` when a chart that has or reads a table keeps the document out: publishing it on its own is refused too. Without the field it can be published on its own. No tool or argument changes.
+
+`5.72.0` (API contract `1.168.0`, DG-593): Saving or restoring a table definition answers `namesWritten: true` when people's names became ordinary text, and refuses a type change that a shown fixed copy cannot follow.
 
 `5.71.0` (API contract `1.167.0`, DG-557, DG-592): `proposal` verb `charts` answers each chart an approval publishes and `publishedChartsDigest`, which `proposal_approve` takes to stop when one changed (DG-557). The API has five operations that take an Excel or CSV file in parts and work out the import plan (DG-592); no tool uses them yet.
 

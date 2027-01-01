@@ -147,7 +147,8 @@ import { inputObject } from "./schemas.mjs";
 // 5.71.0 (API contract 1.167.0): DG-557, DG-592 (the charts an approval publishes; table imports sent in parts).
 // 5.72.0 (API contract 1.168.0): DG-593 (a Person column that changes type writes names, never ids).
 // 5.73.0 (API contract 1.170.0): DG-593 (a folder publication's blocker says when publishing the file on its own is refused too; the chart tool reads the rows of a chart's table).
-export const MCP_CONTRACT_VERSION = "5.73.0";
+// 5.74.0 (API contract 1.171.0): DG-590, DG-593, DG-610 (the server stores forms, a chart save says when it stayed a draft, a diagram may say brand: off).
+export const MCP_CONTRACT_VERSION = "5.74.0";
 export const AUTHORING_CAPABILITIES_VERSION = "1.0.0";
 const categories = ["tool", "kind", "schema", "recipe", "profile", "playback"];
 const identifier = { type: "string", minLength: 1, maxLength: 128 };

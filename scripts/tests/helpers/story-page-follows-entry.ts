@@ -9,3 +9,6 @@ export { GateSessionProvider } from "../../../src/shell/sign-in-screen";
 export { diagramStore } from "../../../src/state/diagram-store";
 export { markdownTextStore } from "../../../src/managed/editing/use-managed-editing";
 export { managedPath } from "../../../src/state/managed-path";
+export { tabChangeStream } from "../../../src/managed/tab-change-stream";
+export { STREAM_IDLE_CLOSE_MS } from "../../../src/managed/change-stream";
+export { modeStore } from "../../../src/shell/mode-store";

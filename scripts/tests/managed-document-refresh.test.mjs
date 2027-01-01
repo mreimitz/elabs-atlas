@@ -58,6 +58,7 @@ function setup(t, { feed, declines = 0 } = {}) {
   };
   let remote = shown;
   let visible = true;
+  const id = shown.document.id;
   const calls = [];
   const applied = [];
   const failures = [];
@@ -75,26 +76,32 @@ function setup(t, { feed, declines = 0 } = {}) {
       return { components: [] };
     },
   };
-  const follower = followManagedDocument({
-    id: shown.document.id,
-    client,
-    current: () => shown,
-    visible: () => visible,
-    ...(feed ? { feed } : {}),
-    apply: (value) => {
-      // The page declines what it cannot take yet (DG-552): it shows the previous document.
-      if (declines > 0) {
-        declines--;
-        return false;
-      }
-      applied.push(value);
-      shown = value;
-    },
-    unavailable: (error) => failures.push(error),
-  });
-  t.after(() => follower.stop());
+  /** Starts a follower of the page; a later one stands for the page's next address. */
+  const follow = () => {
+    const follower = followManagedDocument({
+      id,
+      client,
+      current: () => shown,
+      visible: () => visible,
+      ...(feed ? { feed } : {}),
+      apply: (value) => {
+        // The page declines what it cannot take yet (DG-552): it shows the previous document.
+        if (declines > 0) {
+          declines--;
+          return false;
+        }
+        applied.push(value);
+        shown = value;
+      },
+      unavailable: (error) => failures.push(error),
+    });
+    t.after(() => follower.stop());
+    return follower;
+  };
+  const follower = follow();
   return {
     follower,
+    follow,
     client,
     calls,
     applied,
@@ -528,4 +535,88 @@ test("requestDocumentRefresh checks every listening document at once (DG-257)", 
   requestDocumentRefresh();
   await drain();
   assert.equal(reads(s), before + 1, "a released listener is not called");
+});
+
+test("a follower stopped with nothing asked for owes no check", async (t) => {
+  const feed = fakeFeed(true);
+  const s = setup(t, { feed });
+  assert.equal(s.follower.stop(), false, "never asked");
+  const next = s.follow();
+  s.change();
+  feed.emit("another-document");
+  feed.emit(s.shown().document.id);
+  t.mock.timers.tick(DOCUMENT_EVENT_COALESCE_MS);
+  await drain();
+  await drain();
+  assert.equal(s.applied.length, 1);
+  assert.equal(next.stop(), false, "its check succeeded");
+});
+
+test("a follower stopped before its event's check starts, or while it reads, owes it until one succeeds", async (t) => {
+  const feed = fakeFeed(true);
+  const s = setup(t, { feed });
+  const remote = s.change();
+  feed.emit(s.shown().document.id);
+  assert.equal(s.follower.stop(), true, "the event's check had not started");
+  t.mock.timers.tick(DOCUMENT_EVENT_COALESCE_MS);
+  await drain();
+  assert.equal(reads(s), 0);
+  const second = s.follow();
+  void second.refresh();
+  assert.equal(second.stop(), true, "its check was under way");
+  await drain();
+  assert.equal(s.applied.length, 0, "the stopped read changes nothing");
+  const third = s.follow();
+  await third.refresh();
+  assert.equal(s.shown().head.id, remote.head.id);
+  assert.equal(third.stop(), false, "paid");
+});
+
+test("a follower owes the check that was to follow the last one", async (t) => {
+  const feed = fakeFeed(true);
+  const s = setup(t, { feed });
+  const reading = s.follower.refresh();
+  // Asked for during the read: it is due right after it, and has not started yet.
+  void s.follower.refresh();
+  await reading;
+  assert.equal(reads(s), 1);
+  assert.equal(s.follower.stop(), true);
+});
+
+test("a failed, declined or hidden check is owed; a refused document owes none", async (t) => {
+  const feed = fakeFeed(true);
+  const s = setup(t, { feed, declines: 1 });
+  s.change();
+  await s.follower.refresh();
+  assert.equal(s.follower.stop(), true, "declined");
+
+  const get = s.client.getDocument;
+  s.client.getDocument = async () => {
+    throw new Error("offline");
+  };
+  const failing = s.follow();
+  await failing.refresh();
+  assert.equal(failing.stop(), true, "failed");
+  s.client.getDocument = get;
+
+  s.hide();
+  const hidden = s.follow();
+  await hidden.refresh();
+  assert.equal(hidden.stop(), true, "asked for while hidden");
+  s.show();
+
+  const shown = s.shown();
+  s.setShown(null);
+  const empty = s.follow();
+  await empty.refresh();
+  assert.equal(empty.stop(), true, "the page showed no document yet");
+  s.setShown(shown);
+
+  s.client.getDocument = async () => {
+    throw new ManagedApiError(404, "not-found", "Gone");
+  };
+  const refused = s.follow();
+  await refused.refresh();
+  assert.equal(s.failures.length, 1);
+  assert.equal(refused.stop(), false, "refused");
 });

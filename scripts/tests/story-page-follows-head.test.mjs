@@ -12,6 +12,10 @@
  * The real page, story route, hosted scene sources and canvas adapter are mounted in jsdom over
  * a stubbed `fetch`, at phone width (the canvas alone, without the desktop split's measured
  * panels); `requestDocumentRefresh` stands in for the change stream's `document.changed`.
+ *
+ * The cases on switching between the story page and its document page open the change stream
+ * itself: one mounted page serves both addresses, each switch stops its follower and starts
+ * another, and a check asked for before the switch must be made after it.
  */
 import assert from "node:assert/strict";
 import { after, afterEach, test } from "node:test";
@@ -85,6 +89,7 @@ globalThis.IS_REACT_ACT_ENVIRONMENT = false;
 
 const { createElement: h } = await import("react");
 const { createRoot } = await import("react-dom/client");
+const { flushSync } = await import("react-dom");
 const { ssrTestServer } = await import("./helpers/vite-server.mjs");
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
@@ -105,6 +110,9 @@ const {
   diagramStore,
   markdownTextStore,
   managedPath,
+  tabChangeStream,
+  STREAM_IDLE_CLOSE_MS,
+  modeStore,
 } = await server.ssrLoadModule(
   "/scripts/tests/helpers/story-page-follows-entry.ts",
 );
@@ -173,6 +181,9 @@ function storyOnServer(n, { published = false } = {}) {
     heads,
     version: 0,
     manifestReads: 0,
+    /** Reads of the story's head (`GET /documents/<id>`), and a promise they wait for. */
+    headReads: 0,
+    held: null,
     publication,
     save() {
       story.version = 1;
@@ -183,8 +194,51 @@ function storyOnServer(n, { published = false } = {}) {
 }
 
 const stories = new Map();
-globalThis.fetch = window.fetch = async (url) => {
+/** The change stream: refused (403) until a test opens it. */
+const changes = {
+  open: false,
+  controller: null,
+  /** Sends `document.changed`; resolves once every listener on the page has heard it. */
+  async changed(documentId) {
+    const heard = new Promise((resolve) => {
+      const release = tabChangeStream.on("document.changed", () => {
+        release();
+        resolve();
+      });
+    });
+    const data = JSON.stringify({
+      id: "event-1",
+      type: "document.changed",
+      resourceId: documentId,
+      occurredAt: "2026-10-01T09:30:00.000Z",
+      requestId: "req-1",
+    });
+    changes.controller.enqueue(
+      new TextEncoder().encode(`event: document.changed\ndata: ${data}\n\n`),
+    );
+    await heard;
+  },
+};
+/** Waits for `held`, or fails as `fetch` does when the page gives the read up. */
+const heldOrAborted = (held, signal) =>
+  new Promise((resolve, reject) => {
+    signal?.addEventListener("abort", () =>
+      reject(new DOMException("Aborted", "AbortError")),
+    );
+    void held.then(resolve);
+  });
+globalThis.fetch = window.fetch = async (url, init) => {
   const address = String(url);
+  if (changes.open && address === "/api/v1/events")
+    return new Response(
+      new ReadableStream({
+        start(controller) {
+          changes.controller = controller;
+          controller.enqueue(new TextEncoder().encode(": open\n\n"));
+        },
+      }),
+      { status: 200, headers: { "content-type": "text/event-stream" } },
+    );
   const json = (status, body, headers = {}) =>
     new Response(JSON.stringify(body), {
       status,
@@ -205,6 +259,10 @@ globalThis.fetch = window.fetch = async (url) => {
   const story = match ? stories.get(match[2]) : undefined;
   if (story) {
     const [, collection, id, rest] = match;
+    if (collection === "documents" && rest === "") {
+      story.headReads += 1;
+      if (story.held) await heldOrAborted(story.held, init?.signal);
+    }
     const head = story.head();
     const saved = story.version === 1;
     if (collection === "stories" && rest.startsWith("/manifest")) {
@@ -299,7 +357,10 @@ afterEach(async () => {
 const EXPLORE_SCENE = '[data-slot="explore-scene"][data-scene="sc-market"]';
 const PRESENT_SCENE = '[data-slot="presenter-view"][data-scene="sc-market"]';
 
-/** Mounts the story page at the diagram scene; resolves once that scene is on screen. */
+/**
+ * Mounts the story page at the diagram scene; resolves once that scene is on screen, with a
+ * function that renders the same mounted page for another address, session or document.
+ */
 async function openStoryPage(story, storyRoute, scene = EXPLORE_SCENE) {
   stories.set(story.id, story);
   window.history.replaceState(
@@ -314,32 +375,31 @@ async function openStoryPage(story, storyRoute, scene = EXPLORE_SCENE) {
     tree.unmount();
     host.remove();
   });
-  // Real time, not `act`: the page reads and draws in steps whose queue `act` would wait on.
-  tree.render(
+  const page = ({ id = story.id, session, route }) =>
     h(
       GateSessionProvider,
-      { value: managedSession() },
+      { value: session },
       h(
         ThemeProvider,
         { storageKey: null, motionStorageKey: null },
-        h(ManagedDocumentPage, {
-          id: story.id,
-          storyRoute: {
-            kind: "story",
-            id: story.id,
-            at: "sc-market",
-            ...storyRoute,
-          },
-        }),
+        h(ManagedDocumentPage, { id, ...(route ? { storyRoute: route } : {}) }),
       ),
-    ),
-  );
+    );
+  const reading = {
+    session: managedSession(),
+    route: { kind: "story", id: story.id, at: "sc-market", ...storyRoute },
+  };
+  // Real time, not `act`: the page reads and draws in steps whose queue `act` would wait on.
+  tree.render(page(reading));
   await until(
     () => diagramStore.get().path === managedPath(DIAGRAM) && Boolean($(scene)),
     "the story page on its diagram scene",
   );
   // The story's own text stays where the page keeps it; the scene holds the diagram store.
   assert.equal(markdownTextStore.get().path, managedPath(story.id));
+  // At once, effects included: no timer or answer comes between the old follower and the new.
+  return (change) =>
+    flushSync(() => tree.render(page({ ...reading, ...change })));
 }
 
 test("an open story page shows a newly saved head and stays on the slide it shows", async () => {
@@ -419,4 +479,124 @@ test("Present on the head revision shows a newly saved head on the same slide", 
     true,
     "the new head reads without an error",
   );
+});
+
+/** The story page with the change stream up and nothing left to read. */
+async function openFollowedStory(n) {
+  if (!changes.open) {
+    // The refused stream of the cases above closes first; the next page opens a new one.
+    await wait(STREAM_IDLE_CLOSE_MS + 200);
+    changes.open = true;
+  }
+  const story = storyOnServer(n);
+  // Its tab is open, as in the app: each switch then shows the page's remembered copy, and only
+  // the follower can bring a newer head. Without the tab the switch would read the story anew.
+  modeStore.set({ openPaths: [managedPath(story.id)] });
+  // The address the page gives itself once the story shows names its view.
+  const render = await openStoryPage(story, { view: "revision-live" });
+  await until(() => tabChangeStream.up(), "the change stream");
+  await wait(300);
+  return {
+    story,
+    reads: story.headReads,
+    render,
+    toDocument: () => render({ route: undefined }),
+    toStory: () => render({}),
+    /** Holds every read of the head from now on; returns their release. */
+    hold() {
+      let release;
+      story.held = new Promise((resolve) => {
+        release = resolve;
+      });
+      return () => {
+        story.held = null;
+        release();
+      };
+    },
+  };
+}
+const holdsSaved = () => markdownTextStore.get().text === SAVED_TEXT;
+
+test("a change event just before the switch to the document page is checked once after it", async () => {
+  const { story, reads, toDocument } = await openFollowedStory(5);
+  story.save();
+  await changes.changed(story.id);
+  assert.equal(story.headReads, reads, "the event's check has not started");
+  toDocument();
+  await until(holdsSaved, "the new head on the document page");
+  await wait(500);
+  assert.equal(story.headReads, reads + 1, "checked exactly once");
+});
+
+test("a check the switch interrupts is made again, until one succeeds", async () => {
+  const { story, reads, toDocument, toStory, hold } =
+    await openFollowedStory(6);
+  const release = hold();
+  story.save();
+  await changes.changed(story.id);
+  await until(() => story.headReads === reads + 1, "the event's check");
+  // Two quick switches: the check each new follower starts is cut off by the next.
+  toDocument();
+  await until(() => story.headReads === reads + 2, "the document page's check");
+  toStory();
+  await until(() => story.headReads === reads + 3, "the story page's check");
+  release();
+  await until(() => shows("Saved market"), "the newly saved story");
+  await wait(500);
+  assert.equal(
+    story.headReads,
+    reads + 3,
+    "no check after the one that succeeded",
+  );
+  toDocument();
+  await wait(500);
+  assert.equal(story.headReads, reads + 3, "the debt is paid");
+});
+
+test("switching with nothing owed reads nothing", async () => {
+  const { story, reads, toDocument, toStory } = await openFollowedStory(7);
+  toDocument();
+  await wait(300);
+  toStory();
+  await wait(300);
+  assert.equal(story.headReads, reads);
+});
+
+test("an owed check is not carried to another session", async () => {
+  const { story, reads, render, hold } = await openFollowedStory(8);
+  const release = hold();
+  story.save();
+  await changes.changed(story.id);
+  await until(() => story.headReads === reads + 1, "the event's check");
+  const other = managedSession();
+  other.subject = { ...other.subject, id: DIAGRAM, displayName: "Another" };
+  render({ session: other });
+  release();
+  await wait(500);
+  // The one read more is the page's "Open in studio", which asks once per session.
+  assert.equal(
+    story.headReads,
+    reads + 2,
+    "the new session's follower read nothing",
+  );
+  assert.equal(holdsSaved(), false);
+});
+
+test("an owed check is not carried to another document", async () => {
+  const { story, reads, render, hold } = await openFollowedStory(9);
+  const next = storyOnServer("a");
+  stories.set(next.id, next);
+  const release = hold();
+  story.save();
+  await changes.changed(story.id);
+  await until(() => story.headReads === reads + 1, "the event's check");
+  render({ id: next.id, route: undefined });
+  await until(
+    () => markdownTextStore.get().path === managedPath(next.id),
+    "the other document",
+  );
+  release();
+  await wait(500);
+  assert.equal(next.headReads, 1, "read by its own opening only");
+  assert.equal(story.headReads, reads + 1);
 });

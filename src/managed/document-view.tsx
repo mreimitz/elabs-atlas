@@ -426,10 +426,15 @@ export function ManagedDocumentPage({
   /** "Discard changes and open": skip saving the other document's edits once. */
   const discard = useRef(false);
   /**
-   * DG-338: the page started from memory (DG-310), so it heard no change events while it was
-   * away; its follower checks it once when it starts.
+   * The check this document's next follower owes when it starts. DG-338: a page that started
+   * from memory (DG-310) heard no change events while it was away. A follower stopped before
+   * its check succeeded (the page switched between reading and editing a story) passes it on.
+   * Only the same document in the same session pays it.
    */
-  const recalled = useRef<string | null>(state.kind === "ready" ? id : null);
+  const owedCheck = useRef<{
+    id: string;
+    session: ManagedSession | null;
+  } | null>(state.kind === "ready" ? { id, session } : null);
   const dialog = useManagedDocumentDialog();
   const live = useManagedEditing((s) =>
     s.documentId === id ? s.loaded : null,
@@ -600,17 +605,13 @@ export function ManagedDocumentPage({
     const releaseRequested = onDocumentRefreshRequest(check);
     window.addEventListener("focus", resume);
     window.document.addEventListener("visibilitychange", resume);
-    // DG-310: a tab shown again from memory heard no events while it was away: check once.
-    // DG-552: the check stays owed until a follower finishes it. This effect runs again at once
-    // when its inputs settle after the load, and stopping the first follower ends its read.
-    let ended = false;
-    if (recalled.current === id)
-      void follower.refresh().then(() => {
-        if (!ended && recalled.current === id) recalled.current = null;
-      });
+    // The check owed from before this follower: once, now. DG-552: it stays owed until one
+    // succeeds; this effect may run again at once, and stopping a follower ends its read.
+    const owed = owedCheck.current;
+    owedCheck.current = null;
+    if (owed?.id === id && owed.session === session) check();
     return () => {
-      ended = true;
-      follower.stop();
+      owedCheck.current = follower.stop() ? { id, session } : null;
       releaseStream();
       releaseAccepted();
       releaseRequested();

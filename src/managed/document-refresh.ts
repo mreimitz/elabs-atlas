@@ -97,7 +97,8 @@ export function followManagedDocument({
   let controller: AbortController | null = null;
   // A check asked for while one was reading: the head may have moved after that read began.
   let again = false;
-  // Something may have been missed: a check asked for while the tab was hidden, or one failed.
+  // Something may have been missed: a check asked for while the tab was hidden or the page
+  // showed no document, one that failed or was declined, or one still to follow the last.
   let missed = false;
 
   /**
@@ -136,7 +137,10 @@ export function followManagedDocument({
     const timeout = setTimeout(() => controller?.abort(), 10_000);
     try {
       const before = current();
-      if (!before) return;
+      if (!before) {
+        missed = true;
+        return;
+      }
       const { value: document, etag } = await client.getDocument(id, signal);
       if (stopped || signal.aborted) return;
       const needsSnapshot =
@@ -194,6 +198,7 @@ export function followManagedDocument({
       clearTimeout(timeout);
       controller = null;
       running = false;
+      if (again) missed = true;
       const next = again ? 0 : plan(failed, declined);
       again = false;
       if (!stopped && next !== null)
@@ -237,13 +242,21 @@ export function followManagedDocument({
     resume() {
       if (!feed.up() || missed) void refresh();
     },
-    stop() {
+    /**
+     * Ends the follower. Returns whether a check is still owed: one was asked for (a change
+     * event, a read under way) and no read has succeeded since. That event will not come
+     * again, so the document's next follower must check once when it starts. A document whose
+     * access was refused owes nothing.
+     */
+    stop(): boolean {
+      const owed = !stopped && (eventTimer !== undefined || running || missed);
       stopped = true;
       clearTimeout(timer);
       clearTimeout(eventTimer);
       releaseEvents();
       releaseStatus();
       controller?.abort();
+      return owed;
     },
   };
 }

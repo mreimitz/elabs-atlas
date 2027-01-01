@@ -166,7 +166,7 @@ export function StoryPage({
       className={
         mode === "present"
           ? "flex h-dvh w-full flex-col bg-background text-foreground"
-          : "flex h-full min-h-0 w-full flex-col bg-background text-foreground"
+          : "flex h-full min-h-0 w-full flex-col bg-background text-foreground max-md:isolate"
       }
     >
       <header data-slot="story-strip" className="shrink-0">

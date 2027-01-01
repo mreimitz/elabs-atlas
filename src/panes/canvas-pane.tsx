@@ -442,7 +442,9 @@ export function CanvasPane(props: CanvasPaneProps) {
               data-story-scene={storyScene || undefined}
               // DG-89: the sheet's crop marks, outside `.react-flow` so no export or thumbnail
               // carries them; the paper is the shell's own fine dot grid, fading at the edges.
-              className="@container relative h-full w-full"
+              // DG-665: on a phone its own stacking context, so the chrome's layers stay
+              // under a panel laid over the canvas.
+              className="@container relative h-full w-full max-md:isolate"
             >
               {!props.canvasOnly && !storyScene && (
                 <div

@@ -2618,7 +2618,8 @@ export function MarkdownDocumentWorkspace({
                       >
                         <div
                           className={cn(
-                            "flex min-h-0 min-w-0 flex-1 transition-none",
+                            // DG-665: on a phone the body's sticky rows stay under a panel laid over it.
+                            "flex min-h-0 min-w-0 flex-1 transition-none max-md:isolate",
                             loading && "opacity-0",
                           )}
                           inert={loading || undefined}

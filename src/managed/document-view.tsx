@@ -1590,7 +1590,7 @@ export function ManagedDocumentPage({
           // DG-554: the chart page's body; a reader without access gets the ordinary page.
           <div
             data-slot="chart-page"
-            className="relative flex min-h-0 min-w-0 flex-1"
+            className="relative flex min-h-0 min-w-0 flex-1 max-md:isolate"
           >
             {shownHere && head ? (
               // DG-555: a person who may save it edits it here; Done goes back to the sheet.
@@ -1624,7 +1624,7 @@ export function ManagedDocumentPage({
           >
             <div
               data-slot="table-page"
-              className="relative flex min-h-0 min-w-0 flex-1"
+              className="relative flex min-h-0 min-w-0 flex-1 max-md:isolate"
             >
               {shownHere && head && document ? (
                 <TableAssetView

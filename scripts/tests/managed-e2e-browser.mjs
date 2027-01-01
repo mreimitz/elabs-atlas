@@ -507,6 +507,7 @@ import { runWhiteboardJourneyWalk } from "./helpers/whiteboard-journey-walk.mjs"
 import { runWhiteboardAccessWalk } from "./helpers/whiteboard-access-walk.mjs";
 import { runChartExportWalk } from "./helpers/chart-export-walk.mjs";
 import { redrawApprovalWalk } from "./helpers/redraw-approval-walk.mjs";
+import { brandSwitchWalk } from "./helpers/brand-switch-walk.mjs";
 import { releaseDesignText } from "./helpers/release-design.mjs";
 import { layeredWorkspace } from "./helpers/layered-workspace.mjs";
 import {
@@ -110897,6 +110898,26 @@ async function homeNewUserFlipsToAuthorWalk(origin, { fay, admin }) {
   }
 }
 
+/** DG-610: `helpers/brand-switch-walk.mjs` with this walk's tools. */
+async function brandSwitch(origin, people) {
+  await brandSwitchWalk(origin, people, {
+    api,
+    check,
+    verify,
+    shot,
+    personalRootId,
+    headOf,
+    fileMenu,
+    keepTheme,
+    restoreTheme,
+    preferTheme,
+    appliedTheme,
+    VIEWPORT,
+    LIGHT,
+    DARK,
+  });
+}
+
 function walkSteps(origin) {
   const step = (fn, run, needs) => ({ name: fn.name, run, needs });
   const chris = async (w) => ({
@@ -112150,6 +112171,8 @@ function walkSteps(origin) {
         await giveBack();
       }
     }),
+    // DG-610: the switch that takes a diagram off brand, and custom fills as drawn and published.
+    admin(brandSwitch),
     // DG-547: the move into theme packages, and a package's next version, in what people read.
     step(designPackageWalk, async (w) => {
       await w.ensureStarterContent();

@@ -3244,36 +3244,36 @@ test("DG-588 a table published to Public with its rows", async (t) => {
     );
   };
 
-  // Who owns a published table in a team folder approves changes to it, and as
-  // a reader of that folder may not write its rows. Expected red with
-  // `approval ? { ownOnly: false, ... }` replaced by the `writable` call in
-  // applyDefinition (table-row-services.mjs): the approval is 403. The table was
-  // in Public before: one published inside a team folder is sent without an
-  // answer for its rows, and whoever reads only the publication then gets its
-  // columns but no rows (`publishedTable` in table-row-services.mjs).
+  // Who owns a table in Public approves changes to it, and holds no other role
+  // there than reader. Expected red without `await rowsFollow(tx, actor, target,
+  // head.headRevisionId);` in `appendSwitched` (review-services.mjs): the id
+  // stays. And without the owner's half of `reviewer` (policy.mjs): he cannot
+  // even open the request.
+  // Nobody who approves in Public is refused its rows: `rowsWrite` (policy.mjs)
+  // gives them to the same owner and the same administrators. And only in Public
+  // does an approval write a table's text, so no approver here could show that
+  // his right to the rows is not asked. table-person-column.test.mjs does ("an
+  // approval rewrites the rows of an approver who may not write them"). Expected
+  // red there with, in `applyDefinition` (table-row-services.mjs), both
+  // `opened` = `await readable(tx, actor, state, documentId)` for an approval too
+  // and its `{ ownOnly: false, store: ... }` replaced by `await writable(tx,
+  // actor, state, opened, next)`.
   await t.test(
-    "an approver who may not write the rows still gets them rewritten",
+    "an owner who is only a reader in Public approves, and the rows follow",
     async () => {
       const gil = await w.employee("Gil");
       const { rows, shown } = await moved("Team visits", PERSON, [
         eva.actor.id,
       ]);
-      await outOfPublic(shown, "Team visits moved out", [
-        [author, "contributor"],
-        [gil, "reader"],
-      ]);
       await handOver(shown, gil, erin);
       const proposal = await proposeCopy(shown, TEXT);
-      // He reads the row, and may not change it.
       assert.deepEqual(await whoOf(shown, gil), [eva.actor.id]);
-      assert.equal(
-        (await change(shown, rows[0], { no: "V-2" }, gil)).status,
-        403,
-      );
       const res = await w.approve(gil, proposal);
       assert.ok([200, 201].includes(res.status), res.body);
       assert.deepEqual(await whoOf(shown), ["Eva"]);
       assert.equal((await stored(shown)).log.at(-1).actor, gil.actor.id);
+      // As its owner he may also fill it in, though he only reads there.
+      ok(await change(shown, rows[0], { no: "V-2" }, gil));
     },
   );
 
@@ -4259,8 +4259,11 @@ test("DG-588 a table published to Public with its rows", async (t) => {
 
     // The draft and its place are one table, listed once: its author gets the
     // draft, whichever of the two was saved last. Expected red with `links` for
-    // `more` in `openTables` (table-linked-from.mjs): two entries. Eva cannot open the draft: with the id asked for instead of
-    // `source.documentId` her answer names it.
+    // `more` in `openTables` (table-linked-from.mjs): two entries. Eva cannot
+    // open the draft: with the id asked for instead of `source.documentId` her
+    // answer names it. His page is also told the place, which an "Add up"
+    // column may hold: expected red without `entry.published = ...` there. Hers
+    // and the assistant are told of none: red with the field always written.
     const forEva = async () => {
       const { bodies, linkedFrom } = await listed(desks, eva, evasKey);
       assert.deepEqual(
@@ -4268,15 +4271,21 @@ test("DG-588 a table published to Public with its rows", async (t) => {
         [[shown, "at", "Desk"]],
       );
       for (const body of bodies)
-        for (const ofDraft of [id, "Firm calls draft"])
+        for (const ofDraft of [id, "Firm calls draft", "publishedTableId"])
           assert.ok(!body.includes(ofDraft), body);
     };
     const forAuthor = async () => {
-      const { linkedFrom } = await listed(desks, author, authorsKey);
+      const { bodies, linkedFrom } = await listed(desks, author, authorsKey);
       assert.deepEqual(
         linkedFrom.map(({ table: from, key }) => [from.id, key]),
         [[id, "at"]],
       );
+      const [onPage, told] = bodies;
+      assert.deepEqual(
+        JSON.parse(onPage).links.map((link) => link.publishedTableId),
+        [shown],
+      );
+      assert.ok(!told.includes("publishedTableId"), told);
     };
     await forEva();
     await forAuthor();
@@ -4297,9 +4306,11 @@ test("DG-588 a table published to Public with its rows", async (t) => {
   });
 
   // A fixed copy in Public has rows of its own, so a list that showed its author
-  // the place would count old rows. Expected red with `{ itself: true }` left out
-  // in `openTables` (table-linked-from.mjs), or its place listed first: the
-  // author gets the copy and one row.
+  // the place would count old rows. Expected red with the place listed before its
+  // drafts in `openTables` (table-linked-from.mjs): the author gets the copy and
+  // one row. `{ itself: true }` there is not needed here, as the author's draft
+  // opens as itself anyway: table-own-head.test.mjs holds it ("what links here:
+  // the draft for who may open it, ..." and "... each column from the draft ...").
   await t.test(
     "what links here is the author's own table, not its copy in Public",
     async () => {
@@ -4341,13 +4352,21 @@ test("DG-588 a table published to Public with its rows", async (t) => {
           count,
           rows.map(({ name }) => name).sort(),
         ]);
-        return { body: res.body, links };
+        const places = res.json.links.map((link) => link.publishedTableId);
+        return { body: res.body, links, places };
       };
-      const publicTitle = (await head(shown, eva)).title;
+      // The published table keeps the title it was sent with. Eva has no other
+      // way to it: `GET /documents/{id}` is its contributors'.
+      const publicTitle = ok(
+        await send(eva, "GET", `/api/v1/documents/${shown}/published`),
+      ).document.title;
+      assert.equal(publicTitle, "Bookings");
       const check = async () => {
-        assert.deepEqual((await drawer(author)).links, [
+        const authors = await drawer(author);
+        assert.deepEqual(authors.links, [
           [id, "Bookings draft", "at", 2, ["B-1", "B-2"]],
         ]);
+        assert.deepEqual(authors.places, [shown]);
         const evas = await drawer(eva);
         assert.deepEqual(evas.links, [[shown, publicTitle, "at", 1, ["B-1"]]]);
         const forAuthor = await listed(rooms, author, authorsKey);
@@ -4361,7 +4380,12 @@ test("DG-588 a table published to Public with its rows", async (t) => {
           [{ id: shown, title: publicTitle }],
         );
         for (const body of [evas.body, ...forEva.bodies])
-          for (const ofDraft of [id, "Bookings draft", "B-2"])
+          for (const ofDraft of [
+            id,
+            "Bookings draft",
+            "B-2",
+            "publishedTableId",
+          ])
             assert.ok(!body.includes(ofDraft), body);
       };
       await check();

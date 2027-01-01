@@ -831,6 +831,29 @@ test("describe asks for the ranges once and puts each on its column", async () =
   assert.ok(!answer.value.leftOut.some((text) => /range/.test(text)));
 });
 
+// Expected red when describe passes the service's entries on as they are.
+test("describe's linkedFrom says the table, key and label, never its published table", async () => {
+  const table = { id: ID(650), title: "Calls" };
+  const w = tableWorld({
+    rows: {
+      linkedFrom: () => [
+        {
+          table,
+          publishedTableId: ID(651),
+          key: "sup",
+          label: "Supplier",
+          columns: [],
+        },
+      ],
+    },
+  });
+  const answer = await w.call("table", { verb: "describe", table: TABLE });
+  assert.equal(answer.ok, true, JSON.stringify(answer.value));
+  assert.deepEqual(answer.value.linkedFrom, [
+    { table, key: "sup", label: "Supplier" },
+  ]);
+});
+
 test("DG-586 describe names what links hold, the table they point to, and the names not found there", async () => {
   const linkedYaml = TABLE_YAML.replace(
     "views:",

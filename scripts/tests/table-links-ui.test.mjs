@@ -287,6 +287,116 @@ test("the tables that link here are read whole; a broken entry is left out", asy
   );
 });
 
+test("a linking table is read with its published table, and without one where none is said", async () => {
+  const entry = { table: { id: "t-pts", title: "Points" }, key: "sup" };
+  const read = async () => ({
+    links: [{ ...entry, publishedTableId: "t-pub" }, entry],
+  });
+  const [both, alone] = await client.fetchLinkingColumns("t", {
+    transport: { read },
+  });
+  assert.equal(both.publishedTableId, "t-pub");
+  assert.ok(!("publishedTableId" in alone));
+});
+
+// Revert note: let `sourceOf` compare `link.table.id` alone, and the column stored with the
+// published table's id shows nothing.
+test("an Add up column shows its sentence by either id of its table, and keeps the one it has", async () => {
+  const source = { ...POINTS, count: 0, publishedTableId: "t-pub" };
+  for (const table of ["ws/t-pub", "ws/t-pts"]) {
+    const box = document.createElement("div");
+    document.body.append(box);
+    const page = createRoot(box);
+    const changes = [];
+    let draft = {
+      label: "Days",
+      type: "rollup",
+      table,
+      link: "sup",
+      agg: "sum",
+      column: "days",
+      where: null,
+    };
+    const show = (links) =>
+      act(async () =>
+        page.render(
+          h(card.ColumnAddUpFields, {
+            draft,
+            links,
+            here: SUPPLIERS.columns,
+            firstId: undefined,
+            firstName: null,
+            onDraft: (change) => {
+              changes.push(change);
+              draft = { ...draft, ...change };
+            },
+          }),
+        ),
+      );
+    await show([source]);
+    assert.match(box.textContent, /Points/, table);
+    // Typing on the closed choice takes the first one that begins so.
+    const how = box.querySelector('[role="combobox"]');
+    assert.match(how.textContent, /add up/);
+    await act(async () =>
+      how.dispatchEvent(
+        new window.KeyboardEvent("keydown", { key: "c", bubbles: true }),
+      ),
+    );
+    assert.deepEqual(changes, [{ agg: "count", column: undefined }]);
+    assert.equal(draft.table, table);
+    await show([source]);
+    assert.match(box.textContent, /count/);
+    await act(async () => page.unmount());
+    box.remove();
+  }
+});
+
+// Revert note: read `source.rows` by id for the published table too, and a fixed copy is sampled
+// by the draft's rows.
+test("the sample of an Add up column reads the table the column names", async () => {
+  const source = {
+    ...POINTS,
+    publishedTableId: "t-pub",
+    count: 1,
+    rows: [{ id: "r1", name: "Kick-off" }],
+  };
+  const row = (id, sup) => ({ id, version: 1, cells: { days: 3, sup } });
+  const reading = (first) => {
+    const asked = [];
+    const read = async (path) => {
+      asked.push(path);
+      return path.includes("ids=")
+        ? { rows: [row("r1", [ALDER])], nextCursor: null }
+        : { nextCursor: null, ...first };
+    };
+    return { asked, transport: { read } };
+  };
+  const ids = async (tableId, first) => {
+    const { asked, transport } = reading(first);
+    const rows = await card.readSourceRows(source, tableId, "s1", {
+      transport,
+    });
+    return [rows && rows.map(({ id }) => id), asked.length, asked.at(-1)];
+  };
+  const copiedAt = "2027-01-01T00:00:00.000Z";
+  const copy = { copiedAt, rows: [row("c1", [ALDER]), row("c2", [DELTA])] };
+
+  const own = await ids("t-pts", copy);
+  assert.deepEqual(own.slice(0, 2), [["r1"], 1]);
+  assert.match(own[2], /\/t-pts\/rows\?ids=r1/);
+  const fixed = await ids("t-pub", copy);
+  assert.deepEqual(fixed.slice(0, 2), [["c1"], 1]);
+  assert.match(fixed[2], /\/t-pub\/rows\?.*limit=200/);
+  // Its rows moved there: they are the ones named.
+  const moved = await ids("t-pub", { rows: copy.rows });
+  assert.deepEqual(moved.slice(0, 2), [["r1"], 2]);
+  assert.match(moved[2], /\/t-pub\/rows\?ids=r1/);
+  // A copy that is not read whole, or not in that column, gives no sample.
+  assert.equal((await ids("t-pub", { ...copy, nextCursor: "n" }))[0], null);
+  assert.equal((await ids("t-pub", { ...copy, leftOut: ["sup"] }))[0], null);
+});
+
 test("a visit opens the row over there, and Back retraces each step", () => {
   const opened = [];
   let time = 0;

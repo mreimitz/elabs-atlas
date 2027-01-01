@@ -23,11 +23,14 @@ import { cellText } from "./table-cell-editors";
 import {
   fetchLinkingColumns,
   fetchRowsByIds,
+  fetchRowsPage,
   fetchTableFit,
+  ROWS_PAGE_MAX,
   type LinkingColumn,
   type TableColumn,
   type TableOffer,
   type TableRow,
+  type TableTransport,
 } from "./table-client";
 import type { ColumnDraft } from "./table-column-define";
 import type { InternalSaveDeps } from "./table-column-internal";
@@ -36,7 +39,7 @@ import {
   type LinkedTables,
   type NameSuggestion,
 } from "./table-linked-tables";
-import { linkedTableId } from "./table-links";
+import { linkedTableId, linkEntries } from "./table-links";
 import {
   PickerOption,
   PickerStatus,
@@ -432,6 +435,13 @@ const sourceOf = (
   links.find(
     (link) =>
       link.key === draft.link && link.table.id === linkedTableId(draft.table),
+  ) ??
+  // DG-593: a published table is listed as its draft; the column keeps the id it has.
+  links.find(
+    (link) =>
+      link.key === draft.link &&
+      link.publishedTableId !== undefined &&
+      link.publishedTableId === linkedTableId(draft.table),
   );
 
 /** What the draft adds up to over `rows`; null for nothing to say. */
@@ -463,33 +473,68 @@ export function addUpValue(
       : one;
 }
 
-/** The rows of `source` that link to the first row here, for the sample; null while unknown. */
+/**
+ * The rows of `tableId` that `source` counts for the row `rowId` here; null when not all are
+ * known. `tableId` is the source's table, or its published one. That one may be a fixed copy with
+ * rows of its own, which `source.rows` says nothing of: they are read from a copy of one page.
+ */
+export async function readSourceRows(
+  source: LinkingColumn,
+  tableId: string,
+  rowId: string,
+  options: {
+    readonly signal?: AbortSignal;
+    readonly transport?: TableTransport;
+  } = {},
+): Promise<readonly TableRow[] | null> {
+  if (tableId !== source.table.id) {
+    const page = await fetchRowsPage(tableId, {
+      ...options,
+      view: null,
+      after: null,
+      limit: ROWS_PAGE_MAX,
+    });
+    if (page.copiedAt !== undefined) {
+      const unread = [page.closedLinks, page.hiddenColumns, page.leftOut];
+      if (page.nextCursor !== null || unread.flat().includes(source.key))
+        return null;
+      return page.rows.filter((row) =>
+        linkEntries(row.cells[source.key]).some((entry) => entry.id === rowId),
+      );
+    }
+  }
+  // Not every linking row is named here: the sample would be wrong.
+  if (source.count > source.rows.length) return null;
+  if (source.rows.length === 0) return [];
+  const ids = source.rows.map((row) => row.id);
+  return (await fetchRowsByIds(tableId, ids, options)).rows;
+}
+
+/** The rows the draft adds up for the first row here, for the sample; null while unknown. */
 function useSourceRows(
   source: LinkingColumn | undefined,
+  tableId: string | null,
+  rowId: string | undefined,
 ): readonly TableRow[] | null {
   const [read, setRead] = useState<{
     readonly of: LinkingColumn;
-    readonly rows: readonly TableRow[];
+    readonly tableId: string;
+    readonly rows: readonly TableRow[] | null;
   } | null>(null);
   useEffect(() => {
-    // Not every linking row is named here: the sample would be wrong.
-    if (!source || source.count > source.rows.length) return;
-    if (source.rows.length === 0) return setRead({ of: source, rows: [] });
+    if (!source || tableId === null || rowId === undefined) return;
     const controller = new AbortController();
-    fetchRowsByIds(
-      source.table.id,
-      source.rows.map((row) => row.id),
-      { signal: controller.signal },
-    ).then(
-      (page) => {
-        if (!controller.signal.aborted)
-          setRead({ of: source, rows: page.rows });
+    readSourceRows(source, tableId, rowId, { signal: controller.signal }).then(
+      (rows) => {
+        if (!controller.signal.aborted) setRead({ of: source, tableId, rows });
       },
       () => undefined,
     );
     return () => controller.abort();
-  }, [source]);
-  return read && read.of === source ? read.rows : null;
+  }, [source, tableId, rowId]);
+  return read && read.of === source && read.tableId === tableId
+    ? read.rows
+    : null;
 }
 
 const ALL = "all";
@@ -533,6 +578,7 @@ export function ColumnAddUpFields({
   draft,
   links,
   here,
+  firstId,
   firstName,
   onDraft,
 }: {
@@ -540,12 +586,17 @@ export function ColumnAddUpFields({
   readonly links: readonly LinkingColumn[];
   /** The columns of the table the card belongs to. */
   readonly here: readonly TableColumn[];
+  readonly firstId: string | undefined;
   /** The first row's name; null when the table has no row. */
   readonly firstName: string | null;
   readonly onDraft: (change: Partial<ColumnDraft>) => void;
 }) {
   const source = sourceOf(draft, links);
-  const rows = useSourceRows(firstName === null ? undefined : source);
+  const rows = useSourceRows(
+    firstName === null ? undefined : source,
+    linkedTableId(draft.table),
+    firstId,
+  );
   if (!source) return null;
   const agg = draft.agg ?? "sum";
   const columns = addableColumns(source, agg);

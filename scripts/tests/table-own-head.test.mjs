@@ -821,7 +821,7 @@ test("what publishing names as linking here: a draft and its place in Public onc
  * What a table "Calls" is told links to it. `tables` are the others, last changed first: `{ id,
  * title, keys, place, own, closed }`, `keys` their link columns to Calls, `place` the document in
  * Public of a draft, `closed` a draft this person cannot open, `unnamed` one whose newest text
- * names Calls no more. Answers `{ links, opened }`.
+ * names Calls no more, `shut` one nobody here can open at all. Answers `{ links, opened, raw }`.
  */
 const linkingTo = async (tables) => {
   const calls = randomUUID();
@@ -829,7 +829,7 @@ const linkingTo = async (tables) => {
   const open = async (id) => {
     opened.push(id);
     const one = tables.find((table) => table.id === id);
-    if (!one) return null;
+    if (!one || one.shut) return null;
     if (one.closed) return open(one.place);
     const drafts = tables.filter(({ place }) => place === id);
     return {
@@ -872,6 +872,7 @@ const linkingTo = async (tables) => {
   const links = await findLinkedFrom(tx, { tenantId: TENANT, node, graph });
   return {
     opened,
+    raw: links,
     links: links.map(({ table, key }) => [table.id, table.title, key]),
   };
 };
@@ -896,6 +897,40 @@ test("what links here: the draft for who may open it, whichever was saved last",
     assert.deepEqual(links, [[id, "Not out yet", "to"]]);
     assert.equal(opened.length, 2);
   }
+});
+
+// An "Add up" column may hold the place's id. Only who opens both is told it, and nobody else that
+// there is one. Expected red: without `entry.published = ...` (both open); with it set before the
+// place is opened (the place shut); without `keys.has(link.key)` (the column only the draft has).
+test("what links here: the draft names its place only when both are open and link here", async () => {
+  const told = async (order) =>
+    (await linkingTo(order)).raw.map(({ table, key, ...rest }) => [
+      table.id,
+      key,
+      "publishedTableId" in rest ? rest.publishedTableId : "absent",
+    ]);
+  const both = halves({ keys: ["to", "fresh"] });
+  for (const order of both.orders) {
+    assert.deepEqual(await told(order), [
+      [both.id, "to", both.shown],
+      [both.id, "fresh", "absent"],
+    ]);
+    assert.equal((await linkingTo(order)).opened.length, 2);
+  }
+  const noPlace = halves({}, { shut: true });
+  for (const order of noPlace.orders) {
+    const { raw } = await linkingTo(order);
+    const alone = order.filter(({ id }) => id === noPlace.id);
+    assert.deepEqual(raw, (await linkingTo(alone)).raw);
+    assert.equal(raw.length, 1);
+    assert.ok(!JSON.stringify(raw).includes(noPlace.shown));
+  }
+  const noDraft = halves({ closed: true });
+  for (const order of noDraft.orders)
+    assert.deepEqual(await told(order), [[noDraft.shown, "to", "absent"]]);
+  const ownRows = halves({}, { own: true });
+  for (const order of ownRows.orders)
+    assert.deepEqual(await told(order), [[ownRows.id, "to", "absent"]]);
 });
 
 // Expected red with the whole place passed over once its draft is listed, or the draft's other

@@ -57,12 +57,14 @@ async function openNode(graph, id, options) {
 /**
  * Of `found` (`tablesNaming`) the tables this person may open whose link
  * columns name the table `documentId`, one list a table, in that order:
- * `[{ source, links, inDraft }]`. A draft and its place in Public are two
- * documents of one table, and a fixed copy in Public has rows of its own:
- * whoever may open the draft gets each column from there, whichever was saved
- * last. The place comes after it, only with the columns that link here in it
+ * `[{ source, links, inDraft, published? }]`. A draft and its place in Public
+ * are two documents of one table, and a fixed copy in Public has rows of its
+ * own: whoever may open the draft gets each column from there, whichever was
+ * saved last. The place comes after it, only with the columns that link here in it
  * and not in the draft (`inDraft`: the draft has others). Who cannot open the
  * draft gets the place for it (`opening` in table-row-services.mjs).
+ * A draft's `published`, `{ id, keys }`, is its place and the link columns
+ * here that it has too, only when this person may open the place as well.
  * `skips(source)` leaves a document out before it stands for the other one.
  */
 async function* openTables(graph, found, documentId, skips = () => false) {
@@ -96,6 +98,13 @@ async function* openTables(graph, found, documentId, skips = () => false) {
       const links = source.columns.filter(
         (column) => column.type === "link" && tableRef(column) === documentId,
       );
+      for (const entry of entries)
+        if (
+          table.some(
+            (one) => one.id === entry.source.documentId && one.place === id,
+          )
+        )
+          entry.published = { id, keys: new Set(links.map(({ key }) => key)) };
       const more = links.filter(({ key }) => !keys.has(key));
       if (more.length)
         entries.push({ source, links: more, inDraft: keys.size > 0 });
@@ -136,11 +145,13 @@ export async function tablesLinkingTo(
 }
 
 /**
- * `[{ table: { id, title }, key, label, columns: [{ key, label, type,
- * options? }], count?, rows?: [{ id, name }] }]`, one per link column, `count`
- * and `rows` only with a `rowId`. `graph.nodeAt` answers only tables this
- * person can open, so a closed one is not mentioned; a table where people
- * see their own rows only is left out.
+ * `[{ table: { id, title }, publishedTableId?, key, label, columns: [{ key,
+ * label, type, options? }], count?, rows?: [{ id, name }] }]`, one per link
+ * column, `count` and `rows` only with a `rowId`. `publishedTableId` is the
+ * draft's place in Public, which an "Add up" column may name instead: only
+ * where this person may open it and it has the same link column.
+ * `graph.nodeAt` answers only tables this person can open, so a closed one is
+ * not mentioned; a table where people see their own rows only is left out.
  */
 export async function findLinkedFrom(
   tx,
@@ -158,7 +169,7 @@ export async function findLinkedFrom(
     node.documentId,
     (source) => source.table.rows?.own === true,
   ))
-    for (const { source, links } of entries) {
+    for (const { source, links, published } of entries) {
       const columns = await graph.readableColumns(source);
       for (const link of links) {
         if (out.length === LINKED_FROM_LIMITS.links) return out;
@@ -177,6 +188,9 @@ export async function findLinkedFrom(
               : { count: 0, rows: [] };
         out.push({
           table: { id: source.documentId, title: source.title },
+          ...(published?.keys.has(link.key)
+            ? { publishedTableId: published.id }
+            : {}),
           key: link.key,
           label: link.label,
           columns,

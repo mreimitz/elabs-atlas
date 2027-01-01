@@ -1015,6 +1015,7 @@ export function ColumnCardDialog({
                 draft={draft}
                 links={links ?? []}
                 here={columns}
+                firstId={firstRow?.id}
                 firstName={firstName}
                 onDraft={change}
               />

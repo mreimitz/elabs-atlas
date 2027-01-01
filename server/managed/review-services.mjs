@@ -72,10 +72,12 @@ import {
   mayOwnCharts,
   mayBelong,
   mayOwnDocuments,
+  OWNED_KIND,
   ownedBy,
   ownedChartRefused,
 } from "./owned-charts.mjs";
 import { publicationAnswers } from "./table-published.mjs";
+import { holdingTables } from "./chart-table-guard.mjs";
 import {
   placementIndex,
   rewritePlacements,
@@ -2415,6 +2417,7 @@ export function createReviewServices(config) {
     notify,
     active = [],
     settles = false,
+    withFolder = false,
   }) {
     return {
       active: new Set(active),
@@ -2429,6 +2432,9 @@ export function createReviewServices(config) {
       resealed: 0,
       // DG-610: the document the operation publishes, set by its first `draftPlan`.
       root: null,
+      // DG-593: made for a folder publication, whose batches record a
+      // `conflict` and no other refusal of a part (`refuseTables`).
+      withFolder,
     };
   }
   /** The heads of `run` a pin may wait for, `self` aside. */
@@ -2582,6 +2588,119 @@ export function createReviewServices(config) {
     }
   }
   /**
+   * DG-593: refuses the whole publication when part `part` (`{ id, kind,
+   * revision }`, its row locked) would reach Public without a table: a chart
+   * that has or reads one, or a document that shows such a chart of its own
+   * (chart-table-guard.mjs, the rule of folder publications). Nothing
+   * publishes a chart's own table with the chart, or asks how the rows it
+   * reads go. `from` is the document whose charts are delivered as another
+   * document's (`deliverOwned`, `planOwned`); its own tables count too, as
+   * such a copy takes them only with the answers of a request of its own
+   * (`deliverTables`). `parentId` is the document published in place
+   * (`publishOwnedIn`), each chart with `ownHeads` at its head; its own tables
+   * are published with it as they stand, so they are not asked about.
+   * A chart already published as it would be again is not asked about.
+   *
+   * The refusal names the part only to an `actor` who may read it.
+   */
+  async function refuseTables(
+    tx,
+    actor,
+    state,
+    run,
+    part,
+    { from = null, parentId = null, ownHeads = false } = {},
+  ) {
+    const asked =
+      (from !== null || part.kind === OWNED_KIND) &&
+      mayBelong(part.kind, "table")
+        ? [partRow(part)]
+        : [];
+    asked.push(
+      ...(await chartsGoing(tx, actor, state, part, {
+        from,
+        parentId,
+        ownHeads,
+      })),
+    );
+    if (!asked.length || !(await holdingTables(tx, asked)).size) return;
+    if (run.withFolder) throw new StoreError("conflict");
+    const named = await firstReadablePin([part], () =>
+      authorized(tx, actor, state, "history.read", {
+        kind: "document",
+        id: part.id,
+        revisionId: part.revision.id,
+      }),
+    );
+    throw Object.assign(
+      new StoreError("dependency-unpublished"),
+      named ? { reference: `ws/${part.id}` } : {},
+    );
+  }
+  const partRow = ({ id, kind, revision }) => ({
+    id,
+    kind,
+    headRevisionId: revision.id,
+  });
+  /**
+   * The own charts that publishing `part` publishes with it (`refuseTables`),
+   * locked, each with the revision that would go as `headRevisionId`.
+   */
+  async function chartsGoing(
+    tx,
+    actor,
+    state,
+    part,
+    { from, parentId, ownHeads },
+  ) {
+    if (!mayOwnCharts(part.kind)) return [];
+    // A whiteboard pins nothing: it shows each chart as last saved.
+    const board = assetKind(part.kind)?.format === "whiteboard",
+      shown = board
+        ? placementIndex(part.revision.yaml).map(({ asset }) => ({
+            documentId: asset,
+          }))
+        : (part.revision.dependencies ?? []);
+    if (!shown.length) return [];
+    const left = new Set(
+        from === null ? [] : await tx.documents.ownedChartIds(from),
+      ),
+      inPlace = new Set(
+        parentId === null ? [] : await tx.documents.ownedChartIds(parentId),
+      ),
+      pins = new Map();
+    for (const pin of shown)
+      if (
+        left.has(pin.documentId) ||
+        (inPlace.has(pin.documentId) &&
+          (board || authorityOf(pin) === "direct"))
+      )
+        pins.set(pin.documentId, pin);
+    if (!pins.size) return [];
+    await lock(tx, actor, state, [...pins.keys()]);
+    const going = [];
+    for (const [id, pin] of pins) {
+      const chart = await tx.documents.get(id);
+      if (chart.deletedAt) continue;
+      const revisionId =
+        board || ownHeads ? chart.headRevisionId : pin.revisionId;
+      if (!left.has(id) && chart.publicationId) {
+        // As `publishOwnedIn`: that revision, or a later one, stays public.
+        const now = await tx.revisions.get(
+          (await tx.publications.get(chart.publicationId)).revisionId,
+        );
+        if (
+          now.id === revisionId ||
+          Date.parse(now.createdAt) >
+            Date.parse((await tx.revisions.get(revisionId)).createdAt)
+        )
+          continue;
+      }
+      going.push({ id, kind: chart.kind, headRevisionId: revisionId });
+    }
+    return going;
+  }
+  /**
    * The Public document that stands for document row `d`, from its
    * author's Personal area, when a publication into Public (`where`) takes
    * it along: the Public document it was already published as, else a new
@@ -2639,6 +2758,14 @@ export function createReviewServices(config) {
         storedPastBound(source.kind, r)
       )
         return null;
+      await refuseTables(
+        tx,
+        actor,
+        state,
+        run,
+        { id: source.id, kind: source.kind, revision: r },
+        { from: source.id },
+      );
       const proposal = await tx.proposals.insert({
         targetFolderId: where.folderId,
         submittedDocumentId: source.id,
@@ -2724,11 +2851,11 @@ export function createReviewServices(config) {
   ) {
     const d = await tx.documents.get(documentId);
     if (d.deletedAt || (d.publishedAs ?? null) === null) return null;
-    const run = togetherRun({ requestId, changes, profile }),
-      e = await publicTwin(tx, actor, state, run, d, {
-        folderId: null,
-        authorId,
-      });
+    const run = togetherRun({ requestId, changes, profile, withFolder: true });
+    const e = await publicTwin(tx, actor, state, run, d, {
+      folderId: null,
+      authorId,
+    });
     if (
       !e ||
       !e.publicationId ||
@@ -2848,6 +2975,18 @@ export function createReviewServices(config) {
         f.documents[source.id].headRevisionId !== p.submittedRevisionId
       )
         throw new StoreError("conflict");
+      await refuseTables(
+        tx,
+        actor,
+        state,
+        run,
+        {
+          id: source.id,
+          kind: source.kind,
+          revision: f.revisions[p.submittedRevisionId],
+        },
+        { from: source.id, parentId: target.id },
+      );
       run.active.add(source.id);
       run.active.add(target.id);
       const drafts = await draftPlan(tx, actor, state, run, {
@@ -3939,6 +4078,21 @@ export function createReviewServices(config) {
         target.publicationId !== p.expectedPublicationId
       )
         throw new StoreError("conflict");
+      // DG-593: a save in Public publishes through here too. Such a save
+      // still succeeds and stays a draft: its publication is refused, which
+      // is only logged, until the document is approved with a request.
+      await refuseTables(
+        tx,
+        actor,
+        state,
+        run,
+        {
+          id: target.id,
+          kind: target.kind,
+          revision: f.revisions[p.submittedRevisionId],
+        },
+        { parentId: target.id, ownHeads: true },
+      );
       const text = f.revisions[p.submittedRevisionId].yaml;
       await freeProjectSlug(tx, { kind: target.kind, text, except: target.id });
       await freeCatalogBinding(tx, c, actor, state, {
@@ -4320,7 +4474,8 @@ export function createReviewServices(config) {
    *
    * The folder publication services publish each item through this same
    * core over an internal self-targeted proposal, with `switchCopies`
-   * false: they wrote the item's Public revision themselves.
+   * false: they wrote the item's Public revision themselves. `withFolder`
+   * (theirs alone) refuses a part without its table as they record it.
    *
    * DG-574: `withParent` (`publishOwnedIn` alone) publishes an owned chart
    * together with its parent.
@@ -4351,6 +4506,7 @@ export function createReviewServices(config) {
       packaged = null,
       packageInPlace = false,
       brandRoot = null,
+      withFolder = false,
     },
   ) {
     const target = f.documents[p.targetDocumentId];
@@ -4445,6 +4601,7 @@ export function createReviewServices(config) {
                   changes,
                   profile,
                   active: [target.id, p.submittedDocumentId],
+                  withFolder,
                 }),
               {
                 revision: f.revisions[p.submittedRevisionId],

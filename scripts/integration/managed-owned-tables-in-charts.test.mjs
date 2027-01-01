@@ -1567,6 +1567,308 @@ test("DG-593: nothing a person or an assistant asks for makes a table under a ch
   );
 });
 
+/**
+ * The ways an approval publishes a part along, each without the answers a table needs: the part's
+ * first Public copy, its newer head into the Public document it was published as, and a draft in
+ * Public. The refusal is the whole approval's, and the part published by itself is the way out.
+ */
+test("DG-593: an approval that would publish a part without its table publishes nothing", async (t) => {
+  const x = await world(t);
+  const { db, store, owner, author, brand, send, row } = x;
+  const admin = await x.employee("Admin", [x.adminGroup]);
+  const folders = createFolderServices({
+    store,
+    tenantId,
+    clock: Date.now,
+    administratorEvidence: x.administratorEvidence,
+    directory: x.directory,
+  });
+  const area = await folders.ensurePublicArea({
+    actor: admin.actor,
+    requestId: randomUUID(),
+  });
+  const to = { type: "user", tenantId, objectId: owner.actor.objectId };
+  const team = async (name) =>
+    (
+      await folders.create({
+        actor: admin.actor,
+        input: {
+          parentId: area.children["public-assets"].id,
+          name,
+          accessMode: "inherited",
+          owners: [to],
+          grants: [{ principal: to, role: "folder-owner" }],
+        },
+        requestId: randomUUID(),
+      })
+    ).value;
+  const here = await team("Here");
+  const elsewhere = await team("Elsewhere");
+  const mine = (
+    await personalFolders(folders, {
+      actor: author.actor,
+      requestId: randomUUID(),
+    })
+  ).children["personal-documents"];
+  const numbers = await x.create(
+    author,
+    brand,
+    "Numbers",
+    "table",
+    tableText("Numbers"),
+  );
+
+  const shows = (title, chart) =>
+    `# ${title}\n${chart ? `\n::chart-asset{ref=ws/${chart}}\n` : ""}`;
+  /** A document, with a chart of its own that its text shows. */
+  const withChart = async (who, folder, title) => {
+    const top = await x.create(who, folder, title, "doc", `# ${title}\n`);
+    const chart = await x.inside(who, top, `${title} chart`, "chart");
+    await x.save(who, top, shows(title, chart));
+    return { top, chart };
+  };
+  /** A document that includes `part`, pinned at what `part` is now. */
+  const including = async (who, folder, title, part) => {
+    const id = await x.create(who, folder, title, "doc", `# ${title}\n`);
+    await x.save(who, id, `# ${title}\n\n::include{ref=ws/${part}}\n`);
+    const { rows } = await db.query(
+      "SELECT 1 FROM revision_dependencies WHERE revision_id=$1 AND document_id=$2",
+      [(await row(id)).head_revision_id, part],
+    );
+    assert.equal(rows.length, 1);
+    return id;
+  };
+  /** The next version of a chart, written as no save can write it yet. */
+  const writeChart = async (who, id, text) => {
+    const d = await row(id);
+    // As `save`: reviewed against what it was published as.
+    const base = d.published_as
+      ? (await row(d.published_as)).publication_id
+      : d.publication_id;
+    await store.transaction((tx) =>
+      tx.documents.append({
+        documentId: id,
+        expectedHeadRevisionId: d.head_revision_id,
+        expectedVersion: String(d.version),
+        revision: {
+          sourceBytes: Buffer.from(text),
+          actorId: who.actor.id,
+          valid: true,
+          schemaVersion: "1",
+          rendererVersion: CONTENT_RENDERER,
+          reviewBasePublicationId: base,
+        },
+        audit: {
+          actorId: who.actor.id,
+          action: "document.update",
+          requestId: randomUUID(),
+        },
+      }),
+    );
+  };
+  /** The author's request to publish `id` into `folder`, or into what it was published as. */
+  const ask = async (id, folder, extra = {}) => {
+    const d = await row(id);
+    return ok(
+      await send(author, "POST", "/api/v1/proposals", {
+        ...(d.published_as
+          ? { targetDocumentId: d.published_as }
+          : { targetFolderId: folder.id }),
+        submittedDocumentId: id,
+        submittedRevisionId: d.head_revision_id,
+        expectedPublicationId: d.published_as
+          ? (await row(d.published_as)).publication_id
+          : null,
+        summary: "For everyone.",
+        ...extra,
+      }),
+      201,
+    );
+  };
+  const addTable = async (id) =>
+    ok(
+      await send(author, "POST", `/api/v1/documents/${id}/tables`, {
+        tables: [{ key: "data", yaml: tableText("Data") }],
+        rows: "empty",
+      }),
+      201,
+    );
+  /** What an approval writes, whoever it is about. */
+  const written = async () =>
+    (
+      await db.query(
+        `SELECT (SELECT count(*)::int FROM documents) AS documents,
+          (SELECT count(*)::int FROM revisions) AS revisions,
+          (SELECT count(*)::int FROM proposals) AS proposals,
+          (SELECT count(*)::int FROM proposals WHERE status='submitted') AS open,
+          (SELECT count(*)::int FROM publications) AS publications`,
+      )
+    ).rows[0];
+  /** The approval of `proposal` is refused, leaves nothing, and names `part` only when `named`. */
+  const refuses = async (proposal, part, { named = false } = {}) => {
+    const before = await written();
+    const answer = await x.approve(owner, proposal);
+    assert.equal(answer.status, 409, answer.body);
+    assert.equal(answer.json.code, "conflict");
+    assert.equal(answer.body.includes(part), named, answer.body);
+    assert.deepEqual(await written(), before);
+  };
+  const goes = async (proposal) => ok(await x.approve(owner, proposal), 201);
+  /** The Public text of `id` includes the Public document that `part` was published as. */
+  const includesPublic = async (id, part) => {
+    const shown = (await row(part)).published_as;
+    assert.ok(shown);
+    const { rows } = await db.query(
+      "SELECT convert_from(r.source_bytes,'UTF8') AS text FROM documents d JOIN publications p ON p.id=d.publication_id JOIN revisions r ON r.id=p.revision_id WHERE d.id=$1",
+      [(await row(id)).published_as],
+    );
+    assert.ok(rows[0].text.includes(`ws/${shown}`), rows[0].text);
+  };
+
+  await t.test("a part's first Public copy", async () => {
+    const plain = await withChart(author, mine.id, "First plain");
+    const before = await including(author, mine.id, "First before", plain.top);
+    await goes(await ask(before, here));
+    await includesPublic(before, plain.top);
+
+    // The chart gains a table after the request was sent.
+    const part = await withChart(author, mine.id, "First part");
+    const whole = await including(author, mine.id, "First whole", part.top);
+    const proposal = await ask(whole, here);
+    await x.inside(author, part.chart, "First data", "table");
+    await refuses(proposal, part.top);
+    assert.equal((await row(part.top)).published_as, null);
+    assert.equal((await row(whole)).published_as, null);
+
+    // Or its text reads one.
+    const reads = await withChart(author, mine.id, "First reads");
+    await writeChart(author, reads.chart, chartReading(numbers));
+    await x.save(author, reads.top, shows("First reads, again", reads.chart));
+    await refuses(
+      await ask(
+        await including(author, mine.id, "First reader", reads.top),
+        here,
+      ),
+      reads.top,
+    );
+  });
+
+  await t.test("a newer head of a part that is in Public", async () => {
+    const publishedPart = async (title) => {
+      const part = await withChart(author, mine.id, title);
+      await goes(await ask(part.top, here));
+      return part;
+    };
+    const plain = await publishedPart("Again plain");
+    await x.save(author, plain.top, shows("Again plain, new", plain.chart));
+    const before = await including(author, mine.id, "Again before", plain.top);
+    const shown = (await row(plain.top)).published_as,
+      first = (await row(shown)).publication_id;
+    await goes(await ask(before, here));
+    assert.notEqual((await row(shown)).publication_id, first);
+    await includesPublic(before, plain.top);
+
+    // New text that starts to read a table.
+    const reads = await publishedPart("Again reads");
+    await writeChart(author, reads.chart, chartReading(numbers));
+    await x.save(author, reads.top, shows("Again reads, new", reads.chart));
+    const reader = await including(author, mine.id, "Again reader", reads.top);
+    const copy = (await row(reads.top)).published_as,
+      current = (await row(copy)).publication_id;
+    await refuses(await ask(reader, here), reads.top);
+    assert.equal((await row(copy)).publication_id, current);
+
+    // A table gained after the request was sent.
+    const late = await publishedPart("Again late");
+    await x.save(author, late.top, shows("Again late, new", late.chart));
+    const proposal = await ask(
+      await including(author, mine.id, "Again whole", late.top),
+      here,
+    );
+    await x.inside(author, late.chart, "Again data", "table");
+    await refuses(proposal, late.top);
+  });
+
+  await t.test("a draft in Public", async () => {
+    const own = async (title, part) =>
+      x.propose(owner, await including(owner, here, title, part));
+    const plain = await withChart(owner, here, "Draft plain");
+    await goes(await own("Draft before", plain.top));
+    assert.ok((await row(plain.top)).publication_id);
+
+    const part = await withChart(owner, here, "Draft part");
+    const proposal = await own("Draft whole", part.top);
+    await x.inside(owner, part.chart, "Draft data", "table");
+    await refuses(proposal, part.top, { named: true });
+    assert.equal((await row(part.top)).publication_id, null);
+
+    const reads = await withChart(owner, here, "Draft reads");
+    await writeChart(owner, reads.chart, chartReading(numbers));
+    await refuses(await own("Draft reader", reads.top), reads.top, {
+      named: true,
+    });
+
+    // A table of the document's own is published with it as it stands, as before.
+    const holds = await x.create(owner, here, "Holds", "doc", "# Holds\n");
+    const table = await x.inside(owner, holds, "Held", "table");
+    await goes(await own("Holder", holds));
+    assert.ok((await row(holds)).publication_id);
+    const held = await row(table),
+      { rows: published } = await db.query(
+        "SELECT revision_id FROM publications WHERE id=$1",
+        [held.publication_id],
+      );
+    assert.equal(published[0]?.revision_id, held.head_revision_id);
+  });
+
+  await t.test(
+    "a document with its own table, published by itself first: the same approval of its first copy goes through",
+    async () => {
+      const part = await x.create(author, mine.id, "Alone", "doc", "# Alone\n");
+      await addTable(part);
+      const whole = await including(author, mine.id, "With alone", part);
+      const proposal = await ask(whole, here);
+      await refuses(proposal, part);
+      assert.equal((await row(part)).published_as, null);
+
+      await goes(await ask(part, elsewhere, { rows: "copy" }));
+      const shown = (await row(part)).published_as,
+        publication = (await row(shown)).publication_id;
+      assert.equal((await row(shown)).folder_id, elsewhere.id);
+
+      await goes(proposal);
+      await includesPublic(whole, part);
+      // Nothing was published into it again, and no second copy was made.
+      assert.equal((await row(part)).published_as, shown);
+      assert.equal((await row(shown)).publication_id, publication);
+    },
+  );
+
+  await t.test(
+    "the same for the newer head of a document that is in Public",
+    async () => {
+      const part = await x.create(author, mine.id, "Later", "doc", "# Later\n");
+      await goes(await ask(part, elsewhere));
+      await addTable(part);
+      await x.save(author, part, "# Later\n\nNow with a table.\n");
+      const whole = await including(author, mine.id, "With later", part);
+      const proposal = await ask(whole, here);
+      const shown = (await row(part)).published_as,
+        first = (await row(shown)).publication_id;
+      await refuses(proposal, part);
+      assert.equal((await row(shown)).publication_id, first);
+
+      await goes(await ask(part, elsewhere, { rows: "copy" }));
+      const publication = (await row(shown)).publication_id;
+      assert.notEqual(publication, first);
+
+      await goes(proposal);
+      await includesPublic(whole, part);
+      assert.equal((await row(shown)).publication_id, publication);
+    },
+  );
+});
+
 test("DG-593: what asks whether a document holds tables answers for a chart as before", async (t) => {
   const x = await world(t);
   const { author, brand, send, mcp } = x;

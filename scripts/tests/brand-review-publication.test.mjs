@@ -202,6 +202,8 @@ function rowsWorld(fill, options = {}) {
         }),
         copiesOf: async () => [],
         revisionProposed: async () => false,
+        // No document here has a table of its own.
+        holdingTables: async () => new Set(),
       },
       proposals: {
         insert: async (row) => {

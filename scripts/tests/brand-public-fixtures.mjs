@@ -215,8 +215,11 @@ export async function outcome(run) {
     return { error: unfaked ? error.cause : error };
   }
 }
-/** What a client is sent for `error`, over HTTP and over MCP: the two bodies. */
-export function answers(error) {
+/**
+ * What a client is sent for `error`, over HTTP and over MCP: the two bodies. `mapError` is the
+ * tool's own mapping where it is not the default one.
+ */
+export function answers(error, mapError) {
   const refused = publicError(writeError(error)),
     sent = [],
     res = {
@@ -235,7 +238,7 @@ export function answers(error) {
     refused.rule,
     refused.brandRefusal,
   );
-  const tool = toolError(error, { requestId: "request" });
+  const tool = toolError(error, { requestId: "request", mapError });
   return [JSON.parse(sent.at(-1)), JSON.parse(tool.content[0].text)];
 }
 export const bytes = (text) => Buffer.from(text, "utf8");

@@ -507,6 +507,11 @@ import { runWhiteboardAccessWalk } from "./helpers/whiteboard-access-walk.mjs";
 import { runChartExportWalk } from "./helpers/chart-export-walk.mjs";
 import { releaseDesignText } from "./helpers/release-design.mjs";
 import { layeredWorkspace } from "./helpers/layered-workspace.mjs";
+import {
+  formatViewLog,
+  pageTiming,
+  watchViewRequests,
+} from "./helpers/view-request-log.mjs";
 import { loadOrganizationPack } from "../../server/organization-pack.mjs";
 import { layeredStarterContent } from "../../server/organization-pack-starters.mjs";
 
@@ -119864,21 +119869,40 @@ async function designAreaWalk(
 
   // Reader: every section, no edit control.
   for (const section of [null, ...SECTIONS]) {
-    // From another screen, so the wait is for this section's own first view.
-    await leaveDesign(reader);
-    // The address is the test's own lookup, read before the clock starts.
-    const address = await designAddress(
-      reader,
-      origin,
-      section,
-      DESIGN_SUBJECT[section],
-      "package",
-    );
-    const opening = Date.now();
-    await reader.goto(`${origin}/${address}`);
-    await ready(reader);
-    const opened = Date.now() - opening;
+    // DG-625: what this view asks for, and what the screen between still has open.
+    const watch = watchViewRequests(reader);
+    let opening, opened, requests;
+    try {
+      // From another screen, so the wait is for this section's own first view.
+      await leaveDesign(reader);
+      // The address is the test's own lookup, read before the clock starts.
+      const address = await designAddress(
+        reader,
+        origin,
+        section,
+        DESIGN_SUBJECT[section],
+        "package",
+      );
+      opening = Date.now();
+      await reader.goto(`${origin}/${address}`);
+      await ready(reader);
+      opened = Date.now() - opening;
+      requests = watch.snapshot();
+    } finally {
+      watch.stop();
+    }
     const where = section ?? "overview";
+    if (opened >= 1000)
+      console.log(
+        formatViewLog({
+          where,
+          opening,
+          opened,
+          requests,
+          // The check below is the result; a page that cannot be asked is not.
+          timing: await pageTiming(reader).catch(() => null),
+        }),
+      );
     check(
       `designAreaWalk: Chris's first view of ${where} is ready under 1 s`,
       opened < 1000,

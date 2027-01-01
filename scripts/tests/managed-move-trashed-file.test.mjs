@@ -1579,15 +1579,14 @@ test("within Design, who opened the area gains ownership in a folder that names 
       });
     assert.equal(exposure.blockedRestrictedHistory, openedBy === "erin");
     // Erin, while she is an administrator, moves it herself and is not asked.
-    const hers = world(
-        { Draft: { by: "bob" } },
-        { folders, mover: "erin", administrator: true },
-      ),
-      own = hers.decide(await hers.facts("Shelf", resource), "Shelf", {
-        resource,
-      }).exposure;
-    assert.equal(own.blockedRestrictedHistory, false);
-    assert.equal(own.broadensAccess, false);
+    // Only the service reads whether she is one, so this case asks the preview.
+    const { value, error } = await world(
+      { Draft: { by: "bob" } },
+      { folders, mover: "erin", administrator: true },
+    ).preview("Shelf", resource);
+    assert.ok(value, told(error));
+    assert.equal(value.blockedRestrictedHistory, false);
+    assert.equal(value.broadensAccess, false);
   }
 });
 

@@ -108,6 +108,11 @@ export interface FolderPublicationBlocker {
   sourceFolderId?: string | null;
   /** True when the left-out document's earlier Public copy stays as it was. */
   kept?: boolean;
+  /**
+   * `holds-tables`: true when a chart that has or reads a table keeps it out, whose rows nothing
+   * publishes yet. Absent when it can go on its own, and from a server that does not say.
+   */
+  reads?: boolean;
   /** `off-brand-public` and `folder-design-system-public` only. */
   brandRefusal?: BrandRefusal;
 }
@@ -276,6 +281,7 @@ function parseBlocker(value: unknown, where: string): FolderPublicationBlocker {
       "uses",
       "sourceFolderId",
       "kept",
+      "reads",
       "brandRefusal",
     ],
   );
@@ -310,6 +316,7 @@ function parseBlocker(value: unknown, where: string): FolderPublicationBlocker {
         }
       : {}),
     ...("kept" in v ? { kept: boolean(v.kept, `${where}.kept`) } : {}),
+    ...("reads" in v ? { reads: boolean(v.reads, `${where}.reads`) } : {}),
     ...("brandRefusal" in v
       ? {
           brandRefusal: parseBrandRefusal(
@@ -865,7 +872,9 @@ export function blockerText(blocker: FolderPublicationBlocker): string {
       // DG-525: the long title is the document's own or its Public copy's.
       return `${document}, or its Public copy, has a title longer than Atlas allows (512 characters).`;
     case "holds-tables":
-      return `The rows in ${name ?? "a table in this folder"} do not go to Public with a folder.`;
+      return blocker.reads
+        ? `The rows that ${name ?? "a file in this folder"} shows cannot go to Public yet.`
+        : `The rows in ${name ?? "a table in this folder"} do not go to Public with a folder.`;
     case "off-brand-public":
       return `${document} is off brand, and this workspace keeps off-brand files out of Public.`;
     case "folder-design-system-public":
@@ -925,7 +934,9 @@ export function blockerFix(blocker: FolderPublicationBlocker): string {
     case "title-too-long":
       return "Rename the one whose title is too long, this document or its Public copy, then publish the folder again.";
     case "holds-tables":
-      return "If this is a chart that reads a table, it cannot be published yet: move it out of this folder. Otherwise open it and publish it on its own; its rows then go with it.";
+      return blocker.reads
+        ? "Leave it out; the rest of this folder can go without it."
+        : "Open it and publish it on its own. If Atlas refuses, leave it out; the rest of this folder can go without it.";
     case "off-brand-public":
       return offBrandFix(blocker.brandRefusal?.colourValues ?? []);
     case "folder-design-system-public":
@@ -1032,10 +1043,15 @@ export function fileProblem(blocker: FolderPublicationBlocker): {
         why: "Its title, or its Public copy's, is longer than Atlas allows; rename the one that is too long, then publish again.",
       };
     case "holds-tables":
-      return {
-        label: "Publish it on its own",
-        why: "Its rows go to Public only when it is published on its own.",
-      };
+      return blocker.reads
+        ? {
+            label: "Cannot go yet",
+            why: `The rows it shows cannot go to Public yet. ${blockerFix(blocker)}`,
+          }
+        : {
+            label: "Not with a folder",
+            why: `Its rows do not go to Public with a folder. ${blockerFix(blocker)}`,
+          };
     case "off-brand-public":
       return {
         label: "Off brand",

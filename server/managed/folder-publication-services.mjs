@@ -118,6 +118,18 @@ const BRAND_TEXTS = 50;
 const ALONG = new Set(["doc", "diagram", "component", "image"]);
 
 /**
+ * DG-593: why `item` stays out for its rows. `reads`: it is a chart that has
+ * or reads a table, or shows one of its own that does, and nothing publishes
+ * those rows yet. Without it, publishing it by itself takes its rows along.
+ */
+const tablesBlocker = (item, reads) => ({
+  code: "holds-tables",
+  documentId: item.sourceDocumentId,
+  title: item.title,
+  ...(reads ? { reads: true } : {}),
+});
+
+/**
  * Owner decision 2026-12-05 (DG-546): only a person publishes a story design.
  * Its Public copy is the design every story may then name, so `create` (at
  * once) and `approve` refuse one for a caller that passes `designsByPerson`:
@@ -870,13 +882,6 @@ export function createFolderPublicationServices(config) {
           d.headRevisionId,
           await authoredRevisions(tx, [[copy, d.headRevisionId]]),
         );
-        if (
-          action !== "unchanged" &&
-          (await holdingTables(tx, [d])).has(d.id)
-        ) {
-          blockers.push({ code: "holds-tables", ...named });
-          continue;
-        }
         const next = {
           sourceDocumentId: d.id,
           sourceRevisionId: d.headRevisionId,
@@ -894,17 +899,19 @@ export function createFolderPublicationServices(config) {
           next,
           (await fp.ownedCharts(mayOwnCharts(d.kind) ? [d.id] : [])).get(d.id),
         );
-        if (unit.blockers.length) {
-          blockers.push(...unit.blockers);
-          continue;
-        }
-        // DG-593: not asked above, and a changed chart alone sends it again.
+        // DG-593: a changed chart alone sends it again, and it may hold a
+        // table by now. A chart that cannot go is named before that one.
         if (
-          action === "unchanged" &&
-          unit.action !== "unchanged" &&
+          (action !== "unchanged" ||
+            (unit.action !== "unchanged" && !unit.blockers.length)) &&
           (await holdingTables(tx, [d])).has(d.id)
         ) {
-          blockers.push({ code: "holds-tables", ...named });
+          const reading = await showingTables(tx, unit.charts, chartReads);
+          blockers.push(tablesBlocker(next, reading.has(d.id)));
+          continue;
+        }
+        if (unit.blockers.length) {
+          blockers.push(...unit.blockers);
           continue;
         }
         if (
@@ -918,7 +925,7 @@ export function createFolderPublicationServices(config) {
         if (
           (await showingTables(tx, [next, ...unit.charts], chartReads)).size
         ) {
-          blockers.push({ code: "holds-tables", ...named });
+          blockers.push(tablesBlocker(next, true));
           continue;
         }
         // DG-610: a part the brand rules keep out of Public does not go along.
@@ -1313,7 +1320,11 @@ export function createFolderPublicationServices(config) {
     // the rest can go without it. `leftOut` maps each left-out document of
     // the folder to its title; its blocker says why.
     const eligible = [],
-      leftOut = new Map();
+      leftOut = new Map(),
+      // DG-593: the charts shown by each document that holds tables itself,
+      // and its blocker: whether one of them reads a table is asked below.
+      holders = new Map(),
+      holderCharts = [];
     // `designsByPerson`: a story design that publishing at once would create
     // or update is left out like a refused kind, and counted.
     let heldDesigns = 0;
@@ -1356,9 +1367,25 @@ export function createFolderPublicationServices(config) {
       // one (owner decision 2026-12-02); the person renames it first.
       else if (titleTooLong(d.title) || titleTooLong(copy?.title))
         blocker = { code: TITLE_TOO_LONG_RULE, ...named };
-      const action = actionOf(copy, d.headRevisionId, authored);
+      const action = actionOf(copy, d.headRevisionId, authored),
+        item = {
+          sourceDocumentId: d.id,
+          sourceRevisionId: d.headRevisionId,
+          sourceFolderId: d.folderId,
+          publicDocumentId: copy?.publicDocumentId ?? newPublicId(tx, d.id),
+          action,
+          kind: d.kind,
+          title: d.title,
+          copy,
+        };
+      const holds = (charts) => {
+        const held = tablesBlocker(item, false);
+        holders.set(d.id, held);
+        holderCharts.push(...charts);
+        return held;
+      };
       if (!blocker && action !== "unchanged" && withTables.has(d.id))
-        blocker = { code: "holds-tables", ...named };
+        blocker = holds((await ownCharts(tx, item, charts.get(d.id))).charts);
       if (
         !blocker &&
         designsByPerson &&
@@ -1374,17 +1401,7 @@ export function createFolderPublicationServices(config) {
         leftOut.set(d.id, shownTitle(d.title));
         continue;
       }
-      const item = {
-          sourceDocumentId: d.id,
-          sourceRevisionId: d.headRevisionId,
-          sourceFolderId: d.folderId,
-          publicDocumentId: copy?.publicDocumentId ?? newPublicId(tx, d.id),
-          action,
-          kind: d.kind,
-          title: d.title,
-          copy,
-        },
-        unit = await ownCharts(tx, item, charts.get(d.id));
+      const unit = await ownCharts(tx, item, charts.get(d.id));
       // DG-593: a changed chart alone sends the document again, which holds a
       // table by now.
       if (
@@ -1392,7 +1409,7 @@ export function createFolderPublicationServices(config) {
         unit.action !== "unchanged" &&
         withTables.has(d.id)
       )
-        unit.blockers.push({ code: "holds-tables", ...named });
+        unit.blockers.push(holds(unit.charts));
       if (unit.blockers.length) {
         blockers.push(...unit.blockers);
         for (const b of unit.blockers)
@@ -1405,16 +1422,16 @@ export function createFolderPublicationServices(config) {
     const tooMany = eligible.length > MAX_FOLDER_PUBLICATION_DOCUMENTS;
     if (tooMany) blockers.push({ code: "too-many-documents" });
     // DG-593: neither does a chart that has or reads a table, nor what shows it.
+    // Too many refuses the whole publication: nothing is asked, and a document
+    // that holds tables is named without `reads`.
     const withChartTables = tooMany
       ? new Set()
-      : await showingTables(tx, eligible, chartReads);
+      : await showingTables(tx, [...eligible, ...holderCharts], chartReads);
+    for (const [id, held] of holders)
+      if (withChartTables.has(id)) held.reads = true;
     for (const item of eligible) {
       if (!withChartTables.has(item.sourceDocumentId)) continue;
-      blockers.push({
-        code: "holds-tables",
-        documentId: item.sourceDocumentId,
-        title: item.title,
-      });
+      blockers.push(tablesBlocker(item, true));
       leftOut.set(item.sourceDocumentId, shownTitle(item.title));
     }
     // DG-610: an off-brand document, or one drawn with a folder's design

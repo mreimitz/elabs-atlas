@@ -451,6 +451,16 @@ test("every blocker is one plain sentence that names what it is about", () => {
     }),
     "The rows in “Vendors” do not go to Public with a folder.",
   );
+  // DG-593: rows a chart shows cannot go at all yet, by themselves neither.
+  assert.equal(
+    fp.blockerText({
+      code: "holds-tables",
+      documentId: docA,
+      title: "Vendors",
+      reads: true,
+    }),
+    "The rows that “Vendors” shows cannot go to Public yet.",
+  );
   // DG-525: the long title may be the Public copy's, so both are named.
   const tooLong = {
     code: "title-too-long",

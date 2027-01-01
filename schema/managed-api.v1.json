@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Atlas managed platform target API",
-    "version": "1.168.0",
+    "version": "1.169.0",
     "description": "Internal V1 target contract. An operation is an implemented capability only when its x-status is \"implemented\"; every other domain route is target-only and refused by the managed server. Foundation health/version/anonymous-session refusal can be implemented independently; managed readiness must fail until identity, policy and store are configured and healthy. Existing local API/session v1 is unchanged."
   },
   "jsonSchemaDialect": "https://json-schema.org/draft/2020-12/schema",
@@ -72379,6 +72379,10 @@
           "kept": {
             "type": "boolean",
             "description": "The left-out document already has a Public copy, which stays as it was published."
+          },
+          "reads": {
+            "type": "boolean",
+            "description": "holds-tables: true when a chart that has or reads a table keeps it out (the document is that chart, or shows it), so publishing it on its own is refused too; absent when it holds its tables itself and goes on its own."
           },
           "brandRefusal": {
             "$ref": "#/components/schemas/BrandRefusal"

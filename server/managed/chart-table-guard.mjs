@@ -1,6 +1,7 @@
 import { StoreError } from "./store-errors.mjs";
 import { yamlBoundsDiagnostics } from "./safe-yaml.mjs";
 import { mayBelong, OWNED_KIND } from "./owned-charts.mjs";
+import { MAX_SNAPSHOT_ITEMS } from "./repositories/folder-publications.mjs";
 import { parseChart } from "../../src/spec/chart-source.mjs";
 
 /**
@@ -12,6 +13,10 @@ import { parseChart } from "../../src/spec/chart-source.mjs";
 
 // DG-593: how many charts one read takes to see which read a table.
 const CHART_TEXTS = 50;
+// DG-593: how many documents one question about own tables may name
+// (`holdingTables` of repositories/folder-publications.mjs refuses more).
+// Documents that show charts of their own can bring more charts than that.
+const TABLE_PARENTS = 2 * MAX_SNAPSHOT_ITEMS;
 
 /**
  * DG-588: which of `documents` (`{ id, kind, headRevisionId }`) are a table
@@ -28,9 +33,15 @@ const CHART_TEXTS = 50;
  */
 export async function holdingTables(tx, documents, reads = new Map()) {
   const fp = tx.folderPublications,
-    found = await fp.holdingTables(
-      documents.filter((d) => mayBelong(d.kind, "table")).map((d) => d.id),
-    );
+    parents = documents
+      .filter((d) => mayBelong(d.kind, "table"))
+      .map((d) => d.id),
+    found = new Set();
+  for (let n = 0; n < parents.length; n += TABLE_PARENTS)
+    for (const id of await fp.holdingTables(
+      parents.slice(n, n + TABLE_PARENTS),
+    ))
+      found.add(id);
   for (const d of documents) if (d.kind === "table") found.add(d.id);
   const charts = documents.filter(
       (d) => d.kind === OWNED_KIND && !found.has(d.id),

@@ -1495,6 +1495,11 @@ test("DG-593: nothing a person or an assistant asks for makes a table under a ch
           title,
         ]),
       );
+      // None of them can be published by itself either, and the answer says so.
+      assert.deepEqual(
+        plan.blockers.map((b) => b.reads),
+        plan.blockers.map(() => true),
+      );
       assert.deepEqual(
         Object.fromEntries(plan.items.map((i) => [i.title, i.action])),
         { Plain: "create", "Plain chart": "create", Spare: "create" },
@@ -1559,6 +1564,8 @@ test("DG-593: nothing a person or an assistant asks for makes a table under a ch
         next.blockers.map((b) => [b.code, b.documentId, b.kept]),
         [["holds-tables", shows.Changed.top, true]],
       );
+      // Its chart has its rows in its text: the document can go by itself.
+      assert.ok(!Object.hasOwn(next.blockers[0], "reads"));
       assert.deepEqual(
         Object.fromEntries(next.items.map((i) => [i.title, i.action])),
         { Still: "unchanged", "Still chart": "unchanged", New: "create" },
@@ -1865,6 +1872,91 @@ test("DG-593: an approval that would publish a part without its table publishes 
       await goes(proposal);
       await includesPublic(whole, part);
       assert.equal((await row(shown)).publication_id, publication);
+    },
+  );
+
+  // Case 94. Goes red when `publishSavedOwned` (server/managed/review-services.mjs) takes a
+  // table under a chart again: remove its early return for a table whose parent is a chart.
+  await t.test(
+    "saving the definition of a chart's own table publishes neither the table nor the chart",
+    async () => {
+      const rita = await x.employee("Rita");
+      const publications = async () =>
+        (await db.query("SELECT count(*)::int AS n FROM publications")).rows[0]
+          .n;
+      // A chart of the library, and one that belongs to a published document.
+      const alone = await x.create(
+        owner,
+        here,
+        "Saved alone",
+        "chart",
+        chartText,
+      );
+      await goes(await x.propose(owner, alone));
+      const shown = await withChart(owner, here, "Saved shown");
+      await goes(await x.propose(owner, shown.top));
+
+      for (const [chart, title] of [
+        [alone, "Saved alone data"],
+        [shown.chart, "Saved shown data"],
+      ]) {
+        const published = (await row(chart)).publication_id;
+        assert.ok(published, title);
+        const table = await x.inside(owner, chart, title, "table");
+        const { storeId } = await createStore(db, {
+          tenantId,
+          documentId: table,
+        });
+        await addRows(db, {
+          storeId,
+          guard: {
+            actorId: owner.actor.id,
+            epoch: (
+              await db.query(
+                "SELECT epoch::text FROM policy_state WHERE singleton",
+              )
+            ).rows[0].epoch,
+            credential: {
+              kind: "session",
+              id: owner.actor.sessionId,
+              version: owner.actor.sessionVersion,
+            },
+          },
+          columns: [{ key: "name", type: "text" }],
+          rows: [{ cells: { name: "Alpha" } }],
+          via: "browser",
+        });
+        const renamed = tableText(title).replace("label: Name", "label: Plant");
+        assert.notEqual(renamed, tableText(title));
+        const before = await publications(),
+          head = (await row(table)).head_revision_id;
+        // Over HTTP: the server's own save asks `publishSavedOwned`.
+        ok(
+          await send(
+            owner,
+            "POST",
+            `/api/v1/documents/${table}/revisions`,
+            {
+              expectedRevisionId: head,
+              yaml: renamed,
+              schemaVersion: "1",
+              summary: "Rename a column",
+              reviewBasePublicationId: null,
+            },
+            { "If-Match": await x.etagOf("document", table) },
+          ),
+          201,
+        );
+        const saved = await row(table);
+        assert.notEqual(saved.head_revision_id, head);
+        assert.equal(saved.publication_id, null);
+        assert.equal((await row(chart)).publication_id, published);
+        assert.equal(await publications(), before);
+        // A reader has the chart, and neither the table nor its rows.
+        ok(await send(rita, "GET", `/api/v1/documents/${chart}`));
+        ok(await send(rita, "GET", `/api/v1/documents/${table}`), 404);
+        ok(await send(rita, "GET", `/api/v1/tables/${table}/rows`), 404);
+      }
     },
   );
 });

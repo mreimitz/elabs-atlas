@@ -12,6 +12,8 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { createFolderPublicationServices } from "../../server/managed/folder-publication-services.mjs";
+import { MAX_SNAPSHOT_ITEMS } from "../../server/managed/repositories/folder-publications.mjs";
+import { StoreError } from "../../server/managed/store-errors.mjs";
 import { CHART_STARTERS } from "../../src/spec/chart-starters.mjs";
 import {
   loadChart,
@@ -155,6 +157,9 @@ function world(texts, options = {}) {
               .filter(([, charts]) => charts.length),
           ),
         holdingTables: async (ids) => {
+          // As the repository refuses a longer question.
+          if (ids.length > 2 * MAX_SNAPSHOT_ITEMS)
+            throw new StoreError("invalid-input");
           asked.push(ids);
           return new Set(ids.filter((id) => byId.get(id).table));
         },
@@ -261,6 +266,16 @@ function world(texts, options = {}) {
 }
 const blocked = (preview) =>
   preview.blockers.map((b) => [b.code, b.title ?? null]).sort();
+/**
+ * `reads` of each `holds-tables` blocker, by title: `true` where a chart that has or reads a table
+ * keeps the file out, `null` where the field is not there at all.
+ */
+const reads = (preview) =>
+  Object.fromEntries(
+    preview.blockers
+      .filter((b) => b.code === "holds-tables")
+      .map((b) => [b.title, Object.hasOwn(b, "reads") ? b.reads : null]),
+  );
 const going = (preview) => preview.items.map((i) => i.title).sort();
 const actions = (preview) =>
   Object.fromEntries(preview.items.map((i) => [i.title, i.action]));
@@ -277,6 +292,7 @@ test("a chart of the library that has a table or reads one stays out; one with i
     ["holds-tables", "Has one"],
     ["holds-tables", "Reads one"],
   ]);
+  assert.deepEqual(reads(preview), { "Has one": true, "Reads one": true });
   assert.deepEqual(going(preview), ["Only words", "Own rows"]);
   // Neither the table nor its ID is in the answer.
   assert.ok(!JSON.stringify(preview).includes(LIBRARY_TABLE));
@@ -306,6 +322,10 @@ for (const kind of ["doc", "story", "whiteboard"])
         w.byTitle["Shows a table's chart"].id,
       ].sort(),
     );
+    assert.deepEqual(reads(preview), {
+      "Shows a reading chart": true,
+      "Shows a table's chart": true,
+    });
     assert.deepEqual(going(preview), ["Chart three", "Shows own rows"]);
     assert.ok(!/Chart one|Chart two/.test(JSON.stringify(preview)));
   });
@@ -352,6 +372,7 @@ test("what is already in Public and did not change stays as it is; a chart that 
     New: {},
   }).preview();
   assert.deepEqual(blocked(changed), [["holds-tables", "Note"]]);
+  assert.deepEqual(reads(changed), { Note: true });
   assert.equal(changed.blockers[0].kept, true);
   assert.deepEqual(actions(changed), { New: "create" });
 });
@@ -365,6 +386,8 @@ for (const kind of ["doc", "story", "whiteboard"])
     });
     const gained = await world(own(true, "older")).preview();
     assert.deepEqual(blocked(gained), [["holds-tables", "Note"]]);
+    // Its chart has its rows in its text: the document can go by itself.
+    assert.deepEqual(reads(gained), { Note: null });
     assert.equal(gained.blockers[0].kept, true);
     assert.deepEqual(actions(gained), { New: "create" });
     assert.deepEqual(gained.removed, []);
@@ -387,6 +410,51 @@ for (const kind of ["doc", "story", "whiteboard"])
       New: "create",
     });
   });
+
+test("a table, or a document that holds one, is refused without `reads`: it can go by itself", async () => {
+  const preview = await world({
+    Vendors: { kind: "table", table: true },
+    Holds: { table: true },
+    "Holds and shows a plain chart": { table: true },
+    "Plain chart": { kind: "chart", of: "Holds and shows a plain chart" },
+    New: {},
+  }).preview();
+  assert.deepEqual(reads(preview), {
+    Vendors: null,
+    Holds: null,
+    "Holds and shows a plain chart": null,
+  });
+  assert.equal(preview.blockers.length, 3);
+  assert.deepEqual(going(preview), ["New"]);
+});
+
+for (const kind of ["doc", "story", "whiteboard"])
+  test(`a ${kind} that holds a table and shows a chart with one, or one that reads one, says so`, async () => {
+    for (const chart of [{ table: true }, { text: LINKED }]) {
+      const own = (copy) => ({
+        Note: { kind, table: true, ...(copy ? { copy: "same" } : {}) },
+        "Note's chart": { kind: "chart", of: "Note", copy, ...chart },
+        New: {},
+      });
+      // Never published; and published before, with only its chart changed.
+      for (const copy of [undefined, "older"]) {
+        const w = world(own(copy)),
+          preview = await w.preview();
+        assert.deepEqual(blocked(preview), [["holds-tables", "Note"]], copy);
+        assert.deepEqual(reads(preview), { Note: true }, copy);
+        assert.ok(!JSON.stringify(preview).includes(LIBRARY_TABLE));
+      }
+    }
+  });
+
+test("a chart a document that holds a table does not show says nothing of it", async () => {
+  const preview = await world({
+    Note: { table: true },
+    Spare: { kind: "chart", of: "Note", table: true, shownBy: false },
+    New: {},
+  }).preview();
+  assert.deepEqual(reads(preview), { Note: null });
+});
 
 test("a chart only the conversion changed is no change, so its document is not asked about", async () => {
   const preview = await world({
@@ -430,10 +498,27 @@ test("a part this folder published before that gained a table stays out once onl
   const gained = world(published(true, "same", "older")),
     refused = await gained.preview();
   assert.deepEqual(blocked(refused), [["holds-tables", "Part"]]);
+  assert.deepEqual(reads(refused), { Part: null });
   assert.equal(refused.blockers[0].documentId, gained.byTitle.Part.id);
   // What uses it goes, and names the part's present Public copy.
   assert.deepEqual(actions(refused), { Uses: "update" });
   assert.equal(partQuestions(gained), 1);
+});
+
+test("such a part whose changed chart has a table or reads one says so, with a table of its own or without", async () => {
+  for (const table of [true, false])
+    for (const [part, chart] of [
+      ["same", { text: LINKED }],
+      ["same", { table: true }],
+      ["older", { text: LINKED }],
+    ]) {
+      const texts = published(table, part, "older");
+      Object.assign(texts["Part's chart"], chart);
+      const preview = await world(texts).preview(),
+        at = JSON.stringify([table, part, chart]);
+      assert.deepEqual(blocked(preview), [["holds-tables", "Part"]], at);
+      assert.deepEqual(reads(preview), { Part: true }, at);
+    }
 });
 
 test("such a part goes along without a table, and is asked about only once something of it changed", async () => {
@@ -512,4 +597,61 @@ test("the charts of a whole folder cost one more question and one more read for 
     charts.map((titles) => titles.length),
     [50, 5],
   );
+});
+
+test("documents that hold tables and show more than 2,000 charts are all named, the charts asked about in parts", async () => {
+  const texts = { New: {} };
+  for (let i = 1; i <= 201; i += 1) {
+    const title = `Note ${String(i).padStart(3, "0")}`;
+    texts[title] = { table: true };
+    for (let n = 1; n <= 10; n += 1)
+      texts[`${title}, chart ${n}`] = {
+        kind: "chart",
+        of: title,
+        // The first and the last chart of all: one in each part.
+        table: (i === 1 && n === 1) || (i === 201 && n === 10),
+      };
+  }
+  const w = world(texts),
+    preview = await w.preview();
+  assert.equal(preview.blockers.length, 201);
+  assert.ok(preview.blockers.every((b) => b.code === "holds-tables"));
+  assert.deepEqual(
+    Object.entries(reads(preview)).filter(([, said]) => said !== null),
+    [
+      ["Note 001", true],
+      ["Note 201", true],
+    ],
+  );
+  assert.deepEqual(going(preview), ["New"]);
+  // The documents, then the charts.
+  assert.deepEqual(
+    w.asked.map((ids) => ids.length),
+    [202, 2000, 10],
+  );
+});
+
+test("with too many documents no chart is asked about, and a document that holds a table is still named", async () => {
+  const texts = {
+    Holds: { table: true },
+    "Chart with a table": { kind: "chart", of: "Holds", table: true },
+  };
+  for (let i = 0; i < 501; i += 1) {
+    // One refers to itself and stays out with its chart: a preview answers at most 1,000 files.
+    texts[`Note ${i}`] = i ? {} : { uses: ["Note 0"] };
+    texts[`Chart ${i}`] = { kind: "chart", of: `Note ${i}` };
+  }
+  const w = world(texts),
+    preview = await w.preview();
+  assert.deepEqual(blocked(preview), [
+    ["holds-tables", "Holds"],
+    ["reference-cycle", "Note 0"],
+    ["too-many-documents", null],
+  ]);
+  assert.deepEqual(reads(preview), { Holds: null });
+  assert.deepEqual(
+    w.asked.map((ids) => ids.length),
+    [502],
+  );
+  assert.deepEqual(w.read, []);
 });

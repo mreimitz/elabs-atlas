@@ -3742,6 +3742,15 @@ test("errors and foundation payloads preserve precise fail-closed contract", () 
   assert.match(contract.paths["/health/ready"].get.description, /exactly true/);
 });
 
+test("a folder publication's blocker may say that a chart's table keeps the file out", () => {
+  const blocker = schemas.FolderPublicationBlocker;
+  assert.equal(blocker.additionalProperties, false);
+  assert.equal(blocker.properties.reads.type, "boolean");
+  assert.match(blocker.properties.reads.description, /^holds-tables: /);
+  // An older server sends none, and the other codes have none.
+  assert.ok(!blocker.required.includes("reads"));
+});
+
 test("existing aggregate mutations cannot omit revision preconditions; approval is idempotent", () => {
   const guarded = [
     "setFolderGrants",

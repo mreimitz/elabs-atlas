@@ -25,6 +25,7 @@ import { aggregateEtag } from "../../server/managed/preconditions.mjs";
 import { CONTENT_RENDERER } from "../../server/managed/source-selection.mjs";
 import { StoreError } from "../../server/managed/store-errors.mjs";
 import { FACTS_READ_BUDGET } from "../../server/managed/facts.mjs";
+import { CHART_STARTERS } from "../../src/spec/chart-starters.mjs";
 import { PLAIN_DOCUMENT_DESIGN } from "../../src/themes/corporate/document-designs.mjs";
 import { NOW } from "./managed-policy-fixtures.mjs";
 import {
@@ -344,6 +345,67 @@ test("the Public catch-up leaves an off-brand head a draft, with its refusal", a
   assert.equal(done.published, 0);
   assert.equal(done.stuck.length, 1, tried[0]?.stack);
   assertRefused(w, done.stuck[0].error, refusalOf(head.id));
+});
+
+/**
+ * A table in Public whose parent, a `kind` that is published, is `text`. `save` asks what a save of
+ * the table asks inside its own transaction.
+ */
+function savedTableWorld(kind, text) {
+  let table;
+  const refusals = [];
+  const w = rowsWorld(
+    ({ facts, document }) => {
+      const parent = document({
+        ownerId: "dana",
+        folderId: PUBLIC,
+        text,
+        kind,
+        publicationId: randomUUID(),
+      });
+      facts.publications[parent.publicationId] = {
+        id: parent.publicationId,
+        documentId: parent.id,
+        revisionId: parent.headRevisionId,
+      };
+      table = document({
+        ownerId: "dana",
+        folderId: PUBLIC,
+        text: "table: 1\n",
+        kind: "table",
+        parentDocumentId: parent.id,
+      });
+    },
+    { members: { attempt: (run) => run(), afterCommit: () => {} } },
+  );
+  return {
+    ...w,
+    refusals,
+    save: () =>
+      w.review.publishSavedOwned(w.tx, {
+        actor: w.actor,
+        documentId: table.id,
+        requestId: randomUUID(),
+        refused: (error) => refusals.push(error),
+      }),
+  };
+}
+
+test("DG-593: a saved table of a chart publishes nothing, before any lock; one of a document goes on", async () => {
+  const chart = savedTableWorld("chart", CHART_STARTERS["chart-only"]);
+  assert.deepEqual(await outcome(chart.save), { value: null });
+  assert.deepEqual(chart.refusals, []);
+  // Nothing but the two documents was asked for: no lock, no policy, no write.
+  assert.deepEqual(
+    chart.calls.filter((call) => call !== "documents.get"),
+    [],
+  );
+
+  // The same world around a document: its table is locked and on its way to Public.
+  const doc = savedTableWorld("doc", ON);
+  await outcome(doc.save);
+  assert.ok(doc.calls.includes("documents.lockIds"), doc.calls.join(", "));
+  assert.ok(doc.calls.includes("proposals.insert"), doc.calls.join(", "));
 });
 
 /** Alice's Personal document, using her Personal part `text`, proposed into a Public folder. */

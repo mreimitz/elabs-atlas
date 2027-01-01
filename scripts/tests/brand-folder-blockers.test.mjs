@@ -392,9 +392,51 @@ test("a name with nothing to see in it is left out, not quoted empty", () => {
   );
 });
 
-test("a file that holds or reads a table: the fix is true for a chart too", () => {
-  assert.equal(
-    fp.blockerFix(blocker("holds-tables")),
-    "If this is a chart that reads a table, it cannot be published yet: move it out of this folder. Otherwise open it and publish it on its own; its rows then go with it.",
-  );
+test("the parser reads `reads` of holds-tables, and an answer without it", () => {
+  const validate = managedValidator("FolderPublicationPreview");
+  for (const more of [{}, { reads: true }, { reads: false }]) {
+    const entry = { ...blocker("holds-tables"), ...more };
+    assert.equal(
+      validate(preview([entry])),
+      true,
+      JSON.stringify(validate.errors),
+    );
+    assert.equal(parse(entry).reads, more.reads);
+  }
+  const wrong = { ...blocker("holds-tables"), reads: "yes" };
+  assert.equal(validate(preview([wrong])), false);
+  assert.throws(() => parse(wrong));
+});
+
+/** Every line the browser writes about one blocker. */
+const lines = (entry) => [
+  fp.blockerText(entry),
+  fp.blockerFix(entry),
+  fp.fileProblem(entry).label,
+  fp.fileProblem(entry).why,
+];
+
+test("a file whose rows can go by itself: the lines say how, and are true of an older server's answer for a chart", () => {
+  // An older server sends this for a chart that reads a table too, so a refusal is foreseen.
+  assert.deepEqual(lines(blocker("holds-tables")), [
+    "The rows in “Payments” do not go to Public with a folder.",
+    "Open it and publish it on its own. If Atlas refuses, leave it out; the rest of this folder can go without it.",
+    "Not with a folder",
+    "Its rows do not go to Public with a folder. Open it and publish it on its own. If Atlas refuses, leave it out; the rest of this folder can go without it.",
+  ]);
+});
+
+test("a chart whose rows are in a table, and what shows it: no line says to publish it on its own", () => {
+  const held = { ...blocker("holds-tables"), reads: true };
+  assert.deepEqual(lines(held), [
+    "The rows that “Payments” shows cannot go to Public yet.",
+    "Leave it out; the rest of this folder can go without it.",
+    "Cannot go yet",
+    "The rows it shows cannot go to Public yet. Leave it out; the rest of this folder can go without it.",
+  ]);
+  // The same for a file that only comes along, which is in no folder of this publication.
+  const outside = { ...held, sourceFolderId: null };
+  assert.deepEqual(lines(outside), lines(held));
+  for (const entry of [held, outside, { ...held, title: undefined }])
+    for (const line of lines(entry)) assert.doesNotMatch(line, /on its own/);
 });

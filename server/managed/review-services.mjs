@@ -5371,13 +5371,17 @@ export function createReviewServices(config) {
    * publication. Returns the chart's version after it.
    *
    * A whiteboard pins nothing, so only the chart is published, when the
-   * published board places it. DG-588: nothing pins a table either, and what
-   * holds one in Public shows it, so a table is published by itself.
+   * published board places it. DG-588: nothing pins a table either, and a
+   * document, story, whiteboard or workbook in Public shows the tables it
+   * holds, so such a table is published by itself.
    *
-   * Null, with nothing published, when the chart is not owned or not in
-   * Public, when the parent does not show it, and when the parent's own head
-   * is not published: the chart then waits with that draft and is published
-   * with it. A refusal of the publication (a content check or a database
+   * DG-593: a chart's own table is not, and neither is the chart: nothing
+   * takes those rows to Public yet (`refuseTables`), and a save never does.
+   *
+   * Null, with nothing published, for a chart's own table, when the chart is
+   * not owned or not in Public, when the parent does not show it, and when the
+   * parent's own head is not published: the chart then waits with that draft
+   * and is published with it. A refusal of the publication (a content check or a database
    * rule, say) rolls back the publication alone and is handed to `refused`; the save stands as a draft, as any save in Public does. The
    * parent being edited by someone else (`locked`) and a failure worth
    * retrying are thrown, and the save fails with them.
@@ -5389,6 +5393,13 @@ export function createReviewServices(config) {
     const chart = await tx.documents.get(documentId),
       parentId = chart.parentDocumentId ?? null;
     if (parentId === null || chart.deletedAt || chart.visibility !== "shared")
+      return null;
+    // Asked before any lock: a document's kind never changes, and a table
+    // never becomes a chart's by a later write.
+    if (
+      chart.kind === "table" &&
+      (await tx.documents.get(parentId)).kind === OWNED_KIND
+    )
       return null;
     const state = await c.authenticate(tx, actor);
     if ((await catalogPlace(tx, c, state, chart.folderId)) !== "public")

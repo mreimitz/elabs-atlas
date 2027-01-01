@@ -5,6 +5,7 @@ description: "A load test on three replicas with Redis proves or refutes that li
 tags: ["roadmap", "DG-658"]
 timestamp: "2026-12-31T15:19:11Z"
 status: "planned"
+milestone: "R2-C"
 depends_on: ["DG-655"]
 mcp: "n/a: throwaway spike code, nothing hosted"
 ---

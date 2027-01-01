@@ -5,6 +5,7 @@ description: "Throwaway code proves or refutes that one live text per draft, car
 tags: ["roadmap", "DG-655"]
 timestamp: "2026-12-31T15:19:11Z"
 status: "planned"
+milestone: "R2-C"
 mcp: "n/a: throwaway spike code, nothing hosted"
 ---
 

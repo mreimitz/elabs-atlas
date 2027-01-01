@@ -5,6 +5,7 @@ description: "The written Vercel test plan of spike S4 is run for real, and its 
 tags: ["roadmap", "DG-404"]
 timestamp: "2026-11-21T17:17:10Z"
 status: "planned"
+milestone: "Alongside"
 depends_on: ["DG-402", "DG-403"]
 mcp: "n/a: deployment test, no hosted capability"
 ---

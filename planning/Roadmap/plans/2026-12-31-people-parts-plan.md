@@ -3,11 +3,13 @@ type: "Roadmap"
 title: "People in the interface: delivery order and dependencies"
 description: "Delivery order of DG-663 to DG-672: the contract and design target, one face for every person, the name and card, person facts, the Active or Out status, who has seen an asset, comment reactions and assignment, team mentions and grouped notifications, the profile panel, and presence beyond the open asset. The face and the card come before live documents (DG-660). Nothing is shipped."
 tags: ["roadmap", "plan"]
-timestamp: "2027-01-01T05:11:37Z"
+timestamp: "2027-01-01T17:40:00Z"
 status: "planned"
 ---
 
 # People in the interface
+
+**Place in the order (owner decisions 2027-01-01):** Round 3, lane A. DG-663 and DG-665 run straight after the project picture (R2-A), because live documents need DG-665. See the [implementation plan](2027-01-01-implementation-plan.md).
 
 The owner chose the Ink direction on 2026-12-31, answered eight decisions (P1 to P8) and asked for the roadmap items. Nothing here is shipped; every item is `planned`.
 

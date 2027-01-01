@@ -3,8 +3,9 @@ type: "Roadmap Item"
 title: "Reach, receipt, requests and the weekly note"
 description: "Before publishing an owner sees what the version reaches; afterwards where it went; once a week who built on their work, who asked for something and what is due."
 tags: ["roadmap", "DG-691"]
-timestamp: "2027-01-01T16:00:00Z"
+timestamp: "2027-01-01T16:30:00Z"
 status: "planned"
+milestone: "R1-C"
 depends_on: ["DG-679", "DG-681", "DG-687", "DG-688"]
 mcp: "in-item"
 ---
@@ -20,7 +21,8 @@ A domain expert keeps an asset current when someone asks or when they can see pe
 
 ## Milestones
 
-- [ ] **The reach of a draft about to be published:** how many assets of how many owners it reaches, and how each takes it: follows, holds, keeps a fixed copy. A report; it never blocks. Stored with the publication. Proof: database suite
+- [ ] **The reach of a draft about to be published,** across every level: how many assets of how many owners it reaches, and how each takes it: follows, holds, keeps a fixed copy. True totals for the owner and the publisher; names only for what they may open. A report; it never blocks. Stored with the publication. This is also the impact list [DG-632](/Roadmap/DG-632-reference-pins/item.md) needed (owner decision 2027-01-01). Proof: database suite
+- [ ] **A version that removes a part in use** is named in the check with who uses it, and publishing goes through. Until [DG-690](/Roadmap/DG-690-hold-a-part/item.md) lands, stories refuse such a version as today. Proof: database suite; walk step
 - [ ] **In the publish check** of [DG-679](/Roadmap/DG-679-shared-editor-parts-pages/item.md): one line above "What changed", with "See where". Proof: unit tests; walk step
 - [ ] **The receipt** after publishing, and "how far it reached" on the record row of [DG-679](/Roadmap/DG-679-shared-editor-parts-pages/item.md). It claims only follows, holds, keeps a fixed copy. Proof: unit tests; walk step
 - [ ] **A request on an asset:** a comment with a kind, assigned to the owner, visible to the next person who finds the asset, drawn with the request card of [DG-681](/Roadmap/DG-681-shared-editor-parts-people/item.md). Proof: database suite; walk step
@@ -43,11 +45,18 @@ In: reach as a report, the receipt, requests, the weekly note. Out: the reach ch
 
 **Needs:** [DG-679](/Roadmap/DG-679-shared-editor-parts-pages/item.md) (publish check, record row), [DG-681](/Roadmap/DG-681-shared-editor-parts-people/item.md) (request card), [DG-687](/Roadmap/DG-687-already-in-atlas/item.md) (passed offers), [DG-688](/Roadmap/DG-688-standing-and-confirm/item.md) (what is due).
 
-**Needed by:** nothing yet.
+**Needed by:** [DG-632](/Roadmap/DG-632-reference-pins/item.md), for the impact list.
+
+## Settled by the owner on 1 January 2027
+
+Recorded in the [owner decisions of 1 January 2027](/Research/RS-53-governed-reuse-trust-reuse/notes/2027-01-01-owner-decisions-for-the-roadmap.md).
+
+- The impact list is built here, with the reach, and [DG-632](/Roadmap/DG-632-reference-pins/item.md) uses it. Not chosen: in [DG-686](/Roadmap/DG-686-lineage-mark-modal-list/item.md) with Lineage; in [DG-632](/Roadmap/DG-632-reference-pins/item.md).
+- A version that removes a part in use is warned about and let through.
 
 ## To settle at the start
 
-- [DG-632](/Roadmap/DG-632-reference-pins/item.md) has a milestone "an impact list answers everything affected by a change across several levels". That and this item's reach are one thing. Build it once, here or there; the owner says where.
+- Split in two at the start: reach and receipt first, because [DG-632](/Roadmap/DG-632-reference-pins/item.md) waits for them; requests and the weekly note second.
 - Whether weekly is the right beat. It is a guess.
 
 ## MCP

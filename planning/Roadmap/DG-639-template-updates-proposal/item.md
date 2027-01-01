@@ -5,6 +5,7 @@ description: "When a template gets a new version, projects made from it are offe
 tags: ["roadmap", "DG-639"]
 timestamp: "2026-12-22T08:21:25Z"
 status: "planned"
+milestone: "R3-B"
 depends_on: ["DG-632", "DG-637"]
 mcp: "in-item"
 ---

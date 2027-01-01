@@ -5,6 +5,7 @@ description: "The owner decides from two weeks of use on Atlas and five develope
 tags: ["roadmap", "DG-647"]
 timestamp: "2026-12-22T18:31:00Z"
 status: "planned"
+milestone: "R2-A"
 depends_on: ["DG-646"]
 mcp: "n/a: a trial and a decision; it adds no hosted capability"
 ---

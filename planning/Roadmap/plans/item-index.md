@@ -1,81 +1,189 @@
 ---
 type: "Roadmap"
-title: "Atlas roadmap — organization internal platform first"
-description: "Release membership, scope and dependencies of every open roadmap item."
+title: "Open item index"
+description: "Every open roadmap item of 1 January 2027 by deliverable: its place in the order, what it still needs, its state and its size."
 tags: ["roadmap", "plan"]
-timestamp: "2026-12-07T09:37:12Z"
+timestamp: "2027-01-01T17:40:00Z"
 status: "active"
 ---
 
-# Atlas roadmap — organization internal platform first
+# Open item index
 
-Updated 2026-10-02. **Implementation started; no Azure deployment has started.** Read [CURRENT](current.md), the [product plan](../../../PRODUCT.md), and the [internal V1 delivery plan](2026-10-02-internal-v1-delivery-plan.md).
+Written from the items on 1 January 2027: 89 open, in the eleven deliverables of the [implementation plan](2027-01-01-implementation-plan.md). The order is the "Ordered delivery" table of the [current roadmap](current.md); the rules for working are in the [execution guidance](execution-guidance.md).
 
-Internal V1 means the upcoming professional organization employee service; V2 is the later enhancement release. These labels do not rename the delivered historical local R1. Of the 41 open items, 22 are `active` and 19 remain `planned` (counted from each item's status on 2026-10-06). DG-91…DG-96 (diagram kinds, RS-08) were allocated straight into V2 on 2026-10-04; DG-91 (the kind spine) and DG-92 (the sequence kind) were delivered and retired on 2026-10-04, and DG-93 (the marketecture kind) and DG-94 (the process kind) on 2026-10-05 ([DG-91](../completed/DG-91-diagram-kind-spine/item.md), [DG-92](../completed/DG-92-sequence-kind/item.md), [DG-93](../completed/DG-93-marketecture-kind/item.md), [DG-94](../completed/DG-94-process-kind/item.md)), and DG-95 (the ERD kind) and DG-96 (the tree kind) on 2026-10-06 ([DG-95](../completed/DG-95-erd-kind/item.md), [DG-96](../completed/DG-96-tree-kind/item.md)). No item is marked done by foundation scaffolding. Four items for the Personal, Shared and Public areas were added on 2026-10-10 (DG-126 to DG-129; see the [areas plan](2026-10-10-personal-shared-public-areas-plan.md)).
+How to read a row: **Place** is the item's `milestone` (round and lane). **Needs** lists only items that are still open; an item with "none" can start when its lane reaches it. **State** is the item's status and the milestones ticked in it.
 
-## Internal V1 — required platform work (26)
+The index before this one grouped 41 items by release (internal V1, V2, optional, unscheduled) and was last counted on 6 October 2026; nearly all of them are retired. It is in the history of this file.
 
-| Item                                              | Scope                                                              | Dependencies                                                                       | Status      |
-| ------------------------------------------------- | ------------------------------------------------------------------ | ---------------------------------------------------------------------------------- | ----------- |
-| [DG-56](../completed/DG-56-sharing-permissions-ui/item.md)          | Folder access and ownership management UI                          | DG-73                                                                              | planned     |
-| [DG-57](../completed/DG-57-atlas-server/item.md)                    | Production server and shared service boundaries                    | DG-71                                                                              | in-progress |
-| [DG-58](../completed/DG-58-hosted-publishing/item.md)               | Authenticated published diagrams and ungoverned downloads          | DG-76, DG-73                                                                       | planned     |
-| DG-59 (in the source repository)   | Deployment asset inventory and served third-party notices          | DG-71                                                                              | planned     |
-| [DG-60](../completed/DG-60-dialect-compatibility/item.md)           | YAML and API compatibility, migrations, and frozen corpus          | DG-71                                                                              | in-progress |
-| [DG-61](../completed/DG-61-product-ci/item.md)                      | Managed contract, corpus, browser, and migration CI gates          | DG-57, DG-60                                                                       | planned     |
-| [DG-62](../DG-62-performance-harness/item.md)             | Managed workload capacity and browser performance budgets          | DG-74, DG-75, DG-76, DG-58                                                         | planned     |
-| [DG-64](../completed/DG-64-security-hardening/item.md)              | Managed threat model and cross-surface security hardening          | DG-72, DG-73, DG-75, DG-76, DG-58                                                  | planned     |
-| [DG-65](../completed/DG-65-data-classification-retention/item.md)   | Data lifecycle, deletion recovery, and approved retention          | DG-71, DG-74, DG-73                                                                | planned     |
-| [DG-71](../completed/DG-71-platform-decisions-contracts/item.md)    | Managed platform decisions, permission matrix, and API contracts   | —                                                                                  | in-progress |
-| [DG-72](../completed/DG-72-entra-identity/item.md)                  | organization Entra sign-in, employee eligibility, and session lifecycle    | DG-74                                                                              | in-progress |
-| [DG-73](../completed/DG-73-folder-policy-revocation/item.md)        | Folder authorization, restricted subfolders, and revocation        | DG-72, DG-74                                                                       | in-progress |
-| [DG-74](../completed/DG-74-managed-revisions-store/item.md)         | PostgreSQL document revisions, assets, and migration tooling       | DG-57, DG-60                                                                       | in-progress |
-| [DG-75](../completed/DG-75-personal-diagram-copies/item.md)         | Private diagram copies, provenance, and source restrictions        | DG-73, DG-74                                                                       | planned     |
-| [DG-76](../completed/DG-76-proposal-approval-publication/item.md)   | Change proposals, owner self-approval, and atomic publication      | DG-75, DG-73                                                                       | planned     |
-| [DG-77](../completed/DG-77-version-history-compare-restore/item.md) | Full saved history, YAML comparison, and restore as a new revision | DG-74, DG-73, DG-76                                                                | planned     |
-| [DG-78](../completed/DG-78-azure-infrastructure/item.md)            | Repeatable Azure infrastructure and isolated environments          | DG-71, DG-57                                                                       | planned     |
-| [DG-79](../completed/DG-79-automatic-release-deployment/item.md)    | Stable-release automatic deployment and application rollback       | DG-78, DG-61, DG-74, DG-72                                                         | planned     |
-| [DG-80](../completed/DG-80-backup-restore/item.md)                  | Protected backups and verified one-hour/four-hour recovery         | DG-78, DG-74, DG-65                                                                | planned     |
-| [DG-81](../completed/DG-81-managed-observability/item.md)           | Operational telemetry, audit, alerting, and service ownership      | DG-57, DG-78, DG-73                                                                | planned     |
-| DG-83 (in the source repository)            | Production acceptance, release handover, and rollback rehearsal    | DG-56, DG-58, DG-59, DG-60, DG-61, DG-62, DG-64, DG-65, DG-77, DG-79, DG-80, DG-81 | planned     |
-| [DG-100](../completed/DG-100-browser-editing-of-managed/item.md)      | Browser editing of managed diagrams (before the first Azure pilot) | DG-57, DG-74, DG-76                                                                | in-progress |
-| [DG-126](../completed/DG-126-public-area-personal-folders/item.md) | Public area, fixed Personal folders and the in-place deployment upgrade | DG-109, DG-73 | planned |
-| [DG-127](../completed/DG-127-sidebar-personal-shared-public/item.md) | Sidebar and Home by Personal, Shared and Public; Review and Trash last; no Recent | DG-126 | planned |
-| [DG-128](../completed/DG-128-publish-into-public-folders/item.md) | Propose a new document into a Public folder through Review | DG-126, DG-127, DG-76 | planned |
-| [DG-129](../completed/DG-129-catalog-as-governed-documents/item.md) | Public and Personal catalog as governed catalog-entry documents | DG-128, DG-108 | planned |
+## 1. Close what is open (Now)
 
-## V2 — postponed or allocated by the owner (13)
+Ten started items, most over half done, and five small ones: the release kit, the upgrade path, the convert image, the diagram tools, chart conversion, test time, two speed budgets and small fixes.
 
-| Item                                       | Scope                                                                                                                                                                                                                                                         | Dependencies               | Status  |
-| ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------- | ------- |
-| [DG-29](../DG-29-catalog-panel-palette/item.md) | Catalog panel with drag-to-canvas and ⌘K command palette insert                                                                                                                                                                                               | DG-83, DG-24, DG-26        | planned |
-| [DG-32](../DG-32-present-mode-v2/item.md)       | Present mode v2: full-screen, presenter window with speaker notes, story links, per-step PNG/SVG, WebM recording                                                                                                                                              | DG-83, DG-31               | planned |
-| [DG-33](../DG-33-live-ops-layer/item.md)        | Live-ops layer: status dots/ghosting, phase slider, metrics in the card, story glow; legend entries                                                                                                                                                           | DG-83, DG-26, DG-25, DG-20 | planned |
-| [DG-39](../DG-39-vendor-profiles/item.md)       | Vendor profiles from public material: SAP (repo), AWS, Azure, GCP technical + visual; Databricks pill set; the organization deck's 11 diagrams reproduced side by side                                                                                                | DG-83, DG-38               | planned |
-| [DG-40](../DG-40-pptx-export/item.md)           | PPTX export with editable shapes (pptxgenjs): one slide per diagram or story step, both lenses                                                                                                                                                                | DG-83, DG-38               | planned |
-| [DG-63](../DG-63-first-library-harvest/item.md) | First library harvest track (P4): open the repo roadmap track from the inventory — flow/architecture subpath, flow/spec core, group auto-fit, CanvasShell export, Legend swatches, layoutFlowElk group options — and re-point the app at the library versions | DG-83, DG-27, DG-28, DG-19 | planned |
-| DG-66 (in the source repository)         | V2 employee enablement and adoption program                                                                                                                                                                                                                   | DG-83                      | planned |
+| Item | Scope | Place | Needs | State | Size |
+| --- | --- | --- | --- | --- | --- |
+| [DG-597](../DG-597-test-time-parallel-db-fair-queue/item.md) | Test time: parallel DB suites, a fair gate queue and walk timing | Now | none | active, 7/11 | - |
+| [DG-529](../DG-529-pack-test-kit-edition-checks/item.md) | Pack test kit covers the first edition's checks | Now | none | active, 5/6 | - |
+| [DG-531](../DG-531-multi-release-upgrade/item.md) | Upgrade a hosted server across many releases | Now | none | active, 6/7 | - |
+| [DG-578](../DG-578-convert-service-image-in/item.md) | Convert service image in every release | Now | none | active, 3/4 | - |
+| [DG-164](../DG-164-diagram-tool-set-for/item.md) | Diagram tool set for the shared toolbar shell | Now | none | active, 2/3 | - |
+| [DG-557](../DG-557-chart-conversion/item.md) | One-time conversion of existing charts | Now | none | active, 3/6 | - |
+| [DG-62](../DG-62-performance-harness/item.md) | Managed workload capacity and browser performance budgets | Now | none | active, 2/6 | - |
+| [DG-625](../DG-625-design-overview-ready-under/item.md) | Design overview: ready under 1 s from fewer reads in fewer stages | Now | none | planned, 3/5 | - |
+| [DG-624](../DG-624-search-rest-under-20ms/item.md) | Search: the rest of a search under 20 ms, or a target that fits it | Now | none | planned, 0/5 | - |
+| [DG-652](../DG-652-design-import-slide-layouts/item.md) | Slide layouts from an imported PowerPoint master | Now | none | active, 1/4 | - |
+| [DG-651](../DG-651-design-import-large-files/item.md) | Design system import of files over 5 MiB | Now | none | planned, 0/5 | - |
+| [DG-674](../DG-674-formulas-see-person-names/item.md) | Formulas see a person's name, not an internal id | Now | none | planned, 0/3 | - |
+| [DG-675](../DG-675-app-files-compressed-and-cached/item.md) | The app's own files are compressed and kept by the browser | Now | none | planned, 0/3 | - |
+| [DG-682](../DG-682-default-design-inside-design-area/item.md) | Default design stays inside the Design area | Now | none | planned, 0/2 | - |
+| [DG-683](../DG-683-stale-suggestion-shown-text/item.md) | Every stale suggestion is approved as the text shown | Now | none | planned, 0/2 | - |
 
-## Optional capability — not a V1 gate (1)
+## 2. User tables launch (Round 1, lane A)
 
-| Item                                       | Scope                                                 | Dependencies               | Status  |
-| ------------------------------------------ | ----------------------------------------------------- | -------------------------- | ------- |
-| [DG-82](../completed/DG-82-hosted-mcp-authorization/item.md) | Optional authenticated hosted MCP using shared policy | DG-73, DG-74, DG-76, DG-64 | planned |
+Forms and polls, downloads, Excel import, tables in documents, stories and charts, then the launch acceptance.
 
-## Unscheduled — not a V1 gate (3)
+| Item | Scope | Place | Needs | State | Size |
+| --- | --- | --- | --- | --- | --- |
+| [DG-593](../DG-593-table-in-other-assets/item.md) | Tables in documents, stories and charts | R1-A | none | active, 1/21 | - |
+| [DG-590](../DG-590-table-forms-and-polls/item.md) | Forms and polls | R1-A | none | active, 0/13 | - |
+| [DG-591](../DG-591-table-downloads/item.md) | Downloads of tables and workbooks | R1-A | none | active, 0/11 | - |
+| [DG-592](../DG-592-table-excel-import/item.md) | Excel import into workbooks | R1-A | none | active, 0/11 | - |
+| [DG-595](../DG-595-table-launch-acceptance/item.md) | User tables launch acceptance | R1-A | DG-590, DG-591, DG-592, DG-593 | planned, 0/8 | - |
 
-| Item                             | Scope                                                                                                                                              | Dependencies                                           | Status  |
-| -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ | ------- |
-| [DG-34](../completed/DG-34-closure/item.md)        | Closure: Atlas showcases, harvest inventory v2, assumptions confirmed, maintainer acceptance                                                       | DG-23, DG-27, DG-28, DG-29, DG-30, DG-31, DG-32, DG-33 | planned |
-| [DG-41](../completed/DG-41-styles-page/item.md)    | Styles page + profile editor with live preview; folder settings; inspector Diagram section; MCP style.*; completions                               | DG-37, DG-22                                           | planned |
-| [DG-42](../completed/DG-42-theme-bindings/item.md) | Theme bindings: hero + default profiles per theme family; AWS/Azure/GCP theme families app-side; neutral theme owner colouring; theme menu wording | DG-37                                                  | planned |
+## 3. Shared editor parts (Round 1, lane B)
 
-## Dependency and archive rules
+One set of parts for every editor: the ground, then the table editor, pages, documents, where people meet, and canvases.
 
-- Internal V1 dependencies must resolve only to internal V1 items or already delivered archive items. No V2, unscheduled, or disabled optional capability may block launch.
-- DG-56 folder administration follows server policy directly. Private-copy/proposal UI integration stays with DG-75/DG-76.
-- DG-83 now depends directly on platform acceptance evidence; DG-66's formal onboarding/adoption program is V2 and depends on the V1 release instead.
-- Existing authoring behavior, local mode, organization themes, compatibility fixes, and user data remain protected; V2 postponement removes no shipped feature.
-- The [39 completed items](2026-10-02-completion-archive.md) remain archived. [V2 work](v2-backlog.md) is open, not completed or dropped.
-- IDs are stable. Item status uses the bundle's values: planned, active (in progress), blocked, done (only under `Roadmap/completed/`, set by complete-roadmap) and archived (dropped). Update release membership, dependencies, the current plan and this index together.
-- This roadmap is tracked in Git. Follow [execution guidance](execution-guidance.md); historical queues do not authorize work.
+| Item | Scope | Place | Needs | State | Size |
+| --- | --- | --- | --- | --- | --- |
+| [DG-676](../DG-676-shared-editor-parts-ground/item.md) | Shared editor parts: the ground | R1-B | none | planned, 0/19 | L |
+| [DG-677](../DG-677-shared-editor-parts-table-editor/item.md) | Shared editor parts in the table editor | R1-B | DG-676 | planned, 0/7 | M |
+| [DG-679](../DG-679-shared-editor-parts-pages/item.md) | Shared editor parts for pages of a site | R1-B | DG-676 | planned, 0/8 | M |
+| [DG-678](../DG-678-shared-editor-parts-documents/item.md) | Shared editor parts in documents | R1-B | DG-676 | planned, 0/11 | L |
+| [DG-681](../DG-681-shared-editor-parts-people/item.md) | Shared editor parts where people meet | R1-B | DG-676, DG-679 | planned, 0/7 | M |
+| [DG-680](../DG-680-shared-editor-parts-canvases/item.md) | Shared editor parts on canvases | R1-B | DG-676, DG-677 | planned, 0/12 | L |
+
+## 4. Governed reuse and Lineage (Round 1, lane C)
+
+Two measurements and a study, then Lineage, look-alikes on create and the reuse rate, then standing, what changed, reach and the hold.
+
+| Item | Scope | Place | Needs | State | Size |
+| --- | --- | --- | --- | --- | --- |
+| [DG-684](../DG-684-reuse-baseline-measurements/item.md) | Reuse baseline: two measurements before the first slice | R1-C | none | planned, 0/5 | S |
+| [DG-685](../DG-685-lineage-study/item.md) | Lineage study: the modal, the mark and the card from Atlas's own components | R1-C | none | planned, 0/12 | M |
+| [DG-687](../DG-687-already-in-atlas/item.md) | Already in Atlas: look first when something new is made | R1-C | DG-684 | planned, 0/9 | L |
+| [DG-686](../DG-686-lineage-mark-modal-list/item.md) | Lineage: the mark, the modal and the list | R1-C | DG-684, DG-685 | planned, 0/10 | L |
+| [DG-692](../DG-692-reuse-rate/item.md) | The reuse rate | R1-C | DG-684 | planned, 0/4 | S |
+| [DG-688](../DG-688-standing-and-confirm/item.md) | Standing and Confirm: who stands behind an asset, and is it still true | R1-C | DG-676, DG-679 | planned, 0/13 | L |
+| [DG-689](../DG-689-changed-since-last-shown/item.md) | What changed since you last showed it | R1-C | DG-688 | planned, 0/7 | M |
+| [DG-691](../DG-691-reach-receipt-requests/item.md) | Reach, receipt, requests and the weekly note | R1-C | DG-679, DG-681, DG-687, DG-688 | planned, 0/11 | L |
+| [DG-690](../DG-690-hold-a-part/item.md) | Hold a part, and hold all for today | R1-C | DG-689 | planned, 0/9 | L |
+
+## 5. Projects: picture and trial (Round 2, lane A)
+
+Import a planning bundle, the project picture, and the two-week trial in which the owner decides what happens to the held project items.
+
+| Item | Scope | Place | Needs | State | Size |
+| --- | --- | --- | --- | --- | --- |
+| [DG-634](../DG-634-import-planning-bundle/item.md) | Import a planning bundle | R2-A | none | planned, 0/5 | M |
+| [DG-646](../DG-646-project-picture/item.md) | Project picture from a planning folder | R2-A | DG-634 | planned, 0/9 | L |
+| [DG-647](../DG-647-project-picture-trial/item.md) | Two-week trial of the project picture | R2-A | DG-646 | planned, 0/4 | S |
+
+## 6. Atlas Sites (Round 2, lane B)
+
+Page and site as new kinds of asset, built from owned assets and approved blocks. One item with 20 milestones.
+
+| Item | Scope | Place | Needs | State | Size |
+| --- | --- | --- | --- | --- | --- |
+| [DG-648](../DG-648-atlas-sites/item.md) | Atlas Sites: websites composed from owned assets and approved blocks | R2-B | DG-676, DG-677, DG-678, DG-679 | planned, 0/20 | L |
+
+## 7. Live editing (Round 2, lane C)
+
+Counters, the whiteboard editor study, four spikes, more than one replica, the contract, then live documents and the other kinds.
+
+| Item | Scope | Place | Needs | State | Size |
+| --- | --- | --- | --- | --- | --- |
+| [DG-653](../DG-653-draft-lock-counters/item.md) | Count how often the draft lock gets in the way | Now | none | planned, 0/5 | S |
+| [DG-532](../DG-532-whiteboard-editor-study/item.md) | Whiteboard editor study and foundation decision | R2-C | none | active, 0/5 | - |
+| [DG-655](../DG-655-live-spike-text-relay/item.md) | Live editing spike A: live text between replicas | R2-C | none | planned, 0/8 | M |
+| [DG-656](../DG-656-live-spike-visual-editor/item.md) | Live editing spike B: the visual editor bridge | R2-C | none | planned, 0/8 | M |
+| [DG-654](../DG-654-redis-and-shared-limits/item.md) | More than one app replica: Redis and limits counted once | R2-C | none | planned, 0/11 | L |
+| [DG-657](../DG-657-live-spike-assistant/item.md) | Live editing spike C: an assistant in a live draft | R2-C | DG-655 | planned, 0/10 | M |
+| [DG-658](../DG-658-live-spike-load/item.md) | Live editing spike D: load | R2-C | DG-655 | planned, 0/8 | M |
+| [DG-659](../DG-659-live-editing-contract/item.md) | Live editing contract, mockups and work packages | R2-C | DG-653, DG-655, DG-656, DG-657, DG-658 | planned, 0/12 | M |
+| [DG-660](../DG-660-live-documents/item.md) | Live documents: people and assistants in one draft | R2-C | DG-654, DG-659, DG-665 | planned, 0/15 | L |
+| [DG-627](../DG-627-long-offline-editing-of/item.md) | Long offline editing of shared drafts | R2-C | DG-660 | planned, 0/6 | M |
+| [DG-661](../DG-661-live-object-kinds/item.md) | Live editing for diagrams, charts, stories and whiteboards | R2-C | DG-164, DG-660 | planned, 0/8 | L |
+| [DG-662](../DG-662-live-fields-remaining-kinds/item.md) | Live editing for field pages and the remaining kinds | R2-C | DG-661 | planned, 0/5 | L |
+| [DG-672](../DG-672-presence-beyond-the-open-asset/item.md) | Presence beyond the open asset | R2-C | DG-660, DG-663, DG-665 | planned, 0/8 | M |
+| [DG-530](../DG-530-real-time-asset-collaboration/item.md) | Real-time collaboration across Atlas assets | R2-C | none | active, 1/7 | - |
+
+## 8. People in the interface (Round 3, lane A)
+
+The contract and design target, name, card and list, then facts, status, who has seen, reactions, team mentions and the profile panel.
+
+| Item | Scope | Place | Needs | State | Size |
+| --- | --- | --- | --- | --- | --- |
+| [DG-663](../DG-663-people-parts-contract/item.md) | People parts: contract and design target | R2-A | none | planned, 0/7 | M |
+| [DG-665](../DG-665-person-name-card-people-list/item.md) | Name, card and people list | R2-A | none | planned, 0/9 | M |
+| [DG-666](../DG-666-person-facts-and-reach/item.md) | Person facts: role, team, local time, account state | R3-A | DG-663, DG-665 | planned, 0/9 | M |
+| [DG-667](../DG-667-status-active-or-out/item.md) | Status: Active or Out | R3-A | DG-663, DG-665 | planned, 0/7 | S |
+| [DG-668](../DG-668-who-has-seen-an-asset/item.md) | Who has seen an asset | R3-A | DG-663, DG-665 | planned, 0/10 | M |
+| [DG-669](../DG-669-comment-reactions-and-assignment/item.md) | Comments: reactions and assignment | R3-A | DG-663, DG-665 | planned, 0/8 | M |
+| [DG-670](../DG-670-team-mentions-grouped-notifications/item.md) | Team mentions and grouped notifications | R3-A | DG-663, DG-665 | planned, 0/7 | M |
+| [DG-671](../DG-671-profile-panel/item.md) | Profile panel | R3-A | DG-666 | planned, 0/9 | M |
+
+## 9. Projects with templates (Round 3, lane B)
+
+The project contract, folder copy, export, references, the project page, templates, plan, review, the agent brief and the launch acceptance.
+
+| Item | Scope | Place | Needs | State | Size |
+| --- | --- | --- | --- | --- | --- |
+| [DG-630](../DG-630-project-contract-v2/item.md) | Project contract, version two | R3-B | DG-647 | planned, 0/5 | M |
+| [DG-631](../DG-631-folder-copy-relinking/item.md) | Folder copy with relinking | R3-B | DG-647 | planned, 0/6 | L |
+| [DG-635](../DG-635-agent-identity-keys/item.md) | Agent identity on keys | R3-B | DG-647 | planned, 0/5 | M |
+| [DG-633](../DG-633-open-export/item.md) | Open export of a folder, project or workspace | R3-B | DG-647 | planned, 0/7 | L |
+| [DG-632](../DG-632-reference-pins/item.md) | Pins on every reference | R3-B | DG-647, DG-690, DG-691 | planned, 0/6 | L |
+| [DG-636](../DG-636-project-page-home/item.md) | One project page: Home and margin | R3-B | DG-630 | planned, 0/8 | L |
+| [DG-637](../DG-637-project-templates-research-empty/item.md) | Project templates: Research and Empty | R3-B | DG-630, DG-631 | planned, 0/7 | L |
+| [DG-638](../DG-638-your-projects-sidebar/item.md) | Your projects in the sidebar | R3-B | DG-636 | planned, 0/4 | S |
+| [DG-639](../DG-639-template-updates-proposal/item.md) | Template updates as one proposal | R3-B | DG-632, DG-637 | planned, 0/5 | M |
+| [DG-640](../DG-640-plan-rules-software-delivery/item.md) | Plan rules and the Software delivery template | R3-B | DG-637 | planned, 0/7 | L |
+| [DG-641](../DG-641-plan-view-item-page/item.md) | Plan view and item page | R3-B | DG-636, DG-640, DG-632 | planned, 0/7 | L |
+| [DG-642](../DG-642-project-review-view/item.md) | Review view | R3-B | DG-636, DG-640 | planned, 0/6 | M |
+| [DG-643](../DG-643-agent-brief-actions/item.md) | Agent brief and agent actions over MCP | R3-B | DG-632, DG-635, DG-640 | planned, 0/8 | L |
+| [DG-644](../DG-644-repository-link-plan-mirror/item.md) | Repository link and plan mirror | R3-B | DG-633, DG-643 | planned, 0/6 | M |
+| [DG-645](../DG-645-projects-launch-acceptance/item.md) | Projects launch acceptance | R3-B | DG-634, DG-638, DG-639, DG-641, DG-642, DG-644 | planned, 0/7 | M |
+
+## 10. Pilot and operations (Alongside)
+
+The steps only the owner or a live system can do, permanent purge, on brand by default, the Vercel test and the edition repository.
+
+| Item | Scope | Place | Needs | State | Size |
+| --- | --- | --- | --- | --- | --- |
+| [DG-456](../DG-456-pilot-acceptance/item.md) | Pilot acceptance: the steps only the owner or a live system can do | Alongside | none | active, 4/167 | - |
+| [DG-125](../DG-125-permanent-purge/item.md) | Permanent purge under approved retention | Alongside | none | active, 2/3 | - |
+| [DG-610](../DG-610-design-system-restrictions/item.md) | On brand by default, off brand per asset | Alongside | none | planned, 0/5 | - |
+| [DG-404](../DG-404-run-the-vercel-deployment/item.md) | Run the Vercel deployment test | Alongside | none | planned, 0/3 | - |
+| [DG-394](../DG-394-convert-the-first-edition/item.md) | Convert the first edition from a fork to an edition repository | Alongside | DG-529, DG-531 | planned, 0/4 | - |
+
+## 11. Later (Later)
+
+Six items of the V2 backlog and two on hold. Parked by the owner; outside the order.
+
+| Item | Scope | Place | Needs | State | Size |
+| --- | --- | --- | --- | --- | --- |
+| [DG-29](../DG-29-catalog-panel-palette/item.md) | Catalog panel with drag-to-canvas and ⌘K command palette insert | Later | none | on hold, 0/0 | - |
+| [DG-32](../DG-32-present-mode-v2/item.md) | Present mode v2: full-screen, presenter window with speaker notes, story links, per-step PNG/SVG, WebM recording | Later | none | on hold, 0/0 | - |
+| [DG-33](../DG-33-live-ops-layer/item.md) | Live-ops layer: status dots/ghosting, phase slider, metrics in the card, story glow; legend entries | Later | none | on hold, 0/0 | - |
+| [DG-39](../DG-39-vendor-profiles/item.md) | Vendor profiles from public material: SAP (repo), AWS, Azure, GCP technical + visual; Databricks pill set; the organization deck's 11 diagrams reproduced side by side | Later | none | on hold, 0/0 | - |
+| [DG-40](../DG-40-pptx-export/item.md) | PPTX export with editable shapes (pptxgenjs): one slide per diagram or story step, both lenses | Later | none | on hold, 0/0 | - |
+| [DG-63](../DG-63-first-library-harvest/item.md) | First library harvest track (P4): open the repo roadmap track from the inventory — flow/architecture subpath, flow/spec core, group auto-fit, CanvasShell export, Legend swatches, layoutFlowElk group options — and re-point the app at the library versions | Later | none | on hold, 0/0 | - |
+| [DG-455](../DG-455-phone-presenter-remote/item.md) | A follower device and a phone remote for a story | Later | none | on hold, 0/2 | - |
+| [DG-148](../DG-148-document-wysiwyg-editing/item.md) | WYSIWYG document editing with live embeds | Later | none | on hold, 0/2 | - |
+
+## Rules
+
+- IDs are stable. Item status uses the bundle's values: planned, active (in progress), blocked (parked or on hold, with the reason in the item's log), done (only under `Roadmap/completed/`, set by complete-roadmap) and archived (dropped).
+- When an item is retired, its row leaves this index in the same change; when an item is added, it gets a row, a `milestone` and a place in the ordered delivery.
+- A dependency named here wins over the order of delivery.
+- This roadmap is tracked in Git. Follow the [execution guidance](execution-guidance.md); historical queues do not authorize work.

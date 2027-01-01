@@ -786,7 +786,11 @@ test(
       assert.equal((await lstat(key)).mode & 0o777, 0o600);
       await lstat(join(base, work, "owner.pid"));
       const running = () =>
-        execFileSync("ps", ["-A", "-o", "args="], { encoding: "utf8" })
+        execFileSync("ps", ["-A", "-o", "args="], {
+          encoding: "utf8",
+          // A busy machine lists more than Node's 1 MiB default.
+          maxBuffer: 64 * 1024 * 1024,
+        })
           .split("\n")
           .filter((line) => line.includes(join(base, work)));
       assert.ok(running().some((line) => line.startsWith("ssh ")));

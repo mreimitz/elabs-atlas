@@ -8,7 +8,7 @@ status: "active"
 depends_on: ["DG-74", "DG-75", "DG-76", "DG-58"]
 effort: "M (estimate; revalidate before implementation)"
 mcp: "n/a: performance budgets, no hosted capability"
-milestone: "M4"
+milestone: "Now"
 priority: "P0"
 release: "internal-v1"
 source: "planning/Research/RS-07-hosted-platform-architecture/outputs/2026-10-02-azure-deployment-concept.md"

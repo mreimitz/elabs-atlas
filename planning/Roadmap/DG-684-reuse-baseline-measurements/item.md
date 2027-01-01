@@ -5,6 +5,7 @@ description: "Two read-only measurements on the hosted installation say how thin
 tags: ["roadmap", "DG-684"]
 timestamp: "2027-01-01T16:00:00Z"
 status: "planned"
+milestone: "R1-C"
 mcp: "n/a: measurements and a decision; it adds no hosted capability"
 ---
 # Reuse baseline: two measurements before the first slice

@@ -5,6 +5,7 @@ description: "A development-only study page shows the Lineage modal, the mark in
 tags: ["roadmap", "DG-685"]
 timestamp: "2027-01-01T16:00:00Z"
 status: "planned"
+milestone: "R1-C"
 mcp: "n/a: a development-only study page; it adds no hosted capability"
 ---
 # Lineage study: the modal, the mark and the card from Atlas's own components

@@ -3,14 +3,14 @@ type: "Roadmap Item"
 title: "First library harvest track (P4): open the repo roadmap track from the inventory — flow/architecture subpath, flow/spec core, group auto-fit, CanvasShell export, Legend swatches, layoutFlowElk group options — and re-point the app at the library versions"
 description: "First library harvest track (P4): open the repo roadmap track from the inventory — flow/architecture subpath, flow/spec core, group auto-fit, CanvasShell export, Legend swatches, layoutFlowElk group options — and re-point the app at the library versions"
 tags: ["roadmap","DG-63","v2","V2","P2"]
-timestamp: "2026-11-11T08:56:59Z"
-status: "planned"
+timestamp: "2027-01-01T17:10:00Z"
+status: "blocked"
 priority: "P2"
 release: "v2"
-milestone: "V2"
+milestone: "Later"
 track: "v2"
 effort: "M (planning) + track"
-depends_on: ["DG-83","DG-27","DG-28","DG-19"]
+depends_on: ["DG-27","DG-28","DG-19"]
 source: "PRODUCT.md §3/§5; attention points"
 deferred_by: "Owner decision 2026-10-02; professional organization internal platform first"
 mcp: "n/a: library harvest, no hosted capability"
@@ -18,6 +18,8 @@ mcp: "n/a: library harvest, no hosted capability"
 
 
 # DG-63 First library harvest track (P4)
+
+On hold (owner decision 2027-01-01): parked in "Later", outside the order of delivery ([implementation plan](/Roadmap/plans/2027-01-01-implementation-plan.md)). Status `blocked` stands for the hold, since a roadmap item has no `proposed` status; it comes back only when the owner lifts the hold. Its dependency on DG-83 was removed the same day: DG-83 exists neither as an open nor as a retired item in this repository.
 
 > **V2 backlog — explicitly postponed by the owner on 2026-10-02.** This work starts after the internal platform release and is not a direct or indirect V1 launch gate. Its historical feature scope remains design input.
 
@@ -61,7 +63,7 @@ track: v2
 priority: P2
 effort: M (planning) + track
 release: v2
-depends_on: [DG-83, DG-27, DG-28, DG-19]
+depends_on: [DG-27, DG-28, DG-19]
 touches:
   - docs/2026-xx-xx-harvest-track-proposal.md (new — the RM items proposed, per inventory row)
   - (the repo `roadmap/<track>/` files are created only with the maintainer's go — outside this folder)

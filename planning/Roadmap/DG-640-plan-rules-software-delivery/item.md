@@ -5,6 +5,7 @@ description: "A project can carry a plan (goals, items, milestones, decisions an
 tags: ["roadmap", "DG-640"]
 timestamp: "2026-12-23T01:55:52Z"
 status: "planned"
+milestone: "R3-B"
 depends_on: ["DG-637", "DG-586", "DG-587", "DG-589"]
 mcp: "in-item"
 ---

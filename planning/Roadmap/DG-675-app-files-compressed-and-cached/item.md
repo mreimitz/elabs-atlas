@@ -5,6 +5,7 @@ description: "A second visit to Atlas does not download the app again, and a fir
 tags: ["roadmap", "DG-675"]
 timestamp: "2026-12-31T17:10:07Z"
 status: "planned"
+milestone: "Now"
 mcp: "n/a: how the web app's files are delivered; no assistant function changes"
 ---
 

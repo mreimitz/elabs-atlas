@@ -5,6 +5,7 @@ description: "From the four spike findings and the lock counters, write what imp
 tags: ["roadmap", "DG-659"]
 timestamp: "2026-12-31T17:02:57Z"
 status: "planned"
+milestone: "R2-C"
 depends_on: ["DG-653", "DG-655", "DG-656", "DG-657", "DG-658"]
 mcp: "n/a: planning and contract only; each build item carries its own MCP share"
 ---

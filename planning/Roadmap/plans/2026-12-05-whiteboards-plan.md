@@ -3,11 +3,13 @@ type: "Roadmap"
 title: "Whiteboards: delivery order, dependencies and launch gates"
 description: "Delivery order of DG-532 to DG-545 (editor study, the whiteboard kind, canvas editing, precision and line styles, ink, media and clipboard, asset placement, layouts, review and recovery, walkthrough and Story, Document embeds, copy and export, launch acceptance, merge), the reasons for the order, shared fixtures and cast, the MCP budget, the risk register, launch gates traced to fixtures and budgets, and the settled, proposed and open decisions."
 tags: ["roadmap", "plan"]
-timestamp: "2026-12-20T09:52:04Z"
+timestamp: "2027-01-01T17:40:00Z"
 status: "planned"
 ---
 
 # Whiteboards
+
+**Place in the order (owner decisions 2027-01-01):** Of this plan DG-532 is open; it runs with live editing in round 2, lane C. See the [implementation plan](2027-01-01-implementation-plan.md).
 
 The owner asked for Atlas Whiteboards as a first-class governed asset and settled the product scope on 2026-12-04 and 2026-12-05. This plan orders fourteen items allocated by the bundle's tool. Nothing here is shipped; every item is `planned`.
 

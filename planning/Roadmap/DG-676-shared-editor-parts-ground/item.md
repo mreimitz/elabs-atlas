@@ -5,6 +5,7 @@ description: "The words, the motion token, the tests of the rules and the eleven
 tags: ["roadmap", "DG-676"]
 timestamp: "2027-01-01T00:30:30Z"
 status: "planned"
+milestone: "R1-B"
 depends_on: []
 mcp: "n/a: display components and on-screen words; MCP descriptions are reworded and no name or capability changes (D87)"
 ---

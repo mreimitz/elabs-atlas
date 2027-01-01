@@ -3,11 +3,13 @@ type: "Roadmap"
 title: "User tables: delivery order, dependencies, mockups and the prototype"
 description: "Delivery order of DG-583 to DG-596 after DG-582 (one formula language for all assets, formula columns, row store and table kind, editor, links and colour, workbooks and Create, publishing, live changes, forms and polls, downloads, Excel import, tables in other assets, history and erasure, launch acceptance), with the mockup index, how to use the prototype and its checks, and the decisions still open."
 tags: ["roadmap", "plan"]
-timestamp: "2026-12-23T01:55:52Z"
+timestamp: "2027-01-01T17:40:00Z"
 status: "planned"
 ---
 
 # User tables
+
+**Place in the order (owner decisions 2027-01-01):** Round 1, lane A. The four started items first, DG-595 last. See the [implementation plan](2027-01-01-implementation-plan.md).
 
 The owner asked on 2026-12-17 for tables people keep themselves, first-class and connected to every asset, and on 2026-12-18 for the roadmap items, with every mockup attached and specifications clear enough for coding agents. Nothing here is shipped; every item is `planned`.
 

@@ -535,6 +535,8 @@ function status() {
   );
   const runs = execFileSync("ps", ["-axo", "pid=,etime=,command="], {
     encoding: "utf8",
+    // A busy machine lists more than Node's 1 MiB default.
+    maxBuffer: 64 * 1024 * 1024,
   })
     .split("\n")
     .filter(

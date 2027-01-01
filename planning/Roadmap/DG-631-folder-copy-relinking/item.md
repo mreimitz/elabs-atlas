@@ -5,6 +5,7 @@ description: "A person can copy a whole folder tree, and references between the 
 tags: ["roadmap", "DG-631"]
 timestamp: "2026-12-22T21:22:04Z"
 status: "planned"
+milestone: "R3-B"
 depends_on: ["DG-647"]
 mcp: "in-item"
 ---

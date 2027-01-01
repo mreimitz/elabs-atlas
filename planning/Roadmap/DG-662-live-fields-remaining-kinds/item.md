@@ -5,6 +5,7 @@ description: "Every remaining asset kind becomes live, the one-editor lock and i
 tags: ["roadmap", "DG-662"]
 timestamp: "2026-12-31T15:20:26Z"
 status: "planned"
+milestone: "R2-C"
 depends_on: ["DG-661"]
 mcp: "in-item"
 ---

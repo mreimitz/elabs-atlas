@@ -3,7 +3,7 @@ type: "Research Output"
 title: "Atlas Sites: decision record of 31 December 2026"
 description: "Every owner decision on Atlas Sites taken on 31 December 2026, in one place: one block system, YAML block definitions as the stored page, the page-builder canvas, the launch scope with 19 block kinds, publishing, technology, and the programme. The product spec, the library RFC, the launch kit and DG-648 are to be rewritten from this record; where they differ, this record wins."
 tags: ["research", "output", "RS-52"]
-timestamp: "2026-12-31T23:03:44Z"
+timestamp: "2027-01-01T16:30:00Z"
 status: "review"
 ---
 
@@ -284,7 +284,7 @@ Taken on 31 December 2026 before the [rights and record contract draft](2026-12-
 | --- | --- |
 | D64 | **The owner's yes for a wider reach is a live window.** Readers of the page who may not open the table see exactly the view's rows and the listed columns, live, through that page only; it gives no entry to the table and never lets a reader change a row. (Not chosen: the owner shares the table the ordinary way; a fixed copy as for a table sent to Public.) |
 | D65 | **An export follows the table's download switch.** Rows of someone else's table leave only where the person exporting may download that table; elsewhere they stay and the export says so. The table's owner is told after each export. (Not chosen: asking the owner for each export; asking once per site.) |
-| D66 | **The way back for a followed change is a hold.** A page's editor holds one block at the earlier version on that page; the block is marked and the editors are reminded while a newer version exists. (Not chosen: only the asset's owner can go back; a hold that ends by itself.) |
+| D66 | **The way back for a followed change is a hold.** A page's editor holds one block at the earlier version on that page; the block is marked and the editors are reminded while a newer version exists. (Not chosen: only the asset's owner can go back; a hold that ends by itself.) **Amended by the owner on 1 January 2027:** a hold covers every use of that asset on the page, not one block, and is stored beside the page. "Hold all for today" (DG-690) ends by itself at the end of the day, as the one exception; a hold on a single block's asset stays until someone lets it go. See the [owner decisions](/Research/RS-53-governed-reuse-trust-reuse/notes/2027-01-01-owner-decisions-for-the-roadmap.md), answers 8 and 11. |
 | D67 | **A page asks the table's owner again only when it widens**: a column or question added, another view, or more readers. Fewer columns, wording and layout need no new yes. (Not chosen: on every change to the block; never until taken back.) |
 | D68 | **A window's readers are groups and people, not heads.** A group that grows needs no new yes. (Not chosen: a notice to the owner when a group grows; a new yes past a size.) |
 | D69 | **A window follows its view.** Whoever may edit the table's views decides what the view holds, and a changed view needs no new yes; the view editor shows what the change reaches before it is saved. (Not chosen: only owners edit a view that a window shows; the window fixes the filter as it was at the yes.) |

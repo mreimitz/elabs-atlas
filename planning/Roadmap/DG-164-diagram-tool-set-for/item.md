@@ -5,7 +5,7 @@ description: "The diagram page's toolbar shell carries the full diagram tool set
 tags: ["roadmap", "DG-164", "v2", "V2", "documents", "editor"]
 timestamp: "2026-12-19T15:26:18Z"
 status: "active"
-milestone: "V2"
+milestone: "Now"
 release: "v2"
 depends_on: ["DG-158"]
 mcp: "n/a: toolbar UI, no new capability"

@@ -56,3 +56,6 @@ pack/*/theme/themes.css
 scripts/spikes/rs32/design/
 # Whiteboard sources (DG-533): exact bytes, a hand-written comment and key order are the test.
 scripts/tests/fixtures/whiteboards/
+
+# Pictures, pages and notes saved from Claude sessions (RS-52, RS-53): kept exactly as exported.
+Claude outputs/

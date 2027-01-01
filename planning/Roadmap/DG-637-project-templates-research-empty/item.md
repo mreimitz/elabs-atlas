@@ -5,6 +5,7 @@ description: "People create a project from Research, Empty or a template made in
 tags: ["roadmap", "DG-637"]
 timestamp: "2026-12-22T08:21:25Z"
 status: "planned"
+milestone: "R3-B"
 depends_on: ["DG-630", "DG-631"]
 mcp: "in-item"
 ---

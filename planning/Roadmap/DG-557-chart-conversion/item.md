@@ -5,6 +5,7 @@ description: "Every chart stored inside a document, in either of today's two for
 tags: ["roadmap", "DG-557"]
 timestamp: "2026-12-31T17:35:00Z"
 status: "active"
+milestone: "Now"
 depends_on: ["DG-554", "DG-555", "DG-574"]
 mcp: "in-item"
 ---

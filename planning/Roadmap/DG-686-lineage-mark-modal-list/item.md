@@ -3,8 +3,9 @@ type: "Roadmap Item"
 title: "Lineage: the mark, the modal and the list"
 description: "Every asset shows how much it is built from and how much builds on it; one press opens a large modal to walk that in both directions, and the Details panel lists the same."
 tags: ["roadmap", "DG-686"]
-timestamp: "2027-01-01T16:00:00Z"
+timestamp: "2027-01-01T16:30:00Z"
 status: "planned"
+milestone: "R1-C"
 depends_on: ["DG-684", "DG-685"]
 mcp: "in-item"
 ---
@@ -21,7 +22,7 @@ Reuse is invisible today: Used in is the twelfth entry of a menu and shows one l
 ## Milestones
 
 - [ ] **The server answers.** A summary for one asset and for up to 100 at once; the neighbours of one side, eight at a time, each with what is still behind its two ends; the references among a given set of assets. Every neighbour is checked for the caller. Proof: database suite
-- [ ] **Honest numbers.** An asset the caller may not open is only in a number. A count that was stopped says "at least". A read that timed out never reads as "nothing". Proof: database suite reading the raw answers as a reader, an owner and a stranger
+- [ ] **Honest numbers.** The owner of an asset and whoever may publish it see true totals, and how many of them they may not open. A reader sees a rounded figure: exact up to five, then "about" and one significant digit. Names and states are given only for what the caller may open. A count that was stopped says "at least". A read that timed out never reads as "nothing". The contract rule "no inaccessible total counts" is amended in `docs/managed-platform-contract.md` (owner decision 2027-01-01). Proof: database suite reading the raw answers as a reader, an owner and a stranger; the contract's diff
 - [ ] **The mark** shows on every asset view, in a slot of `AssetBar`, and opens the modal by click and by the key L. L is in `src/shell/keymap.ts`, `docs/keyboard.md` and the Settings list. Proof: unit tests; `scripts/tests/asset-bar.test.mjs`; walk step
 - [ ] **The modal** opens from the mark, from More › Lineage and from the Details list. It has its own address; refresh and Back work. Escape returns focus to where the person was. Opened from Search, the Explorer or the Publish dialog, it takes that modal's place and returns to it. Proof: unit tests of the address and of the Escape rule; walk step
 - [ ] **The map.** Each end of a card shows what is behind it; zero is a tick. Opening an end adds at most eight cards and moves none that is shown; the map holds 60 and says so when full. No asset appears twice; every reference between two shown assets is drawn. "Look from here" makes any card the middle. Selecting a card gives one sentence on how a change travels to it. Proof: unit tests of the placement module and of the sentence, both without a DOM; walk step
@@ -50,6 +51,8 @@ In: reading and walking lineage for every kind that has references. Out: holds (
 - If [DG-684](/Roadmap/DG-684-reuse-baseline-measurements/item.md) finds that an edge can point at a copy, that is fixed here first.
 - Whether the counts are taken at read (this item's plan) or from a counter table. The [backend design](/Research/RS-53-governed-reuse-trust-reuse/notes/2027-01-01-lineage-backend-design.md) proposes one (section 3.8); its spike S2 says at what size it is needed.
 - The Escape rule left open by [DG-685](/Roadmap/DG-685-lineage-study/item.md).
+
+Settled by the owner on 1 January 2027 ([owner decisions of 1 January 2027](/Research/RS-53-governed-reuse-trust-reuse/notes/2027-01-01-owner-decisions-for-the-roadmap.md)): a number may include assets the viewer may not open, exact for owners and publishers, rounded for readers.
 
 ## MCP
 

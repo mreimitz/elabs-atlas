@@ -5,6 +5,7 @@ description: "Whoever runs an installation sees the share of new assets that bui
 tags: ["roadmap", "DG-692"]
 timestamp: "2027-01-01T16:00:00Z"
 status: "planned"
+milestone: "R1-C"
 depends_on: ["DG-684"]
 mcp: "in-item"
 ---

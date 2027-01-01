@@ -5,6 +5,7 @@ description: "From a person's card one step opens a panel with what you share wi
 tags: ["roadmap", "DG-671"]
 timestamp: "2026-12-31T17:02:08Z"
 status: "planned"
+milestone: "R3-A"
 depends_on: ["DG-666"]
 mcp: "in-item"
 ---

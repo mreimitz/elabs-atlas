@@ -5,6 +5,7 @@ description: "Slides, the whiteboard, the chart editor and the story studio sele
 tags: ["roadmap", "DG-680"]
 timestamp: "2027-01-01T00:34:21Z"
 status: "planned"
+milestone: "R1-B"
 depends_on: ["DG-676", "DG-677"]
 mcp: "n/a: display components and on-screen words; no hosted capability is added or changed"
 ---

@@ -5,6 +5,7 @@ description: "Throwaway code proves or refutes that two people can type in the s
 tags: ["roadmap", "DG-656"]
 timestamp: "2026-12-31T15:19:11Z"
 status: "planned"
+milestone: "R2-C"
 mcp: "n/a: throwaway spike code, nothing hosted"
 ---
 

@@ -3,8 +3,9 @@ type: "Roadmap Item"
 title: "Design overview: ready under 1 s from fewer reads in fewer stages"
 description: "The Design overview is ready under its 1 s budget at night load, because the reads it waits on take fewer statements in fewer waiting stages and no longer grow with the number of published designs."
 tags: ["roadmap", "DG-625"]
-timestamp: "2027-01-01T18:00:00Z"
+timestamp: "2027-01-01T17:10:03Z"
 status: "planned"
+milestone: "Now"
 mcp: "n/a: makes existing Design reads faster; getDesignSystem's view=without-usage only leaves counts out, and MCP keeps the full answer (supervisor, 2027-01-01)"
 ---
 

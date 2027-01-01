@@ -5,6 +5,7 @@ description: "Every people part that needs the server has a contract an implemen
 tags: ["roadmap", "DG-663"]
 timestamp: "2027-01-01T05:11:37Z"
 status: "planned"
+milestone: "R2-A"
 mcp: "n/a: planning and design target only; each build item carries its own MCP part"
 ---
 

@@ -1,5 +1,9 @@
 # Whiteboard copy and scoped export Update Log
 
+## 2027-01-01
+
+* **Later fix, timed-out renders**: a whiteboard render or export over MCP answered `timed-out` now stops its drawing, writes no export record and keeps no file. A record write already begun still finishes, without a link. The browser export and the story, chart and diagram renders are unchanged.
+
 ## 2026-12-19
 
 * **Completion**: Marked done, moved to Roadmap/completed/, documented in DC-10. 0 milestone(s) ticked. (task board waived)

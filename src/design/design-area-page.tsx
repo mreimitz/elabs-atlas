@@ -421,6 +421,12 @@ export function DesignAreaPage({ route: hash }: { route: DesignHash }) {
     [state, navigate, phone, canEdit, retry],
   );
 
+  // DG-625: a design system's page is drawn while the area is read and runs its own read of the
+  // system. The area's landing (loading to filled or empty) must not remount it, or that read is
+  // aborted and sent again. A retry, another system or a failed area read still remounts it.
+  const surfaceState =
+    route.surface === "system" && state !== "error" ? "system" : state;
+
   return (
     <DesignDataProvider value={data}>
       {/* DG-327 (critic round 2): min-w-0, so an editor's canvas takes the shortfall and nothing
@@ -439,7 +445,7 @@ export function DesignAreaPage({ route: hash }: { route: DesignHash }) {
           reading={!design && !failed}
           view={view}
           route={route}
-          generation={`${state}-${generation}`}
+          generation={`${surfaceState}-${generation}`}
           sheet={false}
           onSheet={() => {}}
           rail={false}

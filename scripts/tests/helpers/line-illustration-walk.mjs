@@ -812,27 +812,11 @@ export async function runLineIllustrationWalk(
   }
 
   // 6. The theme editor's preview draws the three line tones: a fresh theme draft
-  // (New theme on Design › Themes, as themeEditorWalk starts one), deleted afterwards.
-  // DG-603: themes live on the colours page of the design system that holds the corporate
-  // theme (as themeEditorWalk finds it), or `unfiled` when no system holds it.
-  let themesAddress = "#m/design/unfiled/colours";
-  const systems = await api(admin, "GET", "/api/v1/design-systems");
-  const systemItems = Array.isArray(systems.body)
-    ? systems.body
-    : (systems.body?.items ?? systems.body?.systems ?? []);
-  for (const system of systemItems) {
-    const id = system.documentId ?? system.id;
-    const detail = await api(admin, "GET", `/api/v1/design-systems/${id}`);
-    if (
-      (detail.body?.members ?? []).some(
-        (member) => member.kind === "theme" && /corporate/i.test(member.name),
-      )
-    ) {
-      themesAddress = `#m/design/${id}/colours`;
-      break;
-    }
-  }
-  await admin.goto(`${origin}/${themesAddress}`, {
+  // (New theme), deleted afterwards.
+  // A theme on its own starts on the Themes list of the designs in no system (Not in a design
+  // system › Colours), as themeEditorWalk starts one. Since DG-608 a system's Colours page offers
+  // New design system instead, which opens another dialog.
+  await admin.goto(`${origin}/#m/design/unfiled/colours`, {
     waitUntil: "domcontentloaded",
   });
   await admin.reload({ waitUntil: "domcontentloaded" });
@@ -845,20 +829,14 @@ export async function runLineIllustrationWalk(
     )
     .waitFor({ state: "detached", timeout: 30000 });
   const themeName = `E2E line theme ${suffix}`;
-  // DG-604: a system's Colours page holds New theme in its More menu (`[data-colours-more]`);
-  // only the unfiled list keeps it as a bar button. Run alone, no system holds the corporate
-  // theme yet; after the design steps one does, so the menu is opened when there is one (as
-  // themeEditorWalk's openColoursMore does).
-  const coloursMore = admin.locator("[data-colours-more]");
-  if ((await coloursMore.count()) > 0) {
-    await coloursMore.first().click();
-    await admin.getByRole("menu").waitFor({ timeout: 10000 });
-  }
-  const newTheme = admin.locator("[data-create-theme]").first();
-  await verify(`${who} (theme preview): Design › Themes offers New theme`, () =>
-    expect(newTheme).toBeVisible({ timeout: 30000 }),
+  const newTheme = admin.getByRole("button", {
+    name: "New theme",
+    exact: true,
+  });
+  await verify(
+    `${who} (theme preview): the Themes list of designs in no system offers New theme`,
+    () => expect(newTheme).toBeVisible({ timeout: 30000 }),
   );
-  await expect(newTheme).toHaveText(/New theme/);
   await newTheme.click();
   const dialog = admin.getByRole("dialog", { name: "New theme", exact: true });
   await verify(`${who} (theme preview): New theme opens its dialog`, () =>

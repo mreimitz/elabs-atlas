@@ -44318,6 +44318,16 @@
                     "words": {
                       "type": "string",
                       "description": "The same for a person, in plain words."
+                    },
+                    "count": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "Only for the codes tables and workspace-rows, with most: the tables of the file, or their rows together."
+                    },
+                    "most": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "Only with count: the limit in force."
                     }
                   },
                   "required": [
@@ -44328,6 +44338,10 @@
                     "letter",
                     "words"
                   ],
+                  "dependentRequired": {
+                    "count": ["most"],
+                    "most": ["count"]
+                  },
                   "additionalProperties": false
                 }
               }

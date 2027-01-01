@@ -3171,7 +3171,20 @@ test("DG-588 a table published to Public with its rows", async (t) => {
         randomUUID(),
         null,
       ]);
-      await approve(await proposeCopy(a.shown, TEXT));
+      // DG-593: the approval says that names became text; its repeat does too, no read does.
+      const proposal = await proposeCopy(a.shown, TEXT),
+        key = randomUUID();
+      for (let again = 0; again < 2; again++) {
+        const answer = await w.approve(erin, proposal, key);
+        assert.ok([200, 201].includes(answer.status), answer.body);
+        assert.equal(answer.json.namesWritten, true);
+        const read = await send(
+          erin,
+          "GET",
+          `/api/v1/publications/${answer.json.id}`,
+        );
+        assert.ok(!Object.hasOwn(ok(read), "namesWritten"), read.body);
+      }
       const res = await page(a.shown, eva);
       assert.deepEqual(
         ok(res).rows.map((row) => row.cells.who),
@@ -3192,11 +3205,45 @@ test("DG-588 a table published to Public with its rows", async (t) => {
 
       // Typed text never becomes a person, not even the name of one.
       const b = await moved("People", TEXT, ["Eva", "Nobody Known"]);
-      await approve(await proposeCopy(b.shown, PERSON));
+      const back = await approve(await proposeCopy(b.shown, PERSON));
+      assert.ok(!Object.hasOwn(back, "namesWritten"));
       assert.deepEqual(await whoOf(b.shown, erin), [
         { v: "Eva", bad: true },
         { v: "Nobody Known", bad: true },
       ]);
+    },
+  );
+
+  // DG-593: the move into Public converts too, when the draft's column differs
+  // from the version sent (`move`, table-publishing.mjs). A waiting request
+  // holds the columns still (`request-waiting`), so the author sends the
+  // version from before the change. Expected red when `noteNames(state, ...)`
+  // around `attach` in intoFolder (review-services.mjs) is a plain `await`:
+  // the answer has no `namesWritten`.
+  await t.test(
+    "the approval says that the move into Public wrote names",
+    async () => {
+      const id = await table(
+        "Sent as text",
+        visits(TEXT).replace("title: Visits", "title: Sent as text"),
+      );
+      const sent = (await head(id)).headRevisionId;
+      ok(await write(id, retype(PERSON)), 201);
+      await add(id, [{ no: "V-1", who: eva.actor.id }]);
+      const proposal = ok(
+        await send(author, "POST", "/api/v1/proposals", {
+          targetFolderId: toFolder,
+          submittedDocumentId: id,
+          submittedRevisionId: sent,
+          expectedPublicationId: null,
+          summary: "For everyone",
+          rows: "move",
+        }),
+        201,
+      );
+      const answer = await approve(proposal);
+      assert.equal(answer.namesWritten, true);
+      assert.deepEqual(await whoOf(await publishedAs(id), erin), ["Eva"]);
     },
   );
 

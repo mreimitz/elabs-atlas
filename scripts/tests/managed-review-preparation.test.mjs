@@ -351,3 +351,37 @@ test("durable success is a closed bounded exact proposal tag binding", () => {
       ),
     );
 });
+
+test("DG-593: a stored approval may say that names became text, and nothing else of it", () => {
+  const tenantId = randomUUID(),
+    proposalId = randomUUID(),
+    result = {
+      version: 1,
+      proposalId,
+      publicationId: randomUUID(),
+      proposalVersion: "2",
+      etag: aggregateEtag({
+        tenantId,
+        kind: "proposal",
+        id: proposalId,
+        version: "2",
+      }),
+      namesWritten: true,
+    };
+  assert.equal(
+    validateSuccessBinding(result, { tenantId, proposalId }),
+    result,
+  );
+  for (const change of [
+    { namesWritten: false },
+    { namesWritten: "yes" },
+    { namesWritten: 1 },
+    { other: true },
+  ])
+    assert.throws(() =>
+      validateSuccessBinding(
+        { ...result, ...change },
+        { tenantId, proposalId },
+      ),
+    );
+});

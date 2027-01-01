@@ -400,6 +400,10 @@ export const COLUMN_LABELS = Object.freeze({
   summaryShared: (column: string) => `Choices of ${column} changed`,
   summarySharedBack: (column: string) => `Choices of ${column} brought back`,
 });
+
+/** DG-593: `message`, with what it means when people's names became ordinary text. */
+export const withNamesWritten = (message: string, namesWritten?: boolean) =>
+  namesWritten ? `${message}. ${COLUMN_LABELS.namesWritten}` : message;
 /** The card's type choices, in the prototype's order and words. */
 export const COLUMN_TYPE_LABELS = Object.freeze({
   text: "Text",

@@ -140,6 +140,14 @@ test("new guards accept schema-valid bodies unchanged", () => {
     valid("PublicPublication", pub, guards.parsePublication),
     pub,
   );
+  // DG-593: the approve answer may say that names became ordinary text, as a boolean.
+  const named = { ...pub, namesWritten: true };
+  assert.deepEqual(
+    valid("PublicPublication", named, guards.parsePublication),
+    named,
+  );
+  for (const namesWritten of ["yes", 1, null])
+    assert.throws(() => guards.parsePublication({ ...pub, namesWritten }));
   assert.deepEqual(
     valid("PublicPublicationPage", page([pub]), guards.parsePublicationPage),
     page([pub]),

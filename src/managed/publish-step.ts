@@ -243,7 +243,9 @@ export function proposeStep(approve: boolean): {
 }
 
 export type PublishNowResult =
-  { kind: "published"; number: number } | { kind: "submitted"; error: unknown };
+  // DG-593: `namesWritten` as the approval answered it.
+  | { kind: "published"; number: number; namesWritten?: boolean }
+  | { kind: "submitted"; error: unknown };
 
 /**
  * Publish now, after the proposal is made: the review says whether the person may approve it,
@@ -282,7 +284,11 @@ export async function approveOwnChange(
       if (!network) throw error;
       return approve();
     });
-    return { kind: "published", number: value.number };
+    return {
+      kind: "published",
+      number: value.number,
+      ...(value.namesWritten ? { namesWritten: true } : {}),
+    };
   } catch (error) {
     return { kind: "submitted", error };
   }

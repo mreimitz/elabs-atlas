@@ -3482,7 +3482,11 @@ export function createManagedTools({
         await guard.proposal(actor, args.proposalId, { approve: true });
         const idempotencyKey = args.idempotencyKey ?? randomUUID();
         state.idempotencyKey = idempotencyKey;
-        const { value, etag: tag } = await proposals.approveProposal({
+        const {
+          value,
+          etag: tag,
+          namesWritten,
+        } = await proposals.approveProposal({
           actor,
           proposalId: args.proposalId,
           input: {
@@ -3501,7 +3505,9 @@ export function createManagedTools({
           idempotencyKey,
           requestId,
         });
-        return { publication: value, etag: tag, idempotencyKey };
+        // DG-593: on the publication, as the route answers it.
+        const publication = namesWritten ? { ...value, namesWritten } : value;
+        return { publication, etag: tag, idempotencyKey };
       },
     }),
     tool({

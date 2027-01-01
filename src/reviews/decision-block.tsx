@@ -50,6 +50,7 @@ import {
   type DecisionText,
 } from "../managed/reviews-view";
 import { managedClient, managedNavActions } from "../managed/store";
+import { withNamesWritten } from "../managed/tables/labels";
 import { newUuid } from "../managed/uuid";
 import { DESIGN_IMPACT_LABELS, type ApprovalGate } from "./design-impact-model";
 import {
@@ -57,7 +58,7 @@ import {
   REDRAW_LABELS,
   REVIEWS_MODAL_LABELS,
 } from "./reviews-model";
-import { OVER_THE_DIALOG } from "./reviews-store";
+import { OVER_THE_DIALOG, timeToRead } from "./reviews-store";
 import { publishedText, type MergeRead } from "./use-proposal-merge";
 
 export type ProposalDecision =
@@ -848,7 +849,11 @@ export function ProposalDecisionBlock({
             }
             if (proposal.targetFolderId !== null) {
               // Approval created a new Public document (DG-128): open it (the modal closes).
-              toast.success(REVIEW_LABELS.publishedNew);
+              const said = withNamesWritten(
+                REVIEW_LABELS.publishedNew,
+                value.namesWritten,
+              );
+              toast.success(said, { duration: timeToRead(said) });
               navigate({
                 kind: "managed",
                 view: "document",
@@ -856,10 +861,14 @@ export function ProposalDecisionBlock({
               });
               return false;
             }
-            toast.success(
+            const said = withNamesWritten(
               approval?.published ?? REVIEW_LABELS.approved(value.number),
-              OVER_THE_DIALOG,
+              value.namesWritten,
             );
+            toast.success(said, {
+              ...OVER_THE_DIALOG,
+              duration: timeToRead(said),
+            });
             onApproved?.(value);
           } else if (deciding) {
             await managedClient().decideProposal(

@@ -208,6 +208,8 @@ import {
   createReviewPreparation,
   approvalFingerprint,
   validateSuccessBinding,
+  noteNames,
+  namesAnswer,
 } from "./review-preparation.mjs";
 import {
   COMBINED_COMMENT,
@@ -2181,12 +2183,15 @@ export function createReviewServices(config) {
     });
     // DG-588: a table's rows, or their fixed copy, go with it.
     if (submitted.kind === "table")
-      await tablePublishing()?.attach(tx, {
-        actor,
-        proposalId: p.id,
-        draft: submitted,
-        createdId: created.id,
-      });
+      noteNames(
+        state,
+        await tablePublishing()?.attach(tx, {
+          actor,
+          proposalId: p.id,
+          draft: submitted,
+          createdId: created.id,
+        }),
+      );
     // DG-588: and the tables of a workbook, a document, a story or a whiteboard.
     await deliverTables(
       tx,
@@ -2248,6 +2253,8 @@ export function createReviewServices(config) {
         publicationId: pub.id,
         proposalVersion: q.version,
         etag: proposalTag(q),
+        // DG-593: a repeated request answers what this one did.
+        ...namesAnswer(state),
       };
     validateSuccessBinding(binding, {
       tenantId: c.settings.tenantId,
@@ -2260,7 +2267,11 @@ export function createReviewServices(config) {
       maxBytes: state.readBudget.metadataBytes,
     });
     charge(state, written.metadataBytes);
-    return { value, etag: binding.etag };
+    return {
+      value,
+      etag: binding.etag,
+      ...namesAnswer(binding),
+    };
   }
   /**
    * DG-224 (RS-18 template contract section 8, D11): an approval refuses a
@@ -3760,7 +3771,7 @@ export function createReviewServices(config) {
         revision: deliveredRevision(r, linked.publicationId),
         audit,
       });
-    await rowsFollow(tx, actor, linked, appended.headRevisionId);
+    await rowsFollow(tx, actor, state, linked, appended.headRevisionId);
     const pub = await publishOwnedIn(tx, actor, state, run, {
       chartId: linked.id,
       revisionId: appended.headRevisionId,
@@ -3822,15 +3833,18 @@ export function createReviewServices(config) {
       audit = commandAudit(actor, "publication.approve", run.requestId),
       handing = (entry, draft, publicId) =>
         entry && !entry.carries
-          ? (childId) =>
-              publishing.handOver(tx, {
-                actor,
-                proposalId,
-                childId,
-                entry,
-                draft,
-                publicId,
-              })
+          ? async (childId) =>
+              noteNames(
+                state,
+                await publishing.handOver(tx, {
+                  actor,
+                  proposalId,
+                  childId,
+                  entry,
+                  draft,
+                  publicId,
+                }),
+              )
           : null;
     if (sourceId === parentId) {
       const own = await tx.documents.ownedTables(parentId);
@@ -4150,7 +4164,9 @@ export function createReviewServices(config) {
       source: r,
     });
     // Not published, so nothing asks later.
-    await rowsFollow(tx, actor, d, headRevisionId, { publishes: false });
+    await rowsFollow(tx, actor, state, d, headRevisionId, {
+      publishes: false,
+    });
   }
   /**
    * DG-593: the cells of table `d` follow the text an approval just wrote
@@ -4165,6 +4181,7 @@ export function createReviewServices(config) {
   async function rowsFollow(
     tx,
     actor,
+    state,
     d,
     headRevisionId,
     { publishes = true } = {},
@@ -4176,7 +4193,7 @@ export function createReviewServices(config) {
       return;
     const text = async (id) =>
       Buffer.from((await tx.revisions.get(id)).sourceBytes).toString("utf8");
-    await config.applyTableDefinition(tx, {
+    const applied = await config.applyTableDefinition(tx, {
       actor,
       documentId: d.id,
       before: await text(d.headRevisionId),
@@ -4184,6 +4201,8 @@ export function createReviewServices(config) {
       approval: true,
       publishes,
     });
+    // DG-593: what the approval answers; `state` is one attempt's own.
+    noteNames(state, applied);
   }
   /**
    * The revision of a chart a whiteboard places that proposal `proposalId`
@@ -4723,7 +4742,7 @@ export function createReviewServices(config) {
       source: r,
       sourceDocumentId: p.submittedDocumentId,
     });
-    await rowsFollow(tx, actor, target, head.headRevisionId);
+    await rowsFollow(tx, actor, state, target, head.headRevisionId);
     return head;
   }
   /**
@@ -5149,17 +5168,20 @@ export function createReviewServices(config) {
       profile,
     });
     if (target.kind === "table")
-      await tablePublishing()?.published(tx, actor, state, {
-        proposalId: p.id,
-        submitted: f.documents[p.submittedDocumentId],
-        target,
-        revision: {
-          id: published.revisionId,
-          documentId: published.documentId,
-        },
-        previousPublicationId: previousPublicationId ?? null,
-        together: run?.tables,
-      });
+      noteNames(
+        state,
+        await tablePublishing()?.published(tx, actor, state, {
+          proposalId: p.id,
+          submitted: f.documents[p.submittedDocumentId],
+          target,
+          revision: {
+            id: published.revisionId,
+            documentId: published.documentId,
+          },
+          previousPublicationId: previousPublicationId ?? null,
+          together: run?.tables,
+        }),
+      );
     // DG-588: the document's own tables, published with it.
     if (server === null)
       await deliverTables(
@@ -7079,7 +7101,8 @@ export function createReviewServices(config) {
    * `input` is the validated ApproveRequest; `identity` and `fingerprint` the approval's retry
    * record; `changes`, `profile`, `packageProposal` and `merge` what `approve` reads before its
    * transaction. `sameTransaction: true` skips the If-Match: the proposal was submitted in this
-   * transaction. Returns `{ value, etag }`.
+   * transaction. Returns `{ value, etag }`, with `namesWritten: true` when a person's name became
+   * ordinary text (DG-593).
    */
   async function approveIn(
     tx,
@@ -7199,6 +7222,7 @@ export function createReviewServices(config) {
       return withMigration(tx, actor, state, {
         value: publicationDto(pub),
         etag: binding.etag,
+        ...namesAnswer(binding),
       });
     }
     if (p.status !== "submitted") throw new StoreError("conflict");
@@ -7494,7 +7518,7 @@ export function createReviewServices(config) {
         audit: commandAudit(actor, "publication.approve", requestId),
       });
       // DG-586: the target's rows follow its new definition, as they did the save just above.
-      await rowsFollow(tx, actor, saved, d.headRevisionId);
+      await rowsFollow(tx, actor, state, saved, d.headRevisionId);
       merged = {
         headRevisionId: d.headRevisionId,
         version: d.version,

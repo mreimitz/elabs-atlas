@@ -4746,6 +4746,8 @@ export interface Publication {
   package?: PublicationPackage;
   /** DG-326: on a document publication, the design and package versions its approval recorded. */
   approved?: PublicationApproved;
+  /** DG-593: only in the answer that approved: names became ordinary text. */
+  namesWritten?: boolean;
 }
 
 /** DG-326 `PublicationApprovedRecord`. */
@@ -4864,6 +4866,7 @@ export function parsePublication(
       "members",
       "package",
       "approved",
+      "namesWritten",
     ],
   );
   const out: Publication = {
@@ -4911,6 +4914,8 @@ export function parsePublication(
     out.package = parsePublicationPackage(v.package, `${where}.package`);
   if (v.approved !== undefined)
     out.approved = parsePublicationApproved(v.approved, `${where}.approved`);
+  if (v.namesWritten !== undefined)
+    out.namesWritten = boolean(v.namesWritten, `${where}.namesWritten`);
   return out;
 }
 

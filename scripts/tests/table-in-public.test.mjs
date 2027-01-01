@@ -866,6 +866,71 @@ test("rows that move to Public follow the text that was approved, in the approve
   assert.ok(at("SET document_id") < at("apply"));
 });
 
+test("DG-593: every step that moves rows answers what converting them did", async () => {
+  const [draft, shown, actor] = [randomUUID(), randomUUID(), { id: ANA }];
+  const answer = { namesWritten: true };
+  const answers = { rows: "move", sources: {} };
+  const tx = {
+    async query(text) {
+      if (text.includes("SELECT answers FROM table_publication_answers"))
+        return { rows: [{ answers }] };
+      if (text.includes("FOR NO KEY UPDATE"))
+        return { rows: [{ id: randomUUID() }] };
+      if (text.includes("private_answer")) return { rows: [{ n: 0 }] };
+      return { rows: [] };
+    },
+  };
+  const publishing = createTablePublishing({
+    c: {},
+    tenantId: randomUUID(),
+    limits: {},
+    definitionOf: async () => null,
+    keepsCopy: async () => false,
+    applyDefinition: async () => answer,
+  });
+  const sent = {
+    id: draft,
+    kind: "table",
+    title: "Visits",
+    publishedAs: shown,
+  };
+  assert.equal(
+    await publishing.attach(tx, {
+      actor,
+      proposalId: randomUUID(),
+      draft: sent,
+      createdId: shown,
+    }),
+    answer,
+  );
+  assert.equal(
+    await publishing.handOver(tx, {
+      actor,
+      proposalId: randomUUID(),
+      childId: randomUUID(),
+      entry: answers,
+      draft: sent,
+      publicId: shown,
+    }),
+    answer,
+  );
+  assert.equal(
+    await publishing.published(
+      tx,
+      actor,
+      {},
+      {
+        proposalId: randomUUID(),
+        submitted: sent,
+        target: { id: shown, kind: "table" },
+        revision: { id: randomUUID(), documentId: draft },
+        previousPublicationId: randomUUID(),
+      },
+    ),
+    answer,
+  );
+});
+
 test("a link that names the same table by another id reads a fixed copy as before", async () => {
   const [sent, shown] = [randomUUID(), randomUUID()];
   const to = (id) => yaml(`type: link, table: ws/${id}`);

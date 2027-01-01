@@ -90,6 +90,7 @@ import {
   type PublishTable,
 } from "./tables/publish-table";
 import { viewSaveMessage } from "./tables/table-view-save";
+import { withNamesWritten } from "./tables/labels";
 import {
   PUBLISH_STEP_LABELS,
   approveOwnChange,
@@ -447,12 +448,16 @@ function useProposalSubmit({
       const outcome = selfApproval
         ? await approveOwnChange(client, proposal)
         : null;
-      if (outcome?.kind === "published")
-        toast.success(
+      if (outcome?.kind === "published") {
+        const said = withNamesWritten(
           PUBLISH_STEP_LABELS.published(outcome.number),
-          OVER_THE_DIALOG,
+          outcome.namesWritten,
         );
-      else if (outcome) {
+        toast.success(said, {
+          ...OVER_THE_DIALOG,
+          duration: timeToRead(said),
+        });
+      } else if (outcome) {
         const why = outcome.error
           ? (whiteboardReusedIdRefusal(outcome.error) ??
             explainedConflict(outcome.error) ??

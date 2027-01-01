@@ -2535,11 +2535,15 @@ export function createTablePublishing({
     const answers = await publicationAnswers(tx, proposalId);
     if (!answers || draft.kind !== "table") return;
     await stillOpen(tx, answers);
-    if (answers.rows === "move") await move(tx, actor, draft, createdId);
+    const moved =
+      answers.rows === "move"
+        ? await move(tx, actor, draft, createdId)
+        : undefined;
     await tx.query(
       "UPDATE table_stores SET shown_in=$2::uuid WHERE proposal_id=$1::uuid AND kind<>'table'",
       [proposalId, createdId],
     );
+    return moved;
   }
 
   /**
@@ -2574,7 +2578,7 @@ export function createTablePublishing({
       "SELECT 1 FROM table_stores WHERE document_id=$1::uuid",
       [publicId],
     );
-    if (!own.rows.length) await move(tx, actor, draft, publicId);
+    if (!own.rows.length) return move(tx, actor, draft, publicId);
   }
 
   /**
@@ -2604,7 +2608,7 @@ export function createTablePublishing({
       const head = heads.find((found) => found.id === id);
       return head ? Buffer.from(head.bytes).toString("utf8") : null;
     };
-    await applyDefinition(tx, {
+    return applyDefinition(tx, {
       actor,
       documentId,
       before: text(draft.id),
@@ -2636,6 +2640,8 @@ export function createTablePublishing({
   ) {
     if (target.kind !== "table") return;
     const answers = await publicationAnswers(tx, proposalId);
+    // What `move` answers; it runs only for a request with `answers`.
+    let moved;
     if (answers) {
       await stillOpen(tx, answers);
       if (answers.rows === "move" && draft?.publishedAs === target.id) {
@@ -2643,7 +2649,7 @@ export function createTablePublishing({
           "SELECT 1 FROM table_stores WHERE document_id=$1::uuid",
           [target.id],
         );
-        if (!own.rows.length) await move(tx, actor, draft, target.id);
+        if (!own.rows.length) moved = await move(tx, actor, draft, target.id);
       }
       await tx.query(
         "UPDATE table_stores SET shown_in=$2::uuid WHERE proposal_id=$1::uuid AND kind<>'table'",
@@ -2663,7 +2669,7 @@ export function createTablePublishing({
         sent: answers?.rows === "copy",
       });
     if (answers || !read || !(await inPublic(tx, state, target.folderId)))
-      return;
+      return moved;
     const { before, open } = await covered(
       tx,
       target,

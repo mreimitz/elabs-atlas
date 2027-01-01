@@ -27,6 +27,16 @@ export function approvalFingerprint({ tenantId, actorId, proposalId, input }) {
     )
     .digest("hex")}`;
 }
+/**
+ * DG-593: notes on one attempt's `state` that a conversion wrote names as ordinary text.
+ * `applied` is `applyTableDefinition`'s answer. A later table never takes it back.
+ */
+export function noteNames(state, applied) {
+  if (applied?.namesWritten) state.namesWritten = true;
+}
+/** DG-593: `namesWritten` as an answer or a stored record carries it: true, or not there. */
+export const namesAnswer = (from) =>
+  from?.namesWritten ? { namesWritten: true } : {};
 export function validateSuccessBinding(value, { tenantId, proposalId } = {}) {
   closedInput(value, [
     "version",
@@ -34,9 +44,13 @@ export function validateSuccessBinding(value, { tenantId, proposalId } = {}) {
     "publicationId",
     "proposalVersion",
     "etag",
+    // DG-593: there only when true; a record without it is as it was.
+    "namesWritten",
   ]);
+  const named = Object.hasOwn(value, "namesWritten");
   if (
-    Object.keys(value).length !== 5 ||
+    Object.keys(value).length !== (named ? 6 : 5) ||
+    (named && value.namesWritten !== true) ||
     value.version !== 1 ||
     typeof value.proposalVersion !== "string" ||
     !/^[1-9][0-9]{0,18}$/.test(value.proposalVersion) ||

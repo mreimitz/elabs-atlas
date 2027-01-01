@@ -2,8 +2,10 @@
 
 ## 2027-01-01
 
-* **Initials and the type ladder** (supervisor decision): initials inside a face are part of the picture, so the story page's type-ladder check skips text inside a face and nothing else. The story page's "By" face has 9 px initials. The check has not been rerun in a browser yet.
-* **Share row check**: the browser check read the face's width during the dialog's opening zoom (31.824 px of 32). It now waits for the dialog to settle, and the 32 px minimum is unchanged. The check has not been rerun in a browser yet.
+* **Look in a real browser**: the surfaces of the status note's table were looked at on the landed drawing of the face and compared with the prototype, most in the light and the dark theme. Light only: feedback, announcements and the sidebar's owner card. Not seen: the invite dialog, the publish steps after the first, the single project person dialog and the story studio chooser. The Design area's page (the waiting list and the owners) was seen in both themes as the real screen with test answers, not on the hosted server. The four hands and the states, kinds and stacks no surface shows yet were seen in both themes on a page that draws the real component, not in a walk. All three script runs for these pictures ended with an error exit, because the script could not set up every place; the missing places that changed size were then taken from walk steps and the design review check.
+* **Where the build differs from the prototype, on purpose**: the ring around the idle and away faces is thin and broken, not faded; a stack covers 14% of a face, not 26%; faces on comment marks keep their ring; "+N" is plain text; loading is an open ring; the editing banner's face has no ring, because the tab strip beside it shows the state; a person known by name only, and a person found in the directory search before Atlas knows them, is grey.
+* **Initials and the type ladder** (supervisor decision): initials inside a face are part of the picture, so the story page's type-ladder check skips text inside a face and nothing else. The story page's "By" face has 9 px initials. Rerun in a browser on the landed code: passed.
+* **Share row check**: the browser check read the face's width during the dialog's opening zoom (31.824 px of 32). It now waits for the dialog to settle, and the 32 px minimum is unchanged. Rerun in a browser on the landed code: passed.
 
 ## 2026-12-31
 

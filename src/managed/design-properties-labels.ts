@@ -12,6 +12,45 @@ const NOUN: Readonly<Record<DesignSection, string>> = {
 };
 
 export const DESIGN_PROPERTIES_LABELS = {
+  /** DG-610: the brand switch under the design cards, and the header chip. */
+  brand: {
+    allow: (system: string | null) =>
+      `Allow colours outside ${system ?? "the design system"}`,
+    darkMode:
+      "A custom colour is written in the source as a box's fill. It does not change in dark mode.",
+    stateOff: (noun: string, system: string | null) =>
+      `This ${noun} is off brand: colours outside ${system ?? "the design system"} are allowed.`,
+    stateOn: (noun: string, system: string | null) =>
+      `This ${noun} is on brand: it keeps to the colours of ${system ?? "the design system"}.`,
+    backOnly: (noun: string, system: string | null) =>
+      `This ${noun} is off brand. Switch this off to keep it to the colours of ${system ?? "the design system"} again.`,
+    wrongLine: (noun: string, system: string | null) =>
+      `The brand line is wrong. Switch this off to take it out and keep this ${noun} to the colours of ${system ?? "the design system"}.`,
+    stateInvalid: (noun: string) => `This ${noun}'s brand line is wrong.`,
+    unreadable: (noun: string) =>
+      `Atlas cannot read whether this ${noun} is off brand. Fix the errors in the source first.`,
+    widerScreen: "Change this on a wider screen.",
+    readOnly: (noun: string) => `Only the ${noun}’s editors can change this.`,
+    notEditing: "Switch to Edit to change this.",
+    coloursLeft: (system: string | null) =>
+      `These colours are not from ${system ?? "the design system"} and are still in the text:`,
+    andMore: "and more",
+    whatToDo: (noun: string) =>
+      `Change or remove each of them in the ${noun}'s source, then switch again.`,
+    unchanged: "Nothing was changed.",
+    refused: "Not saved. The saved version is still off brand.",
+    refusedAdvice:
+      "Change or remove each colour in the source; it then saves on brand by itself. To keep them, turn the switch on.",
+    cannotChange:
+      "Atlas cannot change the brand line here without changing other text. Edit it in the source.",
+    saving: "Saving…",
+    saved: "Saved.",
+    conflict:
+      "Not saved: someone else saved this while you were editing. Your choice is kept here. Close this window to compare the two versions.",
+    notSaved: (why: string) => `Not saved. ${why}`,
+    chip: (system: string | null) =>
+      system ? `${system} · off brand` : "Off brand",
+  },
   heading: "Design",
   design: "Design",
   /** The status line when the design cards name the design: only its version. */

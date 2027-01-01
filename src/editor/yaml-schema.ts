@@ -179,6 +179,12 @@ const TYPE_OWNED_AT: readonly {
   },
 ];
 
+const BRAND_LINE: Schema = {
+  enum: ["on", "off"],
+  description:
+    "off allows custom colours in a box's fill and titleFill. on, the same as no line, keeps to the theme's fill names.",
+};
+
 export function schemasAt(path: YamlPath, text = ""): Schema[] {
   const doc = parseDocument(text);
   const root = doc.contents;
@@ -199,6 +205,9 @@ export function schemasAt(path: YamlPath, text = ""): Schema[] {
   // The architecture position rule (`branch`) shapes zones and nodes; a key the kind reads in its
   // own shape (OWN_KEYS: a tree's `nodes`) keeps the kind's schema, under layout: manual too.
   const properties = { ...base.properties, ...branch?.properties };
+  // DG-610: every version reads `brand`; the generated schema takes it as a pattern, which is
+  // not completed.
+  properties.brand = BRAND_LINE;
   if (v2) {
     for (const key of OWN_KEYS[kind]) {
       const mine = base.properties?.[key];

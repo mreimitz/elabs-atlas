@@ -24,6 +24,7 @@ import {
   useMoreBelow,
 } from "../home/more-below";
 import { focusFileMenu } from "../io/document-controls";
+import { BrandSwitch, brandKindOf } from "./brand-switch";
 import { DesignChoicePanel } from "./design-choice-panel";
 import { DESIGN_PROPERTIES_LABELS } from "./design-properties-labels";
 import { DesignNoticeSlot } from "./design-notice-slot";
@@ -270,6 +271,27 @@ export function DocumentPropertiesDialog({
                     )
                   : DESIGN_PROPERTIES_LABELS.notEditing
                 : null
+            }
+            onChange={onChange}
+          />
+        ) : null}
+        {/* DG-610: under the design cards. */}
+        {shown && brandKindOf(shown.kind) ? (
+          <BrandSwitch
+            key={shown.id}
+            text={text}
+            documentId={shown.id}
+            kind={brandKindOf(shown.kind)!}
+            folderId={shown.folderId}
+            canWrite={canFill}
+            reason={
+              canFill
+                ? null
+                : readOnly
+                  ? DESIGN_PROPERTIES_LABELS.brand.readOnly(
+                      isDiagram ? "diagram" : storyId ? "story" : "document",
+                    )
+                  : DESIGN_PROPERTIES_LABELS.brand.notEditing
             }
             onChange={onChange}
           />

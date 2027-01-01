@@ -5,7 +5,13 @@
  * draft badges.
  */
 import { templateParts } from "../spec/table-workbook.mjs";
+import {
+  brandKindOf,
+  brandOfText,
+  useDrawingSystemLabel,
+} from "./brand-switch";
 import { useChosenLabel } from "./design-choice-panel";
+import { DESIGN_PROPERTIES_LABELS } from "./design-properties-labels";
 import { chosenBadge, type ChoiceKey } from "./folder-design-model";
 import { useHeldText } from "./editing/use-managed-editing";
 import {
@@ -16,7 +22,7 @@ import {
   Loader2,
   TriangleAlert,
 } from "lucide-react";
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
 import {
   Badge,
   Button,
@@ -758,6 +764,22 @@ export function ManagedDocumentBadges({
   );
   const [updatingPins, setUpdatingPins] = useState(false);
   const folderId = shown?.document.folderId ?? null;
+  // DG-610: read from the held text, so the chip follows a switch without a reload.
+  const brandKind = brandKindOf(kind);
+  const off = useMemo(
+    () =>
+      brandKind !== null &&
+      // No parse on each keystroke of a text that cannot hold the line.
+      /brand/i.test(heldText) &&
+      brandOfText(heldText, brandKind).brand.state === "off",
+    [heldText, brandKind],
+  );
+  const system = useDrawingSystemLabel(
+    heldText,
+    choiceKey ?? "design",
+    folderId ?? "",
+    off,
+  );
   const inPersonal = useManagedNav((s) =>
     folderId === null ? false : inPersonalTree(s, folderId),
   );
@@ -801,7 +823,12 @@ export function ManagedDocumentBadges({
         <NewDesignDraftBadge kind={document.kind} />
       ) : null}
       {/* DG-611: shown only when the asset has its own design choice; following shows nothing. */}
-      {chosen ? (
+      {/* DG-610: off brand takes that chip's place, so the system is named once. */}
+      {off ? (
+        <Badge variant="secondary" data-slot="off-brand-badge">
+          {DESIGN_PROPERTIES_LABELS.brand.chip(system)}
+        </Badge>
+      ) : chosen ? (
         <Badge variant="secondary" data-slot="design-chosen-badge">
           {chosen}
         </Badge>

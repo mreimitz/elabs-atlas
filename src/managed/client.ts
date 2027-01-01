@@ -289,7 +289,12 @@ import {
   type CreateProductFromCatalogInput,
   type ProductFromCatalogCreated,
 } from "./product-from-catalog";
-import type { ProjectStage, ProjectType, RefusedProblem } from "./guards";
+import type {
+  BrandColours,
+  ProjectStage,
+  ProjectType,
+  RefusedProblem,
+} from "./guards";
 import {
   parseHistoryCompare,
   type HistoryCompare,
@@ -376,6 +381,8 @@ export class ManagedApiError extends Error {
     readonly missingParts: readonly number[] = [],
     /** DG-593: why a chart is `too-large-to-draw` (`rows` or `time`), else null. */
     readonly reason: string | null = null,
+    /** DG-610: the colours a `brand-colours-left` refusal names, else null. */
+    readonly brandColours: BrandColours | null = null,
   ) {
     super(message);
     this.name = "ManagedApiError";
@@ -469,6 +476,41 @@ export const MANAGED_RULE_MESSAGES = {
     "Something in the Trash of what you move may not go to Public in this workspace, so it was not moved. Restore that item. Then move it somewhere else, or correct it and publish it again; for a folder, remove or change its design system. Then try this move again.",
 } as const;
 
+const COLOURS_LEFT = "Colours outside the design system are still in the text";
+
+/**
+ * DG-610: the `brand-colours-left` sentence. It is also the save banner and the header status, so
+ * it names only the first values, each shortened; Properties lists them all from the text. The
+ * values are other people's text, so they are only ever part of a sentence.
+ */
+function coloursSentence(colours: BrandColours | null): string {
+  const values = colours?.values ?? [];
+  const named = values.slice(0, 3).map((value) => {
+    const letters = Array.from(value);
+    return JSON.stringify(
+      letters.length > 40 ? `${letters.slice(0, 40).join("")}…` : value,
+    );
+  });
+  const more = colours?.more || values.length > named.length;
+  const list = named.length
+    ? `: ${named.join(", ")}${more ? ", and more" : ""}`
+    : "";
+  return `${COLOURS_LEFT}${list}. Change or remove each of them in the source to save it on brand.`;
+}
+
+/** DG-610: whether a failed save's message is that refusal. */
+export const isColoursLeft = (message: string): boolean =>
+  message.startsWith(COLOURS_LEFT);
+
+/** DG-610: the two refusals of a save about the brand line. */
+function brandSentence(error: ManagedApiError): string | null {
+  // The server's own sentence says how the line is written.
+  if (error.rule === "brand-line-invalid") return serverSentence(error);
+  return error.rule === "brand-colours-left"
+    ? coloursSentence(error.brandColours)
+    : null;
+}
+
 /** A contract error code: lowercase words joined by hyphens. */
 const ERROR_CODE = /^[a-z0-9][a-z0-9-]{0,63}$/;
 
@@ -533,6 +575,8 @@ export function needsDirectorySignIn(error: unknown): boolean {
  */
 export function managedErrorMessage(error: unknown): string {
   if (isManagedApiError(error)) {
+    const branded = brandSentence(error);
+    if (branded) return branded;
     // A named rule says what to do about it (DG-525).
     const ruled =
       typeof error.rule === "string" &&
@@ -2622,6 +2666,7 @@ function refusal(
     body?.import ?? null,
     body?.missingParts ?? [],
     body?.reason ?? null,
+    body?.brandColours ?? null,
   );
   // DG-278: a session that ended goes to the sign-in screen, once per page (`session-end.ts`).
   noteAuthRefusal(error.status, error.code);

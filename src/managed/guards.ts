@@ -569,6 +569,8 @@ export interface ErrorBody {
   rule?: string;
   /** DG-610: with the two brand rules only. */
   brandRefusal?: BrandRefusal;
+  /** DG-610: with `brand-colours-left` only. */
+  brandColours?: BrandColours;
   /** DG-591 `view-uses-internal` (and the row refusals): the column's key, table and label. */
   key?: string | null;
   table?: string | null;
@@ -579,6 +581,14 @@ export interface ErrorBody {
   missingParts?: number[];
   /** DG-593 `too-large-to-draw`: `rows` or `time`. */
   reason?: string;
+}
+
+/** DG-610: the colour values that keep a file off brand (`brand-colours-left`). */
+export interface BrandColours {
+  /** At most 20 distinct values, each at most 120 characters. */
+  values: string[];
+  /** True when the list was cut. */
+  more: boolean;
 }
 
 /** Thrown when a body does not match the contract; carries the failing location only. */
@@ -2370,6 +2380,26 @@ function importDetails(
   return out;
 }
 
+/** DG-610: the colours of `brand-colours-left`, or nothing when they are not as the contract says. */
+function brandColourDetails(v: Record<string, unknown>): {
+  brandColours?: BrandColours;
+} {
+  if (v.rule !== "brand-colours-left" || !("brandColours" in v)) return {};
+  try {
+    const x = shape(v.brandColours, "Error.brandColours", ["values", "more"]);
+    return {
+      brandColours: {
+        values: array(x.values, "Error.brandColours.values", 20, (c, w) =>
+          string(c, w, { min: 1, max: 120 }),
+        ),
+        more: boolean(x.more, "Error.brandColours.more"),
+      },
+    };
+  } catch {
+    return {};
+  }
+}
+
 /** The common error envelope, or `null` when the body is not one. */
 export function parseErrorBody(value: unknown): ErrorBody | null {
   try {
@@ -2381,6 +2411,7 @@ export function parseErrorBody(value: unknown): ErrorBody | null {
         "problems",
         "rule",
         "brandRefusal",
+        "brandColours",
         "key",
         "table",
         "column",
@@ -2465,6 +2496,7 @@ export function parseErrorBody(value: unknown): ErrorBody | null {
         : {}),
       ...brandDetails(v),
       ...importDetails(v),
+      ...brandColourDetails(v),
     };
   } catch {
     return null;

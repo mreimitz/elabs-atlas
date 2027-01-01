@@ -564,7 +564,8 @@ test("editor completions offer kind only in a dialect 2 file, from its branch", 
     assert.equal(keys.includes("kind"), false, text);
     assert.deepEqual(
       [...new Set(keys)].sort(),
-      Object.keys(v2.oneOf[0].properties).sort(),
+      // DG-610: every version reads `brand`; the schema takes it as a pattern, not a property.
+      [...Object.keys(v2.oneOf[0].properties), "brand"].sort(),
       text,
     );
     assert.deepEqual(schemasAt(["kind"], text), [], text);

@@ -1,0 +1,313 @@
+/**
+ * DG-610: the switch in Properties › Design that takes a diagram off brand, and the header chip.
+ * Off brand saves one `brand: off` line and shows the chip after a reload; a custom fill keeps the
+ * diagram off brand and is listed; at 390 px the state is words and there is no switch; with the
+ * fill removed the switch goes back and the text is the one the diagram started with.
+ *
+ * Then an off-brand diagram with a custom fill on a zone and on a node: the canvas draws those
+ * fills in the light and in the dark theme, and so does its published version.
+ */
+import { randomUUID } from "node:crypto";
+import { expect } from "@playwright/test";
+
+const PHONE = { width: 390, height: 844 };
+const COLOUR = "#b4232a";
+const YAML = [
+  'diagram: "1"',
+  "title: Brand switch",
+  "# kept by the switch",
+  "nodes:",
+  "  - { id: a, title: A } # this one too",
+  "",
+].join("\n");
+const OFF_LINE = /^brand: off$/m;
+const ZONE_FILL = { written: "#0b1f4d", drawn: "rgb(11, 31, 77)" };
+const NODE_FILL = { written: "#f5f0dc", drawn: "rgb(245, 240, 220)" };
+const FILLS_YAML = [
+  'diagram: "1"',
+  "title: Brand fills",
+  "brand: off",
+  "zones:",
+  "  - id: z",
+  "    title: Vendor",
+  "    owner: saas",
+  `    fill: "${ZONE_FILL.written}"`,
+  "    children:",
+  "      - id: card",
+  "        title: Card",
+  "        variant: card",
+  `        fill: "${NODE_FILL.written}"`,
+  "",
+].join("\n");
+const ALLOW = /^Allow colours outside /;
+
+export async function brandSwitchWalk(origin, people, deps) {
+  const theme = await deps.keepTheme(people.admin);
+  try {
+    await switchPart(origin, people, deps);
+    await fillPart(origin, people, deps);
+  } finally {
+    if (
+      (await people.admin
+        .locator('[data-slot="document-properties"]')
+        .count()) > 0
+    )
+      await people.admin.keyboard.press("Escape");
+    await people.admin.setViewportSize(deps.VIEWPORT);
+    await deps.restoreTheme(people.admin, theme);
+    // The page keeps the drawn theme until it loads again.
+    await people.admin.goto(`${origin}/#home`, {
+      waitUntil: "domcontentloaded",
+    });
+    await people.admin.reload({ waitUntil: "domcontentloaded" });
+  }
+}
+
+async function switchPart(
+  origin,
+  { admin, adminName },
+  { api, check, verify, shot, personalRootId, headOf, fileMenu, VIEWPORT },
+) {
+  const who = `${adminName}: the brand switch`;
+  const made = await api(admin, "POST", "/api/v1/documents", {
+    folderId: await personalRootId(admin),
+    title: "Brand switch",
+    kind: "diagram",
+    yaml: YAML,
+    schemaVersion: "1",
+    dependencySelections: [],
+  });
+  check(
+    `Setup: ${who} has a diagram`,
+    made.status === 201,
+    `${made.status} ${made.body?.code ?? ""}`,
+  );
+  if (made.status !== 201) return;
+  const id = made.body.id;
+  const path = `/api/v1/documents/${id}`;
+  const stored = async () => (await headOf(admin, id)).yaml;
+  /** A text change made the way another client makes it: a new revision on the head. */
+  const write = async (yaml) => {
+    const now = await api(admin, "GET", path);
+    const saved = await api(
+      admin,
+      "POST",
+      `${path}/revisions`,
+      {
+        expectedRevisionId: now.body.headRevisionId,
+        yaml,
+        schemaVersion: "1",
+        summary: "Brand switch walk",
+      },
+      { "If-Match": now.etag },
+    );
+    expect(saved.status, JSON.stringify(saved.body)).toBe(201);
+  };
+
+  const chip = admin.locator('[data-slot="off-brand-badge"]');
+  const window_ = admin.locator('[data-slot="document-properties"]');
+  const toggle = window_.getByRole("switch", { name: ALLOW });
+  const status = window_.locator('[data-slot="brand-switch-status"]');
+  const open = async () => {
+    await admin.goto(`${origin}/#m/doc/${id}`, {
+      waitUntil: "domcontentloaded",
+    });
+    await admin.reload({ waitUntil: "domcontentloaded" });
+    await expect(
+      admin.locator('[data-slot="managed-document-edit"]'),
+    ).toBeVisible({ timeout: 60000 });
+  };
+  const edit = async () => {
+    await open();
+    await admin.locator('[data-slot="managed-document-edit"]').click();
+    await expect(
+      admin.getByRole("button", { name: "Done", exact: true }),
+    ).toBeVisible({ timeout: 30000 });
+  };
+  const properties = async () => {
+    await fileMenu(admin, "Properties…");
+    await expect(window_).toBeVisible({ timeout: 30000 });
+  };
+  const close = async () => {
+    await admin.keyboard.press("Escape");
+    await expect(window_).toHaveCount(0);
+  };
+
+  await admin.setViewportSize(VIEWPORT);
+  await edit();
+  await properties();
+  await toggle.focus();
+  await admin.keyboard.press("Space");
+  await verify(`${who}: Space takes the diagram off brand`, async () => {
+    await expect(toggle).toBeChecked();
+    await expect(toggle).toBeFocused();
+    await expect(status).toHaveText("Saved.", { timeout: 30000 });
+    const yaml = await stored();
+    expect(yaml).toMatch(OFF_LINE);
+    expect(yaml.replace("brand: off\n", "")).toBe(YAML);
+  });
+  await close();
+  await verify(`${who}: one chip says off brand at once`, async () => {
+    await expect(chip).toHaveCount(1);
+    await expect(chip).toHaveText(/off brand$/i);
+  });
+  await open();
+  await verify(`${who}: after a reload one chip says off brand`, async () => {
+    await expect(chip).toHaveCount(1);
+    await expect(chip).toHaveText(/off brand$/i);
+    await expect(
+      admin.locator('[data-slot="design-chosen-badge"]'),
+    ).toHaveCount(0);
+  });
+  await shot(admin, "brand-switch-off-chip");
+
+  const offYaml = await stored();
+  const coloured = offYaml.replace(
+    "title: A }",
+    `title: A, fill: "${COLOUR}" }`,
+  );
+  await write(coloured);
+
+  await admin.setViewportSize(PHONE);
+  await open();
+  await verify(`${who}: at 390 px the chip shows`, () =>
+    expect(chip).toBeInViewport(),
+  );
+  await properties();
+  await verify(`${who}: at 390 px words, and no switch`, async () => {
+    await expect(window_.locator('[data-slot="brand-state"]')).toContainText(
+      "is off brand",
+    );
+    await expect(toggle).toHaveCount(0);
+  });
+  await shot(admin, "brand-switch-phone");
+  await close();
+
+  await admin.setViewportSize(VIEWPORT);
+  await edit();
+  await properties();
+  await toggle.click();
+  await verify(
+    `${who}: a custom colour keeps it off brand and is listed`,
+    async () => {
+      await expect(status).toContainText(COLOUR);
+      await expect(status).toContainText("Nothing was changed.");
+      await expect(toggle).toBeChecked();
+      expect(await stored()).toBe(coloured);
+    },
+  );
+  await shot(admin, "brand-switch-colours-left");
+  await close();
+
+  await write(offYaml);
+  await edit();
+  await properties();
+  await toggle.click();
+  await verify(
+    `${who}: with the colour gone the switch goes back on brand`,
+    async () => {
+      await expect(toggle).not.toBeChecked();
+      await expect(status).toHaveText("Saved.", { timeout: 30000 });
+      expect(await stored()).toBe(YAML);
+    },
+  );
+  await close();
+  await verify(`${who}: the off brand chip is gone`, () =>
+    expect(chip).toHaveCount(0),
+  );
+}
+
+async function fillPart(
+  origin,
+  { admin, adminName },
+  {
+    api,
+    check,
+    verify,
+    shot,
+    personalRootId,
+    preferTheme,
+    appliedTheme,
+    VIEWPORT,
+    LIGHT,
+    DARK,
+  },
+) {
+  const who = `${adminName}: custom fills off brand`;
+  const made = await api(admin, "POST", "/api/v1/documents", {
+    folderId: await personalRootId(admin),
+    title: "Brand fills",
+    kind: "diagram",
+    yaml: FILLS_YAML,
+    schemaVersion: "1",
+    dependencySelections: [],
+  });
+  check(
+    `Setup: ${who} has a diagram`,
+    made.status === 201,
+    `${made.status} ${made.body?.code ?? ""}`,
+  );
+  if (made.status !== 201) return;
+  const id = made.body.id;
+
+  /** The fills as the page computes them, in both themes. */
+  const drawnAt = async (address, where) => {
+    for (const scheme of [LIGHT, DARK]) {
+      await preferTheme(admin, scheme);
+      await admin.goto(address, { waitUntil: "domcontentloaded" });
+      await admin.reload({ waitUntil: "domcontentloaded" });
+      const box = (node, slot) =>
+        admin
+          .locator(
+            `.react-flow__node[data-id="${node}"] [data-slot="${slot}"]:visible`,
+          )
+          .first();
+      await verify(`${who}: ${where} in ${scheme}`, async () => {
+        const zone = box("z", "arch-zone");
+        const card = box("card", "arch-service");
+        await expect(zone).toBeVisible({ timeout: 60000 });
+        expect(await appliedTheme(admin)).toBe(scheme);
+        await expect(zone).toHaveCSS("background-color", ZONE_FILL.drawn);
+        await expect(card).toHaveCSS("background-color", NODE_FILL.drawn);
+      });
+      await shot(admin, `brand-fills-${where.replaceAll(" ", "-")}-${scheme}`);
+    }
+  };
+
+  await admin.setViewportSize(VIEWPORT);
+  await drawnAt(`${origin}/#m/doc/${id}`, "the canvas");
+
+  // Published from the Personal folder: Public refuses off-brand assets unless a setting says so.
+  const proposal = await api(admin, "POST", "/api/v1/proposals", {
+    targetDocumentId: id,
+    submittedDocumentId: id,
+    submittedRevisionId: made.body.headRevisionId,
+    expectedPublicationId: null,
+    summary: "Brand fills walk",
+  });
+  const review = await api(
+    admin,
+    "GET",
+    `/api/v1/proposals/${proposal.body?.id}`,
+  );
+  const approval = await api(
+    admin,
+    "POST",
+    `/api/v1/proposals/${proposal.body?.id}/approve`,
+    {
+      expectedPublicationId: null,
+      submittedRevisionId: made.body.headRevisionId,
+      comment: "Approved by its author (brand fills walk).",
+    },
+    { "If-Match": review.etag, "Idempotency-Key": randomUUID() },
+  );
+  const publicationId = (await api(admin, "GET", `/api/v1/documents/${id}`))
+    .body?.publicationId;
+  check(
+    `Setup: ${who} is published`,
+    approval.status < 300 && typeof publicationId === "string",
+    `${proposal.status}/${approval.status} ${approval.body?.code ?? ""}`,
+  );
+  if (typeof publicationId !== "string") return;
+  await drawnAt(`${origin}/#m/pub/${publicationId}`, "the published version");
+}

@@ -76126,6 +76126,7 @@
           "getDocument",
           "getRevision",
           "getPublishedDocument",
+          "readChartRows",
           "createDocument",
           "saveRevision",
           "listDocuments",
@@ -77200,12 +77201,6 @@
           "workItem": "DG-557",
           "note": "The charts of one document of a folder publication. An assistant reads a single proposal's charts with proposal verb charts; the folder read gets no tool yet, because a folder approval takes no publishedChartsDigest.",
           "operations": ["getFolderPublicationItemCharts"]
-        },
-        {
-          "family": "chart-table-rows",
-          "workItem": "DG-593",
-          "operations": ["readChartRows"],
-          "note": "The rows of a chart that reads a table. The assistant slice of DG-593 draws such a chart with the chart tool from the same read."
         },
         {
           "family": "table-imports",

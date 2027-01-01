@@ -1558,7 +1558,7 @@ The limits are operator settings ([managed-server.md](managed-server.md#composit
 - **Rights.** A formula column is read with the table. One that reads a table the person cannot open answers `hidden-source` in its cells, and a sort, filter, sum or group by it is refused 403 `hidden-source` (its order and totals would show the hidden values). Changing a formula is a definition save, under the save right, with the revision and `ETag` checks of every save.
 - **Assistants.** The MCP `table` tool's `define` checks a formula first with `dryRun` (diagnostics and a sample row), then saves it; `read` and `query` sort, filter, group and sum by formula columns ([managed-mcp.md](managed-mcp.md)).
 
-### The rows of a chart that reads a table (DG-593, API contract 1.169.0)
+### The rows of a chart that reads a table (DG-593, API contract 1.170.0)
 
 Status: built for the server; its database cases and the measurement at 5,000 rows wait for a batch run. No screen or assistant calls it yet, and no such chart can be saved ([chart-format.md](chart-format.md)). The version number is a placeholder until the slice lands. No migration.
 

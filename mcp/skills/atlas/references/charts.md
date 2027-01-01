@@ -17,6 +17,12 @@ the data is a table written into the chart, and the person updates it by saving 
 When the person asks for "a dashboard", ask which question each view should answer and make one
 chart per question (or one card chart with a few measures that answer one question together).
 
+A chart can also name a table (`data.table`) instead of holding rows. You cannot create or save
+such a chart yet, and `render` refuses it; `read` answers its definition, the rows (`csv`) and
+`tableData`. A chart that names a table is drawn from the rows the caller may read; without the
+table the version in Public is used, else it is not available. People who can open this chart but
+not the table see no rows, but they can read the column names and values used in its settings.
+
 Pick the asset by what the reader needs:
 
 | The reader needs                                                    | Make                                                                       |

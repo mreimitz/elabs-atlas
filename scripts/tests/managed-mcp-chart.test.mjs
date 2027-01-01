@@ -13,6 +13,7 @@ import {
   applyChartOperations,
 } from "../../server/managed/chart-operations.mjs";
 import { StoreError } from "../../server/managed/store-errors.mjs";
+import { TableRowsError } from "../../server/managed/table-rows.mjs";
 import { ManagedReadError } from "../../server/managed/read-services.mjs";
 import {
   classifyMessage,
@@ -72,7 +73,7 @@ const INVALID = STARTER.replace("value: 90,", "value: ninety,");
  * the content service does, refuses an invalid chart with the format's problems, and reads a
  * chart only for its author.
  */
-async function chartWorld() {
+async function chartWorld({ tableRows } = {}) {
   const { createManagedTools } =
     await import("../../server/managed/mcp/tools.mjs");
   const { answerPins } =
@@ -254,6 +255,7 @@ async function chartWorld() {
     },
     moves: stub,
     whiteboards: { resolve: async () => Promise.reject(notFound()) },
+    ...(tableRows ? { tableRows } : {}),
   });
   const protocol = createMcpProtocol({ tools, retries });
   const call = async (args, actor = author, name = "chart") => {
@@ -1563,4 +1565,335 @@ test("DG-574: in Public a document's chart is made, copied in, changed and moved
     assert.equal(live.ok, true, JSON.stringify(live.value));
     assert.equal(live.value.live, true, args.verb);
   }
+});
+
+// ── DG-593: a chart that reads a table ──────────────────────────────────────
+
+const TABLE_CHART = `chart: 1
+title: Orders
+form: line
+data:
+  table:
+    ref: ws/3f0c2a52-6f0e-4b52-9b0d-2f3a7c1e9d10
+    columns:
+      - { key: month, type: date, label: Month }
+      - { key: region, type: text, label: Region }
+      - { key: orders, type: number, label: Orders }
+      - { key: twice, type: number, label: Twice, formula: "{orders} * 2" }
+encoding: { x: month, y: orders, series: region }
+parts: [{ id: chart, kind: chart }]
+`;
+
+/** What `chartRows` answers with rows, as the table row services shape it. */
+const rowsAnswer = (rows, more = {}) => ({
+  status: "rows",
+  table: {
+    columns: [
+      { key: "month", label: "Month", type: "date" },
+      { key: "region", label: "Region", type: "text" },
+      { key: "orders", label: "Orders", type: "number" },
+    ],
+    views: [],
+  },
+  rows: rows.map(([month, region, orders]) => ({
+    cells: { month, region, orders },
+  })),
+  people: {},
+  linkedColumns: {},
+  personOrigins: { month: "none", region: "none", orders: "none" },
+  hiddenColumns: [],
+  closedLinks: [],
+  leftOut: [],
+  leavesForReaders: [],
+  rowsVersion: 0,
+  ...more,
+});
+const TABLE_ROWS = [
+  ["2026-01-01", "North", 11],
+  ["2026-02-01", "North", 12],
+];
+
+/** A world whose one chart reads a table, with `chartRows` answering `answer()`. */
+async function tableWorld(answer) {
+  const asked = [];
+  const world = await chartWorld({
+    tableRows: {
+      chartRows: async (input) => {
+        asked.push(input);
+        return answer();
+      },
+    },
+  });
+  const revisionId = world.append(world.chart, TABLE_CHART);
+  const read = (more = {}) =>
+    world.call({ verb: "read", documentId: world.chart, ...more });
+  return { ...world, asked, read, revisionId };
+}
+
+test("DG-593: a chart with its own rows is read as before and asks for no table", async () => {
+  const asked = [];
+  const { call, chart } = await chartWorld({
+    tableRows: { chartRows: async (input) => asked.push(input) },
+  });
+  const text = await call({ verb: "read", documentId: chart });
+  const csv = await call({ verb: "read", documentId: chart, as: "csv" });
+  assert.deepEqual(Object.keys(text.value), [
+    "verb",
+    "document",
+    "source",
+    "etag",
+    "revisionId",
+    "headRevisionId",
+    "text",
+    "headlineSuggestions",
+  ]);
+  assert.equal(csv.value.csv, chartDataCsv(loadChart(STARTER).chart));
+  assert.equal("tableData" in csv.value, false);
+  assert.deepEqual(asked, []);
+});
+
+test("DG-593: read answers the definition and the rows of the caller's table", async () => {
+  const { read, asked, chart, revisionId } = await tableWorld(() =>
+    rowsAnswer(TABLE_ROWS),
+  );
+  const answer = await read();
+  assert.equal(answer.ok, true, JSON.stringify(answer.value));
+  assert.equal(answer.value.text, TABLE_CHART);
+  assert.deepEqual(answer.value.csv.split("\r\n"), [
+    "Month,Region,Orders,Twice",
+    "2026-01-01,North,11,22",
+    "2026-02-01,North,12,24",
+  ]);
+  assert.deepEqual(answer.value.tableData, {
+    status: "rows",
+    state: "ready",
+    diagnosticCount: 0,
+    diagnostics: [],
+    rowCount: 2,
+  });
+  // The one read of a chart's table, of the version that was read.
+  assert.deepEqual(Object.keys(asked[0]).sort(), [
+    "actor",
+    "documentId",
+    "revisionId",
+  ]);
+  assert.equal(asked[0].documentId, chart);
+  assert.equal(asked[0].revisionId, revisionId);
+  const csv = await read({ as: "csv" });
+  assert.equal(csv.value.csv, answer.value.csv);
+  assert.equal("text" in csv.value, false);
+});
+
+test("DG-593: a warning about the rows arrives as words", async () => {
+  const { read } = await tableWorld(() =>
+    rowsAnswer(TABLE_ROWS, { leavesForReaders: ["orders"] }),
+  );
+  const { value } = await read();
+  assert.equal(value.tableData.diagnosticCount, 1);
+  assert.equal(
+    value.tableData.diagnostics[0].message,
+    "Readers of the published version will not get Orders.",
+  );
+  assert.match(value.csv, /2026-01-01,North,11/);
+});
+
+test("DG-593: a column hidden from the caller is not in the answer", async () => {
+  const { read } = await tableWorld(() =>
+    rowsAnswer(TABLE_ROWS, { hiddenColumns: ["orders"] }),
+  );
+  const { value } = await read();
+  assert.equal("csv" in value, false, JSON.stringify(value));
+  assert.equal(value.tableData.state, "closed");
+  assert.match(value.tableData.message, /cannot be drawn as this chart/);
+  assert.match(value.tableData.diagnostics[0].message, /closed to you/);
+});
+
+test("DG-593: without the table the answer is the same for a closed and a missing one", async () => {
+  const answers = [];
+  for (const reason of ["closed", "missing"]) {
+    const { read } = await tableWorld(() => ({
+      status: "unavailable",
+      // Nothing beside the status may reach the caller.
+      tableName: `Payroll ${reason}`,
+      rowCount: reason === "closed" ? 41 : 0,
+    }));
+    const text = await read();
+    const csv = await read({ as: "csv" });
+    assert.equal(text.ok, true, JSON.stringify(text.value));
+    assert.deepEqual(text.value.tableData, {
+      status: "unavailable",
+      message: "The rows of this chart cannot be shown to you.",
+    });
+    assert.deepEqual(csv.value.tableData, text.value.tableData);
+    assert.equal("csv" in text.value || "csv" in csv.value, false);
+    assert.doesNotMatch(JSON.stringify([text, csv]), /Payroll|rowCount/);
+    answers.push(JSON.stringify([text, csv]));
+  }
+  assert.equal(answers[0], answers[1]);
+});
+
+test("DG-593: without the table read answers the published version and says so", async () => {
+  const publishedId = ID(660);
+  const { read, published } = await tableWorld(() => ({
+    status: "published",
+    documentId: publishedId,
+    publicationId: ID(661),
+  }));
+  published.set(publishedId, {
+    document: { id: publishedId, kind: "chart", title: "Orders" },
+    publication: { id: ID(661), revisionId: ID(662) },
+    snapshot: { root: { yaml: STARTER } },
+  });
+  const { value } = await read();
+  assert.equal(value.text, TABLE_CHART);
+  assert.equal(value.csv, chartDataCsv(loadChart(STARTER).chart));
+  assert.equal(value.tableData.status, "published");
+  assert.match(value.tableData.message, /^Published version: /);
+  assert.equal(value.tableData.publicationId, ID(661));
+  assert.equal(value.tableData.text, STARTER);
+});
+
+// A quote is doubled in CSV: rows within the chart's own text limit, past it as CSV.
+const LARGE_AS_CSV = `chart: 1
+title: Orders
+form: line
+data:
+  columns:
+    - { key: month, type: date, label: Month }
+    - { key: region, type: text, label: Region }
+    - { key: orders, type: number, label: Orders }
+  rows:
+${Array.from({ length: 3000 }, (_, day) => `    - [${new Date(Date.UTC(2026, 0, 1 + day)).toISOString().slice(0, 10)}, '${'"'.repeat(200)}', ${day}]`).join("\n")}
+encoding: { x: month, y: orders, series: region }
+parts: [{ id: chart, kind: chart }]
+`;
+
+/** A world where the caller gets the published version, whose own text is `yaml`. */
+async function publishedWorld(yaml) {
+  const publishedId = ID(660);
+  const world = await tableWorld(() => ({
+    status: "published",
+    documentId: publishedId,
+    publicationId: ID(661),
+  }));
+  world.published.set(publishedId, {
+    document: { id: publishedId, kind: "chart", title: "Orders" },
+    publication: { id: ID(661), revisionId: ID(662) },
+    snapshot: { root: { yaml } },
+  });
+  return world;
+}
+
+test("DG-593: published rows too large as CSV say both that they are published and why there are none", async () => {
+  assert.ok(Buffer.byteLength(LARGE_AS_CSV) < 1_000_000);
+  const { read } = await publishedWorld(LARGE_AS_CSV);
+  const { value } = await read();
+  assert.equal("csv" in value, false);
+  assert.equal(value.tableData.status, "published");
+  assert.equal(value.tableData.cut, true);
+  assert.equal(value.tableData.rowCount, 3000);
+  assert.match(value.tableData.message, /^Published version: /);
+  assert.match(value.tableData.message, /none of them are in this answer/);
+});
+
+test("DG-593: as csv the published version's text is not sent", async () => {
+  const { read } = await publishedWorld(STARTER);
+  const { value } = await read({ as: "csv" });
+  assert.equal(value.csv, chartDataCsv(loadChart(STARTER).chart));
+  assert.equal("text" in value, false);
+  assert.equal("text" in value.tableData, false);
+  assert.equal(value.tableData.status, "published");
+  assert.equal(value.tableData.publicationId, ID(661));
+});
+
+test("DG-593: without a row service the answer says the rows are not loaded", async () => {
+  const world = await chartWorld();
+  world.append(world.chart, TABLE_CHART);
+  const { value } = await world.call({
+    verb: "read",
+    documentId: world.chart,
+  });
+  assert.equal(value.text, TABLE_CHART);
+  assert.equal("csv" in value, false);
+  assert.deepEqual(value.tableData, {
+    status: "not-loaded",
+    message: "This chart reads a table. Its rows are not loaded here.",
+  });
+});
+
+test("DG-593: too many rows is a sentence, never a part of the rows", async () => {
+  const { read } = await tableWorld(() => {
+    throw new TableRowsError("too-large-to-draw", {
+      reason: "rows",
+      max: 5000,
+    });
+  });
+  const { ok, value } = await read();
+  assert.equal(ok, true, JSON.stringify(value));
+  assert.equal(value.text, TABLE_CHART);
+  assert.equal("csv" in value, false);
+  assert.deepEqual(value.tableData, {
+    status: "too-large",
+    message:
+      "This chart reads more than 5,000 rows, which is the most a chart can draw. Name a view that keeps fewer rows.",
+  });
+});
+
+test("DG-593: rows past the CSV byte limit are left out whole, and the answer says so", async () => {
+  // Every cell within its own limit: only the rows together are too large.
+  const region = "N".repeat(200);
+  const rows = Array.from({ length: 5000 }, (_, day) => [
+    new Date(Date.UTC(2026, 0, 1 + day)).toISOString().slice(0, 10),
+    region,
+    day,
+  ]);
+  const { read } = await tableWorld(() => rowsAnswer(rows));
+  const { value } = await read();
+  assert.equal("csv" in value, false);
+  assert.equal(value.tableData.cut, true);
+  assert.equal(value.tableData.rowCount, 5000);
+  assert.match(value.tableData.message, /none of them are in this answer/);
+});
+
+// The refusal the row service lets through: a view that sorts or filters by a column this
+// person cannot see (`refuseHidden`). An unreadable table it answers as `unavailable` itself.
+test("DG-593: a view that reads a hidden column is refused in words that name none", async () => {
+  const { read } = await tableWorld(() => {
+    throw new TableRowsError("hidden-source", { key: "secret_margin" });
+  });
+  const { ok, value } = await read();
+  assert.equal(ok, false);
+  assert.equal(value.code, "hidden-source");
+  assert.equal(value.error, "This comes from a table you cannot open.");
+  assert.doesNotMatch(JSON.stringify(value), /secret_margin|rowCount|2026/);
+});
+
+test("DG-593: a chart that reads a table is not drawn and cannot be written", async () => {
+  const { call, chart, revisionId, tag, saves } = await tableWorld(() =>
+    rowsAnswer(TABLE_ROWS),
+  );
+  const drawn = await call({ verb: "render", documentId: chart });
+  assert.equal(drawn.ok, false);
+  assert.equal(drawn.value.code, "validation-failed");
+  assert.match(
+    drawn.value.diagnostics[0].message,
+    /its picture cannot be drawn yet/,
+  );
+  const write = { verb: "write", documentId: chart, etag: tag(revisionId) };
+  const text = await call({
+    ...write,
+    expectedRevisionId: revisionId,
+    text: TABLE_CHART.replace("title: Orders", "title: More orders"),
+  });
+  assert.equal(text.ok, false);
+  assert.equal(text.value.code, "validation-failed");
+  const ops = await call({
+    ...write,
+    expectedRevisionId: revisionId,
+    operations: [{ op: "setText", slot: "title", text: "More orders" }],
+  });
+  assert.equal(ops.ok, false);
+  assert.equal(typeof ops.value.error, "string");
+  assert.ok(ops.value.error);
+  assert.deepEqual(saves, []);
 });

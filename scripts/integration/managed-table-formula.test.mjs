@@ -13,9 +13,18 @@
  * rows API (DG-586).
  */
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
+import { createServer } from "node:http";
+import { randomBytes, randomUUID } from "node:crypto";
 import test from "node:test";
 import { call, templateWorld } from "./template-versions-fixture.mjs";
+import { initializeResponse } from "../../server/managed/http.mjs";
+import { IdentityError } from "../../server/managed/identity-errors.mjs";
+import {
+  MCP_PATH,
+  mcpAdapter,
+  mcpMethodNotAllowed,
+  mcpRoutes,
+} from "../../server/managed/routes/mcp.mjs";
 import { createTableRowServices } from "../../server/managed/table-row-services.mjs";
 import { CONTENT_RENDERER } from "../../server/managed/source-selection.mjs";
 import { dateToSerial } from "../../src/spec/formula/values.mjs";
@@ -52,6 +61,60 @@ columns:
 views:
   - { id: all, name: All orders, kind: grid }
 `;
+
+/** Verb read of the `chart` tool over `/mcp`, with an API key of one of `people`. */
+async function assistant(t, w, people) {
+  const keys = new Map(
+    people.map((who) => [
+      `atlas_${randomBytes(48).toString("base64url")}`,
+      who,
+    ]),
+  );
+  const mcp = mcpAdapter({
+    ...w.dependencies,
+    authenticateBearer: async (secret) => {
+      const who = keys.get(secret);
+      if (!who) throw new IdentityError("authentication-required");
+      return who.actor;
+    },
+  });
+  const server = createServer(async (req, res) => {
+    const requestId = initializeResponse(req, res);
+    const route = mcpRoutes.find((entry) => entry.method === req.method);
+    await (route?.handler ?? mcpMethodNotAllowed)({
+      req,
+      res,
+      requestId,
+      dependencies: { mcp },
+      logger: () => {},
+    });
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  return async (who, documentId) => {
+    const rpc = JSON.stringify({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "tools/call",
+      params: { name: "chart", arguments: { verb: "read", documentId } },
+    });
+    const response = await call(server.address().port, MCP_PATH, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${[...keys].find(([, p]) => p === who)[0]}`,
+        "Content-Type": "application/json",
+        Accept: "application/json, text/event-stream",
+        "Content-Length": Buffer.byteLength(rpc),
+        "Atlas-Tool-Groups": "charts",
+      },
+      body: rpc,
+    });
+    assert.equal(response.status, 200, response.body);
+    const { result } = response.json;
+    assert.notEqual(result.isError, true, response.body);
+    return JSON.parse(result.content[0].text);
+  };
+}
 
 test("DG-583 formula columns: worked out on read, never through a closed table", async (t) => {
   const w = await templateWorld(t, {
@@ -472,6 +535,34 @@ test("DG-593 a chart reads the rows of its table", async (t) => {
     },
   );
 
+  // The same two people through an assistant, over the real `/mcp`. Expected
+  // red when `createManagedTools` stops handing `tableRows` to `chartTools`
+  // (the owner gets `not-loaded`), and when `closedTable` no longer catches the
+  // refusal of `readable` in `chartRowsIn` (Eva gets not-found).
+  await t.test(
+    "an assistant of a person without the table gets the definition and no rows",
+    async () => {
+      const chart = await chartOfTable(w, {
+        form: "line",
+        table: sales,
+        columns: chartColumns,
+        encoding: byMonth,
+        readers: [eva],
+      });
+      const read = await assistant(t, w, [owner, eva]);
+      const own = await read(owner, chart.id);
+      assert.equal(own.tableData.status, "rows", JSON.stringify(own));
+      assert.match(own.csv, /2026-02-01,2,6,0/);
+      const other = await read(eva, chart.id);
+      assert.equal(other.text, chart.yaml);
+      assert.equal("csv" in other, false);
+      assert.deepEqual(other.tableData, {
+        status: "unavailable",
+        message: "The rows of this chart cannot be shown to you.",
+      });
+    },
+  );
+
   await t.test(
     "a column closed to a person holds no value, and a link no name",
     async () => {
@@ -551,16 +642,13 @@ test("DG-593 a chart reads the rows of its table", async (t) => {
     }
   });
 
-  // Two ways to a link's name in the database (`viaSql` in table-rows.mjs) wait
-  // for its correction; drop both `todo` with it. A chart may not be saved
-  // before they are green.
+  // Two ways to a link's name in the database (`viaSql` in table-rows.mjs).
   //
   // Here the only name of the linked table is a formula closed to Eva, so for
   // her that table has no name column. Without the correction the statement
   // binds a store it does not use, and PostgreSQL refuses it: 503.
   await t.test(
     "a view that filters by the hidden computed name of an open table tells nothing",
-    { todo: "waits for the hidden names of linked tables in viaSql" },
     async () => {
       const [right, wrong, all] = await Promise.all(
         ["right", "wrong", "all"].map((view) => rowsOf(eva, byDepot[view])),
@@ -578,7 +666,6 @@ test("DG-593 a chart reads the rows of its table", async (t) => {
   // falls back to the name the link stored, and the filter tells it: 1 row, not 0.
   await t.test(
     "a view that filters by a name the linked row no longer has tells nothing",
-    { todo: "waits for the hidden names of linked tables in viaSql" },
     async () => {
       const depots = await create(
         "Plain depots",

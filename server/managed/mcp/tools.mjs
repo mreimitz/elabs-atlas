@@ -4761,7 +4761,14 @@ export function createManagedTools({
   );
   // DG-554: the chart facade (contract, read, render, create, validate, write, list).
   tools.push(
-    ...chartTools({ reads, writes, proposals, charts, personalRootId }),
+    ...chartTools({
+      reads,
+      writes,
+      proposals,
+      charts,
+      personalRootId,
+      tableRows,
+    }),
   );
   // DG-584: the table facade (describe, read, write) over the row services;
   // DG-594: history and restore over the history services.

@@ -511,7 +511,9 @@ test("every place where an approval can write a table's text lets its rows follo
   // A fixed copy is asked about by the publication that follows. The one place
   // that publishes nothing asks at once.
   const atOnce = follows.filter(({ index }) =>
-    /^await rowsFollow\([^;]*\{\s*publishes: false,?\s*\}\);/.test(code.slice(index)),
+    /^await rowsFollow\([^;]*\{\s*publishes: false,?\s*\}\);/.test(
+      code.slice(index),
+    ),
   );
   assert.deepEqual(
     atOnce.map(({ index }) => inside(index)),

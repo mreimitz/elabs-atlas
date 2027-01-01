@@ -36,6 +36,10 @@ import {
  *   naming nothing on the version is `target-missing`. Once drawn, the export record is written
  *   (export-records.mjs `recordWhiteboardExport`), deciding `export.create` again as the
  *   person: access lost during the job is `export-access-changed` and nothing is handed out.
+ *   Once `signal` has aborted (an MCP call answered `timed-out`: call-scope.mjs) nothing more
+ *   is done: no drawing is started, the one running is cut, and a finished one is not
+ *   recorded; each is `render-cancelled` (reason `cancelled`). A record write already begun
+ *   is not interrupted, but `link` then keeps no file and makes no link.
  * - `link(input)` → the same export, kept in memory for 5 minutes under the person, answered as
  *   `{ url, expiresAt, revisionId, publicationId, scope | pages, … }` without the file.
  * - `serve({ actor, documentId, token })` → `{ file, contentType, filename }` for
@@ -78,6 +82,11 @@ const CONTENT_TYPES = Object.freeze({
 const invalid = () => new RenderJobError("invalid-request", 400);
 const tooManyPages = () => new RenderJobError("too-many-pages", 422);
 const targetMissing = () => new RenderJobError("target-missing", 422);
+/** Refuses once the caller's `signal` aborted, as the render service client does. */
+function stopIfCancelled(signal) {
+  if (signal?.aborted)
+    throw new RenderJobError("render-cancelled", 503, { reason: "cancelled" });
+}
 
 /** The origin-relative path of one link. */
 export const whiteboardExportLinkPath = (documentId, token) =>
@@ -285,6 +294,7 @@ export function createWhiteboardExports({
       };
     }
     if (pageUrl === null) throw invalid();
+    stopIfCancelled(signal);
     const drawn = await exports.whiteboard({
       actor,
       documentId: id,
@@ -304,6 +314,8 @@ export function createWhiteboardExports({
         : drawn.pageCount !== wanted.pages.length
     )
       throw new RenderJobError("render-failed", 500);
+    // A drawing may finish although it was cut: nobody gets it, so it is not recorded.
+    stopIfCancelled(signal);
     const record = await records.recordWhiteboardExport({
       actor,
       documentId: id,
@@ -448,6 +460,8 @@ export function createWhiteboardExports({
         record,
         ...rest
       } = await exportOnce(input);
+      // Cancelled while the record was written: nobody gets a link, so no file is kept.
+      stopIfCancelled(input.signal);
       const key = createHash("sha256")
         .update(JSON.stringify([actor.id, record.id]))
         .digest("hex");

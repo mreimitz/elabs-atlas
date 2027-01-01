@@ -43,7 +43,12 @@ const actorFor = (id, now = Date.now()) => ({
  * only for its author. The protocol runs with an in-memory retry store, so a
  * repeated write with the same key replays instead of saving again.
  */
-async function whiteboardWorld({ readerId, whiteboardExports } = {}) {
+async function whiteboardWorld({
+  readerId,
+  whiteboardExports,
+  budgets,
+  context,
+} = {}) {
   // DG-542: the asset service a copy with ids reads pictures through and uploads them with.
   const assetCalls = [];
   const assetFaults = new Map();
@@ -312,7 +317,7 @@ async function whiteboardWorld({ readerId, whiteboardExports } = {}) {
       },
     },
   });
-  const protocol = createMcpProtocol({ tools, retries });
+  const protocol = createMcpProtocol({ tools, retries, ...budgets });
   const logged = [];
   const call = async (args, actor = author) => {
     const body = {
@@ -327,6 +332,7 @@ async function whiteboardWorld({ readerId, whiteboardExports } = {}) {
       logger: (...entry) => logged.push(JSON.stringify(entry)),
       bodyBytes: Buffer.byteLength(JSON.stringify(body)),
       era: "legacy",
+      ...context,
     });
     assert.ok(response.result, JSON.stringify(response));
     return {
@@ -2732,7 +2738,14 @@ test("DG-542: render and export hand the export service the person's call with a
   });
   const png = await call({ verb: "render", documentId: board });
   assert.equal(png.ok, true, JSON.stringify(png.value));
-  const { requestId: pngRequest, ...pngCall } = service.calls.at(-1);
+  // The call's own signal goes along, so a call answered `timed-out` can stop the drawing.
+  const asked = () => {
+    const { signal, ...input } = service.calls.at(-1);
+    assert.ok(signal instanceof AbortSignal);
+    assert.equal(signal.aborted, false);
+    return input;
+  };
+  const { requestId: pngRequest, ...pngCall } = asked();
   assert.match(pngRequest, SERVER_REQUEST_ID);
   assert.deepEqual(pngCall, {
     actor: author,
@@ -2762,7 +2775,7 @@ test("DG-542: render and export hand the export service the person's call with a
     pages: [{ step: "st-1" }, { frame: "f-1" }],
   });
   assert.equal(pdf.ok, true, JSON.stringify(pdf.value));
-  const { requestId: pdfRequest, ...pdfCall } = service.calls.at(-1);
+  const { requestId: pdfRequest, ...pdfCall } = asked();
   assert.match(pdfRequest, SERVER_REQUEST_ID);
   assert.notEqual(pdfRequest, pngRequest);
   assert.deepEqual(pdfCall, {
@@ -2810,6 +2823,145 @@ test("DG-542: a missing part answers target; a render refusal keeps its code; ac
   const lost = await call({ verb: "export", documentId: board, pages });
   assert.equal(lost.ok, false);
   assert.equal(lost.value.code, "not-found");
+});
+
+/**
+ * DG-542: the real export service over fakes behind the MCP protocol. `draw(job)` is the render
+ * service's job; `keptBytes` is what the kept files may weigh together (one fake PNG is 3).
+ */
+async function drawingWorld({ draw, ...options }) {
+  const { createWhiteboardExports } =
+    await import("../../server/managed/whiteboard-exports.mjs");
+  const { parseCursorKeyring } =
+    await import("../../server/managed/cursors.mjs");
+  const { loadWhiteboard } =
+    await import("../../src/spec/whiteboard-source.mjs");
+  const { board: drawnBoard } = loadWhiteboard(
+    readFileSync(
+      new URL("./fixtures/whiteboards/wb-small.yaml", import.meta.url),
+      "utf8",
+    ),
+  );
+  const jobs = [];
+  const recorded = [];
+  const logged = [];
+  const service = createWhiteboardExports({
+    exports: {
+      configured: true,
+      async whiteboard(job) {
+        jobs.push(job);
+        const [width, height] = job.pageUrl
+          .split("size=")[1]
+          .split("x")
+          .map(Number);
+        await draw(job);
+        return { png: Buffer.from("PNG"), width, height };
+      },
+    },
+    scopes: {
+      async version({ documentId }) {
+        return {
+          documentId,
+          revisionId: ID(7001),
+          publicationId: null,
+          title: "Release board",
+          board: drawnBoard,
+        };
+      },
+    },
+    records: {
+      async recordWhiteboardExport(entry) {
+        recorded.push(entry);
+        return { id: ID(9500), documentId: entry.documentId };
+      },
+    },
+    keys: parseCursorKeyring(`k1:${Buffer.alloc(32, 1).toString("base64url")}`),
+    tenantId: TENANT,
+    origin: "https://atlas.test",
+    logger: (entry) => logged.push(entry),
+  });
+  const world = await whiteboardWorld({
+    ...options,
+    whiteboardExports: service,
+  });
+  return { ...world, jobs, recorded, exportLog: logged };
+}
+
+/** A long call cut after half a second, and the work the request still holds afterwards. */
+function shortLongCall() {
+  const kept = [];
+  return {
+    kept,
+    options: {
+      budgets: { callBudgetMs: 100, longCallBudgetMs: 500 },
+      context: { hold: () => true, keep: (work) => kept.push(work) },
+    },
+  };
+}
+
+test("DG-542: a render answered timed-out aborts its drawing and writes no export record", async () => {
+  const { RenderJobError } =
+    await import("../../server/managed/render-jobs.mjs");
+  const short = shortLongCall();
+  const { call, board, jobs, recorded, exportLog } = await drawingWorld({
+    ...short.options,
+    // Draws until it is cut, as the render service client does.
+    draw: ({ signal }) =>
+      new Promise((resolve, reject) => {
+        signal?.addEventListener("abort", () =>
+          reject(
+            new RenderJobError("render-cancelled", 503, {
+              reason: "cancelled",
+            }),
+          ),
+        );
+      }),
+  });
+  const late = await call({ verb: "render", documentId: board });
+  assert.equal(late.ok, false);
+  assert.equal(late.value.code, "timed-out");
+  assert.equal(jobs.length, 1);
+  assert.equal(jobs[0].signal?.aborted, true, "the drawing is told to stop");
+  await Promise.all(short.kept);
+  assert.equal(recorded.length, 0);
+  assert.deepEqual(
+    exportLog
+      .filter((entry) => entry.event === "whiteboard-export")
+      .map((entry) => entry.outcome),
+    ["render-cancelled"],
+  );
+});
+
+test("DG-542: a drawing that finishes after its call timed out is neither recorded nor linked", async () => {
+  const short = shortLongCall();
+  let finish;
+  const { call, board, recorded, exportLog } = await drawingWorld({
+    ...short.options,
+    draw: () => new Promise((resolve) => (finish = resolve)),
+  });
+  const late = await call({ verb: "render", documentId: board });
+  assert.equal(late.value.code, "timed-out");
+  finish();
+  await Promise.all(short.kept);
+  assert.equal(recorded.length, 0);
+  assert.deepEqual(
+    exportLog
+      .filter((entry) => entry.event === "whiteboard-export")
+      .map((entry) => entry.outcome),
+    ["render-cancelled"],
+  );
+});
+
+test("DG-542: a render that ends in time answers its link and record", async () => {
+  const { call, board, jobs, recorded } = await drawingWorld({
+    draw: async () => {},
+  });
+  const made = await call({ verb: "render", documentId: board });
+  assert.equal(made.ok, true, JSON.stringify(made.value));
+  assert.equal(made.value.recordId, ID(9500));
+  assert.match(made.value.url, /\/whiteboard-export\?token=/);
+  assert.equal(recorded.length, 1);
+  assert.equal(jobs[0].signal.aborted, false);
 });
 
 /**

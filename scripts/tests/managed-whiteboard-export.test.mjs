@@ -221,6 +221,7 @@ function service({
   publicationId = null,
   drawn,
   keptBytes,
+  recording,
 } = {}) {
   const state = {
     readable: true,
@@ -266,6 +267,7 @@ function service({
         // As the real records do: no request ID, no record.
         commandAudit(entry.actor, "export.record", entry.requestId);
         recorded.push(entry);
+        recording?.(entry);
         return {
           id: `record-${recorded.length}`,
           documentId: entry.documentId,
@@ -504,4 +506,31 @@ test("a file too large to keep answers no link, and without keys there are no li
     unlinked.serve({ actor: ana, documentId: BOARD, token: "t" }),
     refusal("not-found", 404),
   );
+});
+
+test("a cancelled export draws nothing; cancelled while recording, it keeps no file", async () => {
+  const early = service();
+  await assert.rejects(
+    early.exports.link({ ...PNG, signal: AbortSignal.abort() }),
+    refusal("render-cancelled", 503),
+  );
+  assert.equal(early.jobs.length + early.recorded.length, 0);
+
+  // Room for one kept file: a second one would push the first out.
+  let during;
+  const late = service({ keptBytes: 3, recording: () => during?.abort() });
+  const first = await late.exports.link(PNG);
+  during = new AbortController();
+  await assert.rejects(
+    late.exports.link({ ...PNG, signal: during.signal }),
+    refusal("render-cancelled", 503),
+  );
+  assert.equal(late.recorded.length, 2, "the write that began is not cut");
+  const token = new URL(first.url).searchParams.get("token");
+  const served = await late.exports.serve({
+    actor: ana,
+    documentId: BOARD,
+    token,
+  });
+  assert.equal(served.file.toString(), "PNG");
 });

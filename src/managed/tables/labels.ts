@@ -383,6 +383,9 @@ export const COLUMN_LABELS = Object.freeze({
   hideInstead: "Hide it instead",
   added: (column: string) => `${column} added`,
   changed: (column: string) => `${column} changed`,
+  /** DG-593: added to the message of a change that turned people into their names. */
+  namesWritten:
+    "Names are now ordinary text. Erasing a person will not remove them.",
   removed: (column: string) => `${column} deleted`,
   summaryAdd: (column: string) => `Column ${column} added`,
   summarySet: (column: string) => `Column ${column} changed`,

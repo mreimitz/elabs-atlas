@@ -29,7 +29,12 @@ import {
   type EditingLoaded,
   type ManagedEditing,
 } from "../editing/managed-editing";
-import { INTERNAL_LABELS, TABLE_LABELS, internalToast } from "./labels";
+import {
+  COLUMN_LABELS,
+  INTERNAL_LABELS,
+  TABLE_LABELS,
+  internalToast,
+} from "./labels";
 import { ColumnLabel } from "./table-cell-editors";
 import type { TableColumn } from "./table-client";
 import { FixedMark, LeftOutMark, fixedDay } from "./table-public-marks";
@@ -69,6 +74,8 @@ export interface InternalSaveDeps {
 export interface TableSaved {
   readonly from: string;
   readonly to: string;
+  /** DG-593: people's names became ordinary text in the rows; the message says so. */
+  readonly namesWritten?: boolean;
 }
 
 /** The table document as the editor holds it, or as the server has it when the editor holds another. */
@@ -153,7 +160,11 @@ export async function saveTableText(
       etag: saved.etag,
       head: saved.value,
     });
-  return { from: loaded.head.id, to: saved.value.id };
+  return {
+    from: loaded.head.id,
+    to: saved.value.id,
+    ...(saved.value.namesWritten ? { namesWritten: true } : {}),
+  };
 }
 
 /**
@@ -231,7 +242,8 @@ export function definitionErrorMessage(error: unknown): string {
 /**
  * Says `message` with the one Undo of a definition change: it restores the revision `saved.from`
  * on the head `saved.to` (a restore may bring a removed column's key back; a save may not), then
- * `onBack`; an Undo that does not go through says why.
+ * `onBack`; an Undo that does not go through says why. DG-593: when the change made people's names
+ * ordinary text, the message adds what that means.
  */
 export function undoBy(
   tableId: string,
@@ -242,7 +254,10 @@ export function undoBy(
   notify: InternalNotify,
   onBack: () => void = () => undefined,
 ): void {
-  notify.done(message, TABLE_LABELS.undo, () => {
+  const said = saved.namesWritten
+    ? `${message}. ${COLUMN_LABELS.namesWritten}`
+    : message;
+  notify.done(said, TABLE_LABELS.undo, () => {
     restoreTableText(tableId, saved.from, saved.to, summary, deps).then(
       onBack,
       (error: unknown) => notify.failed(definitionErrorMessage(error)),

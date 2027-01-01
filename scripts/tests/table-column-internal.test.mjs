@@ -313,6 +313,43 @@ test("the toggle saves the mark and says so; the toast's Undo restores the revis
   assert.deepEqual(said.failed, []);
 });
 
+test("DG-593: the message of a change that made names ordinary text says what that means, with its Undo", async () => {
+  const live = liveDeps(BLOCK);
+  const save = live.deps.client().saveRevision;
+  for (const namesWritten of [true, undefined]) {
+    const { said, notify } = recordingNotify();
+    live.deps.client().saveRevision = async (...args) => {
+      const saved = await save(...args);
+      return { ...saved, value: { ...saved.value, namesWritten } };
+    };
+    const saved = await internal.saveTableText(
+      "t-1",
+      (yaml) => `${yaml}# ${namesWritten}\n`,
+      "Column Owner changed",
+      live.deps,
+    );
+    internal.undoBy(
+      "t-1",
+      saved,
+      labels.COLUMN_LABELS.changed("Owner"),
+      "Column Owner changed back",
+      live.deps,
+      notify,
+    );
+    assert.deepEqual(
+      said.done.map(({ message, undoLabel }) => [message, undoLabel]),
+      [
+        [
+          namesWritten
+            ? "Owner changed. Names are now ordinary text. Erasing a person will not remove them."
+            : "Owner changed",
+          labels.TABLE_LABELS.undo,
+        ],
+      ],
+    );
+  }
+});
+
 test("an Undo after the table changed since says so in the table's words and restores nothing", async () => {
   const live = liveDeps(BLOCK);
   const { said, notify } = recordingNotify();

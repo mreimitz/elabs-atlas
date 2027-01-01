@@ -150,6 +150,14 @@ export const CREATOR_KEY = "@by";
 /** SQL: the creator mark for a delete of the row `alias` (`.created_by`), or `{}`. */
 const creatorMark = (alias) =>
   `CASE WHEN ${alias}.created_by IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('${CREATOR_KEY}', ${alias}.created_by::text) END`;
+/**
+ * The key under which `before` of a change says that its value was written
+ * while the column was a Person column (DG-593): the change of a column that
+ * stopped being one wrote the person's name, and only this entry still knows
+ * the person. `convertColumnCells` alone writes and reads it. Never a cell,
+ * and never sent to anyone: every reader takes column keys only.
+ */
+export const PERSON_KEY = "@person";
 
 export class TableRowsError extends Error {
   constructor(code, details = {}) {
@@ -1913,6 +1921,22 @@ function lostLinks(row) {
     });
 }
 
+/**
+ * DG-593: runs the caller's `check` (`typeCheck` in table-type-check.mjs) on
+ * the columns `input` touches. The write's statement holds the store by now,
+ * and nothing of its answer is used before: a refusal made from the old type
+ * would mislead too. Without a `check` nothing is looked at; only a write
+ * inside the save of the definition itself may go without
+ * (scripts/tests/table-type-check.test.mjs lists them).
+ */
+async function checkTypes(check, input) {
+  if (!check) return;
+  const touched = new Set(
+    input.flatMap((row) => [...Object.keys(row.cells), ...(row.clear ?? [])]),
+  );
+  if (touched.size) await check([...touched]);
+}
+
 /** A write that touched a row the person may not change: `not-own-row`. */
 function notOwn(chk) {
   if (chk && Number(chk.foreign_rows) > 0)
@@ -1927,6 +1951,11 @@ function notOwn(chk) {
  * from the caller: `tenantId`, when given, must be that tenant. Refused with
  * `invalid-input` (reason `document`) when the document does not exist, is
  * in the Trash, is no table, or belongs to another tenant.
+ *
+ * DG-593: the document is locked shared before the store is made, in a save's
+ * own order (document, then store). A save that changes a column's type holds
+ * the document and finds no store to lock, so without this the first row could
+ * be written next to it, as the old type.
  */
 export async function createStore(
   db,
@@ -1940,7 +1969,7 @@ export async function createStore(
   // the one store. The read after it runs on the same tenant and table rules.
   const { rows } = await runStatement(
     db,
-    "INSERT INTO table_stores(id, tenant_id, document_id) SELECT $1::uuid, u.tenant_id, d.id FROM documents d JOIN subjects u ON u.id=d.owner_id WHERE d.id=$3::uuid AND d.kind='table' AND d.deleted_at IS NULL AND ($2::uuid IS NULL OR u.tenant_id=$2::uuid) ON CONFLICT (document_id) DO NOTHING RETURNING id",
+    "INSERT INTO table_stores(id, tenant_id, document_id) SELECT $1::uuid, u.tenant_id, d.id FROM documents d JOIN subjects u ON u.id=d.owner_id WHERE d.id=$3::uuid AND d.kind='table' AND d.deleted_at IS NULL AND ($2::uuid IS NULL OR u.tenant_id=$2::uuid) FOR SHARE OF d ON CONFLICT (document_id) DO NOTHING RETURNING id",
     [id, tenant, document],
   );
   if (rows.length) return { storeId: id };
@@ -1983,6 +2012,7 @@ export async function addRows(
     via,
     limits = TABLE_LIMIT_DEFAULTS,
     answer = null,
+    check = null,
   },
 ) {
   const store = uuid(storeId, "store");
@@ -2041,6 +2071,7 @@ export async function addRows(
 SELECT ${G.checks}, (SELECT row_to_json(chk) FROM chk) AS chk, (SELECT count(*) FROM go)::int AS applied, (SELECT max(seq) FROM c) AS seq, (SELECT jsonb_agg(jsonb_build_object('id', id, 'version', version, 'position', position::text)) FROM w) AS written${A ? ", (SELECT count(*) FROM ok)::int AS passed" : ""}${links?.list ?? ""}`;
   const row = (await runStatement(db, prepared(sql), values)).rows[0];
   refused(row);
+  await checkTypes(check, input);
   if (row.chk?.taken_ids) throw invalid("row id");
   if (form && (row.chk?.answered || (row.passed && !row.applied)))
     throw new TableRowsError("already-answered");
@@ -2088,6 +2119,7 @@ export async function setRows(
     ownOnly = false,
     relink = false,
     answer = null,
+    check = null,
   },
 ) {
   const store = uuid(storeId, "store");
@@ -2153,6 +2185,7 @@ export async function setRows(
 SELECT ${G.checks}, (SELECT row_to_json(chk) FROM chk) AS chk, (SELECT count(*) FROM go)::int AS applied, COALESCE((SELECT max(seq) FROM c), (SELECT change_seq FROM go)) AS seq, (SELECT jsonb_agg(jsonb_build_object('id', x.id, 'version', x.version)) FROM (SELECT id, version FROM w UNION ALL SELECT l.id, l.version FROM l JOIN inp ON inp.id=l.id AND inp.stay WHERE EXISTS (SELECT 1 FROM go)) x) AS written, (SELECT jsonb_agg(jsonb_build_object('id', b.id, 'found', l.id IS NOT NULL, 'version', l.version, 'cells', l.cells, 'updatedBy', l.updated_by, 'updatedAt', l.updated_at)) FROM bad b LEFT JOIN l ON l.id=b.id) AS clashes${links?.list ?? ""}`;
   const row = (await runStatement(db, prepared(sql), values)).rows[0];
   refused(row);
+  await checkTypes(check, input);
   notOwn(row.chk);
   if (row.clashes?.length) {
     const sent = new Map(
@@ -2878,29 +2911,55 @@ export async function similarNames(
   return rows.map((row) => row.name);
 }
 
-/** A linked table's rows by name, as SQL (`id`, `name`): from its cells, or as given. */
+/**
+ * A linked table's rows by name, as SQL (`id`, `name`, `person`: whether the
+ * name is a person's): from its cells, or as given.
+ */
 function namesSql(names, bind) {
   if (!names?.storeId && !names?.ids)
-    return "SELECT NULL::uuid AS id, NULL::text AS name WHERE false";
+    return "SELECT NULL::uuid AS id, NULL::text AS name, false AS person WHERE false";
   if (names.ids)
-    return `SELECT id, name FROM unnest(${bind(names.ids.map((id) => uuid(id, "row")))}::uuid[], ${bind(names.texts)}::text[]) AS x(id, name)`;
-  return `SELECT x.id, ${names.column ? cellTextSql(`x.cells->${lit(names.column.key)}`) : "NULL::text"} AS name FROM table_rows x WHERE x.store_id=${bind(uuid(names.storeId, "names store"))}::uuid AND NOT x.private_answer`;
+    return `SELECT id, name, person FROM unnest(${bind(names.ids.map((id) => uuid(id, "row")))}::uuid[], ${bind(names.texts)}::text[], ${bind(names.people ?? names.ids.map(() => false))}::boolean[]) AS x(id, name, person)`;
+  return `SELECT x.id, ${names.column ? cellTextSql(`x.cells->${lit(names.column.key)}`) : "NULL::text"} AS name, false AS person FROM table_rows x WHERE x.store_id=${bind(uuid(names.storeId, "names store"))}::uuid AND NOT x.private_answer`;
 }
 
+const PERSON_ID_SQL =
+  "'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'";
+/** SQL: whether the cell `c`, written while its column was a Person column, holds a person's id. */
+const holdsPerson = (c) =>
+  `(CASE WHEN jsonb_typeof(${c})='string' THEN (${c}#>>'{}') ~* ${PERSON_ID_SQL} ELSE false END)`;
+/** SQL: that id, null when it holds none. */
+const personId = (c) =>
+  `(CASE WHEN ${holdsPerson(c)} THEN (${c}#>>'{}')::uuid END)`;
+
 /**
- * DG-586: the cells of a column that became a link, stopped being one, or
- * points to another table now, rewritten in one guarded statement so none is
- * lost: each cell's text is matched with the names of the linked table.
+ * DG-586, DG-593: the cells of a column that became a link or a Person
+ * column, stopped being one, or points to another table now, rewritten in one
+ * guarded statement so none is lost.
  *
- * `from` is null for a plain column, else `{ closed, names }`: the entries of
- * the old link, each by its row's current name (`names`: `{ storeId, column }`
- * or, for a name worked out, `{ ids, texts }`), else by the text it holds;
- * with `closed` (the old table is not open to this person) only the texts
- * someone typed, never a name Atlas took from it. `to` is null for a column
- * that is no link now (the texts joined with "; "), else `{ storeId, many,
- * names }`: a text naming exactly one row links to it, any other stays as
- * text; with `many` a text of several names is split at ";". Every changed
- * row gets a new version and a change entry. Answers `{ seq, rows }`.
+ * `from` is null for a plain column. For an old link it is `{ closed, names }`:
+ * its entries, each by its row's current name (`names`: `{ storeId, column }`
+ * or, for a name worked out, `{ ids, texts, people }`), else by the text
+ * someone typed. A name Atlas took from the linked table (`p`) is never
+ * written from the entry itself: the row it named is gone, or this person may
+ * not read it. With `closed` (the old table is not open to this person) only
+ * the texts someone typed count. For an old Person column it is `{ people:
+ * true }`: each person by their display name, and nothing for somebody
+ * unknown or in an answer of a form that hides names; what else a cell held
+ * stays as it was typed.
+ *
+ * `to` is null for a column that is neither now (the texts joined with "; ";
+ * in a number, date or checkbox column such a text does not fit, as any
+ * other), `{ storeId, many, names }` for a link: a text naming exactly one row
+ * links to it, any other stays as text; with `many` a text of several names is
+ * split at ";" (never a person's name). `{ people: true, back }` is a Person
+ * column: a text stays, marked as not fitting. With `back` a cell whose last
+ * change is the one that took its person away (`"@person"`) gets that person
+ * again, or stays empty when they are gone; every row of the table then reads
+ * its own newest changes, through the index by row.
+ *
+ * Every changed row gets a new version and a change entry. Answers `{ seq,
+ * rows, names }`, `names` how many names of people became text.
  */
 export async function convertColumnCells(
   db,
@@ -2922,20 +2981,47 @@ export async function convertColumnCells(
   const G = guardSql(bind, store, g);
   const cell = `l.cells->${k}`;
   const most = bind(limits.linksPerCell);
-  // One row a piece of text: the old entries, or the text (split when it may be).
-  const pieces = from
-    ? `SELECT l.id, e.o, btrim(${from.closed ? "e.v->>'t'" : "COALESCE(o.name, e.v->>'t')"}) AS t FROM l CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(${cell})='array' THEN ${cell} ELSE jsonb_build_array(jsonb_build_object('t', ${cellTextSql(cell)})) END) WITH ORDINALITY AS e(v, o)${from.closed ? " WHERE NOT COALESCE((e.v->>'p')::boolean, false)" : " LEFT JOIN od o ON o.id=(e.v->>'id')::uuid"}`
-    : `SELECT l.id, e.o, btrim(e.t) AS t FROM l LEFT JOIN nm w ON w.k=lower(btrim(${cellTextSql(cell)})) CROSS JOIN LATERAL (SELECT u.t, u.o FROM regexp_split_to_table(${cellTextSql(cell)}, CASE WHEN ${to?.many ? "w.id IS NULL" : "false"} AND array_length(string_to_array(${cellTextSql(cell)}, ';'), 1) <= ${most} THEN ';' ELSE '$^' END) WITH ORDINALITY AS u(t, o)) e`;
-  const made = to
-    ? `SELECT y.id, jsonb_agg(CASE WHEN y.row IS NULL THEN jsonb_build_object('t', y.t) ELSE jsonb_build_object('id', y.row, 't', y.t) END ORDER BY y.o) AS cell FROM (SELECT pc.id, pc.o, pc.t, nm.id AS row, row_number() OVER (PARTITION BY pc.id, COALESCE(nm.id::text, lower(pc.t)) ORDER BY pc.o) AS nth FROM pc LEFT JOIN nm ON nm.k=lower(pc.t)) y WHERE y.nth=1 GROUP BY y.id`
-    : "SELECT pc.id, to_jsonb(string_agg(pc.t, '; ' ORDER BY pc.o)) AS cell FROM pc GROUP BY pc.id";
+  const isPerson = (id) =>
+    `EXISTS (SELECT 1 FROM public.subjects p JOIN s ON s.tenant_id=p.tenant_id WHERE p.id=${id})`;
+  // One row a piece of text: the person, the old entries, or the text (split when it may be).
+  let pieces;
+  if (from?.people)
+    pieces = `SELECT l.id, 1::bigint AS o, btrim(CASE WHEN NOT ${holdsPerson(cell)} THEN ${cellTextSql(cell)} WHEN l.hidden THEN NULL ELSE u.display_name END) AS t, ${holdsPerson(cell)} AS person FROM l LEFT JOIN public.subjects u ON u.id=${personId(cell)} AND u.tenant_id=(SELECT tenant_id FROM s)`;
+  else if (from)
+    pieces = `SELECT l.id, e.o, btrim(COALESCE(NULLIF(btrim(o.name), ''), CASE WHEN NOT COALESCE((e.v->>'p')::boolean, false) THEN e.v->>'t' END)) AS t, (o.person AND btrim(o.name) <> '') IS TRUE AS person FROM l CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(${cell})='array' THEN ${cell} ELSE jsonb_build_array(jsonb_build_object('t', ${cellTextSql(cell)})) END) WITH ORDINALITY AS e(v, o) LEFT JOIN od o ON o.id=(e.v->>'id')::uuid`;
+  else if (to?.people)
+    pieces =
+      "SELECT NULL::uuid AS id, 1::bigint AS o, NULL::text AS t, false AS person WHERE false";
+  else
+    pieces = `SELECT l.id, e.o, btrim(e.t) AS t, false AS person FROM l LEFT JOIN nm w ON w.k=lower(btrim(${cellTextSql(cell)})) CROSS JOIN LATERAL (SELECT u.t, u.o FROM regexp_split_to_table(${cellTextSql(cell)}, CASE WHEN ${to?.many ? "w.id IS NULL" : "false"} AND array_length(string_to_array(${cellTextSql(cell)}, ';'), 1) <= ${most} THEN ';' ELSE '$^' END) WITH ORDINALITY AS u(t, o)) e`;
+  const joined = "string_agg(pc.t, '; ' ORDER BY pc.o)";
+  let made;
+  if (to?.people)
+    made = `SELECT l.id, CASE WHEN bk.id IS NOT NULL THEN bk.cell ${
+      from
+        ? "WHEN j.t IS NOT NULL THEN jsonb_build_object('v', j.t, 'bad', true) END"
+        : `WHEN jsonb_typeof(${cell})='string' AND NOT ${holdsPerson(cell)} THEN jsonb_build_object('v', ${cell}, 'bad', true) ELSE ${cell} END`
+    } AS cell FROM l LEFT JOIN bk ON bk.id=l.id${from ? ` LEFT JOIN (SELECT pc.id, ${joined} AS t FROM pc GROUP BY pc.id) j ON j.id=l.id` : ""}`;
+  else if (to)
+    made =
+      "SELECT y.id, jsonb_agg(CASE WHEN y.row IS NULL THEN jsonb_build_object('t', y.t) ELSE jsonb_build_object('id', y.row, 't', y.t) END ORDER BY y.o) AS cell FROM (SELECT pc.id, pc.o, pc.t, nm.id AS row, row_number() OVER (PARTITION BY pc.id, COALESCE(nm.id::text, lower(pc.t)) ORDER BY pc.o) AS nth FROM pc LEFT JOIN nm ON nm.k=lower(pc.t)) y WHERE y.nth=1 GROUP BY y.id";
+  else
+    made = `SELECT pc.id, to_jsonb(${joined}) AS cell FROM pc GROUP BY pc.id`;
+  // The person each cell lost in its last change, when that change was a conversion.
+  const lost = to?.back
+    ? `SELECT l.id, CASE WHEN ${holdsPerson("x.was")} AND NOT ${isPerson(personId("x.was"))} THEN NULL ELSE x.was END AS cell FROM l CROSS JOIN LATERAL (SELECT c.before->${k} AS was, c.before ? '${PERSON_KEY}' AS person FROM table_row_changes c WHERE c.store_id=${G.s} AND c.row_id=l.id AND (c.before ? ${k} OR c.after ? ${k}) ORDER BY c.seq DESC LIMIT 1) x WHERE x.person`
+    : "SELECT NULL::uuid AS id, NULL::jsonb AS cell WHERE false";
+  const mark = from?.people
+    ? ` || jsonb_build_object('${PERSON_KEY}', true)`
+    : "";
   const sql = `WITH ${[
     ...G.ctes,
-    `l AS (SELECT r.id, r.cells, r.position, r.private_answer AS private FROM table_rows r WHERE r.store_id=${G.s} AND r.cells ? ${k} AND EXISTS (SELECT 1 FROM s) ORDER BY r.id FOR UPDATE OF r)`,
+    `l AS (SELECT r.id, r.cells, r.position, r.private_answer AS private, (r.via_form IS NOT NULL AND r.created_by=r.via_form) AS hidden FROM table_rows r WHERE r.store_id=${G.s}${to?.back ? "" : ` AND r.cells ? ${k}`} AND EXISTS (SELECT 1 FROM s) ORDER BY r.id FOR UPDATE OF r)`,
     `od AS MATERIALIZED (${namesSql(from && !from.closed ? from.names : null, bind)})`,
     `nm AS MATERIALIZED (SELECT lower(btrim(x.name)) AS k, (array_agg(x.id))[1] AS id FROM (${namesSql(to?.names ?? null, bind)}) x WHERE btrim(x.name) <> '' GROUP BY 1 HAVING count(*)=1)`,
     `pa AS (${pieces})`,
-    `pc AS MATERIALIZED (SELECT pa.id, pa.o, pa.t FROM pa WHERE pa.t <> '')`,
+    `pc AS MATERIALIZED (SELECT pa.id, pa.o, pa.t, pa.person FROM pa WHERE pa.t <> '')`,
+    ...(to?.people ? [`bk AS MATERIALIZED (${lost})`] : []),
     `mk AS MATERIALIZED (${made})`,
     // Every link the column holds afterwards: an entry that stays keeps its index row.
     `fl AS MATERIALIZED (${to?.storeId ? "SELECT mk.id AS row_id, (e->>'id')::uuid AS target FROM mk CROSS JOIN LATERAL jsonb_array_elements(mk.cell) e WHERE e ? 'id'" : "SELECT NULL::uuid AS row_id, NULL::uuid AS target WHERE false"})`,
@@ -2943,7 +3029,7 @@ export async function convertColumnCells(
     `chk AS (SELECT s.id, s.change_seq, s.row_count, s.bytes, (SELECT COALESCE(max(octet_length(cells::text)), 0) FROM nw) AS widest, (SELECT COALESCE(max(length(now#>>'{}')), 0) FROM nw WHERE jsonb_typeof(now)='string') AS longest, (SELECT COALESCE(max(jsonb_array_length(now)), 0) FROM nw WHERE jsonb_typeof(now)='array') AS most, s.bytes + (SELECT COALESCE(sum(octet_length(cells::text) - bytes), 0) FROM nw) AS bytes_after FROM s)`,
     `go AS (SELECT * FROM chk WHERE widest <= ${bind(limits.bytesPerRow)} AND longest <= ${bind(limits.charactersPerCell)} AND most <= ${most} AND bytes_after <= ${bind(limits.bytesPerTable)})`,
     `w AS (UPDATE table_rows SET cells=nw.cells, version=table_rows.version + 1, updated_by=${G.actor}, updated_at=clock_timestamp() FROM nw, go WHERE table_rows.store_id=${G.s} AND table_rows.id=nw.id RETURNING table_rows.id)`,
-    `c AS (INSERT INTO table_row_changes(store_id, seq, row_id, actor, via, before, after) SELECT ${G.s}, go.change_seq + nw.ord, nw.id, ${G.actor}, ${bind(viaOf(via))}, jsonb_build_object(${k}, nw.was) || ${privateMark("nw")}, jsonb_build_object(${k}, nw.now) || ${privateMark("nw")} FROM nw, go RETURNING seq)`,
+    `c AS (INSERT INTO table_row_changes(store_id, seq, row_id, actor, via, before, after) SELECT ${G.s}, go.change_seq + nw.ord, nw.id, ${G.actor}, ${bind(viaOf(via))}, jsonb_build_object(${k}, nw.was) || ${privateMark("nw")}${mark}, jsonb_build_object(${k}, nw.now) || ${privateMark("nw")} FROM nw, go RETURNING seq)`,
     `ld AS (DELETE FROM table_links t USING go WHERE t.store_id=${G.s} AND t.column_key=${k} AND NOT EXISTS (SELECT 1 FROM fl WHERE fl.row_id=t.row_id AND fl.target=t.target_row_id))`,
     ...(to?.storeId
       ? [
@@ -2952,7 +3038,7 @@ export async function convertColumnCells(
       : []),
     `n AS (UPDATE table_stores SET change_seq=go.change_seq + (SELECT count(*) FROM nw), bytes=go.bytes_after FROM go WHERE table_stores.id=go.id RETURNING table_stores.change_seq)`,
   ].join(",\n")}
-SELECT ${G.checks}, (SELECT row_to_json(chk) FROM chk) AS chk, (SELECT count(*) FROM go)::int AS applied, (SELECT max(seq) FROM c) AS seq, (SELECT count(*) FROM w)::int AS rows`;
+SELECT ${G.checks}, (SELECT row_to_json(chk) FROM chk) AS chk, (SELECT count(*) FROM go)::int AS applied, (SELECT max(seq) FROM c) AS seq, (SELECT count(*) FROM w)::int AS rows, (SELECT count(*) FROM pc WHERE pc.person)::int AS names`;
   const row = (await runStatement(db, sql, values)).rows[0];
   refused(row);
   if (!row.applied) {
@@ -2969,7 +3055,11 @@ SELECT ${G.checks}, (SELECT row_to_json(chk) FROM chk) AS chk, (SELECT count(*) 
     capacity(row, limits, 0);
     throw new TableRowsError("table-gone");
   }
-  return { seq: row.seq == null ? null : Number(row.seq), rows: row.rows };
+  return {
+    seq: row.seq == null ? null : Number(row.seq),
+    rows: row.rows,
+    names: row.names,
+  };
 }
 
 /**
@@ -3055,6 +3145,7 @@ export async function restoreRows(
     via,
     limits = TABLE_LIMIT_DEFAULTS,
     ownOnly = false,
+    check = null,
   },
 ) {
   const store = uuid(storeId, "store");
@@ -3099,6 +3190,7 @@ export async function restoreRows(
 SELECT ${G.checks}, (SELECT row_to_json(chk) FROM chk) AS chk, (SELECT count(*) FROM go)::int AS applied, (SELECT max(seq) FROM c) AS seq, (SELECT jsonb_agg(jsonb_build_object('id', id, 'version', version, 'position', position::text)) FROM w) AS written, (SELECT jsonb_agg(id) FROM taken) AS taken`;
   const row = (await runStatement(db, prepared(sql), values)).rows[0];
   refused(row);
+  await checkTypes(check, input);
   if (row.taken?.length)
     throw new TableRowsError("cell-changed", {
       rows: row.taken.map((id) => ({

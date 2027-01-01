@@ -56,10 +56,26 @@ const ordersText = (suppliers, extra = []) =>
 
 test("DG-586 links, lookups and rollups between tables", async (t) => {
   let services;
+  // DG-593: a test's own step inside a row write (each try of it, before its
+  // statement) and inside a save (once its cells are rewritten, before it commits).
+  let duringWrite = null;
+  let duringSave = null;
   const w = await templateWorld(t, {
     seams: {
-      createTableRowServices: (config) =>
-        (services = createTableRowServices(config)),
+      createTableRowServices: (config) => {
+        services = createTableRowServices({
+          ...config,
+          beforeWrite: (tx, info) => duringWrite?.(tx, info),
+        });
+        return {
+          ...services,
+          applyDefinition: async (...args) => {
+            const result = await services.applyDefinition(...args);
+            await duringSave?.(...args);
+            return result;
+          },
+        };
+      },
     },
   });
   const { author } = w;
@@ -1330,4 +1346,438 @@ views:`,
       "the copy links to its own row",
     );
   });
+
+  // ----- DG-593: a Person column that changes type, and its way back -----
+
+  const visitsText = (who) =>
+    definition("Visits", "visit", [
+      "key: no, label: No, type: text",
+      ...(who ? [`key: who, label: Who, ${who}`] : []),
+    ]);
+  const PERSON = "type: person";
+  const TEXT = "type: text";
+  const me = author.actor.id;
+  const her = eva.actor.id;
+  const whoOf = async (id, person) =>
+    (await read(id, undefined, person)).rows.map((row) => row.cells.who);
+  /** The change log of `id`, oldest first, as stored. */
+  const logOf = async (id) =>
+    (
+      await w.db.query(
+        "SELECT c.before, c.after FROM table_row_changes c JOIN table_stores s ON s.id=c.store_id WHERE s.document_id=$1 ORDER BY c.seq",
+        [id],
+      )
+    ).rows;
+  /** Somebody of the tenant whom nothing else names, so they can go again. */
+  const passing = async (name) =>
+    (
+      await w.db.query(
+        "INSERT INTO subjects (id,tenant_id,object_id,display_name) VALUES ($1,$2,$3,$4) RETURNING id",
+        [randomUUID(), tenantId, randomUUID(), name],
+      )
+    ).rows[0].id;
+
+  await t.test("no type brings out a person's id", async () => {
+    for (const type of [
+      TEXT,
+      "type: number",
+      "type: date",
+      "type: check",
+      "type: choice, options: [Open]",
+      "type: link, table: ws/" + suppliers,
+      `type: formula, formula: "{no}"`,
+    ]) {
+      const id = await table("Visits", visitsText(PERSON));
+      await add(id, [
+        { no: "V-1", who: me },
+        { no: "V-2", who: randomUUID() },
+        { no: "V-3" },
+      ]);
+      const res = await saved(id, visitsText(type));
+      assert.equal(res.json.namesWritten, true, type);
+      const raw = `${type}: ${JSON.stringify(await whoOf(id))}`;
+      assert.ok(!JSON.stringify(await whoOf(id)).includes(me), raw);
+      if (!type.includes("formula"))
+        assert.ok(JSON.stringify((await whoOf(id))[0]).includes("Author"), raw);
+      // By way of a type that shows no cell of its own: still the name.
+      await saved(id, visitsText(TEXT));
+      assert.deepEqual(await whoOf(id), ["Author", undefined, undefined], type);
+    }
+  });
+
+  await t.test("a value that does not fit says so", async () => {
+    const id = await table("Visits", visitsText(PERSON));
+    await add(id, [{ no: "V-1", who: me }]);
+    await saved(id, visitsText("type: number"));
+    const asNumber = await read(id);
+    assert.equal(asNumber.marked, 1);
+    assert.ok(JSON.stringify(asNumber.rows[0].cells.who).includes("Author"));
+  });
+
+  await t.test(
+    "the way back gives the person again, step by step",
+    async () => {
+      const gone = await passing("Gone Soon");
+      const unknown = randomUUID();
+      const id = await table("Visits", visitsText(PERSON));
+      const { ids } = await add(id, [
+        { no: "V-1", who: me },
+        { no: "V-2", who: her },
+        { no: "V-3", who: gone },
+        { no: "V-4", who: unknown },
+        { no: "V-5" },
+        { no: "V-6", who: her },
+      ]);
+      await saved(id, visitsText(TEXT));
+      assert.deepEqual(await whoOf(id), [
+        "Author",
+        "Eva",
+        "Gone Soon",
+        undefined,
+        undefined,
+        "Eva",
+      ]);
+      assert.equal(
+        (await logOf(id)).filter((c) => c.before?.["@person"] === true).length,
+        5,
+      );
+      // Another cell of the row may change; the last cell gets a new value.
+      const versions = (await read(id)).rows.map((row) => row.version);
+      const edited = await change(id, [
+        { rowId: ids[0], version: versions[0], cells: { no: "V-1b" } },
+        { rowId: ids[5], version: versions[5], cells: { who: "Somebody" } },
+      ]);
+      assert.equal(edited.status, 200, edited.body);
+      await w.db.query("DELETE FROM subjects WHERE id=$1", [gone]);
+      await saved(id, visitsText(PERSON));
+      const back = [
+        me,
+        her,
+        undefined,
+        undefined,
+        undefined,
+        { v: "Somebody", bad: true },
+      ];
+      assert.deepEqual(
+        (await whoOf(id)).map((cell) =>
+          cell && typeof cell === "object" ? { v: cell.v, bad: true } : cell,
+        ),
+        back,
+      );
+      // The second round undoes only the second change.
+      await saved(id, visitsText(TEXT));
+      assert.deepEqual(await whoOf(id), [
+        "Author",
+        "Eva",
+        undefined,
+        undefined,
+        undefined,
+        "Somebody",
+      ]);
+      await saved(id, visitsText(PERSON));
+      assert.deepEqual((await whoOf(id)).slice(0, 5), back.slice(0, 5));
+    },
+  );
+
+  await t.test(
+    "a name typed since stays, also when it is the same one",
+    async () => {
+      const id = await table("Visits", visitsText(PERSON));
+      const {
+        ids: [row],
+      } = await add(id, [{ no: "V-1", who: me }]);
+      await saved(id, visitsText(TEXT));
+      for (const who of ["Somebody", "Author"]) {
+        const { version } = (await read(id)).rows[0];
+        const res = await change(id, [{ rowId: row, version, cells: { who } }]);
+        assert.equal(res.status, 200, res.body);
+      }
+      await saved(id, visitsText(PERSON));
+      const [cell] = await whoOf(id);
+      assert.notEqual(cell, me);
+      assert.ok(JSON.stringify(cell).includes("Author"), JSON.stringify(cell));
+    },
+  );
+
+  await t.test("the way back ends with the change log", async () => {
+    const id = await table("Visits", visitsText(PERSON));
+    await add(id, [{ no: "V-1", who: me }]);
+    await saved(id, visitsText(TEXT));
+    await w.db.query(
+      "DELETE FROM table_row_changes c USING table_stores s WHERE s.id=c.store_id AND s.document_id=$1",
+      [id],
+    );
+    await saved(id, visitsText(PERSON));
+    assert.notEqual((await whoOf(id))[0], me);
+    await saved(id, visitsText(TEXT));
+    assert.deepEqual(await whoOf(id), ["Author"]);
+  });
+
+  await t.test(
+    "Undo and a removed column restored under another type",
+    async () => {
+      const id = await table("Visits", visitsText(PERSON));
+      await add(id, [{ no: "V-1", who: me }]);
+      const restore = async (revisionId) => {
+        const at = await head(id);
+        const res = await send(
+          author,
+          "POST",
+          `/api/v1/documents/${id}/restore`,
+          {
+            revisionId,
+            expectedRevisionId: at.headRevisionId,
+            summary: "Back",
+          },
+          { "If-Match": at.etag },
+        );
+        assert.ok([200, 201].includes(res.status), res.body);
+        return res.json;
+      };
+      const asPerson = (await head(id)).headRevisionId;
+      await saved(id, visitsText(TEXT));
+      const asText = (await head(id)).headRevisionId;
+      assert.equal("namesWritten" in (await restore(asPerson)), false);
+      assert.deepEqual(await whoOf(id), [me]);
+      // Removed as a Person column, restored as the text it once was.
+      await saved(id, visitsText(null));
+      assert.equal((await restore(asText)).namesWritten, true);
+      assert.deepEqual(await whoOf(id), ["Author"]);
+    },
+  );
+
+  await t.test("the mark of the way back stays on the server", async () => {
+    const id = await table("Visits", visitsText(PERSON));
+    const {
+      ids: [row],
+    } = await add(id, [{ no: "V-1", who: me }]);
+    const changed = await saved(id, visitsText(TEXT));
+    assert.ok((await logOf(id)).some((c) => c.before?.["@person"]));
+    const copy = await w.publish(id);
+    assert.equal(copy.status, 201, copy.body);
+    const made = await send(author, "POST", "/api/v1/copies", {
+      sourcePublicationId: (await w.record(id)).publicationId,
+      rows: "with",
+    });
+    assert.equal(made.status, 201, made.body);
+    for (const res of [
+      changed,
+      await page(id),
+      await page(made.json.documentId),
+      await send(author, "GET", path(id, `/${row}/changes`)),
+      await send(author, "GET", `/api/v1/tables/${id}/changes?after=0`),
+    ]) {
+      assert.ok([200, 201].includes(res.status), res.body);
+      assert.ok(!res.body.includes("@person"), res.body);
+    }
+    for (const entry of await logOf(made.json.documentId))
+      assert.ok(!JSON.stringify(entry).includes("@person"));
+  });
+
+  await t.test(
+    "a link to rows named by people gives their names, and only to someone who may read them",
+    async () => {
+      const crew = await table(
+        "Crew",
+        definition("Crew", "member", [
+          `key: lead, label: Lead, ${PERSON}`,
+          'key: shown, label: Shown, type: formula, formula: "{lead}"',
+        ]),
+      );
+      const [first, second] = (await add(crew, [{ lead: me }, { lead: her }]))
+        .ids;
+      const LINK = `type: link, table: ws/${crew}`;
+      const id = await table("Visits", visitsText(TEXT));
+      await add(id, [
+        { no: "V-1", who: "author" },
+        { no: "V-2", who: "Eva" },
+        // An id typed as text names nobody.
+        { no: "V-3", who: me },
+      ]);
+      await saved(id, visitsText(LINK));
+      const linked = await whoOf(id);
+      assert.deepEqual(
+        linked.map((cell) => cell[0].id),
+        [first, second, undefined],
+      );
+      // Eva may change this table and may not open Crew: nothing of it.
+      const twin = await table("Visits", visitsText(LINK));
+      await add(twin, [{ no: "V-1", who: [{ id: first }] }]);
+      await grant(twin, eva, "contributor");
+      const closed = await saveOn(await head(twin, eva), visitsText(TEXT), eva);
+      assert.ok([200, 201].includes(closed.status), closed.body);
+      assert.deepEqual(await whoOf(twin), [undefined]);
+      // Whoever reads Crew gets the names; what was typed stays as typed.
+      const res = await saved(id, visitsText(TEXT));
+      assert.equal(res.json.namesWritten, true);
+      assert.deepEqual(await whoOf(id), ["Author", "Eva", me]);
+    },
+  );
+
+  // ----- DG-593: a row write and a type change at the same moment -----
+
+  /** Whether somebody waits on a lock here; false once `over()` says the awaited call ended. */
+  const waitsForLock = async (over) => {
+    for (let i = 0; i < 200 && !over(); i += 1) {
+      const { rows } = await w.db.query(
+        "SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock'",
+      );
+      if (rows[0].n > 0) return true;
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+    return false;
+  };
+  /** Starts `call`, and answers `{ done, waited }` once it waits on a lock or ended. */
+  const startUntilLocked = async (call) => {
+    let over = false;
+    const done = call().finally(() => {
+      over = true;
+    });
+    done.catch(() => {});
+    return { waited: await waitsForLock(() => over), done };
+  };
+  /** Saves `id` as `yaml`; before that save commits, `call` starts and waits for it. */
+  const saveFirst = async (id, yaml, call) => {
+    const at = await head(id);
+    let write;
+    let tries = 0;
+    duringWrite = () => {
+      tries += 1;
+    };
+    duringSave = async () => {
+      duringSave = null;
+      write = await startUntilLocked(call);
+    };
+    try {
+      const res = await saveOn(at, yaml);
+      assert.ok([200, 201].includes(res.status), res.body);
+      const answer = await write.done;
+      return { answer, waited: write.waited, tries: () => tries };
+    } finally {
+      duringWrite = duringSave = null;
+    }
+  };
+  /** `call` holds the table; before it writes, the save of `id` starts and waits for it. */
+  const writeFirst = async (id, yaml, call) => {
+    const at = await head(id);
+    let save;
+    duringWrite = async (tx) => {
+      duringWrite = null;
+      // The lock the write's own statement takes, taken a moment earlier.
+      await tx.query(
+        "SELECT id FROM table_stores WHERE document_id=$1 FOR NO KEY UPDATE",
+        [id],
+      );
+      save = await startUntilLocked(() => saveOn(at, yaml));
+    };
+    try {
+      const answer = await call();
+      const res = await save.done;
+      assert.ok([200, 201].includes(res.status), res.body);
+      return { answer, waited: save.waited };
+    } finally {
+      duringWrite = null;
+    }
+  };
+  const addWho = (id, who, key = randomUUID()) =>
+    send(
+      author,
+      "POST",
+      path(id),
+      { rows: [{ cells: { no: "V-9", who } }] },
+      { "Idempotency-Key": key },
+    );
+
+  await t.test(
+    "the type changes first: a write that waited is done again with the new type",
+    async () => {
+      const id = await table("Visits", visitsText(PERSON));
+      const {
+        ids: [row],
+      } = await add(id, [{ no: "V-1" }]);
+      const edit = await saveFirst(id, visitsText(TEXT), () =>
+        change(id, [{ rowId: row, version: 1, cells: { who: me } }]),
+      );
+      assert.equal(edit.answer.status, 200, edit.answer.body);
+      assert.equal(edit.waited, true);
+      assert.equal(edit.tries(), 2);
+      assert.deepEqual(await whoOf(id), ["Author"]);
+
+      // The same for a new row; the try that was rolled back left no record of its key.
+      await saved(id, visitsText(PERSON));
+      const key = randomUUID();
+      const added = await saveFirst(id, visitsText(TEXT), () =>
+        addWho(id, her, key),
+      );
+      assert.equal(added.answer.status, 201, added.answer.body);
+      assert.deepEqual(await whoOf(id), ["Author", "Eva"]);
+      const again = await addWho(id, her, key);
+      assert.equal(again.status, 201, again.body);
+      assert.deepEqual(
+        again.json.rows.map((r) => r.id),
+        added.answer.json.rows.map((r) => r.id),
+      );
+      assert.equal((await whoOf(id)).length, 2);
+    },
+  );
+
+  await t.test(
+    "the write comes first: the type change waits and rewrites its cell",
+    async () => {
+      const id = await table("Visits", visitsText(PERSON));
+      const {
+        ids: [row],
+      } = await add(id, [{ no: "V-1" }]);
+      const { answer, waited } = await writeFirst(id, visitsText(TEXT), () =>
+        change(id, [{ rowId: row, version: 1, cells: { who: me } }]),
+      );
+      assert.equal(answer.status, 200, answer.body);
+      assert.equal(waited, true);
+      assert.deepEqual(await whoOf(id), ["Author"]);
+    },
+  );
+
+  await t.test("the first row of a table, in both orders", async () => {
+    const late = await table("Visits", visitsText(PERSON));
+    const after = await saveFirst(late, visitsText(TEXT), () =>
+      addWho(late, me),
+    );
+    assert.equal(after.answer.status, 201, after.answer.body);
+    assert.equal(after.waited, true);
+    assert.deepEqual(await whoOf(late), ["Author"]);
+
+    const early = await table("Visits", visitsText(PERSON));
+    const before = await writeFirst(early, visitsText(TEXT), () =>
+      addWho(early, me),
+    );
+    assert.equal(before.answer.status, 201, before.answer.body);
+    assert.equal(before.waited, true);
+    assert.deepEqual(await whoOf(early), ["Author"]);
+  });
+
+  await t.test(
+    "a new title, a new column or another column's type stops no write",
+    async () => {
+      const id = await table("Visits", visitsText(PERSON));
+      const {
+        ids: [row],
+      } = await add(id, [{ no: "V-1" }]);
+      const other = visitsText(PERSON)
+        .replace("title: Visits", "title: Calls")
+        .replace(
+          "key: no, label: No, type: text",
+          "key: no, label: No, type: number",
+        )
+        .replace(
+          "views:",
+          "  - { key: more, label: More, type: text }\nviews:",
+        );
+      const { answer, tries } = await saveFirst(id, other, () =>
+        change(id, [{ rowId: row, version: 1, cells: { who: me } }]),
+      );
+      assert.equal(answer.status, 200, answer.body);
+      assert.equal(tries(), 1);
+      assert.deepEqual(await whoOf(id), [me]);
+    },
+  );
 });

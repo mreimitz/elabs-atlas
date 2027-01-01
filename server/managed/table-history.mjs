@@ -7,6 +7,7 @@ import { todaySerial } from "../../src/spec/formula/values.mjs";
 import { lru } from "./lru.mjs";
 import { createTableGraph, opener } from "./table-links.mjs";
 import { storeBehind } from "./table-published.mjs";
+import { repeatOnTypeChange, typeCheck } from "./table-type-check.mjs";
 import {
   PLAIN_COLUMN_TYPES,
   POSITION_KEY,
@@ -168,6 +169,12 @@ function canonical(value) {
     .join(",")}}`;
 }
 const same = (a, b) => canonical(a ?? null) === canonical(b ?? null);
+
+/** The columns of `table` whose cells are stored: plain ones and links. */
+const storedKeys = (table) =>
+  table.columns
+    .filter(({ type }) => type === "link" || PLAIN_COLUMN_TYPES.includes(type))
+    .map(({ key }) => key);
 
 /** `cells` with only `keys`, empty values left out. */
 function only(cells, keys) {
@@ -532,7 +539,7 @@ export function createTableHistoryServices(config) {
     if (draftAccess(access, d, actor.id) === null) throw notFound();
     const definition = await definitionOf(tx, d);
     if (!definition) throw new TableRowsError("table-unreadable");
-    return { f, d, ...definition };
+    return { f, d, ...definition, revisionId: d.headRevisionId };
   }
 
   async function definitionOf(tx, d) {
@@ -948,88 +955,92 @@ export function createTableHistoryServices(config) {
         throw new TableRowsError("invalid-input", { reason: "basedOn" });
       const dryRun = input.dryRun === true;
       try {
-        return await c.store.transaction(async (tx) => {
-          const { actor, state } = await enter(tx, input.actor);
-          const opened = await readable(tx, actor, state, documentId);
-          const { ownOnly, store, from } = await restorable(
-            tx,
-            actor,
-            state,
-            opened,
-          );
-          // A table restore touches anyone's rows: not for someone limited
-          // to their own.
-          if (scope === "table" && ownOnly) throw new StoreError("forbidden");
-          const { keys, columns, closed, shown } = await cellsOf(
-            tx,
-            actor,
-            state,
-            opened,
-            store,
-          );
-          if (scope === "cell" && !keys.includes(key))
-            throw new TableRowsError("unknown-column", { key });
-          // Putting back one cell of links into a table they cannot open
-          // would choose rows they may not see.
-          if (scope === "cell" && closed.includes(key))
-            throw new TableRowsError("hidden-source", { key });
-          // The store is locked first (after the transaction's policy lock,
-          // the guarded statements' own order): the list and the writes see
-          // one state, and no other write lands between them.
-          const changeSeq = (await lockStore(tx, store)) ?? 0;
-          if (basedOn !== null && basedOn !== changeSeq)
-            throw new TableRowsError("cell-changed", { rows: [] });
-          if (!store) {
-            if ((to.seq ?? 0) !== 0 && to.at === undefined)
-              throw new TableRowsError("invalid-input", { reason: "seq" });
-            if (rowId) throw notFound();
-            return {
-              documentId,
-              scope,
-              toSeq: 0,
-              basedOn: 0,
-              changeSeq: null,
-              rows: [],
-              ...(dryRun ? { dryRun: true } : {}),
-            };
-          }
-          const seq = await restoreTarget(tx, {
-            store,
-            changeSeq,
-            to,
-            changesPerRestore: limits.changesPerRestore,
-          });
-          // Before the move to Public the history is its publisher's.
-          if (seq < from)
-            throw new TableRowsError("invalid-input", { reason: "seq" });
-          if (changeSeq - seq > limits.changesPerRestore)
-            throw new TableRowsError("capacity-exceeded", {
-              limit: "changesPerRestore",
-              max: limits.changesPerRestore,
-            });
-          let current;
-          let absent = false;
-          if (rowId) {
-            current = await rowsNow(tx, store, [rowId]);
-            // DG-585: a row restore may bring back a deleted row; a cell
-            // restore needs the row now. A private answer, present or not,
-            // answers as a row never seen, on the same path.
-            ({ absent } = await restoreRow(tx, {
+        return await repeatOnTypeChange(() =>
+          c.store.transaction(async (tx) => {
+            const { actor, state } = await enter(tx, input.actor);
+            const opened = await readable(tx, actor, state, documentId);
+            const { ownOnly, store, from } = await restorable(
+              tx,
+              actor,
+              state,
+              opened,
+            );
+            // A table restore touches anyone's rows: not for someone limited
+            // to their own.
+            if (scope === "table" && ownOnly) throw new StoreError("forbidden");
+            const { keys, columns, closed, shown } = await cellsOf(
+              tx,
+              actor,
+              state,
+              opened,
               store,
-              rowId,
-              seq,
-              scope,
-              row: current.get(rowId),
-            }));
-          }
-          // The bytes a restore reads, summed in the database before any is
-          // read here: the changes since (both sides) and the current cells
-          // of the rows they touch. Apart from the one row a row or cell
-          // restore checks above (at most `bytesPerRow`), a restore never
-          // reads more than `bytesPerRestore`. The CTE keeps only sizes, so
-          // the database holds no cell values while it sums.
-          const { rows: size } = await tx.query(
-            `WITH since AS (SELECT row_id,
+            );
+            if (scope === "cell" && !keys.includes(key))
+              throw new TableRowsError("unknown-column", { key });
+            // Putting back one cell of links into a table they cannot open
+            // would choose rows they may not see.
+            if (scope === "cell" && closed.includes(key))
+              throw new TableRowsError("hidden-source", { key });
+            // The store is locked first (after the transaction's policy lock,
+            // the guarded statements' own order): the list and the writes see
+            // one state, and no other write lands between them.
+            const changeSeq = (await lockStore(tx, store)) ?? 0;
+            // The plan below reads the cells by their columns' types.
+            if (store)
+              await typeCheck(tx, opened)(scope === "cell" ? [key] : keys);
+            if (basedOn !== null && basedOn !== changeSeq)
+              throw new TableRowsError("cell-changed", { rows: [] });
+            if (!store) {
+              if ((to.seq ?? 0) !== 0 && to.at === undefined)
+                throw new TableRowsError("invalid-input", { reason: "seq" });
+              if (rowId) throw notFound();
+              return {
+                documentId,
+                scope,
+                toSeq: 0,
+                basedOn: 0,
+                changeSeq: null,
+                rows: [],
+                ...(dryRun ? { dryRun: true } : {}),
+              };
+            }
+            const seq = await restoreTarget(tx, {
+              store,
+              changeSeq,
+              to,
+              changesPerRestore: limits.changesPerRestore,
+            });
+            // Before the move to Public the history is its publisher's.
+            if (seq < from)
+              throw new TableRowsError("invalid-input", { reason: "seq" });
+            if (changeSeq - seq > limits.changesPerRestore)
+              throw new TableRowsError("capacity-exceeded", {
+                limit: "changesPerRestore",
+                max: limits.changesPerRestore,
+              });
+            let current;
+            let absent = false;
+            if (rowId) {
+              current = await rowsNow(tx, store, [rowId]);
+              // DG-585: a row restore may bring back a deleted row; a cell
+              // restore needs the row now. A private answer, present or not,
+              // answers as a row never seen, on the same path.
+              ({ absent } = await restoreRow(tx, {
+                store,
+                rowId,
+                seq,
+                scope,
+                row: current.get(rowId),
+              }));
+            }
+            // The bytes a restore reads, summed in the database before any is
+            // read here: the changes since (both sides) and the current cells
+            // of the rows they touch. Apart from the one row a row or cell
+            // restore checks above (at most `bytesPerRow`), a restore never
+            // reads more than `bytesPerRestore`. The CTE keeps only sizes, so
+            // the database holds no cell values while it sums.
+            const { rows: size } = await tx.query(
+              `WITH since AS (SELECT row_id,
                     COALESCE(octet_length(before::text), 0) + COALESCE(octet_length(after::text), 0) AS bytes
                   FROM table_row_changes
                 WHERE store_id=$1::uuid AND seq > $2::bigint AND ($3::uuid IS NULL OR row_id=$3::uuid))
@@ -1037,136 +1048,142 @@ export function createTableHistoryServices(config) {
                   + (SELECT COALESCE(sum(octet_length(r.cells::text)), 0) FROM table_rows r
                       WHERE r.store_id=$1::uuid AND r.id IN (SELECT row_id FROM since))
                   AS bytes`,
-            [store, seq, rowId],
-          );
-          if (Number(size[0].bytes) > limits.bytesPerRestore)
-            throw new TableRowsError("capacity-exceeded", {
-              limit: "bytesPerRestore",
-              max: limits.bytesPerRestore,
-            });
-          const { rows: log } = await tx.query(
-            `SELECT row_id, before, after FROM table_row_changes
+              [store, seq, rowId],
+            );
+            if (Number(size[0].bytes) > limits.bytesPerRestore)
+              throw new TableRowsError("capacity-exceeded", {
+                limit: "bytesPerRestore",
+                max: limits.bytesPerRestore,
+              });
+            const { rows: log } = await tx.query(
+              `SELECT row_id, before, after FROM table_row_changes
               WHERE store_id=$1::uuid AND seq > $2::bigint AND ($3::uuid IS NULL OR row_id=$3::uuid)
               ORDER BY seq DESC`,
-            [store, seq, rowId],
-          );
-          const ids = [...new Set(log.map((r) => r.row_id))];
-          if (!rowId) current = await rowsNow(tx, store, ids);
-          const then = rowsThen(log, current);
-          if (absent) {
-            // A row absent now and then (added since and deleted again) is
-            // as unknown as a row never seen.
-            const was = then.get(rowId);
-            if (
-              !was?.exists ||
-              was.cells?.[PRIVATE_KEY] === true ||
-              privateRows(log).has(rowId)
-            )
-              throw notFound();
-          } else if (rowId && !(then.get(rowId)?.exists ?? true))
-            throw new TableRowsError("row-absent-then");
-          const plan = restorePlan({
-            ids: rowId ? [rowId] : ids,
-            current,
-            then,
-            keys: scope === "cell" ? [key] : keys,
-            position: scope !== "cell",
-            privateIds: privateRows(log),
-          });
-          if (plan.list.length > limits.rowsPerRestore)
-            throw new TableRowsError("capacity-exceeded", {
-              limit: "rowsPerRestore",
-              max: limits.rowsPerRestore,
+              [store, seq, rowId],
+            );
+            const ids = [...new Set(log.map((r) => r.row_id))];
+            if (!rowId) current = await rowsNow(tx, store, ids);
+            const then = rowsThen(log, current);
+            if (absent) {
+              // A row absent now and then (added since and deleted again) is
+              // as unknown as a row never seen.
+              const was = then.get(rowId);
+              if (
+                !was?.exists ||
+                was.cells?.[PRIVATE_KEY] === true ||
+                privateRows(log).has(rowId)
+              )
+                throw notFound();
+            } else if (rowId && !(then.get(rowId)?.exists ?? true))
+              throw new TableRowsError("row-absent-then");
+            const plan = restorePlan({
+              ids: rowId ? [rowId] : ids,
+              current,
+              then,
+              keys: scope === "cell" ? [key] : keys,
+              position: scope !== "cell",
+              privateIds: privateRows(log),
             });
-          // Who added each row that comes back, as undelete reads it: its
-          // last delete's "@by", else its first add; the restorer only when
-          // the log names no one.
-          const creators = await creatorsOf(
-            tx,
-            store,
-            plan.add.map((r) => r.id),
-          );
-          // DG-585: someone limited to their own rows brings back only a
-          // row they added (as `creatorsOf` names it); the add path writes
-          // no other check, and without one the row would come back as
-          // theirs. Refused before any write, its dryRun too.
-          if (ownOnly) {
-            const foreign = await foreignAdds(
+            if (plan.list.length > limits.rowsPerRestore)
+              throw new TableRowsError("capacity-exceeded", {
+                limit: "rowsPerRestore",
+                max: limits.rowsPerRestore,
+              });
+            // Who added each row that comes back, as undelete reads it: its
+            // last delete's "@by", else its first add; the restorer only when
+            // the log names no one.
+            const creators = await creatorsOf(
               tx,
               store,
               plan.add.map((r) => r.id),
-              creators,
-              actor.id,
             );
-            if (foreign)
-              throw new TableRowsError("not-own-row", { rows: foreign });
-          }
-          if (beforeWrite) await beforeWrite(tx, { actor, documentId });
-          const guard = guardOf(tx, actor);
-          const via = viaOf(actor);
-          let last = null;
-          const wrote = (n) => {
-            if (n != null && Number.isFinite(n)) last = Math.max(last ?? 0, n);
-          };
-          for (const part of chunks(plan.remove))
-            wrote(
-              (
-                await deleteRows(tx, {
-                  storeId: store,
-                  guard,
-                  rows: part,
-                  via,
-                  ownOnly,
-                })
-              ).seq,
-            );
-          for (const part of chunks(plan.change))
-            wrote(
-              (
-                await setRows(tx, {
-                  storeId: store,
-                  guard,
-                  columns,
-                  rows: part,
-                  via,
-                  limits,
-                  ownOnly,
-                  relink: true,
-                })
-              ).seq,
-            );
-          for (const part of chunks(plan.add))
-            wrote(
-              (
-                await restoreRows(tx, {
-                  storeId: store,
-                  guard,
-                  columns,
-                  rows: part.map((r) => ({
-                    ...r,
-                    createdBy: creators.get(r.id) ?? null,
-                  })),
-                  via,
-                  limits,
-                  ownOnly,
-                })
-              ).seq,
-            );
-          const result = {
-            documentId,
-            scope,
-            toSeq: seq,
-            basedOn: changeSeq,
-            changeSeq: last,
-            rows: await shownList(plan.list, shown),
-          };
-          if (dryRun) {
-            await tx.checkDeferredConstraints?.();
-            // Nothing written: no change number to answer.
-            throw new DryRunDone({ ...result, changeSeq: null, dryRun: true });
-          }
-          return result;
-        });
+            // DG-585: someone limited to their own rows brings back only a
+            // row they added (as `creatorsOf` names it); the add path writes
+            // no other check, and without one the row would come back as
+            // theirs. Refused before any write, its dryRun too.
+            if (ownOnly) {
+              const foreign = await foreignAdds(
+                tx,
+                store,
+                plan.add.map((r) => r.id),
+                creators,
+                actor.id,
+              );
+              if (foreign)
+                throw new TableRowsError("not-own-row", { rows: foreign });
+            }
+            if (beforeWrite) await beforeWrite(tx, { actor, documentId });
+            const guard = guardOf(tx, actor);
+            const via = viaOf(actor);
+            let last = null;
+            const wrote = (n) => {
+              if (n != null && Number.isFinite(n))
+                last = Math.max(last ?? 0, n);
+            };
+            for (const part of chunks(plan.remove))
+              wrote(
+                (
+                  await deleteRows(tx, {
+                    storeId: store,
+                    guard,
+                    rows: part,
+                    via,
+                    ownOnly,
+                  })
+                ).seq,
+              );
+            for (const part of chunks(plan.change))
+              wrote(
+                (
+                  await setRows(tx, {
+                    storeId: store,
+                    guard,
+                    columns,
+                    rows: part,
+                    via,
+                    limits,
+                    ownOnly,
+                    relink: true,
+                  })
+                ).seq,
+              );
+            for (const part of chunks(plan.add))
+              wrote(
+                (
+                  await restoreRows(tx, {
+                    storeId: store,
+                    guard,
+                    columns,
+                    rows: part.map((r) => ({
+                      ...r,
+                      createdBy: creators.get(r.id) ?? null,
+                    })),
+                    via,
+                    limits,
+                    ownOnly,
+                  })
+                ).seq,
+              );
+            const result = {
+              documentId,
+              scope,
+              toSeq: seq,
+              basedOn: changeSeq,
+              changeSeq: last,
+              rows: await shownList(plan.list, shown),
+            };
+            if (dryRun) {
+              await tx.checkDeferredConstraints?.();
+              // Nothing written: no change number to answer.
+              throw new DryRunDone({
+                ...result,
+                changeSeq: null,
+                dryRun: true,
+              });
+            }
+            return result;
+          }),
+        );
       } catch (error) {
         const cause = historyCause(error);
         if (cause instanceof DryRunDone) return cause.result;
@@ -1185,54 +1202,57 @@ export function createTableHistoryServices(config) {
       const ids = undeleteIds(input.ids);
       const dryRun = input.dryRun === true;
       try {
-        return await c.store.transaction(async (tx) => {
-          const { actor, state } = await enter(tx, input.actor);
-          const opened = await readable(tx, actor, state, documentId);
-          // Rights come before every limit and every reason: a reader is
-          // refused whatever they send, and someone limited to their own
-          // rows learns nothing about anyone else's (live, expired or
-          // unknown) before not-own-row refuses them.
-          const { ownOnly, store, from } = await restorable(
-            tx,
-            actor,
-            state,
-            opened,
-          );
-          // A table without a store never had a row: none is anyone's own.
-          if (!store) {
-            if (ownOnly)
-              throw new TableRowsError("not-own-row", { rows: ids.length });
-            throw new TableRowsError("not-deleted", {
-              rows: ids.map((rowId) => ({ rowId, reason: "unknown" })),
-            });
-          }
-          await lockStore(tx, store);
-          // Who added each row (`creatorsOf`). An undelete gives the row
-          // back to them. Someone limited to their own rows brings back only
-          // rows they added; a row whose creator the log no longer names, or
-          // one never in the table, counts as someone else's.
-          const creators = await creatorsOf(tx, store, ids);
-          if (ownOnly) {
-            const foreign = await foreignAdds(
+        return await repeatOnTypeChange(() =>
+          c.store.transaction(async (tx) => {
+            const { actor, state } = await enter(tx, input.actor);
+            const opened = await readable(tx, actor, state, documentId);
+            // Rights come before every limit and every reason: a reader is
+            // refused whatever they send, and someone limited to their own
+            // rows learns nothing about anyone else's (live, expired or
+            // unknown) before not-own-row refuses them.
+            const { ownOnly, store, from } = await restorable(
               tx,
-              store,
-              ids,
-              creators,
-              actor.id,
+              actor,
+              state,
+              opened,
             );
-            if (foreign)
-              throw new TableRowsError("not-own-row", { rows: foreign });
-          }
-          if (ids.length > limits.rowsPerRestore)
-            throw new TableRowsError("capacity-exceeded", {
-              limit: "rowsPerRestore",
-              max: limits.rowsPerRestore,
-            });
-          const live = await rowsNow(tx, store, ids);
-          // Each id's last change, without its values: whether it is a
-          // delete still kept, a private answer's, and its size.
-          const { rows: lastRows } = await tx.query(
-            `SELECT DISTINCT ON (row_id) row_id, seq,
+            // A table without a store never had a row: none is anyone's own.
+            if (!store) {
+              if (ownOnly)
+                throw new TableRowsError("not-own-row", { rows: ids.length });
+              throw new TableRowsError("not-deleted", {
+                rows: ids.map((rowId) => ({ rowId, reason: "unknown" })),
+              });
+            }
+            await lockStore(tx, store);
+            // What comes back is read by its columns' types.
+            await typeCheck(tx, opened)(storedKeys(opened.table));
+            // Who added each row (`creatorsOf`). An undelete gives the row
+            // back to them. Someone limited to their own rows brings back only
+            // rows they added; a row whose creator the log no longer names, or
+            // one never in the table, counts as someone else's.
+            const creators = await creatorsOf(tx, store, ids);
+            if (ownOnly) {
+              const foreign = await foreignAdds(
+                tx,
+                store,
+                ids,
+                creators,
+                actor.id,
+              );
+              if (foreign)
+                throw new TableRowsError("not-own-row", { rows: foreign });
+            }
+            if (ids.length > limits.rowsPerRestore)
+              throw new TableRowsError("capacity-exceeded", {
+                limit: "rowsPerRestore",
+                max: limits.rowsPerRestore,
+              });
+            const live = await rowsNow(tx, store, ids);
+            // Each id's last change, without its values: whether it is a
+            // delete still kept, a private answer's, and its size.
+            const { rows: lastRows } = await tx.query(
+              `SELECT DISTINCT ON (row_id) row_id, seq,
                     (before IS NOT NULL AND after IS NULL) AS deleted,
                     (before->'${PRIVATE_KEY}' = 'true'::jsonb OR after->'${PRIVATE_KEY}' = 'true'::jsonb) AS private,
                     jsonb_typeof(before->'${POSITION_KEY}') = 'string' AS placed,
@@ -1241,89 +1261,94 @@ export function createTableHistoryServices(config) {
                FROM table_row_changes
               WHERE store_id=$1::uuid AND row_id = ANY($2::uuid[]) AND seq > $4::bigint
               ORDER BY row_id, seq DESC`,
-            [store, ids, HISTORY_DAYS, from],
-          );
-          const last = new Map(
-            lastRows.map((r) => [
-              r.row_id,
-              {
-                seq: r.seq,
-                deleted: r.deleted === true,
-                private: r.private === true,
-                placed: r.placed === true,
-                kept: r.kept === true,
-                bytes: Number(r.bytes),
-              },
-            ]),
-          );
-          const refusedRows = [];
-          for (const rowId of ids) {
-            const reason = undeleteRefusal({
-              live: live.get(rowId) ?? null,
-              last: last.get(rowId) ?? null,
-            });
-            if (reason) refusedRows.push({ rowId, reason });
-          }
-          if (refusedRows.length)
-            throw new TableRowsError("not-deleted", { rows: refusedRows });
-          const bytes = ids.reduce((sum, id) => sum + last.get(id).bytes, 0);
-          if (bytes > limits.bytesPerRestore)
-            throw new TableRowsError("capacity-exceeded", {
-              limit: "bytesPerRestore",
-              max: limits.bytesPerRestore,
-            });
-          const { rows: deletes } = await tx.query(
-            `SELECT row_id, before FROM table_row_changes
-              WHERE store_id=$1::uuid AND seq = ANY($2::bigint[])`,
-            [store, ids.map((id) => last.get(id).seq)],
-          );
-          const recorded = new Map(deletes.map((r) => [r.row_id, r.before]));
-          const { keys, columns } = await cellsOf(
-            tx,
-            actor,
-            state,
-            opened,
-            store,
-          );
-          const back = ids.map((id) => {
-            const before = recorded.get(id);
-            return {
-              id,
-              position: before[POSITION_KEY],
-              cells: only(before, keys),
-              createdBy: creators.get(id) ?? null,
-            };
-          });
-          if (beforeWrite) await beforeWrite(tx, { actor, documentId });
-          const guard = guardOf(tx, actor);
-          const via = viaOf(actor);
-          let changeSeq = null;
-          const rows = [];
-          for (const part of chunks(back)) {
-            const wrote = await restoreRows(tx, {
-              storeId: store,
-              guard,
-              columns,
-              rows: part,
-              via,
-              limits,
-              ownOnly,
-            });
-            changeSeq = Math.max(changeSeq ?? 0, wrote.seq);
-            for (const r of wrote.rows)
-              rows.push({
-                rowId: r.id,
-                version: r.version,
-                position: r.position,
+              [store, ids, HISTORY_DAYS, from],
+            );
+            const last = new Map(
+              lastRows.map((r) => [
+                r.row_id,
+                {
+                  seq: r.seq,
+                  deleted: r.deleted === true,
+                  private: r.private === true,
+                  placed: r.placed === true,
+                  kept: r.kept === true,
+                  bytes: Number(r.bytes),
+                },
+              ]),
+            );
+            const refusedRows = [];
+            for (const rowId of ids) {
+              const reason = undeleteRefusal({
+                live: live.get(rowId) ?? null,
+                last: last.get(rowId) ?? null,
               });
-          }
-          const result = { documentId, changeSeq, rows };
-          if (dryRun) {
-            await tx.checkDeferredConstraints?.();
-            throw new DryRunDone({ ...result, changeSeq: null, dryRun: true });
-          }
-          return result;
-        });
+              if (reason) refusedRows.push({ rowId, reason });
+            }
+            if (refusedRows.length)
+              throw new TableRowsError("not-deleted", { rows: refusedRows });
+            const bytes = ids.reduce((sum, id) => sum + last.get(id).bytes, 0);
+            if (bytes > limits.bytesPerRestore)
+              throw new TableRowsError("capacity-exceeded", {
+                limit: "bytesPerRestore",
+                max: limits.bytesPerRestore,
+              });
+            const { rows: deletes } = await tx.query(
+              `SELECT row_id, before FROM table_row_changes
+              WHERE store_id=$1::uuid AND seq = ANY($2::bigint[])`,
+              [store, ids.map((id) => last.get(id).seq)],
+            );
+            const recorded = new Map(deletes.map((r) => [r.row_id, r.before]));
+            const { keys, columns } = await cellsOf(
+              tx,
+              actor,
+              state,
+              opened,
+              store,
+            );
+            const back = ids.map((id) => {
+              const before = recorded.get(id);
+              return {
+                id,
+                position: before[POSITION_KEY],
+                cells: only(before, keys),
+                createdBy: creators.get(id) ?? null,
+              };
+            });
+            if (beforeWrite) await beforeWrite(tx, { actor, documentId });
+            const guard = guardOf(tx, actor);
+            const via = viaOf(actor);
+            let changeSeq = null;
+            const rows = [];
+            for (const part of chunks(back)) {
+              const wrote = await restoreRows(tx, {
+                storeId: store,
+                guard,
+                columns,
+                rows: part,
+                via,
+                limits,
+                ownOnly,
+              });
+              changeSeq = Math.max(changeSeq ?? 0, wrote.seq);
+              for (const r of wrote.rows)
+                rows.push({
+                  rowId: r.id,
+                  version: r.version,
+                  position: r.position,
+                });
+            }
+            const result = { documentId, changeSeq, rows };
+            if (dryRun) {
+              await tx.checkDeferredConstraints?.();
+              throw new DryRunDone({
+                ...result,
+                changeSeq: null,
+                dryRun: true,
+              });
+            }
+            return result;
+          }),
+        );
       } catch (error) {
         const cause = historyCause(error);
         if (cause instanceof DryRunDone) return cause.result;

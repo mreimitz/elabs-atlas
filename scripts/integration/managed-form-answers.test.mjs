@@ -22,6 +22,7 @@ import {
   answerIds,
   answerPage,
   answerStores,
+  convertColumnCells,
   copyRows,
   countErasure,
   createStore,
@@ -1437,6 +1438,38 @@ test("the answers of a form", async (t) => {
           [formId],
         );
         await countsHold(form.storeId);
+      },
+    );
+
+    await t.test(
+      "a Person column that becomes text names nobody in a hidden answer",
+      async () => {
+        const hidden = await newForm({ hideNames: true, once: false });
+        const { id } = (
+          await hidden.send(alice, { wish: "a" }, { tablePublic: true })
+        ).answer;
+        const convert = async (change) =>
+          convertColumnCells(pool, {
+            storeId: hidden.storeId,
+            guard: await guard(owner),
+            key: "who",
+            via: "browser",
+            ...change,
+          });
+        await setRows(pool, {
+          storeId: hidden.storeId,
+          guard: await guard(owner),
+          columns: [{ key: "who", type: "person" }],
+          via: "browser",
+          rows: [{ id, version: 1, cells: { who: bob.id } }],
+        });
+        const { names } = await convert({ from: { people: true } });
+        assert.equal(names, 0);
+        assert.equal("who" in (await rowsOf(hidden.storeId))[0].cells, false);
+        // The way back still knows the person, as the Person column showed them.
+        await convert({ to: { people: true, back: true } });
+        assert.equal((await rowsOf(hidden.storeId))[0].cells.who, bob.id);
+        await countsHold(hidden.storeId);
       },
     );
 

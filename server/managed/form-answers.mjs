@@ -90,7 +90,10 @@ const idOf = (value, what) => {
  * published (`published`, its `closed` with it) and the table's current
  * definition after this lock, in the same transaction, not before: what was
  * read before can have changed while this waited, and an answer would go into
- * a form that has been closed since.
+ * a form that has been closed since. DG-593: a save that changes a column's
+ * type holds this lock too, so a definition read after it stays true, and an
+ * answer needs no check of its own (table-type-check.mjs). A table without a
+ * store gets one first (`createStore`, which locks the document).
  */
 export async function lockAnswerStore(tx, { storeId }) {
   const { rows } = await runStatement(

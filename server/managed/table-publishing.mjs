@@ -73,7 +73,7 @@ const READ_AS = Object.freeze(["number", "date", "text"]);
  * its people come through unchanged, to tell somebody unknown here from
  * another answer of it ("Open").
  */
-const PERSON_ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+export const PERSON_ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
 /** The parts of a column that say what it works out, for one published before. */
 const meaning = ({ type, table, link, via, column, agg, where, many }) =>
@@ -131,7 +131,7 @@ const columnsOf = ({ links, lookups, rollups }) => [
  * the tables as `graph` reads them: the text someone typed where a link's
  * table is closed, and the graph's own choice of what names a row.
  */
-async function originsOf(graph, node, keys) {
+export async function originsOf(graph, node, keys) {
   // Describing a column describes all it reads, so the rest is synchronous.
   for (const key of keys) await graph.sourceOf(node, key);
   const nodes = [];

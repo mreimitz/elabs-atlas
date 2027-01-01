@@ -229,8 +229,11 @@ const LOCK_SITES = {
   // rewrites (convertColumnCells), under the store lock its caller holds.
   // DG-588: a delete locks the copies it takes the rows out of, in id order,
   // after its own store.
+  // DG-593: a table's first row locks its document shared before it makes the
+  // store, in the order of a definition save.
   "table-rows.mjs": [
     "policy_state",
+    "documents",
     "table_stores",
     "table_rows",
     "table_rows",
@@ -255,7 +258,8 @@ const LOCK_SITES = {
   // rows holding the old word, inside the definition save's transaction.
   // DG-586: a definition save that changes a link column does the same.
   // DG-593: a delete locks its table's store first, so it finds the copies
-  // committed while it waited.
+  // committed while it waited. A save that changes a column's type locks the
+  // store also when it rewrites no cell.
   "table-row-services.mjs": ["table_stores", "table_stores", "table_stores"],
   // DG-143: a reader's marks for one document, locked before they are replaced.
   "reader-marks-services.mjs": ["reader_marks"],

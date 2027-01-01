@@ -2777,6 +2777,99 @@ test("DG-588 a table published to Public with its rows", async (t) => {
     },
   );
 
+  const visits = (who) =>
+    definition("Visits", "visit", [
+      "key: no, label: No, type: text",
+      `key: who, label: Who, ${who}`,
+    ]);
+
+  // DG-593, expected red on the base f8a11470: only links were converted, so
+  // the cells kept the people's ids, in the table and in its Public copy.
+  await t.test(
+    "a Person column that becomes text holds names, here and in Public",
+    async () => {
+      const id = await table("Visits", visits("type: person"));
+      await add(id, [
+        { no: "V-1", who: author.actor.id },
+        { no: "V-2", who: eva.actor.id },
+        { no: "V-3", who: randomUUID() },
+        { no: "V-4" },
+      ]);
+      const saved = await write(id, (yaml) =>
+        yaml.replace("type: person", "type: text"),
+      );
+      assert.equal(saved.status, 201, saved.body);
+      const inTable = await page(id);
+      const shown = await publish(id, { rows: "copy" });
+      const inPublic = await page(shown, eva);
+      const expected = [
+        { no: "V-1", who: "Author" },
+        { no: "V-2", who: "Eva" },
+        { no: "V-3" },
+        { no: "V-4" },
+      ];
+      for (const res of [inTable, inPublic]) {
+        assert.deepEqual(
+          ok(res).rows.map((row) => row.cells),
+          expected,
+        );
+        for (const who of [author, eva])
+          assert.ok(!res.body.includes(`"who":"${who.actor.id}"`), res.body);
+      }
+      // The page learns that names were written, and only then.
+      assert.equal(saved.json.namesWritten, true, saved.body);
+      const again = await write(id, (yaml) =>
+        yaml.replace("label: Who", "label: Visitor"),
+      );
+      assert.equal(again.status, 201, again.body);
+      assert.equal("namesWritten" in again.json, false, again.body);
+    },
+  );
+
+  await t.test("an assistant's change of a Person column too", async () => {
+    const id = await table("Asked", visits("type: person"));
+    await add(id, [{ no: "V-1", who: eva.actor.id }]);
+    const { secret } = ok(
+      await send(author, "POST", "/api/v1/me/api-keys", {
+        name: "person column",
+        validity: "7d",
+      }),
+      201,
+    );
+    const at = await head(id);
+    const body = JSON.stringify({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "tools/call",
+      params: {
+        name: "table",
+        arguments: {
+          verb: "define",
+          table: id,
+          expectedRevisionId: at.headRevisionId,
+          etag: at.etag,
+          changes: [{ op: "setColumn", key: "who", set: { type: "text" } }],
+        },
+      },
+    });
+    const { result } = ok(
+      await call(w.port, MCP_PATH, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${secret}`,
+          "Content-Type": "application/json",
+          Accept: "application/json, text/event-stream",
+          "Content-Length": String(Buffer.byteLength(body)),
+          "Atlas-Tool-Groups": "tables,documents",
+        },
+        body,
+      }),
+    );
+    assert.notEqual(result.isError, true, result.content[0].text);
+    assert.ok(!result.content[0].text.includes("@person"));
+    assert.deepEqual(await cells(id), [{ no: "V-1", who: "Eva" }]);
+  });
+
   // DG-593: a table shown in Public that is itself a published fixed copy. The new copy is taken
   // from that copy but named after the table behind it, so a publication holds both while it
   // waits. The way in: the copy leaves Public, moved by an administrator, and is published again

@@ -20,7 +20,12 @@ import { todaySerial } from "../../src/spec/formula/values.mjs";
 import { circleOf, circleRefusal, tableProblems } from "./table-graph.mjs";
 import { createTableGraph, opener, tableRef } from "./table-links.mjs";
 import { countRowsNaming, findLinkedFrom } from "./table-linked-from.mjs";
-import { createTablePublishing } from "./table-publishing.mjs";
+import { asSent, repeatOnTypeChange, typeCheck } from "./table-type-check.mjs";
+import {
+  PERSON_ID,
+  createTablePublishing,
+  originsOf,
+} from "./table-publishing.mjs";
 import {
   dismissOffer,
   dismissedOffers,
@@ -819,9 +824,23 @@ export function createTableRowServices(config) {
   /**
    * One write: decide, run, and with `dryRun` roll back. `run(tx, ctx)`
    * returns the answer; `ctx` holds `{ actor, table, columns, ownOnly,
-   * store, guard, via, graph }`, `graph()` the table's `graphOf`.
+   * store, guard, check, sent, via, graph }`, `graph()` the table's `graphOf`,
+   * `check` what every write of cells hands to the row store (`typeCheck`),
+   * `sent(rows)` the sent rows as the columns are now (`asSent`).
+   * When a column changed its type meanwhile, all of it is done again.
    */
-  async function write(input, { create = false, idempotency = null }, run) {
+  function write(input, options, run) {
+    return repeatOnTypeChange((people) =>
+      writeOnce(input, options, run, people),
+    );
+  }
+
+  async function writeOnce(
+    input,
+    { create = false, idempotency = null },
+    run,
+    people,
+  ) {
     const documentId = requireUuid(input.documentId);
     const dryRun = input.dryRun === true;
     try {
@@ -864,6 +883,8 @@ export function createTableRowServices(config) {
           ownOnly,
           store: found?.id ?? null,
           guard: guardOf(tx, actor),
+          check: typeCheck(tx, opened),
+          sent: (rows) => asSent(tx, { tenantId, table, people }, rows),
           via: viaOf(actor),
           graph: () =>
             graphOf(tx, actor, state, { d, table }, found?.id ?? null),
@@ -1239,6 +1260,88 @@ export function createTableRowServices(config) {
   }
 
   /**
+   * DG-593: the earlier revisions of a table that name one of `keys` anywhere,
+   * as SQL after FROM: its own but the one just written, and those of the
+   * draft it was published from (its rows moved with it).
+   */
+  const EARLIER = `revisions r JOIN documents d ON d.id=r.document_id
+     WHERE (d.id=$1::uuid OR d.published_as=$1::uuid)
+       AND r.id IS DISTINCT FROM (SELECT h.head_revision_id FROM documents h WHERE h.id=$1::uuid)
+       AND EXISTS (SELECT 1 FROM unnest($2::text[]) k WHERE position(convert_to(k,'UTF8') IN r.source_bytes)>0)`;
+
+  /**
+   * DG-593: the columns `keys`, which the version before this one lacks, as
+   * the table last had them: `Map<key, column>`, without the keys it never
+   * had. Only a restore finds any (a removed key never comes back in a save).
+   */
+  async function removedColumns(tx, documentId, keys) {
+    const { rows } = await tx.query(
+      `SELECT r.source_bytes AS bytes FROM ${EARLIER} ORDER BY (d.id=$1::uuid) DESC, r.created_at DESC`,
+      [documentId, keys],
+    );
+    const found = new Map();
+    for (const row of rows) {
+      if (found.size === keys.length) break;
+      const table = tableOf(UTF8.decode(row.bytes));
+      for (const column of table?.columns ?? [])
+        if (keys.includes(column.key) && !found.has(column.key))
+          found.set(column.key, column);
+    }
+    return found;
+  }
+
+  /**
+   * DG-593: whether column `key` can have been a Person column before: a
+   * cheap question that may say yes too often, so that a first change to
+   * Person does not read the change log of every row.
+   */
+  async function wasPerson(tx, documentId, key) {
+    const { rows } = await tx.query(
+      `SELECT EXISTS (SELECT 1 FROM ${EARLIER} AND position(convert_to('person','UTF8') IN r.source_bytes)>0) AS yes`,
+      [documentId, [key]],
+    );
+    return rows[0]?.yes === true;
+  }
+
+  /**
+   * DG-593: `graph.namesOf(node)` as people may read it. A table named by a
+   * formula over a Person column has the people's ids for names: each is the
+   * person's name instead, and nothing for somebody unknown, for an answer of
+   * a form that hides names, and for a name made from an id.
+   */
+  async function rowNames(tx, graph, node) {
+    const names = await graph.namesOf(node);
+    if (!names?.ids?.length) return names;
+    const origin = (await originsOf(graph, node, [node.nameKey])).get(
+      node.nameKey,
+    );
+    if (origin === "none") return names;
+    if (origin !== "person")
+      return { ids: names.ids, texts: names.texts.map(() => "") };
+    const people = names.texts.map((text) => PERSON_ID.test(text));
+    const known = await peopleOf(
+      tx,
+      names.texts.map((text) => text.toLowerCase()),
+    );
+    const { rows } = await tx.query(
+      "SELECT r.id FROM table_rows r WHERE r.store_id=$1::uuid AND r.via_form IS NOT NULL AND r.created_by=r.via_form AND r.id=ANY($2::uuid[])",
+      [node.storeId, names.ids],
+    );
+    const hidden = new Set(rows.map((row) => row.id));
+    return {
+      ids: names.ids,
+      texts: names.texts.map((text, i) =>
+        !people[i]
+          ? text
+          : hidden.has(names.ids[i])
+            ? ""
+            : (known[text.toLowerCase()] ?? ""),
+      ),
+      people,
+    };
+  }
+
+  /**
    * DG-586: what a table's new version means for its links and rows, in the
    * transaction that writes it (a save, a restore, an approval), after the
    * version is written: `before` the text it replaces (null for a new table),
@@ -1250,6 +1353,13 @@ export function createTableRowServices(config) {
    * table now are rewritten (`convertColumnCells`): the names stay, as links
    * where they name one row and as text where not. Someone who may change
    * only their own rows may not change a column that holds any.
+   *
+   * DG-593: the same for a column that stops being a Person column, whatever
+   * it becomes (the people's names, never their ids), and for one that becomes
+   * a Person column (the people its last change took away). A column a restore
+   * brings back is measured against the type it had when it was removed: its
+   * cells stayed. Answers `{ namesWritten }`, whether a person's name became
+   * text, or nothing when no cell was looked at.
    */
   async function applyDefinition(
     tx,
@@ -1260,20 +1370,40 @@ export function createTableRowServices(config) {
     const last = tableOf(before);
     const was = new Map(last?.columns.map((column) => [column.key, column]));
     const isLink = (column) => column?.type === "link";
+    const isPerson = (column) => column?.type === "person";
+    const back = last
+      ? next.columns.map((c) => c.key).filter((key) => !was.has(key))
+      : [];
+    // What the cells of each column were written as.
+    const held = new Map([
+      ...was,
+      ...(back.length ? await removedColumns(tx, documentId, back) : []),
+    ]);
     const points = (column) =>
       ["link", "rollup"].includes(column?.type) ? tableRef(column) : null;
     const pointed = [...next.columns.entries()].filter(
       ([, column]) =>
         points(column) && points(column) !== points(was.get(column.key)),
     );
-    const turned = next.columns.filter((column) => {
-      const old = was.get(column.key);
-      return (
-        old &&
-        (isLink(old) || isLink(column)) &&
-        !(isLink(old) && isLink(column) && points(old) === points(column))
+    const turned = next.columns
+      .filter((column) => {
+        const old = held.get(column.key);
+        return (
+          old &&
+          (isPerson(old) !== isPerson(column) ||
+            ((isLink(old) || isLink(column)) &&
+              !(
+                isLink(old) &&
+                isLink(column) &&
+                points(old) === points(column)
+              )))
+        );
+      })
+      // A link of the table to itself may be named by a Person column of this same save.
+      .sort(
+        (a, b) =>
+          Number(isPerson(held.get(b.key))) - Number(isPerson(held.get(a.key))),
       );
-    });
     const listed = [...next.columns.entries()].filter(([, column]) => {
       const old = was.get(column.key);
       return (
@@ -1283,8 +1413,26 @@ export function createTableRowServices(config) {
           JSON.stringify(old.options) !== JSON.stringify(column.options))
       );
     });
-    if (!pointed.length && !turned.length && !listed.length) return;
+    // A write prepared from the version before must not land beside this one.
+    const retyped = [...was.values()].some((old) => {
+      const column = next.columns.find(({ key }) => key === old.key);
+      return (
+        column?.type !== old.type ||
+        (isLink(old) && points(old) !== points(column))
+      );
+    });
+    if (!pointed.length && !turned.length && !listed.length && !retyped) return;
     try {
+      // The table's own store, or that of the Public table its rows moved to,
+      // until this transaction commits, also when no cell changes: a row write
+      // either came first, and is rewritten below, or reads the new types
+      // (`typeCheck`).
+      if (turned.length || retyped)
+        await tx.query(
+          "SELECT st.id FROM table_stores st WHERE st.kind='table' AND (st.document_id=$1::uuid OR st.document_id=(SELECT d.published_as FROM documents d WHERE d.id=$1::uuid)) ORDER BY st.id FOR NO KEY UPDATE OF st",
+          [documentId],
+        );
+      if (!pointed.length && !turned.length && !listed.length) return;
       const state = await c.authenticate(tx, given);
       const actor = state.actor ?? given;
       const opened = await readable(tx, actor, state, documentId);
@@ -1334,34 +1482,43 @@ export function createTableRowServices(config) {
             message: `The column ${column.label} is shown in Public. Add a new column instead of changing its type.`,
           })),
         );
-      await tx.query(
-        "SELECT change_seq FROM table_stores WHERE id=$1::uuid FOR NO KEY UPDATE",
-        [store.id],
-      );
       const guard = guardOf(tx, actor);
+      let namesWritten = false;
       for (const column of turned) {
-        const old = was.get(column.key);
+        const old = held.get(column.key);
         const from = isLink(old) ? await graph.nodeAt(tableRef(old)) : null;
         const to = isLink(column) ? await graph.nodeAt(tableRef(column)) : null;
-        const { rows } = await convertColumnCells(tx, {
+        const { rows, names } = await convertColumnCells(tx, {
           storeId: store.id,
           guard,
           key: column.key,
-          from: isLink(old)
-            ? { closed: !from, names: from ? await graph.namesOf(from) : null }
-            : null,
-          to: to
+          from: isPerson(old)
+            ? { people: true }
+            : isLink(old)
+              ? {
+                  closed: !from,
+                  names: from ? await rowNames(tx, graph, from) : null,
+                }
+              : null,
+          to: isPerson(column)
             ? {
-                storeId: to.linkStoreId,
-                many: column.many === true,
-                names: await graph.namesOf(to),
+                people: true,
+                back: await wasPerson(tx, documentId, column.key),
               }
-            : null,
+            : to
+              ? {
+                  storeId: to.linkStoreId,
+                  many: column.many === true,
+                  names: await rowNames(tx, graph, to),
+                }
+              : null,
           via: viaOf(actor),
           limits,
         });
         if (rows && ownOnly) throw new StoreError("forbidden");
+        if (names) namesWritten = true;
       }
+      return { namesWritten };
     } catch (error) {
       throw saveRefusal(error);
     }
@@ -2069,7 +2226,7 @@ export function createTableRowServices(config) {
         },
         async (tx, w) => {
           // Someone limited to their own rows adds rows that become theirs.
-          const links = await linkWrite(tx, w, rows);
+          const links = await linkWrite(tx, w, await w.sent(rows));
           const added = await addRows(tx, {
             storeId: w.store,
             guard: w.guard,
@@ -2077,6 +2234,7 @@ export function createTableRowServices(config) {
             rows: links.rows,
             via: w.via,
             limits,
+            check: w.check,
           });
           return {
             documentId: input.documentId,
@@ -2122,7 +2280,9 @@ export function createTableRowServices(config) {
         const links = await linkWrite(
           tx,
           w,
-          input.rows.map((row) => ({ id: row.rowId, cells: row.cells })),
+          await w.sent(
+            input.rows.map((row) => ({ id: row.rowId, cells: row.cells })),
+          ),
         );
         const changed = await setRows(tx, {
           storeId: w.store,
@@ -2147,6 +2307,7 @@ export function createTableRowServices(config) {
           via: w.via,
           limits,
           ownOnly: w.ownOnly,
+          check: w.check,
         }).catch(async (error) => {
           // A clash answers the cells now: a link by its rows' names.
           if (

@@ -49378,6 +49378,10 @@
             "minItems": 1,
             "maxItems": 200,
             "description": "DG-557: the source of each chart that `yaml` places in the stead of an old chart. Present only on an earlier revision (never the head) of a Markdown document or story whose old charts were converted, on getRevision and listRevisions; absent, never empty, otherwise. `yaml`, `valid` and `diagnostics` are then those of the converted text, worked out for this answer and never stored, while `id` and `contentHash` stay those of the stored text: never hash `yaml` against `contentHash`. The list belongs to this one text; another revision may name the same reference with another source."
+          },
+          "namesWritten": {
+            "type": "boolean",
+            "description": "DG-593: true when this save or restore of a table wrote at least one person's name into its rows as ordinary text, because a column stopped being a Person column (or a link to rows named by people). Erasing a person does not remove such text. Present only on the revision saveRevision and restoreRevision answer, never false: absent otherwise, on a read, and on the answer to a repeated request with the same Idempotency-Key."
           }
         },
         "required": [

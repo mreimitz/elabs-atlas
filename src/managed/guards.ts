@@ -380,6 +380,11 @@ export interface ManagedRevision {
    * nothing was converted.
    */
   convertedCharts?: ConvertedChart[];
+  /**
+   * DG-593: true when the save or restore this answers wrote at least one person's name into the
+   * table as ordinary text, because a column shows people no more. Absent otherwise.
+   */
+  namesWritten?: boolean;
 }
 
 export interface CompareChange {
@@ -929,7 +934,7 @@ export const PLANNED_OPTIONAL = {
     // DG-611-c: the item's design (folder and document list responses).
     "design",
   ],
-  Revision: ["author", "highestRetiredIds", "convertedCharts"],
+  Revision: ["author", "highestRetiredIds", "convertedCharts", "namesWritten"],
   DeletedDocumentItem: ["updatedAt"],
   PublishedDocumentItem: ["createdAt", "updatedAt", "tags"],
   SearchHit: [
@@ -1549,6 +1554,8 @@ export function parseRevision(
       v.convertedCharts,
       `${where}.convertedCharts`,
     );
+  if ("namesWritten" in v)
+    revision.namesWritten = boolean(v.namesWritten, `${where}.namesWritten`);
   return revision;
 }
 

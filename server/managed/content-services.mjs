@@ -2134,12 +2134,15 @@ export function createContentServices(config) {
       typeof config.applyTableDefinition === "function"
     )
       try {
-        await config.applyTableDefinition(tx, {
+        const applied = await config.applyTableDefinition(tx, {
           actor: args.actor,
           documentId,
           before: p.type === "save" ? p.initial.previousText : null,
           yaml: p.input.yaml,
         });
+        // DG-593: the page says that names of people are ordinary text from now on.
+        if (p.type === "save" && applied?.namesWritten)
+          out.value = { ...out.value, namesWritten: true };
       } catch (error) {
         throw asChoiceRenameRefusal(error);
       }

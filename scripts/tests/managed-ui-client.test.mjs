@@ -117,6 +117,12 @@ test("guards accept schema-valid bodies unchanged", () => {
   assert.throws(() =>
     guards.parseRevision({ ...r, highestRetiredIds: [""] }, "Revision"),
   );
+  // DG-593: a save that turned people into their names says so.
+  const named = { ...r, namesWritten: true };
+  assert.deepEqual(valid("Revision", named, guards.parseRevision), named);
+  assert.throws(() =>
+    guards.parseRevision({ ...r, namesWritten: 2 }, "Revision"),
+  );
   assert.deepEqual(
     valid("RevisionPage", page([r], "c"), guards.parseRevisionPage),
     page([r], "c"),
@@ -448,7 +454,12 @@ test("guards pin each object's exact key set to the contract", () => {
       // DG-611-c: the item's design (folder and document list responses).
       "design",
     ],
-    Revision: ["author", "highestRetiredIds", "convertedCharts"],
+    Revision: [
+      "author",
+      "highestRetiredIds",
+      "convertedCharts",
+      "namesWritten",
+    ],
     DeletedDocumentItem: ["updatedAt"],
     PublishedDocumentItem: ["createdAt", "updatedAt", "tags"],
     SearchHit: [

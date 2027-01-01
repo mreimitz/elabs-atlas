@@ -163,6 +163,71 @@ export async function dropFixtureDesignTables(db) {
   await db.query("DROP TABLE public.design_defaults");
 }
 /**
+ * DG-682 starter deliveries for a fixture built at an older schema through
+ * today's services. Reading the tenant's current defaults, as an approval
+ * does, asks whether the release story design still awaits its move into the
+ * Design area, from `starter_deliveries` (migration 034), so a database
+ * stopped before 034 answers the approval `store-unavailable` (PostgreSQL
+ * 42P01, the relation does not exist). As with the tag tables, such a suite
+ * creates the table with 034's own statement (`addFixtureStarterDeliveries`)
+ * and drops it again (`dropFixtureStarterDeliveries`) before it migrates, so
+ * 034 then creates it as on every upgraded server. The same read also needs
+ * `addFixtureDesignTables` and `addFixtureFolderTrash`.
+ */
+const STARTER_DELIVERIES = Object.freeze(
+  (() => {
+    const file = MIGRATION_FILES.find((name) =>
+      name.endsWith("-starter-deliveries.sql"),
+    );
+    if (!file) throw new Error("the starter deliveries migration is missing");
+    const sql = readFileSync(new URL(file, directory), "utf8");
+    const found = sql.match(
+      /CREATE TABLE public\.starter_deliveries \([\s\S]*?\n\);\n/,
+    );
+    if (!found) throw new Error(`${file} no longer creates starter_deliveries`);
+    return [found[0]];
+  })(),
+);
+export async function addFixtureStarterDeliveries(db) {
+  for (const statement of STARTER_DELIVERIES) await db.query(statement);
+}
+export async function dropFixtureStarterDeliveries(db) {
+  await db.query("DROP TABLE public.starter_deliveries");
+}
+/**
+ * DG-682 folder Trash columns for a fixture built at an older schema through
+ * today's services. Reading the tenant's current defaults, as an approval
+ * does, walks the live folders of the Design area by `folders.deleted_at`
+ * (migration 073), so a database stopped before 073 answers the approval
+ * `store-unavailable` (PostgreSQL 42703, the column does not exist). As with
+ * the tag tables, such a suite adds 073's folder columns with its own
+ * statement (`addFixtureFolderTrash`) and drops them again
+ * (`dropFixtureFolderTrash`) before it migrates, so 073 then adds them as on
+ * every upgraded server.
+ */
+const FOLDER_TRASH = Object.freeze(
+  (() => {
+    const file = MIGRATION_FILES.find((name) =>
+      name.endsWith("-folder-trash.sql"),
+    );
+    if (!file) throw new Error("the folder trash migration is missing");
+    const sql = readFileSync(new URL(file, directory), "utf8");
+    const found = sql.match(
+      /ALTER TABLE public\.folders\n ADD COLUMN deleted_at[\s\S]*?;\n/,
+    );
+    if (!found) throw new Error(`${file} no longer adds the Trash columns`);
+    return [found[0]];
+  })(),
+);
+export async function addFixtureFolderTrash(db) {
+  for (const statement of FOLDER_TRASH) await db.query(statement);
+}
+export async function dropFixtureFolderTrash(db) {
+  await db.query(
+    "ALTER TABLE public.folders DROP CONSTRAINT folder_trash_shape, DROP COLUMN deleted_at, DROP COLUMN deleted_by, DROP COLUMN deleted_root_id",
+  );
+}
+/**
  * DG-359: the subject row today's session recheck reads, for a fixture built
  * at an older schema through today's services. Every session recheck reads
  * the actor's whole subject row in the statement that reads the session

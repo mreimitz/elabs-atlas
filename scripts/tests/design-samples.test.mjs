@@ -90,7 +90,16 @@ test("only live content the caller may read joins a set", async () => {
 test("a set may be changed only by someone who reads its design, and a fault is no answer", async () => {
   const may = (authorized) =>
     maySetSamples(
-      { designRecords: { packageMemberDocuments: async () => [] } },
+      {
+        designRecords: { packageMemberDocuments: async () => [] },
+        presentationTemplates: {
+          document: async () => ({
+            kind: "theme",
+            publicationId: randomUUID(),
+            deleted: false,
+          }),
+        },
+      },
       { actor: {}, state: {}, ownerId: randomUUID(), authorized },
     );
   assert.equal(await may(refuse), false);
@@ -124,10 +133,10 @@ test("a package its section owner cannot read is decided by the sections of its 
     },
   );
   assert.equal(answer, false);
-  assert.deepEqual(asked, [
-    ["document.read", pack],
-    ...sections.map((id) => ["folder.read", id]),
-  ]);
+  assert.deepEqual(
+    asked,
+    sections.map((id) => ["folder.read", id]),
+  );
 });
 
 test("the store refuses a set that is too long or repeats a document, before it writes", async () => {

@@ -2530,6 +2530,55 @@ export function createTablePublishing({
       );
   }
 
+  /**
+   * DG-593: every table store the approval of `proposalId` locks or changes,
+   * held before it changes the first, in the one order of `hold`. What comes
+   * after (`move`, `published`, `handOver`, `drop`, the cells that follow a
+   * new text) then only takes stores it has already, in whatever order the
+   * workbook shows its tables. An erase of a person's answers goes through its
+   * tables by id too, so one of the two waits and no circle can close.
+   *
+   * `answers` are the request's, `documents` the one sent and the one it goes
+   * to. Held are the stores of these and of the tables that go along, each
+   * under its draft and its name in Public, the copies made for the request,
+   * the older ones a new publication replaces, and the tables those were
+   * copied from: an erase holds the table while it waits for its copy. A table
+   * that leaves Public keeps its rows as they are, so it is not held.
+   *
+   * The caller holds the documents, so the list stays true once it is read.
+   * A first row and a move by another approval both take the store's document
+   * before the store, and the copies of a request are made when it is sent.
+   * The published tables whose values count as today's are documents as well,
+   * so they come first (`stillOpen` asks about them again).
+   */
+  async function holdAll(tx, { proposalId, answers, documents }) {
+    const tables = answers.tables ?? {};
+    await keepPublished(
+      tx,
+      new Set(
+        [answers, ...Object.values(tables)].flatMap(({ whilePublished }) =>
+          Object.keys(whilePublished ?? {}),
+        ),
+      ),
+    );
+    const { rows } = await tx.query(
+      `WITH RECURSIVE places AS (
+         SELECT unnest($2::uuid[]) AS id
+         UNION SELECT d.published_as FROM documents d WHERE d.id=ANY($2::uuid[]) AND d.published_as IS NOT NULL),
+       held AS (
+         SELECT s.id, s.source_store_id FROM table_stores s
+          WHERE s.document_id IN (SELECT id FROM places) OR s.proposal_id=$1::uuid
+             OR (s.shown_in IN (SELECT id FROM places) AND s.source_document_id IS NULL)
+         UNION SELECT s.id, s.source_store_id FROM table_stores s JOIN held h ON s.id=h.source_store_id)
+       SELECT id FROM held`,
+      [proposalId, [...new Set([...documents, ...Object.keys(tables)])]],
+    );
+    await hold(
+      tx,
+      rows.map(({ id }) => id),
+    );
+  }
+
   /** The approval made the new document `createdId` from `draftId`: its rows, or their copy, go with it. */
   async function attach(tx, { actor, proposalId, draft, createdId }) {
     const answers = await publicationAnswers(tx, proposalId);
@@ -3054,6 +3103,7 @@ export function createTablePublishing({
   return Object.freeze({
     plan,
     submitted,
+    holdAll,
     attach,
     handOver,
     published,

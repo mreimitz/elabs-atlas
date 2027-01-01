@@ -4036,22 +4036,46 @@ export function createReviewServices(config) {
     );
   }
   /**
-   * DG-588: whether approving `proposalId` puts a table of its workbook in
-   * the Trash or takes one out: such an approval holds the policy lock
-   * exclusively, as every deletion does. Read before its transaction, which
-   * retries when it changed since.
+   * What approving `proposalId` does with tables, or null when nothing was
+   * answered about any: `{ answers, documents, trashes }`. Read before its
+   * transaction; the answers of a request never change.
+   *
+   * `documents` are the tables that go along, each as its draft and in Public,
+   * and those that leave: locked together with the request's own (DG-593), so
+   * all of these are held before any table's rows are. `trashes` (DG-588):
+   * whether it puts a table of its workbook in the Trash or takes one out.
+   * Such an approval holds the policy lock exclusively, as every deletion
+   * does, and is tried again when that changed since.
    */
   async function movesTables(tx, proposalId) {
     const answers = await publicationAnswers(tx, proposalId);
-    if (!answers?.tables) return false;
-    if (answers.gone.length) return true;
-    for (const id of answers.order) {
-      const { publishedAs, deletedAt } = await tx.documents.get(id);
-      if (!publishedAs) continue;
-      const linked = await tx.documents.get(publishedAs);
-      if ((deletedAt === null) !== (linked.deletedAt === null)) return true;
+    if (!answers) return null;
+    const { tables = {}, order = [], gone = [] } = answers,
+      documents = [];
+    // One deleted for good is skipped here. The approval refuses a draft's, and
+    // one that was to leave; a request made in Public goes on without it, as it
+    // does without one in the Trash.
+    const there = async (id) => {
+      const d = await tx.documents.get(id).catch((error) => {
+        if (error?.code !== "not-found") throw error;
+        return null;
+      });
+      if (d) documents.push(id);
+      return d;
+    };
+    let trashes = gone.length > 0;
+    for (const id of new Set([...order, ...Object.keys(tables)])) {
+      const draft = await there(id),
+        linked = draft?.publishedAs ? await there(draft.publishedAs) : null;
+      if (
+        linked &&
+        order.includes(id) &&
+        (draft.deletedAt === null) !== (linked.deletedAt === null)
+      )
+        trashes = true;
     }
-    return false;
+    for (const id of gone) await there(id);
+    return { answers, documents, trashes };
   }
   /**
    * DG-574: for a folder publication (folder-publication-services.mjs), which
@@ -7087,11 +7111,11 @@ export function createReviewServices(config) {
       // policy epoch alone (a slot is no authorization fact).
       // DG-547: and whether the package lock comes before the documents' (a proposal's kind
       // never changes, so it is read without a lock).
-      // DG-588: and whether a table leaves Public with it, or comes back.
-      [registers, packageProposal, trashes] = await c.store.read(async (tx) => [
+      // DG-588: and what it does with tables, when it has any.
+      [registers, packageProposal, tables] = await c.store.read(async (tx) => [
         await tx.proposals.registersCatalog(proposalId),
         await tx.designRecords.packageProposal(proposalId),
-        tablePublishing() ? await movesTables(tx, proposalId) : false,
+        tablePublishing() ? await movesTables(tx, proposalId) : null,
       ]),
       // DG-315: a stale proposal into a Public document is merged with the
       // document's current publication; the transaction below publishes the
@@ -7116,11 +7140,14 @@ export function createReviewServices(config) {
           profile,
           packageProposal,
           merge,
+          tables,
           serverRelease: args.serverRelease,
         }),
       {
         registry: registers,
-        ...(merge?.policyMutation || trashes ? { policyMutation: true } : {}),
+        ...(merge?.policyMutation || tables?.trashes
+          ? { policyMutation: true }
+          : {}),
       },
     );
     if (changes.catalog) catalogChanged();
@@ -7130,10 +7157,10 @@ export function createReviewServices(config) {
    * The approval itself, in the caller's write transaction (`approve`, and DG-611's
    * `publishFolderSystem`, which approves the proposal it submitted in the same transaction).
    * `input` is the validated ApproveRequest; `identity` and `fingerprint` the approval's retry
-   * record; `changes`, `profile`, `packageProposal` and `merge` what `approve` reads before its
-   * transaction. `sameTransaction: true` skips the If-Match: the proposal was submitted in this
-   * transaction. Returns `{ value, etag }`, with `namesWritten: true` when a person's name became
-   * ordinary text (DG-593).
+   * record; `changes`, `profile`, `packageProposal`, `merge` and `tables` (`movesTables`) what
+   * `approve` reads before its transaction. `sameTransaction: true` skips the If-Match: the
+   * proposal was submitted in this transaction. Returns `{ value, etag }`, with
+   * `namesWritten: true` when a person's name became ordinary text (DG-593).
    */
   async function approveIn(
     tx,
@@ -7151,6 +7178,7 @@ export function createReviewServices(config) {
       profile,
       packageProposal,
       merge,
+      tables,
       serverRelease,
       sameTransaction,
     },
@@ -7180,7 +7208,10 @@ export function createReviewServices(config) {
       actor,
       state,
       initial.documents,
-      members.flatMap((m) => [m.memberDocumentId, m.submittedDocumentId]),
+      [
+        ...members.flatMap((m) => [m.memberDocumentId, m.submittedDocumentId]),
+        ...(tables?.documents ?? []),
+      ],
       proposalId,
     );
     await tx.idempotency.lockOnly(identity);
@@ -7321,6 +7352,18 @@ export function createReviewServices(config) {
       if (merge.outcome === "conflicts") throw new StoreError("merge-conflict");
     }
     const text = merging ? merge.text : f.revisions[p.submittedRevisionId].yaml;
+    // DG-593: each way below calls it once, when its documents are locked and
+    // before it writes anything. Nothing to do for a request without tables.
+    const holdTables = async () => {
+      if (tables)
+        await tablePublishing().holdAll(tx, {
+          proposalId,
+          answers: tables.answers,
+          documents: [p.submittedDocumentId, p.targetDocumentId].filter(
+            Boolean,
+          ),
+        });
+    };
     // DG-610: before the first write of every path below.
     requireShownText(
       p,
@@ -7393,6 +7436,7 @@ export function createReviewServices(config) {
         new Set(folderPlan.own.keys()),
       );
       preparation.assertRetainedCompatible(f, proposalId, profile);
+      await holdTables();
       const publish = (createdId) =>
         approveIntoFolder(tx, actor, state, f, p, input, {
           identity,
@@ -7456,6 +7500,7 @@ export function createReviewServices(config) {
         text: await plannedText(text, drafts),
         folderId: target.folderId,
       });
+    await holdTables();
     let merged = null;
     if (merging) {
       // The merged text is saved to the target as the approver's save

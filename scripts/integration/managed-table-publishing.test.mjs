@@ -5685,6 +5685,112 @@ test("DG-588 a table published to Public with its rows", async (t) => {
       },
     );
 
+  // The erase takes the two tables by id, the workbook shows them the other way
+  // round. It stands still in the first with that table held, and the approval
+  // comes to it then. The server repeats neither, so a deadlock is the 503 of
+  // one of the two.
+  // Revert: in review-services.mjs `approveIn`, both lines `await holdTables();`.
+  // The approval then holds the other table when it waits for this one.
+  await t.test(
+    "a workbook is approved while a person's answers in all its tables are erased",
+    async (s) => {
+      const person = await w.employee("Petra");
+      const book = await workbook("Answered", {
+        one: suppliersText("One"),
+        two: suppliersText("Two"),
+      });
+      const answered = [];
+      for (const id of [book.one, book.two]) {
+        const [, answer] = await add(id, [
+          { name: "Kept" },
+          { name: "Petra's answer" },
+        ]);
+        answered.push(answer);
+      }
+      const { rowCount } = await w.db.query(
+        "UPDATE table_rows SET created_by=$2, via_form=$3 WHERE id=ANY($1::uuid[])",
+        [answered, person.actor.id, randomUUID()],
+      );
+      assert.equal(rowCount, 2);
+      const { rows: byId } = await w.db.query(
+        "SELECT s.id AS store, s.document_id AS id, r.id AS answer FROM table_stores s JOIN table_rows r ON r.store_id=s.id WHERE r.id=ANY($1::uuid[]) ORDER BY s.id",
+        [answered],
+      );
+      // The workbook shows them the other way round. As the store records a
+      // change: the version advances with the document's audit entry.
+      await w.store.transaction(async (tx) => {
+        const { rows: placed } = await tx.query(
+          "UPDATE documents SET position=CASE id WHEN $1::uuid THEN 1 ELSE 0 END, version=version+1 WHERE id=ANY($2::uuid[]) RETURNING id, version",
+          [byId[0].id, byId.map(({ id }) => id)],
+        );
+        for (const { id, version } of placed)
+          await tx.audit.append({
+            actorId: author.actor.id,
+            action: "table-publishing.fixture",
+            requestId: randomUUID(),
+            resourceId: id,
+            resourceVersion: String(version),
+          });
+      });
+      const proposal = ok(await submit(book.id, { rows: "move" }), 201);
+      const { rows: sent } = await w.db.query(
+        "SELECT answers->'order' AS ids FROM table_publication_answers WHERE proposal_id=$1",
+        [proposal.id],
+      );
+      assert.deepEqual(sent[0].ids, [byId[1].id, byId[0].id]);
+
+      const gate = await holding(
+        s,
+        "SELECT id FROM table_rows WHERE store_id=$1 AND id=$2 FOR UPDATE",
+        [byId[0].store, byId[0].answer],
+      );
+      let erase = null,
+        approval = null,
+        erasing,
+        approving;
+      try {
+        erasing = send(
+          erin,
+          "POST",
+          `/api/v1/admin/users/${person.actor.id}/answers/erase`,
+          {},
+        );
+        erasing.catch(() => {});
+        erase = await waiterOf(gate.pid);
+        if (erase !== null) {
+          approving = w.approve(erin, proposal);
+          approving.catch(() => {});
+          // Under the two seconds a lock is waited for.
+          approval = await waiterOf(erase, 100);
+        }
+      } finally {
+        await gate.end();
+        await Promise.allSettled([erasing, approving]);
+      }
+      assert.notEqual(erase, null, "the erase waits in its first table");
+      assert.notEqual(approval, null, "the approval waits for the erase");
+      const erased = await erasing;
+      const approved = await approving;
+      const both = `${erased.body}\n${approved.body}`;
+      assert.equal(erased.status, 200, both);
+      assert.ok([200, 201].includes(approved.status), both);
+      assert.deepEqual(erased.json, { erased: 2, remaining: 0 });
+      for (const { store, id } of byId) {
+        const shown = await publishedAs(id);
+        assert.notEqual(shown, null);
+        assert.deepEqual(await cells(shown, eva), [{ name: "Kept" }]);
+        assert.deepEqual(await stores("id=$1", [store]), [
+          { kind: "table", document_id: shown, shown_in: null, n: 1 },
+        ]);
+      }
+      const { rows: left } = await w.db.query(
+        "SELECT 1 FROM table_rows WHERE id=ANY($1::uuid[]) UNION ALL SELECT 1 FROM table_row_changes WHERE row_id=ANY($1::uuid[])",
+        [answered],
+      );
+      assert.deepEqual(left, []);
+    },
+  );
+
   // Published again without a new copy, a table keeps its copy and gets other
   // columns. With that copy compared instead of the publication the columns were
   // read with (`publishedValues` in table-publishing.mjs) the request is accepted

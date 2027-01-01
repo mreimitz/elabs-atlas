@@ -248,6 +248,7 @@ const LOCK_SITES = {
   "form-answers.mjs": ["table_stores"],
   // DG-588: a request locks every store it copies, in id order, so the copies
   // are of one moment; an approval locks the draft's store before it moves.
+  // DG-593: with the same statement an approval holds every store it will change.
   // DG-593: an approval locks the fixed copies it moves in id order, as a
   // delete locks the copies it takes rows out of.
   "table-publishing.mjs": ["table_stores", "table_stores", "table_stores"],

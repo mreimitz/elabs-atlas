@@ -63,9 +63,11 @@ const later = (a, b) =>
  * DG-572 C6a: which of a backup's design default choices (`choices`, each `{id, kind,
  * documentId, actorId, createdAt}`) come back, and what becomes the current default of each kind.
  * `here` is what the server holds (`defaultsHere`): `ids`, `documents` (id to `{kind, live}`,
- * `live` only inside the Design area: elsewhere a design is no default, DG-682),
+ * `live` only where a default counts: in the Design area, or as this server's own release story
+ * design awaiting its move there, DG-682),
  * `designFolders`, `current` and `chosen` (by kind). `written` maps each document this restore
- * creates to `{kind, folderId}`: it counts as a default only when that folder is a design folder;
+ * creates to `{kind, folderId}`: it counts as a default only when that folder is a design folder,
+ * since the starter delivered no document a restore creates;
  * `people` is the set of this tenant's people; `operatorId` is who runs the restore.
  *
  * A choice comes back under its own id and time when the document it names is here, or comes back

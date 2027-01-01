@@ -53,7 +53,12 @@ import { stageStarterContent } from "../build-managed.mjs";
 import { firstRelease } from "../../server/managed/project-text.mjs";
 import { migrateManaged } from "../migrate-managed.mjs";
 import { createContentServices } from "../../server/managed/content-services.mjs";
+import {
+  moveStarterStoryDesigns,
+  STORY_DESIGN_MOVE_AUDIT_ACTION,
+} from "../../server/managed/design-story-move.mjs";
 import { createFolderServices } from "../../server/managed/folder-services.mjs";
+import { createMoveServices } from "../../server/managed/move-services.mjs";
 import { createProjectServices } from "../../server/managed/project-services.mjs";
 import { createReviewServices } from "../../server/managed/review-services.mjs";
 import { createImageAssetServices } from "../../server/managed/image-asset-services.mjs";
@@ -4340,6 +4345,327 @@ test("DG-323: a starter run whose defaults fail stays complete, and a Public rea
     assert.equal((await s.get(gail, "/api/v1/public")).status, 200);
   }
   assert.deepEqual(await firstDefaults(s.db), shippedDefaults(gailActor.id));
+});
+
+/**
+ * DG-682: an installation seeded before DG-323, after a release that makes a default count only in
+ * the Design area: the starter's published story design `held` is the tenant's default story design
+ * and lies in Public › Templates, without the move's marker. Nothing here reads Public, which would
+ * start the move by itself; `move` runs it, over `store` when given.
+ */
+async function storyDesignBeforeMove(t) {
+  const s = await stack(t);
+  await addStarterDesigns(s.root, s.dir, { story: true });
+  const gail = await s.employee("Gail Admin", [groupId, s.adminGroup]);
+  assert.equal((await s.drive(gail)).at(-1).json.state, "complete");
+  const actor = await s.identity.authenticate({ sessionToken: gail.token });
+  const { db, pgStore } = s;
+  const KEY = "templates/corporate.story-template.yaml";
+  assert.equal((await deliveries(db))[KEY], "delivered:published");
+  const [held, ...more] = await documentsTitled(db, "corporate");
+  assert.deepEqual(more, []);
+  const folderOf = async (slot) =>
+    (await db.query("SELECT id FROM folders WHERE slot=$1", [slot])).rows[0].id;
+  const templates = await folderOf("public-templates"),
+    stories = await folderOf("design-stories"),
+    // Another shared place everyone reads, outside the Design area.
+    examples = await folderOf("public-examples");
+  const settings = {
+    store: pgStore,
+    tenantId,
+    administratorEvidence: s.groupSeam,
+  };
+  const home = (
+    await createFolderServices({
+      ...settings,
+      directory: s.directory,
+    }).ensurePersonalRoot({ actor, requestId: randomUUID() })
+  ).value.id;
+  await placedByOlderRelease(db, held.id, templates);
+  const files = await readStarterContent(s.root);
+  const moves = createMoveServices(settings);
+  return {
+    ...s,
+    gail,
+    actor,
+    settings,
+    KEY,
+    held: held.id,
+    templates,
+    stories,
+    examples,
+    place: (folderId, id = held.id) => placedIn(db, id, folderId),
+    beforeMove: () => placedByOlderRelease(db, held.id, templates),
+    placeOf: async () =>
+      (await db.query("SELECT folder_id FROM documents WHERE id=$1", [held.id]))
+        .rows[0].folder_id,
+    defaults: () => pgStore.read((tx) => tx.designRecords.defaults(tenantId)),
+    async default() {
+      return (await this.defaults())["story-template"];
+    },
+    generation: () =>
+      pgStore.read((tx) => tx.designChanges.generation({ tenantId })),
+    markers: async () =>
+      (
+        await db.query(
+          "SELECT count(*)::int AS n FROM audit WHERE action=$1 AND resource_id=$2",
+          [STORY_DESIGN_MOVE_AUDIT_ACTION, held.id],
+        )
+      ).rows[0].n,
+    // The move as a start runs it: what it says of the one story design.
+    move: async (store = pgStore) => {
+      const { items } = await moveStarterStoryDesigns({
+        ...settings,
+        store,
+        directory: s.directory,
+        actor,
+        files,
+        folderIds: { templates },
+      });
+      assert.deepEqual(
+        items.map((item) => item.path),
+        [KEY],
+      );
+      return items[0].result;
+    },
+    // A person's move, as the browser makes it: preview, then commit.
+    async moveByHand(destinationFolderId) {
+      const preview = await moves.preview({
+        actor,
+        kind: "document",
+        resourceId: held.id,
+        destinationFolderId,
+        requestId: randomUUID(),
+      });
+      await moves.commit({
+        actor,
+        kind: "document",
+        resourceId: held.id,
+        ifMatch: preview.sourceEtag,
+        requestId: randomUUID(),
+        input: {
+          previewId: preview.id,
+          destinationFolderId,
+          expectedDestinationEtag: preview.destinationEtag,
+          acknowledgeExposure: true,
+        },
+      });
+    },
+    // The status of saving a new story that names no design.
+    save: async () =>
+      (
+        await s.send(gail, "POST", "/api/v1/stories", {
+          body: {
+            folderId: home,
+            title: `Story ${randomUUID()}`,
+            yaml: "---\nkind: customer-pitch\ntitle: A story\ncustomer: Example\n---\n\n--- {#s-a layout=section}\n# A story\n",
+          },
+        })
+      ).status,
+    // The documents named by the design notices `run` sends.
+    notices: async (run) => {
+      const { last } = (
+        await db.query(
+          "SELECT coalesce(max(sequence),0)::text AS last FROM event_outbox",
+        )
+      ).rows[0];
+      await run();
+      return (
+        await db.query(
+          "SELECT resource_id FROM event_outbox WHERE type='design.changed' AND sequence>$1::bigint ORDER BY sequence",
+          [last],
+        )
+      ).rows.map((row) => row.resource_id);
+    },
+    // A state to start from that the guards refuse as a change.
+    fixture: async (sql, params) => {
+      await db.query("BEGIN");
+      await db.query("SET LOCAL session_replication_role = replica");
+      const { rowCount } = await db.query(sql, params);
+      await db.query("COMMIT");
+      assert.equal(rowCount, 1);
+    },
+  };
+}
+
+// DG-682: until the starter has moved its story design, the design stays the default where it lies,
+// so a story that names none still saves, also when a start's move has to wait (`waiting`) and the
+// next start makes it. The waiting here is a real refusal: the design changes between the move's preview and its commit. (The lockout check cannot refuse this
+// move: only diagrams, components, images and stories are used by other documents' pins.)
+test("DG-682: the starter's story design is the default where it lies while its move waits, a story naming no design saves, and the next start moves it", async (t) => {
+  const s = await storyDesignBeforeMove(t);
+  assert.equal(await s.placeOf(), s.templates);
+  assert.equal(await s.default(), s.held);
+  assert.equal(await s.save(), 201);
+
+  let changed = false;
+  const raced = new Proxy(s.pgStore, {
+    get(target, prop) {
+      if (prop === "transaction")
+        return async (...args) => {
+          const previewed = await s.db.query(
+            "SELECT 1 FROM move_previews WHERE resource_id=$1",
+            [s.held],
+          );
+          if (!changed && previewed.rowCount) {
+            changed = true;
+            await s.fixture(
+              "UPDATE documents SET version=version+1 WHERE id=$1",
+              [s.held],
+            );
+          }
+          return target.transaction(...args);
+        };
+      const value = target[prop];
+      return typeof value === "function" ? value.bind(target) : value;
+    },
+  });
+  assert.equal(await s.move(raced), "waiting");
+  assert.ok(changed);
+  assert.equal(await s.placeOf(), s.templates);
+  assert.equal(await s.markers(), 0);
+  assert.equal(await s.default(), s.held);
+  assert.equal(await s.save(), 201);
+
+  // The next start, with nothing in its way, moves it; the default stays the same.
+  assert.equal(await s.move(), "moved");
+  assert.equal(await s.placeOf(), s.stories);
+  assert.equal(await s.markers(), 1);
+  assert.equal(await s.default(), s.held);
+  assert.equal(await s.save(), 201);
+});
+
+// DG-682: someone moved it elsewhere before the start: left alone, and still the default.
+test("DG-682: the starter's story design that someone moved elsewhere stays the default there, and a story naming no design saves", async (t) => {
+  const s = await storyDesignBeforeMove(t);
+  await s.place(s.examples);
+  assert.equal(await s.move(), "elsewhere");
+  assert.equal(await s.placeOf(), s.examples);
+  assert.equal(await s.markers(), 0);
+  assert.equal(await s.default(), s.held);
+  assert.equal(await s.save(), 201);
+});
+
+// DG-682: the move into the Design area changes no default, so nobody is told of a change, whether
+// the start moves the design or a person does, and also when an older default already lies in the
+// area. The marker ends the exception: from then on the design counts only inside the area.
+test("DG-682: moving the starter's story design into Design announces no change of the default; once marked, it counts only inside the area", async (t) => {
+  const s = await storyDesignBeforeMove(t);
+  assert.deepEqual(
+    await s.notices(async () => assert.equal(await s.move(), "moved")),
+    [],
+  );
+  assert.equal(await s.placeOf(), s.stories);
+  assert.equal(await s.markers(), 1);
+  assert.equal(await s.default(), s.held);
+  assert.equal(await s.save(), 201);
+
+  // Marked and outside the area again: no default, so a story naming none is refused.
+  await s.place(s.templates);
+  assert.equal(await s.move(), "existing");
+  assert.equal(await s.default(), null);
+  assert.equal(await s.save(), 422);
+
+  // An older default inside the area stands below the starter's design, which still counts before
+  // its move: neither move changes the default.
+  const lesser = (
+    await createContentServices(s.settings).createTemplate({
+      actor: s.actor,
+      folderId: s.stories,
+      title: "lesser",
+      manifest: (
+        await readFile(
+          new URL(
+            "../../tests/fixtures/design/corporate.story-template.yaml",
+            import.meta.url,
+          ),
+          "utf8",
+        )
+      ).replace(/^template: corporate$/m, "template: lesser"),
+      requestId: randomUUID(),
+    })
+  ).value.id;
+  await s.db.query(
+    "INSERT INTO design_defaults(id,tenant_id,kind,document_id,actor_id,request_id,created_at) VALUES(gen_random_uuid(),$1,'story-template',$2,$3,'chose-lesser','2026-01-01T00:00:00Z')",
+    [tenantId, lesser, s.actor.id],
+  );
+  assert.equal(await s.default(), lesser);
+  await s.beforeMove();
+  assert.equal(await s.default(), s.held);
+  assert.deepEqual(
+    await s.notices(async () => assert.equal(await s.move(), "moved")),
+    [],
+  );
+  assert.equal(await s.default(), s.held);
+  await s.beforeMove();
+  assert.deepEqual(await s.notices(() => s.moveByHand(s.stories)), []);
+  assert.equal(await s.placeOf(), s.stories);
+  assert.equal(await s.markers(), 0);
+  assert.equal(await s.default(), s.held);
+
+  // Only the marker is written: no document and no folder changes, and the generation still does,
+  // since from here on moving the design out ends the default.
+  const unmarked = await s.generation();
+  assert.equal(await s.generation(), unmarked);
+  await s.pgStore.transaction((tx) =>
+    tx.audit.append({
+      actorId: s.actor.id,
+      action: STORY_DESIGN_MOVE_AUDIT_ACTION,
+      resourceId: s.held,
+      requestId: randomUUID(),
+      details: {},
+    }),
+  );
+  assert.notEqual(await s.generation(), unmarked);
+  assert.equal(await s.default(), s.held);
+  await s.place(s.templates);
+  assert.equal(await s.default(), lesser);
+
+  // Marked, it is a design like any other: moving it back in makes it the default, which is told.
+  assert.deepEqual(await s.notices(() => s.moveByHand(s.stories)), [s.held]);
+  assert.equal(await s.default(), s.held);
+});
+
+// DG-682: only the story design the starter itself published counts outside the area.
+test("DG-682: a design the starter did not publish, and a shipped theme, count as the default only inside the Design area", async (t) => {
+  const s = await storyDesignBeforeMove(t);
+  assert.equal(await s.default(), s.held);
+  for (const outcome of ["existing", "baseline"]) {
+    await s.fixture(
+      "UPDATE starter_deliveries SET outcome=$1 WHERE item_key=$2",
+      [outcome, s.KEY],
+    );
+    assert.equal(await s.default(), null, outcome);
+    assert.equal(await s.save(), 422, outcome);
+  }
+  // Published under the key before the story rename, with the current key `existing`, as an
+  // upgraded installation has it: the starter's.
+  await s.fixture(
+    "INSERT INTO starter_deliveries(tenant_id,item_key,state,outcome,document_id,delivered_at) VALUES($1,'templates/corporate.presentation-template.yaml','delivered','published',$2,clock_timestamp())",
+    [tenantId, s.held],
+  );
+  assert.equal(await s.default(), s.held);
+  assert.equal(await s.save(), 201);
+  // No delivery at all: a person's design of the same kind.
+  await s.fixture(
+    "DELETE FROM starter_deliveries WHERE item_key='templates/corporate.presentation-template.yaml'",
+  );
+  await s.fixture("DELETE FROM starter_deliveries WHERE item_key=$1", [s.KEY]);
+  assert.equal(await s.default(), null);
+  assert.equal(await s.save(), 422);
+  // Inside the area it counts, like every design.
+  await s.place(s.stories);
+  assert.equal(await s.default(), s.held);
+
+  // The shipped theme outside the area, even with a delivery that says published.
+  const { theme } = await s.defaults();
+  assert.ok(theme);
+  await s.fixture(
+    "INSERT INTO starter_deliveries(tenant_id,item_key,state,outcome,document_id,delivered_at) VALUES($1,'templates/corporate.theme.yaml','delivered','published',$2,clock_timestamp())",
+    [tenantId, theme],
+  );
+  await s.place(s.templates, theme);
+  assert.equal((await s.defaults()).theme, null);
 });
 
 /** What a starter's document holds now: its revisions, its proposals and its live revision. */

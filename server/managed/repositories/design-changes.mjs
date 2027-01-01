@@ -1,6 +1,9 @@
 import { createHash, randomUUID } from "node:crypto";
 import { StoreError } from "../store-errors.mjs";
-import { DESIGN_RECORD_KINDS } from "./design-records.mjs";
+import {
+  DESIGN_RECORD_KINDS,
+  starterDesignAwaitingMove,
+} from "./design-records.mjs";
 
 /**
  * Design changes (migrations 035 and 050, DG-178): the append-only logs of a tenant's design
@@ -368,6 +371,10 @@ export function designChangeRepositories(tx) {
        *   default counts only inside the Design area, and moving a folder changes that without
        *   touching the document. A move advances the folder's version, so moving it back is a
        *   new value too;
+       * - the ids of the designs those rows name that count outside the area, as the release
+       *   story design awaiting its move does (`starterDesignAwaitingMove`): its marker is an
+       *   audit row, which alone touches neither document nor folder. A marker is never
+       *   removed, so an id that left this list stays out;
        * - the count of the tenant's design_layout_folds rows (DG-328 F, append-only and
        *   immutable, 095): a recorded layout fold stops the frozen layout being listed.
        * The frozen DG-178 tables (migrations 035, 050, 082) refuse every write, so they are
@@ -376,7 +383,7 @@ export function designChangeRepositories(tx) {
       async generation({ tenantId }) {
         uuid(tenantId);
         const { rows } = await tx.query(
-          "WITH RECURSIVE up AS (SELECT fo.id,fo.parent_id,fo.version FROM folders fo WHERE fo.id IN (SELECT d.folder_id FROM design_defaults f JOIN documents d ON d.id=f.document_id WHERE f.tenant_id=$1) UNION SELECT p.id,p.parent_id,p.version FROM folders p JOIN up ON p.id=up.parent_id) SELECT encode(sha256(convert_to(concat_ws('|',coalesce((SELECT 'f:'||coalesce(theme_publication_id::text,'none') FROM design_artwork_folds WHERE tenant_id=$1),'f:unfolded'),(SELECT 'd:'||coalesce(string_agg(id::text||':'||kind||':'||version::text,',' ORDER BY id),'') FROM documents WHERE kind = ANY($2::text[])),(SELECT 'p:'||count(*)::text||':'||coalesce(max(p.created_at)::text,'') FROM publications p JOIN documents d ON d.id=p.document_id WHERE d.kind = ANY($2::text[])),(SELECT 'x:'||count(*)::text FROM design_defaults WHERE tenant_id=$1),(SELECT 'a:'||coalesce(string_agg(id::text||':'||version::text,',' ORDER BY id),'') FROM up),(SELECT 'l:'||count(*)::text FROM design_layout_folds WHERE tenant_id=$1)),'UTF8')),'hex') AS generation",
+          `WITH RECURSIVE up AS (SELECT fo.id,fo.parent_id,fo.version FROM folders fo WHERE fo.id IN (SELECT d.folder_id FROM design_defaults f JOIN documents d ON d.id=f.document_id WHERE f.tenant_id=$1) UNION SELECT p.id,p.parent_id,p.version FROM folders p JOIN up ON p.id=up.parent_id) SELECT encode(sha256(convert_to(concat_ws('|',coalesce((SELECT 'f:'||coalesce(theme_publication_id::text,'none') FROM design_artwork_folds WHERE tenant_id=$1),'f:unfolded'),(SELECT 'd:'||coalesce(string_agg(id::text||':'||kind||':'||version::text,',' ORDER BY id),'') FROM documents WHERE kind = ANY($2::text[])),(SELECT 'p:'||count(*)::text||':'||coalesce(max(p.created_at)::text,'') FROM publications p JOIN documents d ON d.id=p.document_id WHERE d.kind = ANY($2::text[])),(SELECT 'x:'||count(*)::text FROM design_defaults WHERE tenant_id=$1),(SELECT 'a:'||coalesce(string_agg(id::text||':'||version::text,',' ORDER BY id),'') FROM up),(SELECT 's:'||coalesce(string_agg(DISTINCT d.id::text,',' ORDER BY d.id::text),'') FROM design_defaults f JOIN documents d ON d.id=f.document_id WHERE f.tenant_id=$1 AND ${starterDesignAwaitingMove("$1")}),(SELECT 'l:'||count(*)::text FROM design_layout_folds WHERE tenant_id=$1)),'UTF8')),'hex') AS generation`,
           [tenantId, DESIGN_RECORD_KINDS],
         );
         return rows[0].generation;

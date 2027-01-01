@@ -23,6 +23,7 @@ import { createProjectServices } from "./project-services.mjs";
 import { createManagedReadServices } from "./read-services.mjs";
 import { createReviewServices } from "./review-services.mjs";
 import { DESIGN_DEFAULT_SEED_AUDIT_ACTION } from "./design-default-seed-action.mjs";
+import { isStarterStoryDesign } from "./starter-story-design.mjs";
 import { readStarterProjects, seedStarterProject } from "./starter-project.mjs";
 import { readStarterProducts, seedStarterProduct } from "./starter-product.mjs";
 import { StoreError } from "./store-errors.mjs";
@@ -114,9 +115,7 @@ export const STARTER_GROUPS = Object.freeze([
  * tenant's document here, history kept.
  */
 export const STARTER_STORY_DESIGN_SLOT = "design-stories";
-/** Whether starter `file` is a release story design (seeded into Design › Story designs). */
-export const isStarterStoryDesign = (file) =>
-  file?.kind === "story-template" && file.group === "templates";
+export { isStarterStoryDesign };
 
 /**
  * DG-323: where the starter's delivery of a release story design (`file`) is recorded: its own

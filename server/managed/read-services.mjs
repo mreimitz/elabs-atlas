@@ -15,6 +15,7 @@ import {
 } from "./service-context.mjs";
 import { firstLoaded, ROLE_MAP_FOLDERS } from "./role-map-cache.mjs";
 import {
+  authorizePublicationApprover,
   evaluatePolicy,
   draftAccess,
   effectiveDocumentAccess,
@@ -383,29 +384,53 @@ function requireAllowed(decision) {
           : "unavailable",
     );
 }
+const hintOf = (d) => ({
+  allowed: d.allowed,
+  reason: d.allowed
+    ? "allowed"
+    : [
+          "forbidden",
+          "not-found",
+          "authentication-required",
+          "gate-closed",
+          "stale-base",
+        ].includes(d.code)
+      ? d.code
+      : "unavailable",
+});
 function hints(facts, actor, now, resource, actions, operation = {}) {
   return Object.fromEntries(
-    actions.map((action) => {
-      const d = policyDecision(facts, actor, now, action, resource, operation);
-      return [
-        action,
-        {
-          allowed: d.allowed,
-          reason: d.allowed
-            ? "allowed"
-            : [
-                  "forbidden",
-                  "not-found",
-                  "authentication-required",
-                  "gate-closed",
-                  "stale-base",
-                ].includes(d.code)
-              ? d.code
-              : "unavailable",
-        },
-      ];
+    actions.map((action) => [
+      action,
+      hintOf(policyDecision(facts, actor, now, action, resource, operation)),
+    ]),
+  );
+}
+/**
+ * DG-610: what a review says about approving proposal `proposalId`: the policy's hint, except that
+ * `stale-base` is said only to someone who may otherwise approve it while it waits. The policy
+ * compares the base before it asks who is asking, so without this everyone would be told
+ * `stale-base`, and a page could not tell an approver, whose approval the server may merge
+ * (DG-315), from anyone else. Advice only: `allowed` stays false and the approval decides again.
+ */
+export function approvalHint(facts, actor, now, proposalId) {
+  const hint = hintOf(
+    policyDecision(facts, actor, now, "publication.approve", {
+      kind: "proposal",
+      id: proposalId,
     }),
   );
+  if (hint.reason !== "stale-base") return hint;
+  // As the policy answers for a decided proposal whose base is current.
+  if (facts.proposals[proposalId].status !== "submitted")
+    return { allowed: false, reason: "forbidden" };
+  const approver = authorizePublicationApprover({
+    actor,
+    proposalId,
+    facts,
+    now,
+  });
+  return approver.allowed ? hint : hintOf(approver);
 }
 const publicPublication = (p) => ({
   id: p.id,
@@ -2009,6 +2034,20 @@ export function createManagedReadServices(config) {
                 }
               })
             : [];
+        const access = accessModel(
+          facts,
+          actor,
+          now,
+          reviewFolderId(facts, actor, now, p),
+          { kind: "proposal", id },
+          ["proposal.read"],
+        );
+        access.capabilities["publication.approve"] = approvalHint(
+          facts,
+          actor,
+          now,
+          id,
+        );
         let review = project.projectReview({
           proposal: reviewProposal(p, facts, actor, now),
           submitted,
@@ -2016,14 +2055,7 @@ export function createManagedReadServices(config) {
           basePublicationId: p.expectedPublicationId,
           comparison: compareScopedSnapshots({ submitted, base, kind }),
           ...(unfinished.length ? { unfinished } : {}),
-          access: accessModel(
-            facts,
-            actor,
-            now,
-            reviewFolderId(facts, actor, now, p),
-            { kind: "proposal", id },
-            ["proposal.read", "publication.approve"],
-          ),
+          access,
         });
         if (convertCharts)
           review = await reviewWithCharts(tx, facts, review, kind);

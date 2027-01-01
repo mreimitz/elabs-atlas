@@ -430,6 +430,18 @@ test("transaction-bound authorized facts and projections on real PostgreSQL", as
         assert.equal(old.proposal.baseStatus, "stale");
         assert.equal(old.base.root.revisionId, base.revisionId);
         assert.equal(old.submitted.root.revisionId, privateDoc.headRevisionId);
+        // DG-610: with the facts a review really loads, `stale-base` is for who may approve.
+        const approve = async (actor) =>
+          (await s.review({ actor, proposalId: pending.id })).access
+            .capabilities["publication.approve"];
+        assert.deepEqual(await approve(owner), {
+          allowed: false,
+          reason: "stale-base",
+        });
+        assert.deepEqual(await approve(author), {
+          allowed: false,
+          reason: "forbidden",
+        });
         const current = await store.read((tx) =>
           tx.documents.get(privateDoc.id),
         );

@@ -474,6 +474,34 @@ test("an out-of-date proposal's approval is offered but disabled; open threads a
   assert.equal(stale[0].value, "approve");
   assert.equal(stale[0].disabled, true);
   assert.equal(stale[1].label, "Request changes (sends the 3 threads back)");
+  // What the server answers: only an approver is told `stale-base`, and only a redraw is approved
+  // as the merged text on screen.
+  const offered = (reason, extra) =>
+    values(
+      decision.proposalChoices(
+        {
+          proposal: proposal({
+            baseStatus: "stale",
+            targetFolderId: null,
+            ...extra,
+          }),
+          access: {
+            capabilities: { "publication.approve": { allowed: false, reason } },
+          },
+        },
+        BEN,
+        0,
+      ),
+    );
+  const redraw = { redrawDesign: "public-style" };
+  const others = ["request-changes", "reject"];
+  assert.deepEqual(offered("stale-base", redraw), ["approve", ...others]);
+  assert.deepEqual(offered("forbidden", redraw), others);
+  assert.deepEqual(offered("stale-base", {}), others);
+  assert.deepEqual(
+    offered("stale-base", { ...redraw, targetFolderId: "f" }),
+    others,
+  );
   const text = decision.proposalDecisionText("approve", proposal(), 3);
   assert.match(
     text.description,

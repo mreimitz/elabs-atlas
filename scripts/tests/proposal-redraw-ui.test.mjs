@@ -125,10 +125,19 @@ function mergeOf(r, over = {}) {
   return body;
 }
 
+/** The server refuses an approver of an out-of-date proposal as `stale-base` (`approvalHint`). */
+const asServed = (r) => {
+  if (r.proposal.baseStatus === "stale")
+    r.access.capabilities["publication.approve"] = {
+      allowed: false,
+      reason: "stale-base",
+    };
+  return r;
+};
 const redrawReview = (proposal = {}) => {
   const r = review();
   Object.assign(r.proposal, { redrawDesign: "public-style", ...proposal });
-  return r;
+  return asServed(r);
 };
 
 let mounted = [];
@@ -597,7 +606,8 @@ test(
     const r = redrawReview();
     const stale = structuredClone(r);
     stale.proposal.baseStatus = "stale";
-    serve(
+    asServed(stale);
+    const server = serve(
       [r],
       {
         [r.proposal.id]: [
@@ -627,6 +637,13 @@ test(
     await approve();
     assert.ok(says(REDRAW_LABELS.mergedStaleBody), "the merge is explained");
     assert.equal(noteValue(), "Looks right");
+    // Approve is still there, and now names the merged text.
+    assert.equal(approveButton().disabled, false);
+    await approve();
+    assert.deepEqual(
+      server.sent.map((sent) => sent.body.publishedTextDigest),
+      [digest("a"), digest("c")],
+    );
   },
 );
 

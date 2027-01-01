@@ -990,10 +990,10 @@ test("DG-593 the fixed copies of tables a published document shows", async (t) =
       ]);
     }
     // The names of linked rows come from their table, so it is told as well.
-    const { taken } = await publish(await parent("Names only"), [
+    const { taken: copies } = await publish(await parent("Names only"), [
       { sourceDocumentId: visits, columns: ["no", "sup"] },
     ]);
-    assert.deepEqual([...taken[0].reads].sort(), [visits, firms].sort());
+    assert.deepEqual([...copies[0].reads].sort(), [visits, firms].sort());
   });
 
   await t.test("nothing of a table they cannot open is copied", async () => {

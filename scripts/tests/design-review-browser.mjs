@@ -1927,6 +1927,10 @@ await check("Waiting for review: filled, empty and failed", async () => {
   await reviewRow(filled.page).waitFor();
   await shot(filled.page, "overview-waiting-filled-light-1280");
   await filled.finish();
+  const dark = await open({ role: "admin", theme: "dark" });
+  await reviewRow(dark.page).waitFor();
+  await shot(dark.page, "overview-waiting-filled-dark-1280");
+  await dark.finish();
   const empty = await open({ role: "admin", proposals: "empty" });
   await empty.page.getByText("Nothing waits for review.").waitFor();
   await shot(empty.page, "overview-waiting-empty-light-1280");

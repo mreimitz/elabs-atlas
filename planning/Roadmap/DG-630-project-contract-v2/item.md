@@ -5,6 +5,7 @@ description: "The project file records which template and version a project came
 tags: ["roadmap", "DG-630"]
 timestamp: "2026-12-22T18:31:00Z"
 status: "planned"
+milestone: "R3-B"
 depends_on: ["DG-647"]
 mcp: "in-item"
 ---

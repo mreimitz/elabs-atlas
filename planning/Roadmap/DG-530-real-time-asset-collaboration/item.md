@@ -5,6 +5,7 @@ description: "Let authorized people and their assistants edit the same Atlas ass
 tags: ["roadmap", "DG-530"]
 timestamp: "2026-12-31T15:22:21Z"
 status: "active"
+milestone: "R2-C"
 mcp: "in-item"
 ---
 

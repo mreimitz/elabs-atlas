@@ -5,6 +5,7 @@ description: "Two or more people and their assistants edit the same document dra
 tags: ["roadmap", "DG-660"]
 timestamp: "2027-01-01T05:11:37Z"
 status: "planned"
+milestone: "R2-C"
 depends_on: ["DG-654", "DG-659", "DG-664", "DG-665"]
 mcp: "in-item"
 ---

@@ -3,7 +3,7 @@ type: "Research Note"
 title: "Lineage explorer and filter tree: the design, the decisions and what the server must answer"
 description: "How a person explores lineage without limit: start at your asset, open parts and uses of any card in either direction, see at every end what is still behind it, and narrow the whole lineage with a filter tree (standing, owner, kind, place, last changed, reused). Records the rules, the decisions taken under the owner's delegation of 1 January 2027, the answers the read facade must give, acceptance criteria for the build, what was tested in Chrome on the third prototype, and what is not built."
 tags: ["research", "note", "RS-53"]
-timestamp: "2027-01-01T16:10:00Z"
+timestamp: "2027-01-01T16:30:00Z"
 status: "review"
 ---
 
@@ -45,7 +45,7 @@ The second prototype walks five fixed assets. The owner asked two things after i
 
 ## 4. Decisions taken under the delegation
 
-The eight decisions of the [lineage concept](../outputs/2027-01-01-lineage-concept.md), section 8, are all decided as option a. Four of them change something the owner or the contract said before; they are marked.
+The eight decisions of the [lineage concept](../outputs/2027-01-01-lineage-concept.md), section 8, are all decided as option a. Four of them change something the owner or the contract said before; they are marked. The owner confirmed those four later that day ([owner decisions](2027-01-01-owner-decisions-for-the-roadmap.md)).
 
 | # | Decided | Changes an earlier rule |
 | --- | --- | --- |

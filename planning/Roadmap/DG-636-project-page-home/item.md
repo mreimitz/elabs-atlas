@@ -5,6 +5,7 @@ description: "A project opens as one page without tabs: Home answers what waits 
 tags: ["roadmap", "DG-636"]
 timestamp: "2026-12-22T18:31:00Z"
 status: "planned"
+milestone: "R3-B"
 depends_on: ["DG-630"]
 mcp: "in-item"
 ---

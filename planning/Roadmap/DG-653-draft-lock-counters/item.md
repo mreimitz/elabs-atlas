@@ -5,6 +5,7 @@ description: "Atlas counts, per asset kind and day, how often the one-editor dra
 tags: ["roadmap", "DG-653"]
 timestamp: "2026-12-31T15:19:11Z"
 status: "planned"
+milestone: "Now"
 mcp: "in-item"
 ---
 

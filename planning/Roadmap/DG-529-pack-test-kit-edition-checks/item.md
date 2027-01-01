@@ -5,6 +5,7 @@ description: "Every check of the first edition's pack runs in a source-free buil
 tags: ["roadmap", "DG-529"]
 timestamp: "2026-12-06T09:50:00Z"
 status: "active"
+milestone: "Now"
 mcp: "n/a: build-time pack test kit, no hosted capability"
 ---
 

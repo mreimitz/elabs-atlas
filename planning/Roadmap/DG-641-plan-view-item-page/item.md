@@ -5,6 +5,7 @@ description: "The Plan view shows releases, items by goal and the state of every
 tags: ["roadmap", "DG-641"]
 timestamp: "2026-12-22T18:31:00Z"
 status: "planned"
+milestone: "R3-B"
 depends_on: ["DG-636", "DG-640", "DG-632"]
 mcp: "in-item"
 ---

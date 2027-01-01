@@ -5,6 +5,7 @@ description: "A document is edited with the shared parts: blocks are selected by
 tags: ["roadmap", "DG-678"]
 timestamp: "2027-01-01T00:33:44Z"
 status: "planned"
+milestone: "R1-B"
 depends_on: ["DG-676"]
 mcp: "n/a: display components and on-screen words; no hosted capability is added or changed"
 ---

@@ -5,6 +5,7 @@ description: "On a story a person presents, Atlas says which parts changed since
 tags: ["roadmap", "DG-689"]
 timestamp: "2027-01-01T16:00:00Z"
 status: "planned"
+milestone: "R1-C"
 depends_on: ["DG-688"]
 mcp: "in-item"
 ---

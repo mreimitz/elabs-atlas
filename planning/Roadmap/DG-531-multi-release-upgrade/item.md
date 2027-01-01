@@ -5,6 +5,7 @@ description: "Any operator running a released Atlas can upgrade a server across 
 tags: ["roadmap", "DG-531"]
 timestamp: "2026-12-18T00:30:00Z"
 status: "active"
+milestone: "Now"
 mcp: "n/a: operator upgrade procedure and its tests, no hosted capability"
 ---
 

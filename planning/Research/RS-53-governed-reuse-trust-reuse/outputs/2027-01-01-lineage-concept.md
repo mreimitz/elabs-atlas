@@ -3,7 +3,7 @@ type: "Research Output"
 title: "Lineage: asset lineage as a core feature of Atlas"
 description: "The concept for asset lineage as the visual face of governed reuse: one mark on every asset, one view (parts on the left, uses on the right, a change travels, a tick stops it), the reach shown before publishing and a replay of the record afterwards. Built from three specialist design passes (backend, performance, experience) and three critical reviews (a presales user, a product designer, an enterprise architect), with a working prototype in its second version. Says what a person sees, what the screen may honestly claim, what it stands on, how it stays fast, what it removes, the first release, and eight decisions, all taken on 1 January 2027 under the owner's delegation. A third prototype adds the explorer and the filter tree. Nothing is allocated or built."
 tags: ["research", "output", "RS-53"]
-timestamp: "2027-01-01T16:15:00Z"
+timestamp: "2027-01-01T16:30:00Z"
 status: "review"
 ---
 
@@ -103,7 +103,7 @@ Before any contract: the five spikes of the backend design (the edge check and t
 
 ## 8. Decisions
 
-**Decided on 1 January 2027: option a in all eight.** The owner delegated product ownership and the design lead for this feature that day; the decisions were taken under that delegation and are his to overturn. Four change an earlier rule and are listed with it in the [explorer note](../notes/2027-01-01-lineage-explorer-design.md), section 4: the count of unreadable assets (1), what a hold covers (3), a version that removes a used part (6) and the renames (7). The table is kept as the record of what was weighed.
+**Decided on 1 January 2027: option a in all eight. The owner confirmed the four that change an earlier rule later that day** ([owner decisions](../notes/2027-01-01-owner-decisions-for-the-roadmap.md)). The owner delegated product ownership and the design lead for this feature that day; the decisions were taken under that delegation and are his to overturn. Four change an earlier rule and are listed with it in the [explorer note](../notes/2027-01-01-lineage-explorer-design.md), section 4: the count of unreadable assets (1), what a hold covers (3), a version that removes a used part (6) and the renames (7). The table is kept as the record of what was weighed.
 
 The three designs and three reviews raised about forty questions. Most have a clear recommendation and are listed in the notes. These eight change the shape of the feature.
 

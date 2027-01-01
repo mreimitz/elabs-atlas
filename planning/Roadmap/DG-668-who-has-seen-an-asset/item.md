@@ -5,6 +5,7 @@ description: "Everyone who may read an asset sees who has seen its current versi
 tags: ["roadmap", "DG-668"]
 timestamp: "2026-12-31T17:01:00Z"
 status: "planned"
+milestone: "R3-A"
 depends_on: ["DG-663", "DG-665"]
 mcp: "in-item"
 ---

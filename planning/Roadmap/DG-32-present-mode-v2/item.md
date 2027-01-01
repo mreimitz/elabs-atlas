@@ -3,14 +3,14 @@ type: "Roadmap Item"
 title: "Present mode v2: full-screen, presenter window with speaker notes, story links, per-step PNG/SVG, WebM recording"
 description: "Present mode v2: full-screen, presenter window with speaker notes, story links, per-step PNG/SVG, WebM recording"
 tags: ["roadmap","DG-32","v2","V2","P2"]
-timestamp: "2026-11-11T08:56:59Z"
-status: "planned"
+timestamp: "2027-01-01T17:10:00Z"
+status: "blocked"
 priority: "P2"
 release: "v2"
-milestone: "V2"
+milestone: "Later"
 track: "v2"
 effort: "M (2–3 days)"
-depends_on: ["DG-83","DG-31"]
+depends_on: ["DG-31"]
 source: "planning/Roadmap/plans/2026-09-27-atlas-v2-plan.md §3.5, V11, §9.6–9.7"
 deferred_by: "Owner decision 2026-10-02; professional organization internal platform first"
 mcp: "n/a: presenter UI, no new capability"
@@ -18,6 +18,8 @@ mcp: "n/a: presenter UI, no new capability"
 
 
 # DG-32 Present mode v2
+
+On hold (owner decision 2027-01-01): parked in "Later", outside the order of delivery ([implementation plan](/Roadmap/plans/2027-01-01-implementation-plan.md)). Status `blocked` stands for the hold, since a roadmap item has no `proposed` status; it comes back only when the owner lifts the hold. Its dependency on DG-83 was removed the same day: DG-83 exists neither as an open nor as a retired item in this repository.
 
 > **V2 backlog — explicitly postponed by the owner on 2026-10-02.** This work starts after the internal platform release and is not a direct or indirect V1 launch gate. Its historical feature scope remains design input.
 
@@ -64,7 +66,7 @@ status: planned
 track: v2
 priority: P2
 effort: M (2–3 days)
-depends_on: [DG-83, DG-31]
+depends_on: [DG-31]
 touches:
   - src/interaction/presentation-view.tsx (rewrite on the story store)
   - src/story/presenter-window.tsx (new — window.open + BroadcastChannel)

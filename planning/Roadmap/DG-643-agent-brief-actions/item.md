@@ -5,6 +5,7 @@ description: "One MCP call gives an agent an item with everything approved it ne
 tags: ["roadmap", "DG-643"]
 timestamp: "2026-12-22T08:21:25Z"
 status: "planned"
+milestone: "R3-B"
 depends_on: ["DG-632", "DG-635", "DG-640"]
 mcp: "in-item"
 ---

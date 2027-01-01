@@ -7,7 +7,7 @@ timestamp: "2026-12-02T09:00:00Z"
 status: "active"
 depends_on: ["DG-65"]
 mcp: "excluded: admin operations are not offered over MCP (owner 2026-11-08)"
-milestone: "M3"
+milestone: "Alongside"
 priority: "P0"
 release: "internal-v1"
 track: "azure-internal"

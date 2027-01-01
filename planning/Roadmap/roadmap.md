@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2027-01-01T16:02:27Z"
+timestamp: "2027-01-01T16:57:25Z"
 status: "active"
 ---
 
@@ -39,10 +39,11 @@ This concept is the live project-level index of roadmap items and research topic
 * [2026-12-31-live-editing-plan](plans/2026-12-31-live-editing-plan.md) — Live editing: delivery order, dependencies and proof before build · `planned`
 * [2026-12-31-people-parts-plan](plans/2026-12-31-people-parts-plan.md) — People in the interface: delivery order and dependencies · `planned`
 * [2027-01-01-governed-reuse-plan](plans/2027-01-01-governed-reuse-plan.md) — Governed reuse and Lineage: delivery order and dependencies · `planned`
+* [2027-01-01-implementation-plan](plans/2027-01-01-implementation-plan.md) — Implementation plan for the open roadmap: eleven deliverables in three lanes · `active`
 * [2027-01-01-shared-editor-parts-plan](plans/2027-01-01-shared-editor-parts-plan.md) — Shared editor parts: delivery order and dependencies · `planned`
 * [current](plans/current.md) — Current roadmap · `active`
 * [execution-guidance](plans/execution-guidance.md) — Roadmap execution guidance · `active`
-* [item-index](plans/item-index.md) — Atlas roadmap — organization internal platform first · `active`
+* [item-index](plans/item-index.md) — Open item index · `active`
 * [v2-backlog](plans/v2-backlog.md) — V2 backlog — after the organization internal platform · `planned`
 
 ## Roadmap Items
@@ -50,12 +51,12 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-125-permanent-purge](DG-125-permanent-purge/item.md) — Permanent purge under approved retention · `active`
 * [DG-148-document-wysiwyg-editing](DG-148-document-wysiwyg-editing/item.md) — WYSIWYG document editing with live embeds · `blocked`
 * [DG-164-diagram-tool-set-for](DG-164-diagram-tool-set-for/item.md) — Diagram tool set for the shared toolbar shell · `active`
-* [DG-29-catalog-panel-palette](DG-29-catalog-panel-palette/item.md) — Catalog panel with drag-to-canvas and ⌘K command palette insert · `planned`
-* [DG-32-present-mode-v2](DG-32-present-mode-v2/item.md) — Present mode v2: full-screen, presenter window with speaker notes, story links, per-step PNG/SVG, WebM recording · `planned`
-* [DG-33-live-ops-layer](DG-33-live-ops-layer/item.md) — Live-ops layer: status dots/ghosting, phase slider, metrics in the card, story glow; legend entries · `planned`
-* [DG-39-vendor-profiles](DG-39-vendor-profiles/item.md) — Vendor profiles from public material: SAP (repo), AWS, Azure, GCP technical + visual; Databricks pill set; the organization deck's 11 diagrams reproduced side by side · `planned`
+* [DG-29-catalog-panel-palette](DG-29-catalog-panel-palette/item.md) — Catalog panel with drag-to-canvas and ⌘K command palette insert · `blocked`
+* [DG-32-present-mode-v2](DG-32-present-mode-v2/item.md) — Present mode v2: full-screen, presenter window with speaker notes, story links, per-step PNG/SVG, WebM recording · `blocked`
+* [DG-33-live-ops-layer](DG-33-live-ops-layer/item.md) — Live-ops layer: status dots/ghosting, phase slider, metrics in the card, story glow; legend entries · `blocked`
+* [DG-39-vendor-profiles](DG-39-vendor-profiles/item.md) — Vendor profiles from public material: SAP (repo), AWS, Azure, GCP technical + visual; Databricks pill set; the organization deck's 11 diagrams reproduced side by side · `blocked`
 * [DG-394-convert-the-first-edition](DG-394-convert-the-first-edition/item.md) — Convert the first edition from a fork to an edition repository · `planned`
-* [DG-40-pptx-export](DG-40-pptx-export/item.md) — PPTX export with editable shapes (pptxgenjs): one slide per diagram or story step, both lenses · `planned`
+* [DG-40-pptx-export](DG-40-pptx-export/item.md) — PPTX export with editable shapes (pptxgenjs): one slide per diagram or story step, both lenses · `blocked`
 * [DG-404-run-the-vercel-deployment](DG-404-run-the-vercel-deployment/item.md) — Run the Vercel deployment test · `planned`
 * [DG-455-phone-presenter-remote](DG-455-phone-presenter-remote/item.md) — A follower device and a phone remote for a story · `blocked`
 * [DG-456-pilot-acceptance](DG-456-pilot-acceptance/item.md) — Pilot acceptance: the steps only the owner or a live system can do · `active`
@@ -76,7 +77,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-624-search-rest-under-20ms](DG-624-search-rest-under-20ms/item.md) — Search: the rest of a search under 20 ms, or a target that fits it · `planned`
 * [DG-625-design-overview-ready-under](DG-625-design-overview-ready-under/item.md) — Design overview: ready under 1 s from fewer reads in fewer stages · `planned`
 * [DG-627-long-offline-editing-of](DG-627-long-offline-editing-of/item.md) — Long offline editing of shared drafts · `planned`
-* [DG-63-first-library-harvest](DG-63-first-library-harvest/item.md) — First library harvest track (P4): open the repo roadmap track from the inventory — flow/architecture subpath, flow/spec core, group auto-fit, CanvasShell export, Legend swatches, layoutFlowElk group options — and re-point the app at the library versions · `planned`
+* [DG-63-first-library-harvest](DG-63-first-library-harvest/item.md) — First library harvest track (P4): open the repo roadmap track from the inventory — flow/architecture subpath, flow/spec core, group auto-fit, CanvasShell export, Legend swatches, layoutFlowElk group options — and re-point the app at the library versions · `blocked`
 * [DG-630-project-contract-v2](DG-630-project-contract-v2/item.md) — Project contract, version two · `planned`
 * [DG-631-folder-copy-relinking](DG-631-folder-copy-relinking/item.md) — Folder copy with relinking · `planned`
 * [DG-632-reference-pins](DG-632-reference-pins/item.md) — Pins on every reference · `planned`

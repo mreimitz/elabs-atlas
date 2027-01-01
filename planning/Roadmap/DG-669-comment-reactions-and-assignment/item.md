@@ -5,6 +5,7 @@ description: "A person answers a comment with one of four reactions, and a comme
 tags: ["roadmap", "DG-669"]
 timestamp: "2026-12-31T17:01:00Z"
 status: "planned"
+milestone: "R3-A"
 depends_on: ["DG-663", "DG-665"]
 mcp: "in-item"
 ---

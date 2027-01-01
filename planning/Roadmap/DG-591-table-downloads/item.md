@@ -5,6 +5,7 @@ description: "Tables, workbooks and documents with tables download as an interac
 tags: ["roadmap", "DG-591"]
 timestamp: "2026-12-31T13:14:58Z"
 status: "active"
+milestone: "R1-A"
 depends_on: ["DG-588"]
 mcp: "in-item"
 ---

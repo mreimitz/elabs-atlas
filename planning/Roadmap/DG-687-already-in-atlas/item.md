@@ -5,6 +5,7 @@ description: "When a person names a new asset, Atlas lists what already exists, 
 tags: ["roadmap", "DG-687"]
 timestamp: "2027-01-01T16:00:00Z"
 status: "planned"
+milestone: "R1-C"
 depends_on: ["DG-684"]
 mcp: "in-item"
 ---

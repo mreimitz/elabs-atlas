@@ -5,6 +5,7 @@ description: "Asking, answering, picking and finding look the same everywhere: o
 tags: ["roadmap", "DG-681"]
 timestamp: "2027-01-01T00:34:39Z"
 status: "planned"
+milestone: "R1-B"
 depends_on: ["DG-676", "DG-679"]
 mcp: "n/a: display components and on-screen words; no hosted capability is added or changed"
 ---

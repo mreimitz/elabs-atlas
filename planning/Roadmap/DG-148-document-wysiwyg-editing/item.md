@@ -6,7 +6,7 @@ tags: ["roadmap", "DG-148", "v2", "V2", "documents"]
 timestamp: "2026-12-20T10:02:34Z"
 status: "blocked"
 deferred_by: "V2 parallel authoring track (owner decision 2026-10-14, like RS-08); allocated 2026-10-14 from RS-10 in delivery order 13 of 13"
-milestone: "V2"
+milestone: "Later"
 release: "v2"
 depends_on: ["DG-139"]
 mcp: "n/a: editor UI over existing document calls"

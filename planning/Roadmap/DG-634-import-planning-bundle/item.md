@@ -5,6 +5,7 @@ description: "A folder of Markdown planning files, this repository's own include
 tags: ["roadmap", "DG-634"]
 timestamp: "2026-12-22T18:31:00Z"
 status: "planned"
+milestone: "R2-A"
 mcp: "excluded: Markdown folder import runs in the browser only (owner 2026-10-27)"
 ---
 

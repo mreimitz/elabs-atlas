@@ -5,6 +5,7 @@ description: "Approving a suggestion made on an older version always names the t
 tags: ["roadmap", "DG-683"]
 timestamp: "2027-01-01T04:13:56Z"
 status: "planned"
+milestone: "Now"
 mcp: "in-item"
 ---
 

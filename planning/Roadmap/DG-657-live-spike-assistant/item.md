@@ -5,6 +5,7 @@ description: "Throwaway code proves or refutes that an assistant writing over MC
 tags: ["roadmap", "DG-657"]
 timestamp: "2026-12-31T15:19:11Z"
 status: "planned"
+milestone: "R2-C"
 depends_on: ["DG-655"]
 mcp: "n/a: throwaway spike code, nothing hosted"
 ---

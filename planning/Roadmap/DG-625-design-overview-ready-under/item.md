@@ -5,6 +5,7 @@ description: "The Design overview is ready under its 1 s budget at night load, b
 tags: ["roadmap", "DG-625"]
 timestamp: "2026-12-31T12:15:00Z"
 status: "planned"
+milestone: "Now"
 mcp: "n/a: makes the Design overview's existing reads faster; adds no capability"
 ---
 

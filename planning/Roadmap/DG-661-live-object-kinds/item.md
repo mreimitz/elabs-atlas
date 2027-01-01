@@ -5,6 +5,7 @@ description: "Diagrams and components, charts, stories and whiteboards become li
 tags: ["roadmap", "DG-661"]
 timestamp: "2026-12-31T15:20:26Z"
 status: "planned"
+milestone: "R2-C"
 depends_on: ["DG-164", "DG-660"]
 mcp: "in-item"
 ---

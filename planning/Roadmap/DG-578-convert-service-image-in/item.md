@@ -5,6 +5,7 @@ description: "Every release publishes the convert service image beside the other
 tags: ["roadmap", "DG-578"]
 timestamp: "2026-12-18T14:00:00Z"
 status: "active"
+milestone: "Now"
 mcp: "n/a: release packaging of an existing service, no hosted capability"
 ---
 

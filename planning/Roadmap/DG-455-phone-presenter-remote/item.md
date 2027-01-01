@@ -5,6 +5,7 @@ description: "An audience on other devices can follow a presenter, and a phone c
 tags: ["roadmap", "DG-455"]
 timestamp: "2026-12-06T19:29:05Z"
 status: "blocked"
+milestone: "Later"
 depends_on: ["DG-371"]
 mcp: "in-item"
 ---

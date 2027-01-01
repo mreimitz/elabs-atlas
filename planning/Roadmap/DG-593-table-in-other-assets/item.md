@@ -5,6 +5,7 @@ description: "Tables appear where Atlas content is: a list placed in a document,
 tags: ["roadmap", "DG-593"]
 timestamp: "2026-12-31T13:45:00Z"
 status: "active"
+milestone: "R1-A"
 depends_on: ["DG-588"]
 mcp: "in-item"
 ---

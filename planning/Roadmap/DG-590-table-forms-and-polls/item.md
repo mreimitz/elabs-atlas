@@ -5,6 +5,7 @@ description: "A form is a door to a table: it is published on its own with its o
 tags: ["roadmap", "DG-590"]
 timestamp: "2026-12-31T12:03:21Z"
 status: "active"
+milestone: "R1-A"
 depends_on: ["DG-588"]
 mcp: "in-item"
 ---

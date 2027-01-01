@@ -5,6 +5,7 @@ description: "Before user tables are switched on for everyone: the integrated bu
 tags: ["roadmap", "DG-595"]
 timestamp: "2026-12-18T11:00:00Z"
 status: "planned"
+milestone: "R1-A"
 depends_on: ["DG-589", "DG-590", "DG-591", "DG-592", "DG-593", "DG-594"]
 mcp: "in-item"
 ---

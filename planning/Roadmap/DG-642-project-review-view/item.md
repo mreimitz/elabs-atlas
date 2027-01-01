@@ -5,6 +5,7 @@ description: "One focused queue shows everything in a project that waits for a p
 tags: ["roadmap", "DG-642"]
 timestamp: "2026-12-22T18:31:00Z"
 status: "planned"
+milestone: "R3-B"
 depends_on: ["DG-636", "DG-640"]
 mcp: "in-item"
 ---

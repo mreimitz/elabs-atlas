@@ -5,6 +5,7 @@ description: "A one-word search meets a 20 ms p95 once the work outside the ladd
 tags: ["roadmap", "DG-624"]
 timestamp: "2026-12-20T05:15:45Z"
 status: "planned"
+milestone: "Now"
 depends_on: ["DG-601"]
 mcp: "n/a: makes an existing search faster; adds no capability"
 ---

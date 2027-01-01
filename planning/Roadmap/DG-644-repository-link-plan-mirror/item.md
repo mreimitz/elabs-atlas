@@ -5,6 +5,7 @@ description: "A project can be connected to its code repository, which receives 
 tags: ["roadmap", "DG-644"]
 timestamp: "2026-12-22T08:32:44Z"
 status: "planned"
+milestone: "R3-B"
 depends_on: ["DG-633", "DG-643"]
 mcp: "in-item"
 ---

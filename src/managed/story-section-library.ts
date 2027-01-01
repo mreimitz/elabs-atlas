@@ -48,12 +48,15 @@ import type {
   StoryPartFindings,
 } from "../story-studio/section-model";
 import { readStudio, routeName, titleOf } from "../story-studio/studio-model";
+import { ITEM_LIMIT } from "./authoring/items";
 import { searchHosted, searchText } from "./full-text-search";
+import { listed, wasCut, type Listed } from "./list-cut";
 
 export type StudioReads = Pick<
   ManagedClient,
   | "listLibrary"
   | "listDocuments"
+  | "listRecent"
   | "searchDocuments"
   | "getPublishedDocument"
   | "getDocument"
@@ -602,23 +605,33 @@ interface AssetRow {
 
 /**
  * The Atlas assets a query finds, every one a document the server let this person read: a typed
- * query through search, no query the person's own drafts and the published library, newest first.
- * A person's name comes from the lists that send it; the search sends none, so its rows take the
- * library's where the same query finds them there.
+ * query through search, no query the person's own drafts, the published library and what they
+ * changed or opened last, newest first. With nothing typed, the answer says when a list had more
+ * than the page read (`list-cut.ts`). A person's name comes from the lists that send it; the
+ * search sends none, so its rows take the library's where the same query finds them there.
  */
 export async function findStudioAssets(
   reads: StudioReads,
   query: string,
   signal: AbortSignal,
-): Promise<ChooserAsset[]> {
+): Promise<Listed<ChooserAsset>> {
   const text = searchText(query);
+  let more = false;
   const rows = new Map<string, AssetRow>();
   const add = (row: AssetRow) => {
     const known = rows.get(row.id);
-    rows.set(
-      row.id,
-      known ? { ...row, ...known, owner: known.owner ?? row.owner } : row,
-    );
+    if (!known) return void rows.set(row.id, row);
+    // The later of the two times: a row opened since it was changed counts as opened.
+    const updatedAt =
+      (row.updatedAt ?? "") > (known.updatedAt ?? "")
+        ? row.updatedAt
+        : known.updatedAt;
+    rows.set(row.id, {
+      ...row,
+      ...known,
+      owner: known.owner ?? row.owner,
+      updatedAt,
+    });
   };
   if (text) {
     const found = await searchHosted(reads, text, signal, 1);
@@ -629,6 +642,17 @@ export async function findStudioAssets(
       .catch(() => null);
     for (const item of library?.items ?? []) add(item);
   } else {
+    // Each list is one page in id order, so a document just made or opened may be on none of
+    // them: recent work offers it all the same, as the reference picker does (`items.ts`).
+    const recent = (async () =>
+      (await reads.listRecent({ limit: ITEM_LIMIT, signal })).items.map(
+        (row) => ({
+          id: row.documentId,
+          title: row.title,
+          kind: row.kind,
+          updatedAt: row.at,
+        }),
+      ))().catch((): AssetRow[] => []);
     const lists = await Promise.allSettled([
       reads.listDocuments({ view: "mine", limit: LIST_LIMIT, signal }),
       reads.listDocuments({ view: "shared-drafts", limit: LIST_LIMIT, signal }),
@@ -637,15 +661,18 @@ export async function findStudioAssets(
     if (lists.every((list) => list.status === "rejected"))
       throw (lists[0] as PromiseRejectedResult).reason;
     for (const list of lists)
-      if (list.status === "fulfilled")
+      if (list.status === "fulfilled") {
         for (const item of list.value.items) add(item);
+        more ||= Boolean(list.value.nextCursor);
+      }
+    for (const item of await recent) add(item);
   }
   const sorted = text
     ? [...rows.values()]
     : [...rows.values()].sort((a, b) =>
         (b.updatedAt ?? "").localeCompare(a.updatedAt ?? ""),
       );
-  return sorted.flatMap((row): ChooserAsset[] => {
+  const assets = sorted.flatMap((row): ChooserAsset[] => {
     const type = SCENE_TYPE_OF[row.kind];
     if (!type) return [];
     const owner = personOf(row.owner);
@@ -659,4 +686,6 @@ export async function findStudioAssets(
       },
     ];
   });
+  // No limit on how many are listed, so only a list with a next page cuts it.
+  return listed(assets, wasCut(query, assets.length, Infinity, more));
 }

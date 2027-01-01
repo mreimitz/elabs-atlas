@@ -15,6 +15,7 @@ import {
   searchText,
 } from "../full-text-search";
 import type { DocumentKind } from "../guards";
+import { listed, wasCut, type Listed } from "../list-cut";
 import type { ReferenceWant } from "./commands";
 
 /** Most items one completion offers. */
@@ -123,11 +124,8 @@ export function plainLabel(text: string, fallback = "Untitled"): string {
     : clean;
 }
 
-/**
- * Catalog candidates for `query`, best first (DG-202, `rankIconMatches`): no icon-only vendor,
- * only names a `catalog/` reference can hold.
- */
-export function catalogCandidates(
+/** Every catalog entry `query` finds, best first (`catalogCandidates` without its limit). */
+function catalogFound(
   choices: readonly CatalogChoice[],
   query: string,
 ): Candidate[] {
@@ -135,14 +133,27 @@ export function catalogCandidates(
     (choice) =>
       choice.vendor !== "lucide" && CATALOG_REF.test(`catalog/${choice.name}`),
   );
-  return rankIconMatches(referable, query)
-    .slice(0, ITEM_LIMIT)
-    .map((choice) => ({
-      source: "catalog",
-      ref: `catalog/${choice.name}`,
-      name: choice.name,
-      title: choice.label,
-    }));
+  return rankIconMatches(referable, query).map((choice) => ({
+    source: "catalog",
+    ref: `catalog/${choice.name}`,
+    name: choice.name,
+    title: choice.label,
+  }));
+}
+
+/**
+ * Catalog candidates for `query`, best first (DG-202, `rankIconMatches`): no icon-only vendor,
+ * only names a `catalog/` reference can hold, at most `ITEM_LIMIT`.
+ */
+export function catalogCandidates(
+  choices: readonly CatalogChoice[],
+  query: string,
+): Listed<Candidate> {
+  const found = catalogFound(choices, query);
+  return listed(
+    found.slice(0, ITEM_LIMIT),
+    wasCut(query, found.length, ITEM_LIMIT),
+  );
 }
 
 /** What a document or library list item offers a candidate. */
@@ -153,20 +164,22 @@ interface ListedItem {
   updatedAt?: string;
 }
 
-/** Every page of one list, at most `LIST_PAGES` pages. */
+/** Every page of one list, at most `LIST_PAGES` pages; `stopped` when more were left. */
 async function allPages<T>(
   read: (
     cursor?: string,
   ) => Promise<{ items: T[]; nextCursor?: string | null }>,
+  stopped: () => void,
 ): Promise<T[]> {
   const out: T[] = [];
   let cursor: string | undefined;
   for (let n = 0; n < LIST_PAGES; n += 1) {
     const answer = await read(cursor);
     out.push(...answer.items);
-    if (!answer.nextCursor) break;
+    if (!answer.nextCursor) return out;
     cursor = answer.nextCursor;
   }
+  stopped();
   return out;
 }
 
@@ -177,8 +190,12 @@ async function documentCandidates(
   kinds: readonly DocumentKind[],
   query: string,
   signal: AbortSignal,
-): Promise<Candidate[]> {
+): Promise<{ found: Candidate[]; more: boolean }> {
   const text = searchText(query);
+  let more = false;
+  const stopped = () => {
+    more = true;
+  };
   const seen = new Map<string, Candidate>();
   const add = (id: string, title: string, kind: DocumentKind) => {
     if (UUID.test(id) && kinds.includes(kind) && !seen.has(id))
@@ -191,24 +208,30 @@ async function documentCandidates(
     // Owner report 2026-10-18: a draft in a shared folder is the person's too, so "mine"
     // (private documents only) alone left it out.
     const lists = await Promise.allSettled([
-      allPages((cursor) =>
-        reads.client.listDocuments({
-          view: "mine",
-          limit: LIST_LIMIT,
-          cursor,
-          signal,
-        }),
+      allPages(
+        (cursor) =>
+          reads.client.listDocuments({
+            view: "mine",
+            limit: LIST_LIMIT,
+            cursor,
+            signal,
+          }),
+        stopped,
       ),
-      allPages((cursor) =>
-        reads.client.listDocuments({
-          view: "shared-drafts",
-          limit: LIST_LIMIT,
-          cursor,
-          signal,
-        }),
+      allPages(
+        (cursor) =>
+          reads.client.listDocuments({
+            view: "shared-drafts",
+            limit: LIST_LIMIT,
+            cursor,
+            signal,
+          }),
+        stopped,
       ),
-      allPages((cursor) =>
-        reads.client.listLibrary({ limit: LIST_LIMIT, cursor, signal }),
+      allPages(
+        (cursor) =>
+          reads.client.listLibrary({ limit: LIST_LIMIT, cursor, signal }),
+        stopped,
       ),
       // The lists stop after `LIST_PAGES` pages in id order, so for a person with more documents
       // than that a diagram just made may be on none of them (2026-12-01 night walk): what they
@@ -229,11 +252,11 @@ async function documentCandidates(
           updatedAt: row.at,
         })))(),
     ]);
-    if (signal.aborted) return [];
+    if (signal.aborted) return { found: [], more: false };
     // The lists come in id order, so their first page is an arbitrary part of what the person
     // has: offer the most recently changed or opened first (a diagram just made among the
     // first).
-    const listed = lists
+    const ordered = lists
       .flatMap((list): readonly ListedItem[] =>
         list.status === "fulfilled" ? list.value : [],
       )
@@ -243,14 +266,15 @@ async function documentCandidates(
           (b.item.updatedAt ?? "").localeCompare(a.item.updatedAt ?? "") ||
           a.at - b.at,
       );
-    for (const { item } of listed) add(item.id, item.title, item.kind);
+    for (const { item } of ordered) add(item.id, item.title, item.kind);
   }
-  return [...seen.values()];
+  return { found: [...seen.values()], more };
 }
 
 /**
  * The candidates for `want` and `query`, at most `ITEM_LIMIT`; `selfId` (the document being
- * edited) is never offered. A read that fails offers nothing, with no message.
+ * edited) is never offered. A read that fails offers nothing, with no message. With nothing
+ * typed, the answer says when it was cut (`list-cut.ts`).
  */
 export async function loadCandidates(
   reads: ReferenceReads,
@@ -258,12 +282,15 @@ export async function loadCandidates(
   query: string,
   signal: AbortSignal,
   selfId?: string,
-): Promise<Candidate[]> {
+): Promise<Listed<Candidate>> {
   const kinds = documentKindsFor(want);
   const found: Candidate[] = [];
+  let more = false;
   if (kinds.length) {
     try {
-      found.push(...(await documentCandidates(reads, kinds, query, signal)));
+      const documents = await documentCandidates(reads, kinds, query, signal);
+      found.push(...documents.found);
+      more = documents.more;
     } catch {
       /* A refused or failed read offers nothing. */
     }
@@ -271,14 +298,18 @@ export async function loadCandidates(
   if (signal.aborted) return [];
   if (want === "catalog" || want === "any") {
     try {
-      found.push(...catalogCandidates(await reads.catalog(), query.trim()));
+      found.push(...catalogFound(await reads.catalog(), query.trim()));
     } catch {
       /* The catalog is not loaded: nothing to offer. */
     }
   }
-  return found
-    .filter((c) => !(c.source === "ws" && c.documentId === selfId))
-    .slice(0, ITEM_LIMIT);
+  const offered = found.filter(
+    (c) => !(c.source === "ws" && c.documentId === selfId),
+  );
+  return listed(
+    offered.slice(0, ITEM_LIMIT),
+    wasCut(query, offered.length, ITEM_LIMIT, more),
+  );
 }
 
 /** The reference text a candidate is written as. */

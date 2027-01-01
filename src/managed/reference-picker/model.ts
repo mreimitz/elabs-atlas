@@ -18,6 +18,7 @@ import {
 } from "../../spec/whiteboard-embed-scope.mjs";
 import type { ManagedClient } from "../client";
 import type { DocumentKind, ManagedDocument, ManagedFolder } from "../guards";
+import { listed, type Listed } from "../list-cut";
 import { NAV_AREA_LABELS, type NavAreaId } from "../nav-tree";
 import { productFromEntryAllowed } from "../product/product-create";
 import {
@@ -370,8 +371,9 @@ export function pickOf(candidate: Candidate): PartPick {
 export function catalogPicks(
   choices: readonly CatalogChoice[],
   query: string,
-): PartPick[] {
-  return catalogCandidates(choices, query.trim()).map(pickOf);
+): Listed<PartPick> {
+  const found = catalogCandidates(choices, query.trim());
+  return listed(found.map(pickOf), found.cut);
 }
 
 export type KindFilter =
@@ -428,9 +430,9 @@ export async function listPicks(
   filter: KindFilter,
   signal: AbortSignal,
   selfId?: string,
-): Promise<PartPick[]> {
+): Promise<Listed<PartPick>> {
   const found = await loadCandidates(reads, wantOf(filter), "", signal, selfId);
-  return found
+  const picks = found
     .filter((candidate) =>
       filter === "story" ||
       filter === "project" ||
@@ -440,6 +442,7 @@ export async function listPicks(
         : true,
     )
     .map(pickOf);
+  return listed(picks, found.cut);
 }
 
 /**

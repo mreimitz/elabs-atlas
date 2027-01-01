@@ -93,6 +93,8 @@ import {
   useManagedNav,
 } from "../store";
 import { ChoosePreview, type SceneChoice } from "./choose-preview";
+import { listed, type Listed } from "../list-cut";
+import { ListCutLine } from "../list-cut-line";
 import {
   boundProducts,
   catalogPick,
@@ -648,7 +650,7 @@ export function ReferencePickerPanel({
     useState<string[]>(PICKER_OPEN_SECTIONS);
   const expanded = expandedIds ?? ownExpanded;
   const setExpanded = onExpandedChange ?? setOwnExpanded;
-  const [results, setResults] = useState<PartPick[] | null>(null);
+  const [results, setResults] = useState<Listed<PartPick> | null>(null);
   const [pick, setPick] = useState<PartPick | null>(null);
   const [form, setForm] = useState<EmbedForm>({ form: "catalog" });
   // One read source for the search and the full lists.
@@ -793,7 +795,7 @@ export function ReferencePickerPanel({
     const controller = new AbortController();
     const timer = setTimeout(() => {
       // The Catalog views search the catalog here (DG-524), never on the server.
-      const found: Promise<PartPick[]> =
+      const found: Promise<Listed<PartPick>> =
         filter === "catalog"
           ? Promise.resolve()
               .then(() => reads.catalog(controller.signal))
@@ -807,7 +809,9 @@ export function ReferencePickerPanel({
               controller.signal,
               selfId ?? undefined,
             ).then((found) =>
-              identityOn ? found.filter(identityOffers) : found,
+              identityOn
+                ? listed(found.filter(identityOffers), found.cut)
+                : found,
             );
       void found.then((found) => {
         if (!controller.signal.aborted) setResults(found);
@@ -967,7 +971,7 @@ export function ReferencePickerPanel({
         identityAnswer?.from === identitySearcher ? identityAnswer : null,
       )
     : null;
-  const shownResults = localSearch
+  const shownResults: Listed<PartPick> | null = localSearch
     ? scopedResults
     : identityShown
       ? identityShown.status === "loading"
@@ -976,6 +980,8 @@ export function ReferencePickerPanel({
       : results;
   // Said once, in the result area: the identity search is still looking, or did not answer.
   const searchStatus = identityShown?.status ?? "ready";
+  // A list shown with nothing typed that stopped before its end (`list-cut.ts`).
+  const resultsCut = !query.trim() && shownResults?.cut;
   // An identity picker's results: each product with its catalog entry, one without it refused.
   const resultTree = useMemo(
     () =>
@@ -1188,7 +1194,8 @@ export function ReferencePickerPanel({
           ) : resultTree ? (
             <>
               {resultTree.nodes.length === 0 ? (
-                searchStatus === "failed" ? null : (
+                // A cut list says so below, never that nothing matches.
+                searchStatus === "failed" || resultsCut ? null : (
                   <StatePanel kind="empty" title={t.noResults} />
                 )
               ) : (
@@ -1254,6 +1261,7 @@ export function ReferencePickerPanel({
               ) : null}
             </>
           )}
+          {icons ? null : <ListCutLine cut={resultsCut} />}
         </div>
       </div>
       {icons ? null : (

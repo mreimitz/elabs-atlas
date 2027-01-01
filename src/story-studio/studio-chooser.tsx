@@ -70,6 +70,7 @@ import type {
 import type { SceneOperation } from "../spec/story-ops/scene-ops";
 import type { AnyStoryOperation } from "../spec/story-ops/dispatch";
 import type { StorySection } from "../../server/managed/story-envelope.mjs";
+import { ListCutLine } from "../managed/list-cut-line";
 import { NAV_LABELS } from "../managed/nav-labels";
 import {
   PersonCardAvatar,
@@ -156,7 +157,7 @@ export interface StudioChooserProps {
   findAssets(
     query: string,
     signal: AbortSignal,
-  ): Promise<readonly ChooserAsset[]>;
+  ): Promise<readonly ChooserAsset[] & { readonly cut?: boolean }>;
   /** The address of an asset's own editor, opened in a new tab. */
   assetHref(asset: ChooserAsset): string;
   /** Opens DG-294's linked-section picker at the point; the entry is shown only with it. */
@@ -460,7 +461,7 @@ export function useStudioChooser(): {
 type Load =
   | { state: "loading" }
   | { state: "failed" }
-  | { state: "ready"; assets: readonly ChooserAsset[] };
+  | { state: "ready"; assets: readonly ChooserAsset[]; cut?: boolean };
 
 type SectionLoad =
   | { state: "loading" }
@@ -666,6 +667,7 @@ function ChooserBody({
           if (!controller.signal.aborted)
             setLoad({
               state: "ready",
+              cut: assets.cut,
               // Video waits for its source model; a demo is an address, not an asset.
               assets: assets.filter((a) =>
                 [
@@ -1572,7 +1574,7 @@ function AssetList({
         />
       </div>
     );
-  else if (!assets.length)
+  else if (!assets.length && !load.cut)
     state = (
       <div data-slot="chooser-none">
         <StatePanel
@@ -1614,6 +1616,7 @@ function AssetList({
           {state}
         </div>
         {list}
+        <ListCutLine cut={load.state === "ready" && load.cut} />
       </div>
       {restricted && load.state === "ready" ? (
         <p

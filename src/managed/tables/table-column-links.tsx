@@ -16,6 +16,8 @@ import {
 import { CornerDownRight } from "lucide-react";
 import { useEffect, useId, useMemo, useState, type KeyboardEvent } from "react";
 import { isAbort } from "../client";
+import { listed, wasCut, type Listed } from "../list-cut";
+import { ListCutLine } from "../list-cut-line";
 import { LINK_LABELS } from "./labels";
 import { cellText } from "./table-cell-editors";
 import {
@@ -50,8 +52,9 @@ export interface TableChoice {
 }
 
 /**
- * Tables to link to: the ones `q` finds, or for an empty `q` those already linked here and those
- * in this table's folder. This table itself is never among them.
+ * Tables to link to: the ones `q` finds, or for an empty `q` those already linked here, then
+ * those in this table's folder and those changed or opened last, newest first. This table itself
+ * is never among them. With an empty `q` the answer says when it was cut (`list-cut.ts`).
  */
 export async function findTables(
   tableId: string,
@@ -59,15 +62,12 @@ export async function findTables(
   tables: LinkedTables,
   deps: InternalSaveDeps,
   signal: AbortSignal,
-): Promise<TableChoice[]> {
+): Promise<Listed<TableChoice>> {
   const others = (list: readonly TableChoice[]) =>
-    list
-      .filter(
-        (table, i) =>
-          table.id !== tableId &&
-          list.findIndex((t) => t.id === table.id) === i,
-      )
-      .slice(0, TABLES_MAX);
+    list.filter(
+      (table, i) =>
+        table.id !== tableId && list.findIndex((t) => t.id === table.id) === i,
+    );
   if (q !== "") {
     const page = await deps.client().searchReferences({
       query: q,
@@ -81,25 +81,51 @@ export async function findTables(
       page.items
         .filter((item) => !item.part)
         .map(({ id, title }) => ({ id, title })),
-    );
+    ).slice(0, TABLES_MAX);
   }
   const linked = [...tables.values()].map(({ id, title }) => ({ id, title }));
   const held = deps.editing().store.get();
   const folderId =
     held.documentId === tableId ? held.loaded?.document.folderId : null;
-  const near = await deps
-    .client()
-    .listDocuments(
-      folderId
-        ? { view: "shared-drafts", folderId, limit: 100, signal }
-        : { view: "mine", limit: 100, signal },
-    );
-  return others([
-    ...linked,
-    ...near.items
-      .filter((document) => document.kind === "table")
-      .map(({ id, title }) => ({ id, title })),
+  // The list takes no kind and is one page in id order, so a table can be on none of it:
+  // recent work offers it all the same. A folder's own tables come before it, so that tables
+  // opened elsewhere never push them past the limit.
+  const recent = (async () =>
+    (
+      await deps
+        .client()
+        .listRecent({ kind: "table", limit: TABLES_MAX, signal })
+    ).items.map((row) => ({
+      id: row.documentId,
+      title: row.title,
+      at: row.at,
+    })))().catch(() => []);
+  const [near, opened] = await Promise.all([
+    deps
+      .client()
+      .listDocuments(
+        folderId
+          ? { view: "shared-drafts", folderId, limit: 100, signal }
+          : { view: "mine", limit: 100, signal },
+      ),
+    recent,
   ]);
+  const inList = near.items
+    .filter((document) => document.kind === "table")
+    .map(({ id, title, updatedAt }) => ({ id, title, at: updatedAt ?? "" }));
+  const newest = (rows: typeof inList) =>
+    [...rows].sort((a, b) => b.at.localeCompare(a.at));
+  const ordered = folderId
+    ? [...newest(inList), ...newest(opened)]
+    : newest([...opened, ...inList]);
+  const all = others([
+    ...linked,
+    ...ordered.map(({ id, title }) => ({ id, title })),
+  ]);
+  return listed(
+    all.slice(0, TABLES_MAX),
+    wasCut(q, all.length, TABLES_MAX, Boolean(near.nextCursor)),
+  );
 }
 
 /** The table a link column points to: a field that finds tables by name. */
@@ -121,7 +147,7 @@ function TableField({
   const [text, setText] = useState(() => tables.get(chosenId)?.title ?? "");
   const [answer, setAnswer] = useState<{
     readonly query: string;
-    readonly found: readonly TableChoice[] | null;
+    readonly found: Listed<TableChoice> | null;
   } | null>(null);
   const [at, setAt] = useState(0);
   const query = text.trim();
@@ -150,7 +176,7 @@ function TableField({
   }, [open, query, tableId, tables, deps]);
 
   const ready = answer?.query === query;
-  const found = (open && ready && answer.found) || [];
+  const found: Listed<TableChoice> = (open && ready && answer.found) || [];
   const active = Math.min(at, found.length - 1);
   const status = !open
     ? ""
@@ -158,7 +184,7 @@ function TableField({
       ? LINK_LABELS.pickLoading
       : answer.found === null
         ? LINK_LABELS.tableFailed
-        : found.length === 0
+        : found.length === 0 && !found.cut
           ? LINK_LABELS.tableNone
           : "";
   const choose = (table: TableChoice | undefined) => {
@@ -227,6 +253,7 @@ function TableField({
               </PickerOption>
             ))}
           </ul>
+          <ListCutLine cut={found.cut} />
           <PickerStatus id={`${id}-status`}>{status}</PickerStatus>
         </>
       ) : null}

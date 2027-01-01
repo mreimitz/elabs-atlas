@@ -818,6 +818,44 @@ function storyLibrary({ parts = true } = {}) {
   };
 }
 
+test("chooser: a cut asset list says so at its end, a whole one does not", async () => {
+  const { context } = contextOf(MIXED);
+  for (const cut of [true, false]) {
+    const view = await render(
+      chooserElement({ at: at("sc-arch"), context }, async () =>
+        Object.assign([...CHOOSER_ASSETS], { cut }),
+      ),
+    );
+    await settle(20);
+    await click(document.querySelector('[data-kind="asset"]'));
+    await settle(260);
+    const line = inDialog("list-cut");
+    assert.equal(line.getAttribute("role"), "status");
+    assert.equal(
+      line.textContent,
+      cut ? "Not everything is listed. Type a name to find the rest." : "",
+    );
+    await view.unmount();
+  }
+});
+
+test("chooser: a cut list with no asset never also says there is none", async () => {
+  const { context } = contextOf(MIXED);
+  for (const cut of [true, false]) {
+    const view = await render(
+      chooserElement({ at: at("sc-arch"), context }, async () =>
+        Object.assign([], { cut }),
+      ),
+    );
+    await settle(20);
+    await click(document.querySelector('[data-kind="asset"]'));
+    await settle(260);
+    assert.equal(Boolean(inDialog("chooser-none")), !cut);
+    assert.equal(Boolean(inDialog("list-cut").textContent), cut);
+    await view.unmount();
+  }
+});
+
 test("DG-613 chooser: Other story lists a story's routes and scenes and inserts a route live", async () => {
   const { context, calls } = contextOf(MIXED);
   const { library } = storyLibrary();

@@ -57298,6 +57298,23 @@ async function referencePickerWalk(origin, { admin, adminName }) {
   );
   await shot(admin, "reference-picker-diagrams");
 
+  // The catalog holds more entries than a picker lists: its view says so until text is typed.
+  await picker.locator('[data-filter="catalog"]').click();
+  const cutLine = picker.locator('[data-slot="list-cut"]');
+  const search = picker.locator('[data-slot="reference-search"]');
+  await verify(
+    `${who}: the Catalog view says its list is cut, and no longer once text is typed`,
+    async () => {
+      await expect(cutLine).toHaveText(
+        "Not everything is listed. Type a name to find the rest.",
+        { timeout: 30000 },
+      );
+      await search.fill("glue");
+      await expect(cutLine).toHaveText("");
+    },
+  );
+  await search.fill("");
+
   // b. All, no search text: the side bar's Personal tree holds it under its folder.
   await picker.locator('[data-filter="any"]').click();
   const section = picker.locator(

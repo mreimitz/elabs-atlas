@@ -189,7 +189,7 @@ test("an empty query reads every page and offers the most recently changed first
 test("an empty query offers a diagram just made even past the pages the lists read", async () => {
   // 2026-12-01 night walk: a person with more shared drafts than five pages of 100 (the lists
   // come in id order) had the diagram just made on none of the pages read, so the Diagrams filter
-  // left it out. What the person changed last, newest first, offers it.
+  // left it out. What the person changed or opened last, newest first, offers it.
   const fresh = doc(1, "Just made");
   const client = fakeClient();
   client.listDocuments = async (o) => {
@@ -236,9 +236,9 @@ test("an empty query offers a diagram just made even past the pages the lists re
     "",
     never,
   );
-  assert.equal(found[0].title, "Just made");
-  assert.equal(found[0].documentId, fresh.id);
-  assert.ok(!found.some((c) => c.title === "Only opened"));
+  assert.equal(found[0].title, "Only opened");
+  assert.equal(found[1].title, "Just made");
+  assert.equal(found[1].documentId, fresh.id);
   assert.ok(!found.some((c) => c.title === "A document"));
   assert.equal(found.length, items.ITEM_LIMIT);
   assert.equal(
@@ -246,6 +246,85 @@ test("an empty query offers a diagram just made even past the pages the lists re
     5,
     "the lists still stop after five pages",
   );
+});
+
+test("a board made and then opened is offered although the lists are full", async () => {
+  // The recent read holds one row per document with its latest action, so the board says "opened".
+  const client = fakeClient();
+  client.listDocuments = async (o) => {
+    if (o.view !== "shared-drafts") return page([]);
+    const at = o.cursor ? Number(o.cursor) : 0;
+    return {
+      items: Array.from({ length: 100 }, (_, n) => ({
+        ...doc(1000 + at * 100 + n, `Older ${at}-${n}`, "whiteboard"),
+        updatedAt: "2026-10-01T00:00:00.000Z",
+      })),
+      nextCursor: `${at + 1}`,
+    };
+  };
+  client.listRecent = async () =>
+    page([
+      {
+        documentId: id(2),
+        kind: "whiteboard",
+        title: "New board",
+        lastAction: "opened",
+        at: "2026-12-01T23:00:00.000Z",
+      },
+    ]);
+  const found = await items.loadCandidates(
+    readsOf(client),
+    "whiteboard",
+    "",
+    never,
+  );
+  assert.equal(found[0].title, "New board");
+  assert.equal(found[0].documentId, id(2));
+});
+
+test("the recent read is asked for the kind when exactly one is wanted", async () => {
+  const asked = [];
+  const client = fakeClient();
+  const row = (n, kind, title) => ({
+    documentId: id(n),
+    kind,
+    title,
+    lastAction: "opened",
+    at: "2026-12-01T23:00:00.000Z",
+  });
+  // The fake ignores `kind`, so a row of another kind must stay out all the same.
+  client.listRecent = async (o) => {
+    asked.push(o.kind);
+    return page([
+      row(1, "diagram", "A diagram"),
+      row(2, "component", "A component"),
+      row(3, "doc", "A document"),
+      row(4, "image", "An image"),
+    ]);
+  };
+  const titles = async (want) =>
+    (await items.loadCandidates(readsOf(client, []), want, "", never)).map(
+      (c) => c.title,
+    );
+  assert.deepEqual(await titles("include"), ["A document"]);
+  for (const want of ["product", "presentation", "project", "chart"])
+    assert.deepEqual(await titles(want), [], want);
+  assert.deepEqual(await titles("whiteboard"), []);
+  assert.deepEqual(asked.splice(0), [
+    "doc",
+    "product",
+    "story",
+    "project",
+    "chart",
+    "whiteboard",
+  ]);
+  assert.deepEqual(await titles("diagram"), ["A diagram", "A component"]);
+  assert.deepEqual(await titles("any"), [
+    "A diagram",
+    "A component",
+    "A document",
+  ]);
+  assert.deepEqual(asked, [undefined, undefined]);
 });
 
 test("a typed query uses the full-text search once and offers only its hits", async () => {

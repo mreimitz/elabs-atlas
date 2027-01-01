@@ -417,7 +417,8 @@ export function wantOf(filter: KindFilter): Want {
 /**
  * What a kind view lists with nothing typed, as picks: the completion's candidates for an empty
  * query (`loadCandidates`: the person's lists `listDocuments` mine and shared drafts,
- * `listLibrary` and `listRecent`, most recently changed first), never the full-text search.
+ * `listLibrary` and `listRecent`, most recently changed or opened first),
+ * never the full-text search.
  * DG-524: a typed question goes to the search modal (the insert picker) or to the reference
  * search (`searchIdentity`, an identity picker); the Catalog views search the catalog here
  * (`catalogPicks`).

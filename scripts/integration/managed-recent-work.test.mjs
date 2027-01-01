@@ -427,6 +427,33 @@ test("recent work on PostgreSQL", async (t) => {
     },
   );
 
+  await t.test(
+    "a row leaves for the Trash and returns when restored",
+    async () => {
+      assert.deepEqual(await ids(eve), [guide.id]);
+      // Replica role skips the document triggers (version and audit), so
+      // only `deleted_at` changes and the row ends as it began.
+      const setDeleted = async (at) => {
+        await db.query("BEGIN");
+        try {
+          await db.query("SET LOCAL session_replication_role = replica");
+          await db.query("UPDATE documents SET deleted_at=$2 WHERE id=$1", [
+            guide.id,
+            at,
+          ]);
+          await db.query("COMMIT");
+        } catch (error) {
+          await db.query("ROLLBACK");
+          throw error;
+        }
+      };
+      await setDeleted(new Date());
+      assert.deepEqual(await ids(eve), [], "in the Trash");
+      await setDeleted(null);
+      assert.deepEqual(await ids(eve), [guide.id], "restored");
+    },
+  );
+
   await t.test("kind keeps one asset kind", async () => {
     assert.deepEqual(await ids(ann, "?kind=component"), [part.id]);
     assert.deepEqual(await ids(ann, "?kind=doc"), [notes.id, guide.id]);

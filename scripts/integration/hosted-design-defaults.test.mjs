@@ -754,10 +754,46 @@ test("DG-325: an administrator sets a design default; owners and readers cannot"
   await assert.rejects(previewMove(bob, "document", current, bobsHome), inUse);
   assert.deepEqual(await placeOf(current), atStart);
 
-  // A move inside the area is allowed, and the default stays.
-  await move(bob, "document", current, inDocuments);
+  // A move inside the area is allowed, and the default stays. Erin opened the area, so her grant
+  // on the section names no design owner; on Campaigns she is a co-owner in her own right, and
+  // stays one without being an administrator. She gains that by the move, so Bob is asked.
+  const inside = await previewMove(bob, "document", current, inDocuments);
+  assert.equal(inside.broadensAccess, true);
+  assert.equal(inside.blockedRestrictedHistory, false);
+  assert.ok(!Object.hasOwn(inside, "opensDrafts"), "it has no draft");
+  await assert.rejects(commitMove(bob, "document", current, inside), {
+    code: "conflict",
+  });
+  assert.deepEqual(await placeOf(current), atStart);
+  await commitMove(bob, "document", current, inside, true);
   assert.equal((await placeOf(current)).folder_id, inDocuments);
   assert.equal((await area(chris))["document-design"], current);
+
+  // The same move of a design with a version another person has not published is refused, also
+  // when Bob accepts that somebody gains access: nothing moves. Erin can move it herself, for she
+  // owns both places as the administrator she is.
+  const unpublished = (
+    await content.createDesign({
+      actor: erin,
+      folderId: documentsSection,
+      kind: "document-design",
+      title: "move-unpublished",
+      manifest: manifestNamed["document-design"]("move-unpublished"),
+      requestId: requestId(),
+    })
+  ).value.id;
+  const unmoved = await placeOf(unpublished);
+  const blocked = await previewMove(bob, "document", unpublished, inDocuments);
+  assert.equal(blocked.blockedRestrictedHistory, true);
+  for (const acknowledged of [false, true])
+    await assert.rejects(
+      commitMove(bob, "document", unpublished, blocked, acknowledged),
+      { code: "conflict" },
+    );
+  assert.deepEqual(await placeOf(unpublished), unmoved);
+  await move(erin, "document", unpublished, inDocuments);
+  assert.equal((await placeOf(unpublished)).folder_id, inDocuments);
+  await move(erin, "document", unpublished, documentsSection);
 
   // A folder holding the default is refused the same way.
   await assert.rejects(

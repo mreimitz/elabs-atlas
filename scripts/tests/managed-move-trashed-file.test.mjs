@@ -53,8 +53,8 @@ const TRASHED_FOLDERS =
  * draft in Box; `published` when its one version is published.
  * `folders` adds or replaces folders: `{ parent, restricted, personal, grants, deletedAt }`, with
  * `grants` a map of person to role, `personal` for the root of Dana's Personal area and `slot` for
- * the root of Public. A document's `grants` are its own sharing, a map of person to role, and
- * `parent` is the document it belongs to.
+ * the root of Public; `openedBy` marks the grant of who opened the Design area. A document's
+ * `grants` are its own sharing, a map of person to role, and `parent` is the document it belongs to.
  * `mover` is the person who moves, by default Dana, and `administrator` whether they are one.
  * `design` names the folders below Design > Document designs.
  */
@@ -122,7 +122,10 @@ function world(
     folder(
       name,
       how.parent ?? null,
-      Object.entries(how.grants ?? {}).map(([who, role]) => grant(who, role)),
+      Object.entries(how.grants ?? {}).map(([who, role]) => ({
+        ...grant(who, role),
+        ...(how.openedBy === who && { provisioned: true }),
+      })),
       how,
     );
   for (const [name, file] of Object.entries(files)) {
@@ -1545,6 +1548,48 @@ for (const [kind, resource] of [
     ])
       await assertDecided(world(PUBLISHED, { folders }), "Shelf", {}, resource);
   });
+
+test("within Design, who opened the area gains ownership in a folder that names them, and a named design owner does not", async () => {
+  // The grant of who opened the area ends with their being an administrator; the one on Shelf
+  // does not, and the decision cannot know whether Erin is one today.
+  for (const [openedBy, gained] of [
+    ["erin", { erin: "folder-owner" }],
+    [undefined, {}],
+  ]) {
+    const folders = {
+      Team: {
+        slot: "design-root",
+        grants: { everyone: "reader", erin: "folder-owner" },
+        openedBy,
+      },
+      Box: { parent: "Team" },
+      Shelf: { parent: "Team", grants: { erin: "folder-owner" } },
+    };
+    await assertDecided(
+      world(PUBLISHED, { folders }),
+      "Shelf",
+      gained,
+      document("Plan"),
+    );
+    // So another person's unpublished version stops the move.
+    const w = world({ Draft: { by: "bob" } }, { folders }),
+      resource = document("Draft"),
+      { exposure } = w.decide(await w.facts("Shelf", resource), "Shelf", {
+        resource,
+      });
+    assert.equal(exposure.blockedRestrictedHistory, openedBy === "erin");
+    // Erin, while she is an administrator, moves it herself and is not asked.
+    const hers = world(
+        { Draft: { by: "bob" } },
+        { folders, mover: "erin", administrator: true },
+      ),
+      own = hers.decide(await hers.facts("Shelf", resource), "Shelf", {
+        resource,
+      }).exposure;
+    assert.equal(own.blockedRestrictedHistory, false);
+    assert.equal(own.broadensAccess, false);
+  }
+});
 
 test("a co-owner named on the root of Public is no reader of drafts for being asked about", async () => {
   // Erin is asked about, and another person's draft does not block the move.

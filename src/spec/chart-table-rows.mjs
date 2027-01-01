@@ -6,10 +6,14 @@
  * form `table` is another one, chart-table.mjs.
  *
  * - `chartRowsFromTable({ chart, table, rows, people?, personOrigins?, linkedColumns?, hidden?,
- *   closedLinks?, leftOut?, leavesForReaders? })` `{ rows, worked, diagnostics, gaps, state }`
- * - `resolveChart(text, { table, rows, ...the same })` `{ chart, diagnostics, gaps, state }`
+ *   closedLinks?, leftOut?, leavesForReaders? })`
+ *   `{ rows, worked, diagnostics, gaps, omittedColumns, state }`
+ * - `resolveChart(text, { table, rows, ...the same })`
+ *   `{ chart, diagnostics, gaps, omittedColumns, state }`
  * - `tableFormOf(chart, { ref, view?, title?, one?, viewName? })`
  *   `{ chart, table, rows, diagnostics }`
+ * - `cellTexts(cell, column, { people?, linked? })` what a cell says, as texts a chart could write
+ * - `holdsHiddenSource(cell)` whether a cell carries the mark of a closed source
  */
 import {
   computeRows,
@@ -192,6 +196,40 @@ function contentOf(cell, column, { people, linked, origin }) {
 
 const asText = (value) =>
   typeof value === "boolean" ? (value ? "Yes" : "No") : String(value);
+
+/** Whether a cell carries the mark of a closed source, which closes its whole column. */
+export function holdsHiddenSource(cell) {
+  return Array.isArray(cell) ? cell.some(isHidden) : isHidden(cell);
+}
+
+/**
+ * Every text a cell can put into a chart, also the text of a cell that cannot be used and every
+ * person's name: for asking whether a chart's text repeats a value of a column. Yes and no say
+ * nothing about a row and are left out, as is a closed cell.
+ */
+export function cellTexts(cell, column, { people = {}, linked } = {}) {
+  const context = { people, linked, origin: "person" };
+  const texts = [];
+  const take = (values) => {
+    for (const value of values)
+      if (typeof value !== "boolean") texts.push(asText(value));
+  };
+  for (const entry of [cell].flat(Infinity)) {
+    if (isHidden(entry)) continue;
+    // A value that does not fit its column is kept as somebody typed it.
+    const typed = isRecord(entry) && !("text" in entry);
+    const held = typed ? entry.v : entry;
+    // A link is read as an entry of a list: alone, a record holds nothing.
+    const { values } = contentOf([held], column, context);
+    if (values) take(values);
+    // A typed name that is no person's ID is still a name somebody wrote.
+    else if (typed && !isEmpty(held) && !isRecord(held)) take([held]);
+  }
+  // Several values of one cell are also written joined, as a chart shows them.
+  const { values } = contentOf(cell, column, context);
+  if (values?.length > 1) texts.push(values.map(asText).join(JOINED));
+  return texts;
+}
 
 /**
  * What one cell gives a chart column: `{ value }`, or `{ gap }` when it cannot, with `misfit` for a

@@ -1,7 +1,7 @@
 ---
 type: "Research Output"
 title: "Atlas editors: mockups of the shared editor parts (Drafting marks)"
-description: "Ten sheets that draw every part of the shared editor set (D70) in one design language for Atlas, called Drafting marks, with a motion system for how each part arrives and leaves. Forty-one parts on eight sheets, the language itself and an interactive motion sheet. People are drawn with the one face Atlas has (DG-664), not with a face of the mockups' own. Each part names what exists in the code today and what is new. Mockups, not screens of the app; nothing is built."
+description: "Ten sheets and three editors in context that draw every part of the shared editor set (D70) in one design language for Atlas, called Drafting marks, with a motion system for how each part arrives and leaves. Forty-one parts on eight sheets, the language itself and an interactive motion sheet. People are drawn with the one face Atlas has (DG-664), not with a face of the mockups' own. Each part names what exists in the code today and what is new. Mockups, not screens of the app; nothing is built."
 tags: ["research", "output", "RS-52"]
 timestamp: "2026-12-31T23:36:00Z"
 status: "review"
@@ -13,12 +13,12 @@ status: "review"
 
 The owner asked on 1 January 2027 for mockups of all shared editor parts, with a design that is Atlas's own, and then for micro-animations when a part appears and disappears. The parts are the ones listed in the [shared editor parts plan](2026-12-31-shared-editor-parts.md) and the [inventory from the code](../notes/2027-01-01-editor-parts-inventory.md).
 
-The mockups are ten sheets. They live in two places:
+The mockups are ten sheets of parts and, since D82, three editors in context. They live in two places:
 
 - The design canvas "Atlas editor parts" in the owner's Claude account, private to him: <https://claude.ai/artifact/YK8hq1nhqiyqbECY2CJzRk>. This is the working copy; a sheet can be opened, commented and exported there.
 - A plain copy of each sheet as one HTML file in [editor-parts](editor-parts/). The files need a network connection for the two fonts and nothing else.
 
-They are sheets of parts, each part drawn alone with its rule. They are not screens of the app, and no part is drawn inside a whole editor yet. Colours are example values from the neutral theme.
+Sheets 1 to 10 draw each part alone with its rule. Screens 11 to 13 draw the parts inside a document, a page of a site and a table (section 6). None of it is a screen of the app. Colours are example values from the neutral theme.
 
 ## 2. The language: Drafting marks
 
@@ -84,21 +84,37 @@ How it can be tried:
 
 All of it is plain CSS (`:has()` on a checkbox, transitions); the sheets run no script.
 
-## 6. Checks
+## 6. Three editors in context
+
+Decided as D82. Three screens of 1,440 by 900 px in Atlas's shell (rail, open assets, the bar), each built only from the parts of sheets 3 to 10 and each one usable: hidden radios and checkboxes hold the state and CSS reads it; no script.
+
+| Screen | What it shows | What can be done on it |
+| --- | --- | --- |
+| 11 A document | Outline, a document with a heading, text, key figures from a table, a held diagram, a list that waits for its owner, a comment chip in the margin, who is here | Select any block (corners, name, handle and tools arrive); point between two blocks and use the plus; add a text block and undo it; on Key figures: edit dialog, all commands, delete and Undo; open the comment thread |
+| 12 A page of a site | The pages of the site, the page with its site bar, a hero, key figures beside a live list, people; the budget and the state in the bar | The same block acts; add a section; Publish opens the publish check, the stamp turns to Published, the lime button leaves, Take back returns the draft |
+| 13 A table | Views as tabs, the grid with person cells and choices, the plus for a column and a row, a request that waits | Switch the views Open, Mine, All; open a row as its record and go to the next; the menu on Status; open the request, Allow it, take it back |
+
+What the screens show that the sheets could not: the tools above a selected block overlap the block before it unless blocks stand at least 38 px apart, so the screens use that distance; one lime element per surface holds in all three (Done or Publish in the bar, and one in an open dialog); the corners read as selection also on a table cell.
+
+What is not wired: tools on blocks other than Key figures, dragging, typing, the keyboard beyond the arrow keys that move the selection and Tab that reaches a plus (both tried), and anything in the bar except Publish and the request.
+
+## 7. Checks
 
 - Every sheet was drawn in Chrome at 1,200 px wide; heights were measured from the drawn page, none clips and none scrolls sideways.
 - The 29 part switches on sheets 3 to 10 were driven in Chrome, by pointer to hide and by the space key to show again: 112 marks, none visible when hidden, all visible again, no page error. The check counted one mark as hidden at rest; it is the carried block on sheet 5, which is turned by under one degree and was misread by the check.
 - The nine switches of sheet 2 were driven earlier in five combinations without a page error; that sheet has since gained one table row and was drawn again, not driven again.
 - The canvas was looked at as the owner sees it, twice: ten artboards, all drawn. The second look reported two overlaps, both meant: the carried block on sheet 5 and the stroke across a person who is gone. Three rows of the bar on sheet 3 had text running under the view switch; they were shortened and the sheet was sent again.
 
+- The three screens in context were driven in Chrome through 51 steps (17 on the document, 21 on the page, 13 on the table), each step checked by what is visible afterwards: all as expected, no page error, nothing scrolls. A look at the canvas shows all three drawn; it also shows a faint short line under the bar of the table screen that Chrome does not draw from the same file, and its cause was not found.
+
 Not checked: Firefox, Safari, touch, a screen reader, a dark theme, the part switches on the canvas itself (they were driven on the plain copies), and anything in the app.
 
-## 7. Decided, and what is open
+## 8. Decided, and what is open
 
-Decided by the owner on 1 January 2027 ([decision record](2026-12-31-sites-decision-record.md), section 19): the ten words of sheet 1 are the vocabulary of every Atlas editor (D81), and the next mockup is three editors in context (D82).
+Decided by the owner on 1 January 2027 ([decision record](2026-12-31-sites-decision-record.md), section 19): the ten words of sheet 1 are the vocabulary of every Atlas editor (D81), and the next mockup is three editors in context (D82), which is section 6.
 
 - **The plus line the owner remembers in documents** was not found in this checkout ([inventory](../notes/2027-01-01-editor-parts-inventory.md)). Sheet 4 draws it as new.
-- **Parts in context.** No sheet shows a whole editor. A document, a page canvas and a table drawn with these parts would show whether the marks hold together at full size.
+- **More editors in context.** Slides, the whiteboard, charts and diagrams are not drawn in context; their docked panel and tool tray exist only on the sheets.
 - **Dark theme, a second pack and touch sizes** are not drawn.
 - **Hold against pin** stays with DG-632.
 
@@ -107,4 +123,4 @@ Decided by the owner on 1 January 2027 ([decision record](2026-12-31-sites-decis
 - [Shared editor parts plan](2026-12-31-shared-editor-parts.md); [inventory of editor parts in the code](../notes/2027-01-01-editor-parts-inventory.md); [decision record](2026-12-31-sites-decision-record.md), D70 to D72, D77, D79, D80; [rights and record contract draft](2026-12-31-rights-and-record-contract-draft.md) for the request card, the record of changes and the hold.
 - In the repository: `DESIGN.md` (the drafting table), `src/shell/asset-bar.tsx`, `src/shell/dialog-shell.tsx`, `src/managed/person-face.tsx`, `src/managed/person-face-parts.ts`, `src/managed/person-face-stack.tsx`, `src/comments/marks/comment-chip.tsx`, `src/comments/marks/ink.ts`, `pack/neutral/theme/light.css`.
 - [DG-664](/Roadmap/DG-664-one-face-for-every-person/item.md), one face for every person.
-- The sheets: [editor-parts](editor-parts/), files `01-language.html` to `10-find.html`.
+- The sheets and screens: [editor-parts](editor-parts/), files `01-language.html` to `10-find.html`, and `11-document.html`, `12-page.html`, `13-table.html`.

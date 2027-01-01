@@ -10,6 +10,8 @@
 
 * **Decision (owner, on the mockups)**: D81 and D82, [section 19 of the decision record](outputs/2026-12-31-sites-decision-record.md). The ten words of sheet 1 (Add, New, Delete, Remove, Done, Close, Undo, Restore, Take back, Publish) are the vocabulary of every Atlas editor, and the next mockup is three editors in context: a document, a page canvas and a table drawn with the shared parts.
 
+* **Three editors in context (D82)**: a document, a page of a site and a table drawn in Atlas's shell with the shared parts only, each usable without a script: select a block, add between two blocks and undo it, edit, all commands, delete and Undo, the publish check with Take back, views, a record with next and previous, a header menu, a request that is allowed and taken back. Filed in the [mockups note](outputs/2027-01-01-editor-parts-mockups.md), section 6, with plain copies in [editor-parts](outputs/editor-parts/). Driven in Chrome through 51 steps, all as expected. Found on the way: the tools above a selected block need 38 px between blocks. Not drawn in context: slides, whiteboard, charts, diagrams.
+
 ## 2026-12-31
 
 * **Review (owner request)**: the concept and its research were reviewed against competing projects. Finding: the landscape notes compared Atlas with tools that publish finished HTML; the products that already assemble pages from approved components (Puck, json-render, A2UI, Claude Design, Webflow over MCP, Builder.io and others) were not surveyed. Filed as [review](notes/2026-12-31-concept-review.md). Nothing in the spec, the RFC or the launch kit was changed.

@@ -10095,3 +10095,24 @@ test("DG-506: the access tools list inherited rows and General access; folder_ac
     "parent",
   ]);
 });
+
+test("DG-593: proposal_approve passes namesWritten on, and only when it is there", async (t) => {
+  for (const said of [{ namesWritten: true }, {}]) {
+    const { mcp } = build({
+      overrides: {
+        approveProposal: () => ({
+          value: { id: ID(7) },
+          etag: ETAG2,
+          ...said,
+        }),
+      },
+    });
+    const port = await serve(t, { mcp });
+    const { value } = await tool(
+      port,
+      "proposal_approve",
+      VALID.proposal_approve,
+    );
+    assert.deepEqual(value.publication, { id: ID(7), ...said });
+  }
+});

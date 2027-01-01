@@ -509,6 +509,22 @@ test("a refused approval sends no approval and leaves the proposal submitted, sa
   );
 });
 
+test("DG-593: Publish now says that names became ordinary text", async () => {
+  const { toasts } = await publishNow(review(), () =>
+    respond(
+      201,
+      { ...publication({ number: 3 }), namesWritten: true },
+      { ETag: '"p-2"' },
+    ),
+  );
+  assert.deepEqual(toasts.success, [
+    [
+      "Published as version 3. Names are now ordinary text. Erasing a person will not remove them.",
+      null,
+    ],
+  ]);
+});
+
 test("a dropped connection retries the approval once with the same Idempotency-Key", async () => {
   const { approvals, toasts } = await publishNow(review(), (attempt) => {
     if (attempt === 1) throw new TypeError("Failed to fetch");

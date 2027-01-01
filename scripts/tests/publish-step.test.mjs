@@ -510,6 +510,17 @@ test("Publish now approves the proposal it made, once, with one key", async () =
   ]);
 });
 
+test("DG-593: Publish now passes on that names became text", async () => {
+  const client = fakeClient({
+    approvals: [{ value: { number: 4, namesWritten: true } }],
+  });
+  assert.deepEqual(await step.approveOwnChange(client, proposal, () => "k-1"), {
+    kind: "published",
+    number: 4,
+    namesWritten: true,
+  });
+});
+
 test("a dropped connection retries the approval once with the same key", async () => {
   const client = fakeClient({
     approvals: [networkError(), { value: { number: 5 } }],

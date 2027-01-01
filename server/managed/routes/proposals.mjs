@@ -780,15 +780,20 @@ const approveProposal = protectedApprove(
     requestId,
     proposals,
   }) => {
-    const { value, etag, migrationReport, designMigrationReport } =
-      await proposals.approveProposal({
-        actor,
-        proposalId: params.proposalId,
-        input: body,
-        ifMatch,
-        idempotencyKey,
-        requestId,
-      });
+    const {
+      value,
+      etag,
+      migrationReport,
+      designMigrationReport,
+      namesWritten,
+    } = await proposals.approveProposal({
+      actor,
+      proposalId: params.proposalId,
+      input: body,
+      ifMatch,
+      idempotencyKey,
+      requestId,
+    });
     // DG-222-D: a brand template's major publication carries its migration report; DG-326: a
     // theme's or document design's carries its own.
     return {
@@ -796,6 +801,7 @@ const approveProposal = protectedApprove(
         ...value,
         ...(migrationReport ? { migrationReport } : {}),
         ...(designMigrationReport ? { designMigrationReport } : {}),
+        ...(namesWritten ? { namesWritten } : {}),
       },
       etag,
     };

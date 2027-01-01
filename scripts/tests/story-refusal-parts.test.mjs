@@ -577,3 +577,66 @@ test("a document's refused save that names its problems is in the problem list a
   await view.close();
   await act(async () => setRefusal(null));
 });
+
+test("DG-593: approving says so when names became ordinary text, and only then", async () => {
+  const { ProposalDecisionBlock } = await server.ssrLoadModule(
+    "/src/reviews/decision-block.tsx",
+  );
+  const { configureManaged, managedClient } = await server.ssrLoadModule(
+    "/src/managed/store.ts",
+  );
+  const { COLUMN_LABELS } = await server.ssrLoadModule(
+    "/src/managed/tables/labels.ts",
+  );
+  const before = managedClient(),
+    success = toast.success;
+  const said = [];
+  toast.success = (message) => said.push(message);
+  try {
+    for (const namesWritten of [true, undefined]) {
+      configureManaged({
+        client: {
+          ...before,
+          approveProposal: async () => ({
+            value: { number: 3, ...(namesWritten ? { namesWritten } : {}) },
+          }),
+        },
+      });
+      const view = await mount(
+        h(ProposalDecisionBlock, {
+          review: {
+            proposal: {
+              id: "33333333-3333-4333-8333-333333333333",
+              status: "submitted",
+              baseStatus: "current",
+              author: { id: "a", displayName: "Ada" },
+              targetFolderPath: null,
+              targetFolderId: null,
+              expectedPublicationId: null,
+              submittedRevisionId: "r",
+            },
+            access: { capabilities: {} },
+          },
+          etag: '"e"',
+          subjectId: "b",
+          openThreads: 0,
+          onDone() {},
+          onStale() {},
+        }),
+      );
+      const action = [
+        ...slot("reviews-decision").querySelectorAll("button"),
+      ].find((b) => /^Approve and publish/.test(b.textContent));
+      await click(action);
+      await settle();
+      await click(slot("managed-decision-confirm"));
+      await settle();
+      await view.close();
+    }
+    assert.equal(said.length, 2);
+    assert.equal(said[0], `${said[1]}. ${COLUMN_LABELS.namesWritten}`);
+  } finally {
+    toast.success = success;
+    configureManaged({ client: before });
+  }
+});

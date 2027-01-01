@@ -55755,6 +55755,10 @@
             "$ref": "#/components/schemas/DesignMigrationReport",
             "description": "DG-326: present only in the approveProposal answer (and its replay) of a theme or document design publication whose version is a major step."
           },
+          "namesWritten": {
+            "type": "boolean",
+            "description": "DG-593: true when at least one person's name became ordinary text in any table this approval wrote, a table inside a document included. Present only in the approveProposal answer (a repeat with the same Idempotency-Key answers it too), absent otherwise and on every read."
+          },
           "members": {
             "type": "array",
             "description": "DG-547: only on a theme package publication: the designs this version holds, the theme first.",
@@ -55859,6 +55863,10 @@
                 "$ref": "#/components/schemas/DesignMigrationReport",
                 "description": "DG-326: present only in the approveProposal answer (and its replay) of a theme or document design publication whose version is a major step."
               },
+              "namesWritten": {
+                "type": "boolean",
+                "description": "DG-593: true when at least one person's name became ordinary text in any table this approval wrote, a table inside a document included. Present only in the approveProposal answer (a repeat with the same Idempotency-Key answers it too), absent otherwise and on every read."
+              },
               "members": {
                 "type": "array",
                 "description": "DG-547: only on a theme package publication: the designs this version holds, the theme first.",
@@ -55959,6 +55967,10 @@
               "designMigrationReport": {
                 "$ref": "#/components/schemas/DesignMigrationReport",
                 "description": "DG-326: present only in the approveProposal answer (and its replay) of a theme or document design publication whose version is a major step."
+              },
+              "namesWritten": {
+                "type": "boolean",
+                "description": "DG-593: true when at least one person's name became ordinary text in any table this approval wrote, a table inside a document included. Present only in the approveProposal answer (a repeat with the same Idempotency-Key answers it too), absent otherwise and on every read."
               },
               "members": {
                 "type": "array",

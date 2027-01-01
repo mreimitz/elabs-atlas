@@ -15,6 +15,7 @@ import {
   samlConnection,
   SIGN_IN_PROVIDERS,
 } from "./setup-probes.mjs";
+import { refusalBehind } from "./store-errors.mjs";
 import {
   readSamlAcsForm,
   SAML_ACS_PATH,
@@ -166,19 +167,9 @@ const REFUSING_METHODS = Object.freeze([
   "completeSetup",
 ]);
 
-/**
- * The store rolls back what a step wrote and words whatever its callback threw
- * as a failure of its own; this hands a setup refusal back to its caller.
- * Every other failure stays the store's.
- */
+/** The store rolled the step back; a setup refusal answers as itself. */
 function asRefusal(error) {
-  const cause = error?.cause;
-  if (
-    cause instanceof SetupValidationError ||
-    cause instanceof SetupConflictError
-  )
-    throw cause;
-  throw error;
+  throw refusalBehind(error, [SetupValidationError, SetupConflictError]);
 }
 
 /**

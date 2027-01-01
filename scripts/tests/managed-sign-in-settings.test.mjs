@@ -16,7 +16,12 @@ import { parseCursorKeyring } from "../../server/managed/cursors.mjs";
 import { createDeploymentSettingSeal } from "../../server/managed/token-seal.mjs";
 import { keyWithCertificate } from "../saml-certificate.mjs";
 import { blockOutboundNetwork } from "./helpers/no-outbound-network.mjs";
-import { StoreError } from "../../server/managed/store-errors.mjs";
+import {
+  refusalBehind,
+  StoreError,
+  storeError,
+} from "../../server/managed/store-errors.mjs";
+import { adminError } from "../../server/managed/routes/admin.mjs";
 import { storedEnvironment } from "../../server/managed/setup-apply.mjs";
 import {
   SAML_ACS_PATH,
@@ -104,6 +109,7 @@ function fakeStore({ completed = true } = {}) {
           return { completed_at: db.completed ? new Date(0) : null };
         },
         async settings(keys) {
+          if (db.failure) throw new Error(db.failure);
           return new Map(
             keys
               .filter((k) => db.settings.has(k))
@@ -129,10 +135,25 @@ function fakeStore({ completed = true } = {}) {
       },
     };
   };
+  // As postgres.mjs: whatever a callback throws is rolled back and worded by
+  // storeError.
+  const run = async (callback, writable) => {
+    const before = {
+      settings: new Map(db.settings),
+      audit: db.audit.length,
+    };
+    try {
+      return await callback(tx(writable));
+    } catch (error) {
+      db.settings = before.settings;
+      db.audit.length = before.audit;
+      throw storeError(error, "callback");
+    }
+  };
   return {
     db,
-    read: (run) => run(tx(false)),
-    transaction: (run) => run(tx(true)),
+    read: (callback) => run(callback, false),
+    transaction: (callback) => run(callback, true),
   };
 }
 
@@ -258,6 +279,16 @@ const rejects = (promise, status, code, pattern) =>
     if (pattern) assert.match(error.message, pattern);
     return true;
   });
+
+/** What a person gets for a refused call: the route's status, code, sentence. */
+async function answered(promise) {
+  const error = await promise.then(
+    () => assert.fail("the call was not refused"),
+    (refused) => refused,
+  );
+  const { status, code, message } = adminError(error);
+  return { status, code, message };
+}
 
 /** Starts a test with `sso` and finishes it through `completeTest`. */
 async function passTest(h, sso) {
@@ -580,6 +611,99 @@ test("an environment key still wins over a stored change at the next start", asy
   // The reserved test keys are never something a start applies.
   for (const name of Object.keys(storedEnvironment(h.store.db.settings, {})))
     assert.ok(!name.includes("TEST"), name);
+});
+
+const NO_SSO =
+  "This deployment does not sign people in with enterprise single sign-on, so there are no single sign-on settings to change here.";
+const NOT_STORED =
+  "This deployment's sign-in is set by its environment keys only: setup never stored it, so a change here would never apply. Change the environment keys instead.";
+
+test("a refusal thrown inside the store answers its own status, code and sentence, and nothing is stored", async () => {
+  const change = { admissionGroups: "everyone" };
+  const save = (h, sso) =>
+    h.services.save({ actor: ADMIN, input: { sso }, requestId: "r1" });
+  const begin = (h, sso) =>
+    h.services.beginTest({ actor: ADMIN, input: { sso } });
+  for (const [options, code, message] of [
+    [{ provider: "entra" }, "sso-not-configured", NO_SSO],
+    [{ completed: false }, "settings-not-stored", NOT_STORED],
+  ])
+    for (const call of [save, begin]) {
+      const h = harness(options);
+      assert.deepEqual(await answered(call(h, change)), {
+        status: 409,
+        code,
+        message,
+      });
+      assert.equal(h.store.db.writes, 0);
+    }
+  const env = {
+    ATLAS_AUTH_SSO_ISSUER: "https://idp.example.test",
+  };
+  for (const call of [save, begin]) {
+    const h = harness({ env });
+    const wrong = await answered(
+      call(h, { issuer: "https://other.example.test" }),
+    );
+    assert.equal(wrong.status, 422);
+    assert.equal(wrong.code, "validation-failed");
+    assert.match(wrong.message, /ATLAS_AUTH_SSO_ISSUER/);
+    assert.equal(h.store.db.writes, 0);
+  }
+  const untested = harness();
+  assert.deepEqual(await answered(save(untested, { clientSecret: ROTATED })), {
+    status: 422,
+    code: "validation-failed",
+    message: "Test sign-in with these settings before saving them.",
+  });
+  assert.equal(untested.store.db.writes, 0);
+});
+
+test("a store that fails stays a 503 that says nothing about why", async () => {
+  const secret = 'relation "deployment_settings" does not exist';
+  const h = harness();
+  const started = await h.services.beginTest({
+    actor: ADMIN,
+    input: { sso: { clientSecret: ROTATED } },
+  });
+  h.store.db.failure = secret;
+  for (const run of [
+    () => h.services.read({ actor: ADMIN }),
+    () => h.services.beginTest({ actor: ADMIN, input: { sso: {} } }),
+    () =>
+      h.services.save({ actor: ADMIN, input: { sso: {} }, requestId: "r1" }),
+    () =>
+      h.services.completeTest({
+        path: SSO_CALLBACK_PATH,
+        search: "?code=c&state=state-1",
+        binding: started.binding,
+      }),
+  ]) {
+    const got = await answered(run());
+    assert.equal(got.status, 503);
+    assert.ok(!got.message.includes("deployment_settings"), got.message);
+    // The service hands on the store's own error, not what was behind it.
+    await assert.rejects(
+      run(),
+      (error) =>
+        error instanceof StoreError && error.code === "store-unavailable",
+    );
+  }
+});
+
+test("only the direct cause of a store error, of a named class, is handed back", () => {
+  class Refused extends Error {}
+  const refusal = new Refused("no");
+  const worded = storeError(refusal, "callback");
+  assert.equal(refusalBehind(worded, [Refused]), refusal);
+  assert.equal(refusalBehind(worded, [TypeError]), worded);
+  for (const other of [
+    new Error("outer", { cause: refusal }),
+    storeError(new Error("wrap", { cause: refusal }), "callback"),
+    new StoreError("not-found"),
+    refusal,
+  ])
+    assert.equal(refusalBehind(other, [Refused]), other);
 });
 
 /** A loopback server that runs only the callback; anything else is 404. */

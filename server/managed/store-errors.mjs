@@ -141,6 +141,18 @@ export function storeError(error, stage) {
 }
 
 /**
+ * The store words whatever a callback threw as a failure of its own. Answers
+ * the refusal behind it when that failure's direct `cause` is one of
+ * `classes`, so the caller can answer it; every other error as it came.
+ */
+export function refusalBehind(error, classes) {
+  return error instanceof StoreError &&
+    classes.some((refusal) => error.cause instanceof refusal)
+    ? error.cause
+    : error;
+}
+
+/**
  * Whether `error` says this person may not do this, in any of the words the policy facts use. A
  * display hint or a sample turns it into false; anything else is a failure and propagates.
  */

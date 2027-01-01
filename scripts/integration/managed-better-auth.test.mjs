@@ -66,6 +66,8 @@ import {
   registerApiKeyRevocation,
 } from "../../server/managed/api-keys.mjs";
 import { createCredentialRevocations } from "../../server/managed/identity.mjs";
+import { adminError } from "../../server/managed/routes/admin.mjs";
+import { createSignInSettingsServices } from "../../server/managed/sign-in-settings.mjs";
 import {
   createAdminServices,
   invitationTokenHash,
@@ -2660,4 +2662,133 @@ test("setup on PostgreSQL: a wrong value answers 422 and a conflict 409, each wi
             (SELECT completed_at FROM public.setup_state) AS completed`,
   );
   assert.deepEqual(rows[0], { users: 0, subjects: 0, completed: null });
+});
+
+test("sign-in settings on PostgreSQL: a refused save answers 409 or 422 with its sentence and changes nothing", async (t) => {
+  const database = `atlas_signin_${randomUUID().replaceAll("-", "").slice(0, 12)}`;
+  const url = new URL(connectionString);
+  url.pathname = `/${database}`;
+  const su = new pg.Client({ connectionString });
+  const db = new pg.Client({ connectionString: url.href });
+  let store = null;
+  t.after(async () => {
+    await store?.close().catch(() => {});
+    await db.end().catch(() => {});
+    try {
+      await su.query(`DROP DATABASE IF EXISTS ${database} WITH (FORCE)`);
+    } finally {
+      await su.end();
+    }
+  });
+  await su.connect();
+  await su.query(`CREATE DATABASE ${database}`);
+  await db.connect();
+  await migrateManaged({ connectionString: url.href, ssl: false });
+  store = createPostgresStore({ connectionString: url.href, ssl: false });
+
+  const tenantId = randomUUID();
+  const actor = {
+    id: randomUUID(),
+    tenantId,
+    objectId: randomUUID(),
+    eligible: true,
+    complete: true,
+    identityVersion: "1",
+    sessionVersion: "1",
+    groupIds: [],
+    verifiedAt: Date.now() - 1000,
+    expiresAt: Date.now() + 3_600_000,
+  };
+  await db.query(
+    "INSERT INTO public.subjects (id, tenant_id, object_id, display_name) VALUES ($1, $2, $3, 'Ada')",
+    [actor.id, tenantId, actor.objectId],
+  );
+  // The database takes an administrator only by a grant with its audit row.
+  await store.transaction(
+    async (tx) => {
+      const locked = await tx.administration.lock({ tenantId, id: actor.id });
+      const change = await tx.administration.grant({
+        tenantId,
+        id: actor.id,
+        expectedVersion: locked.adminVersion,
+        grantedBy: actor.id,
+        via: "operator",
+      });
+      await tx.audit.append({
+        actorId: actor.id,
+        action: "administrator.grant",
+        resourceId: actor.id,
+        resourceVersion: change.version,
+        requestId: randomUUID(),
+        details: { grantId: change.grantId, authority: "fixture" },
+      });
+    },
+    { policyMutation: true },
+  );
+  const keys = parseCursorKeyring(
+    `k1:${Buffer.alloc(32, 7).toString("base64url")}`,
+  );
+  const seal = createDeploymentSettingSeal(keys);
+  const key = "sso.client-secret";
+  for (const [name, value, sealed] of [
+    ["sign-in.provider", "enterprise-sso", false],
+    ["sso.protocol", "oidc", false],
+    ["sso.issuer", "https://idp.example.test", false],
+    ["sso.client-id", "atlas-client", false],
+    [key, seal.seal({ key, value: "stored-client-secret" }), true],
+    ["sso.admission-groups", "atlas-users", false],
+    ["sso.groups-claim", "groups", false],
+  ])
+    await db.query(
+      "INSERT INTO public.deployment_settings (key, value, sealed) VALUES ($1, $2, $3)",
+      [name, value, sealed],
+    );
+  const services = createSignInSettingsServices({
+    store,
+    tenantId,
+    setup: { publicOrigin: ORIGIN, environment: {}, secrets: {} },
+    keys,
+    context: {
+      store,
+      settings: { tenantId },
+      clock: Date.now,
+      authenticate: async () => ({
+        now: Date.now(),
+        readBudget: { metadataBytes: 1_000_000 },
+      }),
+    },
+  });
+  const rows = async () =>
+    (await db.query("SELECT * FROM public.deployment_settings ORDER BY key"))
+      .rows;
+  const audits = async () =>
+    (await db.query("SELECT count(*)::int AS n FROM public.audit")).rows[0].n;
+  const before = await rows();
+  const auditsBefore = await audits();
+  const refused = async (sso) => {
+    const error = await services
+      .save({ actor, input: { sso }, requestId: randomUUID() })
+      .then(
+        () => assert.fail("the save was not refused"),
+        (thrown) => thrown,
+      );
+    const { status, code, message } = adminError(error);
+    assert.deepEqual(await rows(), before);
+    assert.equal(await audits(), auditsBefore);
+    return { status, code, message };
+  };
+
+  // Setup never completed, so what is stored never applies.
+  const unstored = await refused({ admissionGroups: "everyone" });
+  assert.equal(unstored.status, 409);
+  assert.equal(unstored.code, "settings-not-stored");
+
+  await db.query(
+    "INSERT INTO public.setup_state (completed_at) VALUES (now()) ON CONFLICT (singleton) DO UPDATE SET completed_at = now()",
+  );
+  assert.deepEqual(await refused({ clientSecret: "rotated-client-secret" }), {
+    status: 422,
+    code: "validation-failed",
+    message: "Test sign-in with these settings before saving them.",
+  });
 });

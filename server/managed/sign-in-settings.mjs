@@ -23,7 +23,7 @@ import {
   GROUP_DECISIONS,
   samlConnection,
 } from "./setup-probes.mjs";
-import { StoreError } from "./store-errors.mjs";
+import { refusalBehind, StoreError } from "./store-errors.mjs";
 import {
   createDeploymentSettingSeal,
   createSetupTestDigest,
@@ -111,6 +111,11 @@ export class SignInSettingsError extends Error {
 }
 const invalid = (message) =>
   new SignInSettingsError(422, "validation-failed", message);
+
+/** The store rolled back; a sign-in settings refusal answers as itself. */
+function asRefusal(error) {
+  throw refusalBehind(error, [SignInSettingsError]);
+}
 
 /** The request body: exactly `{ sso }`, an object. */
 function ssoOf(input) {
@@ -356,7 +361,7 @@ export function createSignInSettingsServices(config) {
     );
   };
 
-  return Object.freeze({
+  const service = {
     /** GET: the page's view. */
     read({ actor }) {
       return store.read(async (tx) => {
@@ -557,7 +562,11 @@ export function createSignInSettingsServices(config) {
         };
       });
     },
-  });
+  };
+  // Every method's store callbacks: a refusal thrown in one reaches the route.
+  for (const [name, method] of Object.entries(service))
+    service[name] = (...args) => method(...args).catch(asRefusal);
+  return Object.freeze(service);
 }
 
 // One `name` cookie value; a repeated or malformed one is none.

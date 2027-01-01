@@ -149,6 +149,14 @@ check of [chart-checks.md](chart-checks.md)); the version published before stays
 **Who can read what.** People who can open this chart but not the table see no rows, but they can read the column names and values used in its settings.
 Atlas itself never writes a column name or value from the table into the chart's text unless the author picked it.
 
+**Publishing on a fixed copy.** No caller hands in a copy yet. The check (`chartPublishRefusal(text, title, copy)`,
+`server/managed/chart-publish-checks.mjs`) refuses a table chart that it is given no complete copy of. With one, it refuses
+any use of an internal column and any value written that only an internal column holds (in a step, in the emphasis or in a
+setting that names a series or a value of `x`), a column readers would not get for another reason than people's names,
+rows that give no chart or nothing to draw, and a blocking check on the copied rows. Who may not open the table is told
+no column, value or table. It is never asked when a chart is read. The value search has limits: in a step's title and text
+only values of 3 or more characters are found, and headlines, mark texts and other free text are not searched.
+
 ```yaml
 data:
   table:
@@ -273,10 +281,6 @@ Of several reasons the lowest in this table counts.
 `gaps` lists `{ column, reason, count }`: what the chart leaves empty or out, for the page to say. It is
 never silent. A row left out counts once, for the first reason that applies.
 
-`omittedColumns` lists the keys of the columns left out whole, closed or `derived` (below). Their cells are no gap, so a
-place that shows no warning says from this list that the drawing is not whole. A column named only in `leavesForReaders`
-is drawn and is not in it.
-
 | `reason`     | What happened                                                                                                                                                                                                                       |
 | ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `not-usable` | cells that hold something the chart cannot use; each is an empty cell in the chart, or its row is left out where a formula the chart draws reads it                                                                                 |
@@ -284,6 +288,10 @@ is drawn and is not in it.
 | `no-name`    | rows left out: a tree's item or a filled map's place has no name                                                                                                                                                                    |
 | `name-twice` | rows left out, plain tree only: a row above that stays has the same tree item (judged after `no-parent`)                                                                                                                            |
 | `no-parent`  | rows left out: the tree item sits under one that is not there (deleted, renamed or left out), or under a cell that is not usable, and everything below it too; in a plain tree also an item under a name that two staying rows have |
+
+`omittedColumns` lists the keys of the columns left out whole, closed or `derived` (below). Their cells are no gap, so a
+place that shows no warning says from this list that the drawing is not whole. A column named only in `leavesForReaders`
+is drawn and is not in it.
 
 | Table column                                       | read as `number`       | read as `date`                                  | read as `text`                                                                                                  |
 | -------------------------------------------------- | ---------------------- | ----------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |

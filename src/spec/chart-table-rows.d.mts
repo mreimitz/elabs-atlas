@@ -63,6 +63,16 @@ export interface ColumnGaps {
  */
 export type ChartRowsState = "ready" | "empty" | "data" | "closed" | "chart";
 
+export declare function holdsHiddenSource(cell: unknown): boolean;
+export declare function cellTexts(
+  cell: unknown,
+  column: { readonly type: string },
+  options?: {
+    people?: Readonly<Record<string, string>>;
+    linked?: { readonly type: string };
+  },
+): string[];
+
 export declare function chartRowsFromTable(
   input: TableRowsAnswer & { chart: ChartDefinition },
 ): {

@@ -614,7 +614,7 @@ test("a closed column has no value in a person's own answers, nor for a text not
  * Guests was published with two links to Calls, and `sup` is text by now: closed, beside `to`,
  * which is still open. `keys` are the columns whose entries still name the deleted call.
  */
-const twoLinks = (keys = ["sup", "to"]) => {
+const twoLinks = (keys = ["sup", "to"], more = () => []) => {
   const both = (sup) => (ids) =>
     tableText("Guests", [
       column("sup", sup(ids)),
@@ -626,6 +626,7 @@ const twoLinks = (keys = ["sup", "to"]) => {
     now: both(() => "type: text"),
     cells: [{ sup: FIRM, no: "1" }],
     answer: ({ ids, rows, callsHead }) => [
+      ...more(ids),
       ["position(convert_to($2, 'UTF8')", () => [{ id: ids.guests }]],
       [
         "SELECT DISTINCT x.id, x.position, x.cells",
@@ -662,6 +663,32 @@ test("a row's links from a table with a closed link beside an open one: only the
   );
   const said = JSON.stringify(links);
   for (const word of ["sup", FIRM]) assert.ok(!said.includes(word), said);
+});
+
+// A draft in Public names the table in both its texts. Who cannot open the draft gets its place
+// in Public for it (`opening` in table-row-services.mjs), so both are one table to them.
+test("a table found as a draft and as its place in Public is listed once", async () => {
+  const draft = randomUUID();
+  const named = [];
+  const w = twoLinks(undefined, (ids) => [
+    [
+      "position(convert_to($2, 'UTF8')",
+      () => {
+        named.push(draft, ids.guests);
+        return [{ id: draft }, { id: ids.guests }];
+      },
+    ],
+    [
+      "published_as",
+      ([id]) => (id === draft ? [{ id: ids.guests, place: ids.guests }] : []),
+    ],
+  ]);
+  const { links } = await w.linkedFrom();
+  assert.equal(named.length, 2);
+  assert.deepEqual(
+    links.map(({ table, key, count }) => [table.id, key, count]),
+    [[w.ids.guests, "to", 1]],
+  );
 });
 
 test("a row that such a table links to is deleted, and only the open link counts", async () => {
@@ -720,6 +747,59 @@ test("what publishing names as linking here: a table by its open link, never by 
   };
   assert.deepEqual(await naming(one("to", link)), ["Guests"]);
   assert.deepEqual(await naming(), []);
+});
+
+// Who may open both gets one entry, whichever was changed last; who may open only the place in
+// Public gets that one, and nothing of the draft is said.
+test("what publishing names as linking here: a draft and its place in Public once, never the table left out", async () => {
+  const [calls, draft, shown] = [randomUUID(), randomUUID(), randomUUID()];
+  const to = { key: "to", type: "link", table: `ws/${calls}` };
+  const place = {
+    documentId: shown,
+    title: "Guests",
+    columns: [to],
+    aliases: [],
+  };
+  const own = {
+    documentId: draft,
+    title: "Guests, not out yet",
+    columns: [to],
+    aliases: [shown],
+  };
+  const naming = (ids, nodes, except = []) =>
+    tablesLinkingTo(
+      {
+        query: async () => ({ rows: ids.map((id) => ({ id })) }),
+        bounded: async (_ms, run) => ({ finished: true, value: await run() }),
+      },
+      {
+        tenantId: TENANT,
+        documentId: calls,
+        except,
+        graph: { nodeAt: async (id) => nodes[id] },
+      },
+    );
+  const said = ({ documentId, title }) => ({ documentId, title });
+  const both = { [draft]: own, [shown]: place };
+  assert.deepEqual(await naming([draft, shown], both), [said(own)]);
+  assert.deepEqual(await naming([shown, draft], both), [said(place)]);
+  // The place has no such link any more, the draft still has: the table is not lost.
+  const unlinked = { ...both, [shown]: { ...place, columns: [] } };
+  assert.deepEqual(await naming([shown, draft], unlinked), [said(own)]);
+
+  const reader = { [draft]: place, [shown]: place };
+  for (const ids of [
+    [draft, shown],
+    [shown, draft],
+  ]) {
+    const found = await naming(ids, reader);
+    assert.deepEqual(found, [said(place)]);
+    const text = JSON.stringify(found);
+    for (const word of [draft, own.title])
+      assert.ok(!text.includes(word), text);
+    assert.deepEqual(await naming(ids, reader, [shown]), []);
+    assert.deepEqual(await naming(ids, both, [shown]), []);
+  }
 });
 
 test("a published Person column names no row once it is text", async () => {

@@ -1148,7 +1148,9 @@ views:
   };
 
   // DG-593. Expected red with the definition looked up in a statement of its
-  // own (`unchangedSql` answering null in table-rows.mjs): one more each.
+  // own (`unchangedSql` answering null in table-rows.mjs): one more each. An
+  // added row is measured against the same table without the Person column: the
+  // limit of a repeated edit was never one for an added row.
   await t.test(
     "a Person column costs an added and a changed row no statement (statement budget)",
     async () => {
@@ -1159,19 +1161,22 @@ views:
           const out = await call();
           return { row: out.rows[0], sent: requestCost().dbStatements };
         });
-      const adds = (no) =>
+      const adds = (no, documentId = id, who = { who: author.actor.id }) =>
         counted(() =>
           rowServices.add({
             actor: owner.actor,
-            documentId: id,
-            rows: [{ cells: { no, who: author.actor.id } }],
+            documentId,
+            rows: [{ cells: { no, ...who } }],
           }),
         );
+      const plain = await table("Lean plain", settings);
+      await adds("N-0", plain, {});
+      const without = await adds("N-1", plain, {});
       await adds("P-0");
       const added = await adds("P-1");
       assert.ok(
-        added.sent <= REPEATED_EDIT_STATEMENTS,
-        `an added row sent ${added.sent} statements`,
+        added.sent <= without.sent,
+        `an added row sent ${added.sent} statements, ${without.sent} without a Person column`,
       );
       const edit = (version, who) =>
         counted(() =>

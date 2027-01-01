@@ -51,6 +51,30 @@ async function openNode(graph, id) {
 }
 
 /**
+ * The tables of `ids` this person may open whose link columns name the table
+ * `documentId`, each once: `{ source, links }`. A draft and its place in
+ * Public are two documents that are one table (`aliases` in table-links.mjs):
+ * whichever of them is met first with such a column stands for both, and who
+ * may open only one of them gets that one (DG-588, `opening` in
+ * table-row-services.mjs).
+ */
+async function* openTables(graph, ids, documentId) {
+  const seen = new Set();
+  for (const id of ids) {
+    const source = await openNode(graph, id);
+    if (!source) continue;
+    const same = [source.documentId, ...source.aliases];
+    if (same.some((one) => seen.has(one))) continue;
+    const links = source.columns.filter(
+      (column) => column.type === "link" && tableRef(column) === documentId,
+    );
+    if (!links.length) continue;
+    for (const one of same) seen.add(one);
+    yield { source, links };
+  }
+}
+
+/**
  * The other tables this person can open whose link columns name the table
  * `documentId`: `[{ documentId, title }]`, what taking it away leaves
  * without its rows.
@@ -64,15 +88,10 @@ export async function tablesLinkingTo(
   );
   if (!found.finished) throw new StoreError("unavailable");
   const out = [];
-  for (const id of found.value) {
-    if (id === documentId || except.includes(id)) continue;
-    const source = await openNode(graph, id);
-    if (
-      source?.columns.some(
-        (column) => column.type === "link" && tableRef(column) === documentId,
-      )
-    )
-      out.push({ documentId: id, title: source.title });
+  for await (const { source } of openTables(graph, found.value, documentId)) {
+    const same = [source.documentId, ...source.aliases];
+    if (same.some((id) => id === documentId || except.includes(id))) continue;
+    out.push({ documentId: source.documentId, title: source.title });
   }
   return out;
 }
@@ -94,14 +113,12 @@ export async function findLinkedFrom(
   // Out of time is said as such: an empty answer would say nothing links here.
   if (!found.finished) throw new StoreError("unavailable");
   const out = [];
-  for (const id of found.value) {
-    const source = await openNode(graph, id);
-    if (!source || source.table.rows?.own === true) continue;
-    const links = source.columns.filter(
-      (column) =>
-        column.type === "link" && tableRef(column) === node.documentId,
-    );
-    if (!links.length) continue;
+  for await (const { source, links } of openTables(
+    graph,
+    found.value,
+    node.documentId,
+  )) {
+    if (source.table.rows?.own === true) continue;
     const columns = await graph.readableColumns(source);
     for (const link of links) {
       if (out.length === LINKED_FROM_LIMITS.links) return out;

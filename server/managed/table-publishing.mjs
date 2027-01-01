@@ -58,9 +58,13 @@ import { StoreError } from "./store-errors.mjs";
  * `fixedCopyOf` (table-published.mjs). They stay as long as the publication
  * they were taken for; a newer one takes its own beside them.
  *
- * No copy shows a person's internal id or anything made from one: what a
- * column can show of it is decided from its definition (`originsOf`), never
- * from its values.
+ * No worked-out column of a copy shows a person's internal id or anything made
+ * from one: what a column can show of it is decided from its definition
+ * (`originsOf`), never from its values. A Person column itself holds the
+ * person's internal id for every reader of the rows, in a fixed copy too, with
+ * the name beside it in `people` and never an email address. And each row
+ * carries the internal id of who last changed it (`updatedBy`); in a fixed copy
+ * that is who sent the table to be published.
  */
 export const PUBLISH_LIMITS = Object.freeze({
   rowsPerCopy: 100_000,

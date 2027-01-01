@@ -1405,13 +1405,19 @@ views:`,
     }
   });
 
+  // The name stands in the number column and does not fit there: the page sorted
+  // by it counts it. Expected red without `sortNotFit` in `notFit` (readPage,
+  // table-rows.mjs): marked 0. And without `isPerson(old) !== isPerson(column) ||`
+  // in `turned` (applyDefinition, table-row-services.mjs): the id stays.
   await t.test("a value that does not fit says so", async () => {
     const id = await table("Visits", visitsText(PERSON));
     await add(id, [{ no: "V-1", who: me }]);
     await saved(id, visitsText("type: number"));
-    const asNumber = await read(id);
+    const asNumber = await read(id, { sort: "who" });
     assert.equal(asNumber.marked, 1);
-    assert.ok(JSON.stringify(asNumber.rows[0].cells.who).includes("Author"));
+    const cell = JSON.stringify(asNumber.rows[0].cells.who);
+    assert.ok(cell.includes("Author"), cell);
+    assert.ok(!cell.includes(me), cell);
   });
 
   await t.test(
@@ -1739,27 +1745,38 @@ views:`,
 
   // The statement that waited asks for the definition itself (migration 183).
   // Expected red, each of the two alone, with STABLE for VOLATILE there: the
-  // definition from before the wait still fits, and the id is stored as text.
-  for (const [held, first, wrote] of [
-    ["changed the table's store row", me, true],
-    ["only locked the store row", null, false],
+  // definition from before the wait still fits, and the value is stored as the
+  // old type has it: an id as text, "7" instead of 7. A Person column writes
+  // the store row whatever its cells hold; text to number writes no cell.
+  for (const [held, [from, first], [to, sent], after, wrote] of [
+    [
+      "changed the table's store row",
+      [PERSON, { who: me }],
+      [TEXT, her],
+      ["Author", "Eva"],
+      true,
+    ],
+    [
+      "only locked the store row",
+      [TEXT, {}],
+      ["type: number", "7"],
+      [undefined, 7],
+      false,
+    ],
   ])
     await t.test(
       `a write that waited sees the new definition: the save ${held}`,
       async () => {
-        const id = await table("Visits", visitsText(PERSON));
-        await add(id, [{ no: "V-1", ...(first ? { who: first } : {}) }]);
-        const added = await saveFirst(id, visitsText(TEXT), () =>
-          addWho(id, her),
+        const id = await table("Visits", visitsText(from));
+        await add(id, [{ no: "V-1", ...first }]);
+        const added = await saveFirst(id, visitsText(to), () =>
+          addWho(id, sent),
         );
         assert.equal(added.answer.status, 201, added.answer.body);
         assert.equal(added.waited, true);
         assert.equal(added.wrote, wrote);
         assert.equal(added.tries(), 2);
-        assert.deepEqual(await whoOf(id), [
-          first ? "Author" : undefined,
-          "Eva",
-        ]);
+        assert.deepEqual(await whoOf(id), after);
       },
     );
 

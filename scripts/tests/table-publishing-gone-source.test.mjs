@@ -59,7 +59,7 @@ async function planned({ source, answered }) {
     },
   };
   const { plan } = createTablePublishing({
-    c: {},
+    c: { settings: { limits: { maxFolderDepth: 8 } } },
     tenantId: randomUUID(),
     limits: {},
     definitionOf: async () => ({ table: orders }),

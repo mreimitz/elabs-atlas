@@ -14,6 +14,7 @@ import { randomUUID } from "node:crypto";
 import test from "node:test";
 import pg from "pg";
 import { createFolderServices } from "../../server/managed/folder-services.mjs";
+import { aggregateEtag } from "../../server/managed/preconditions.mjs";
 import { createTableRowServices } from "../../server/managed/table-row-services.mjs";
 import { MCP_PATH } from "../../server/managed/routes/mcp.mjs";
 import { runTrashPurge } from "../../server/managed/trash-purge.mjs";
@@ -1038,6 +1039,826 @@ test("DG-588 a table published to Public with its rows", async (t) => {
         ["is not yours to show"],
       );
   });
+
+  /** A table of somebody else the author may read, published with its rows (or a copy of them): `{ draft, shown, row }`. */
+  const theirs = async (title, rows = "move") => {
+    const draft = await table(title, suppliersText(title), w.brand.id, w.owner);
+    const [row] = await add(
+      draft,
+      [{ name: "North", phone: "555-1001", rate: 1450, level: "Gold" }],
+      w.owner,
+    );
+    await approve(ok(await submit(draft, { rows }, w.owner), 201));
+    return { draft, shown: await publishedAs(draft), row };
+  };
+  /** The real move of a published table, by an administrator. */
+  const moveTo = async (id, destinationFolderId) => {
+    const at = `/api/v1/documents/${id}`;
+    const preview = ok(
+      await send(erin, "POST", `${at}/move-preview`, { destinationFolderId }),
+    );
+    ok(
+      await send(
+        erin,
+        "POST",
+        `${at}/move`,
+        {
+          previewId: preview.id,
+          destinationFolderId,
+          expectedDestinationEtag: preview.destinationEtag,
+          acknowledgeExposure: preview.broadensAccess,
+        },
+        { "If-Match": preview.sourceEtag },
+      ),
+    );
+  };
+  /** A team folder whose people are its owner Erin and the author. */
+  const team = (await w.restricted("Team", erin, [[author, "contributor"]])).id;
+  /**
+   * Two tables of the author that read `source` through a private one of
+   * theirs (`lines`): `orders` shows its rate, `regions` adds it up.
+   */
+  const through = async (source) => {
+    const names = ["key: name, label: Name, type: text"];
+    const regions = await table(
+      "Regions",
+      definition("Regions", "region", names),
+    );
+    await add(regions, [{ name: "East" }]);
+    const lines = await table(
+      "Lines",
+      definition("Lines", "line", [
+        ...names,
+        `key: sup, label: Supplier, type: link, table: ws/${source}`,
+        "key: rate, label: Rate, type: lookup, via: sup, column: rate",
+        `key: reg, label: Region, type: link, table: ws/${regions}`,
+        `key: tag, label: Tag, type: formula, formula: '{sup} & "!"'`,
+      ]),
+    );
+    await add(lines, [{ name: "Line one", sup: "North", reg: "East" }]);
+    await w.save(
+      author,
+      regions,
+      definition("Regions", "region", [
+        ...names,
+        `key: total, label: Total, type: rollup, table: ws/${lines}, link: reg, column: rate, agg: sum`,
+      ]),
+    );
+    const orders = await table(
+      "Line orders",
+      definition("Line orders", "order", [
+        "key: no, label: Order, type: text",
+        `key: line, label: Line, type: link, table: ws/${lines}`,
+        "key: rate, label: Rate, type: lookup, via: line, column: rate",
+      ]),
+    );
+    await add(orders, [{ no: "A1", line: "Line one" }]);
+    assert.equal((await cells(orders))[0].rate, 1450);
+    assert.equal((await cells(regions))[0].total, 1450);
+    return { lines, orders, regions };
+  };
+  const asks = async (id) =>
+    (await planOf(id)).sources.map(({ documentId, answers }) => [
+      documentId,
+      answers.includes("show"),
+    ]);
+  const answered = (source, answer) => ({
+    sourceAnswers: [{ source, answer }],
+  });
+  /** A reader in Public gets the table, and nothing of the supplier. */
+  const silent = async (id) => {
+    const res = await page(id, eva);
+    assert.equal(ok(res).rows.length, 1);
+    for (const word of ["North", "555-1001", "1450", "1999", "2900", "Gold"])
+      assert.ok(!said(res.body).includes(word), `${word}: ${res.body}`);
+  };
+
+  await t.test("a table that left Public is asked about again", async () => {
+    const { shown: source, row } = await theirs("Moved out");
+    const make = async (title) => {
+      const id = await table(title, ordersText(source, title));
+      // By its row: a name typed by hand would stay readable.
+      await add(id, [{ no: "A1", days: 2, sup: [{ id: row }] }]);
+      return id;
+    };
+    const orders = await make("Later orders");
+    assert.deepEqual(await asks(orders), []);
+    const early = await publish(await make("Early orders"));
+    assert.equal((await cells(early, eva))[0].rate, 1450);
+
+    await moveTo(source, team);
+    assert.equal((await page(source, eva)).status, 404);
+    assert.deepEqual(await asks(orders), [[source, false]]);
+    refused(await submit(orders), "answer-missing", [source]);
+    refused(
+      await submit(orders, answered(source, "show")),
+      "answer-not-offered",
+      ["is not yours to show"],
+    );
+    await silent(await publish(orders, answered(source, "leave-out")));
+
+    // One published before holds no copy of it: each reader's own right decides.
+    await silent(early);
+    // Its other columns can still be changed there; nothing more of the source is shown unasked.
+    const versions = async () =>
+      (
+        await w.db.query(
+          "SELECT d.head_revision_id AS head, p.revision_id AS shown FROM documents d JOIN publications p ON p.id=d.publication_id WHERE d.id=$1",
+          [early],
+        )
+      ).rows[0];
+    const renamed = await write(
+      early,
+      (yaml) => yaml.replace("label: Days", "label: Hours"),
+      erin,
+    );
+    assert.equal(renamed.status, 201, renamed.body);
+    const before = await versions();
+    assert.equal(before.shown, before.head);
+    // This save is kept, but the publication that follows it is refused (the
+    // reason is only logged), so it stays a draft. The words of the refusal:
+    // scripts/tests/table-published-itself.test.mjs, "published without new
+    // answers, a newly shown closed source is refused in words".
+    const widened = await write(
+      early,
+      (yaml) =>
+        yaml.replace(
+          "views:",
+          "  - { key: again, label: Again, type: lookup, via: sup, column: phone }\nviews:",
+        ),
+      erin,
+    );
+    assert.equal(widened.status, 201, widened.body);
+    const after = await versions();
+    assert.notEqual(after.head, before.head);
+    assert.equal(after.shown, before.shown);
+    const { publication, snapshot } = ok(
+      await send(eva, "GET", `/api/v1/documents/${early}/published`),
+    );
+    assert.equal(publication.revisionId, before.shown);
+    assert.ok(snapshot.root.yaml.includes("label: Hours"));
+    assert.ok(!snapshot.root.yaml.includes("Again"), snapshot.root.yaml);
+    await silent(early);
+  });
+
+  await t.test(
+    "a table that left Public is not shown through one's own table",
+    async () => {
+      const { shown: source } = await theirs("Moved behind");
+      const { lines, orders, regions } = await through(source);
+      for (const id of [orders, regions])
+        assert.deepEqual(await asks(id), [[lines, true]]);
+      await moveTo(source, team);
+      // As a looked-up value, and as a number added up from it.
+      for (const id of [orders, regions]) {
+        assert.deepEqual(await asks(id), [[lines, false]]);
+        refused(
+          await submit(id, answered(lines, "show")),
+          "answer-not-offered",
+        );
+        await silent(await publish(id, answered(lines, "leave-out")));
+      }
+    },
+  );
+
+  await t.test(
+    "a draft counts as open only while its table is in Public",
+    async () => {
+      const { draft, shown, row } = await theirs("Moved draft");
+      const direct = await table("Draft orders", ordersText(draft));
+      await add(direct, [{ no: "A1", days: 2, sup: [{ id: row }] }]);
+      const { lines, orders } = await through(draft);
+      // Linked directly it is open; behind a table of one's own it never is.
+      assert.deepEqual(await asks(direct), []);
+      assert.deepEqual(await asks(orders), [[lines, false]]);
+      refused(
+        await submit(orders, answered(lines, "show")),
+        "answer-not-offered",
+        ["link to the published table Moved draft instead of its draft"],
+      );
+      await moveTo(shown, team);
+      assert.deepEqual(await asks(direct), [[draft, false]]);
+      refused(await submit(direct), "answer-missing", [draft]);
+      refused(
+        await submit(orders, answered(lines, "show")),
+        "answer-not-offered",
+      );
+      // The published table is no way out any more, so it is not offered as one.
+      const left = await submit(orders);
+      refused(left, "answer-missing", [lines]);
+      assert.ok(!left.body.includes("Moved draft"), left.body);
+      await silent(await publish(direct, answered(draft, "leave-out")));
+      await silent(await publish(orders, answered(lines, "leave-out")));
+    },
+  );
+
+  // With `openToAll` instead of the rule in `copyRight`
+  // (table-publishing.mjs) `show` is offered in both cases below, the request
+  // is accepted with 201 instead of 422, and Eva then reads 2900 or "Hushhush".
+  await t.test(
+    "newer rows of somebody else's draft stay out of Public",
+    async () => {
+      const { draft, shown } = await theirs("Copied source", "copy");
+      await add(
+        draft,
+        [{ name: "Newer", phone: "555-1003", rate: 2900 }],
+        w.owner,
+      );
+      assert.equal((await cells(shown, eva)).length, 1);
+      const { lines, orders, regions } = await through(draft);
+      await add(lines, [{ name: "Line two", sup: "Newer", reg: "East" }]);
+      await add(orders, [{ no: "A2", line: "Line two" }]);
+      assert.equal((await cells(orders))[1].rate, 2900);
+      for (const id of [orders, regions]) {
+        assert.deepEqual(await asks(id), [[lines, false]]);
+        refused(
+          await submit(id, answered(lines, "show")),
+          "answer-not-offered",
+          ["link to the published table Copied source instead of its draft"],
+        );
+        const res = await page(
+          await publish(id, answered(lines, "leave-out")),
+          eva,
+        );
+        ok(res);
+        for (const word of ["Newer", "2900", "4350", "1450"])
+          assert.ok(!said(res.body).includes(word), `${word}: ${res.body}`);
+      }
+    },
+  );
+
+  await t.test(
+    "a column added to somebody else's draft stays out of Public",
+    async () => {
+      for (const way of ["move", "copy"]) {
+        const title = `Widened by ${way}`;
+        const { draft, shown, row } = await theirs(title, way);
+        await w.save(
+          w.owner,
+          draft,
+          (await text(draft)).replace(
+            "views:",
+            "  - { key: margin, label: Margin, type: text }\nviews:",
+          ),
+        );
+        ok(await change(draft, row, { margin: "Hushhush" }, w.owner));
+        assert.ok(!(await page(shown, eva)).body.includes("Hushhush"));
+        const { lines } = await through(draft);
+        await w.save(
+          author,
+          lines,
+          (await text(lines)).replace(
+            "views:",
+            "  - { key: margin, label: Margin, type: lookup, via: sup, column: margin }\nviews:",
+          ),
+        );
+        const margins = await table(
+          "Margins",
+          definition("Margins", "order", [
+            "key: no, label: Order, type: text",
+            `key: line, label: Line, type: link, table: ws/${lines}`,
+            "key: margin, label: Margin, type: lookup, via: line, column: margin",
+          ]),
+        );
+        await add(margins, [{ no: "A1", line: "Line one" }]);
+        assert.equal((await cells(margins))[0].margin, "Hushhush");
+        assert.deepEqual(await asks(margins), [[lines, false]]);
+        refused(
+          await submit(margins, answered(lines, "show")),
+          "answer-not-offered",
+          [`link to the published table ${title} instead of its draft`],
+        );
+        const at = await publish(margins, answered(lines, "leave-out"));
+        await silent(at);
+        assert.ok(!(await page(at, eva)).body.includes("Hushhush"));
+      }
+    },
+  );
+
+  // Guard: a rule that closes more than somebody else's draft turns this red.
+  await t.test(
+    "the published table, and one's own draft, can still be shown",
+    async () => {
+      const { shown: source } = await theirs("Linked itself", "copy");
+      const own = await table("Own source", suppliersText("Own source"));
+      await add(own, [{ name: "North", rate: 1450 }]);
+      const ownShown = await publish(own, { rows: "move" });
+      const alone = await table("Own alone", suppliersText("Own alone"));
+      await add(alone, [{ name: "North", rate: 1450 }]);
+      for (const id of [source, own, ownShown, alone]) {
+        const { lines, orders } = await through(id);
+        assert.deepEqual(await asks(orders), [[lines, true]]);
+        const shown = await publish(orders, answered(lines, "show"));
+        assert.equal((await cells(shown, eva))[0].rate, 1450);
+      }
+    },
+  );
+
+  // With `openToAll` instead of `publishedItself` in `stillOpen`
+  // (table-publishing.mjs) the approval answers 201 instead of 422. No request
+  // sent today relies on a draft, so the kept entry is rewritten here.
+  await t.test("an approval does not take a draft for its table", async () => {
+    const { draft, shown: source } = await theirs("Approved by draft");
+    const { lines, orders } = await through(source);
+    const proposal = ok(await submit(orders, answered(lines, "show")), 201);
+    const { rows: kept } = await w.db.query(
+      "SELECT answers->'whileOpen' AS ids FROM table_publication_answers WHERE proposal_id=$1",
+      [proposal.id],
+    );
+    assert.deepEqual(kept[0].ids, [source]);
+    await w.db.query(
+      "UPDATE table_publication_answers SET answers=jsonb_set(answers, '{whileOpen}', $2::jsonb) WHERE proposal_id=$1",
+      [proposal.id, JSON.stringify([draft])],
+    );
+    const res = await w.approve(erin, proposal);
+    refused(res, "source-left-public", ["has to be sent again"]);
+    assert.ok(!res.body.includes("Approved by draft"), res.body);
+    assert.equal(await publishedAs(orders), null);
+  });
+
+  // With `reach` instead of `shows` in `shownBy` (table-publishing.mjs) the
+  // approvals below answer 201 instead of 422, `show` stays offered after the
+  // move, and Eva then reads "North".
+  await t.test("the names of a table that left Public go with it", async () => {
+    const { shown: source, row } = await theirs("Named behind");
+    const { lines, regions } = await through(source);
+    const reading = async (title, of, column, cell) => {
+      const id = await table(
+        title,
+        definition(title, "order", [
+          "key: no, label: Order, type: text",
+          `key: at, label: At, type: link, table: ws/${of}`,
+          ...(column
+            ? [
+                `key: seen, label: Seen, type: lookup, via: at, column: ${column}`,
+              ]
+            : []),
+        ]),
+      );
+      await add(id, [{ no: "A1", at: cell }]);
+      return id;
+    };
+    // Its rows have no plain name: they are named by a formula over the link.
+    const codes = await table(
+      "Codes",
+      definition("Codes", "code", [
+        `key: sup, label: Supplier, type: link, table: ws/${source}`,
+        `key: tag, label: Tag, type: formula, formula: '{sup} & "!"'`,
+      ]),
+    );
+    const [code] = await add(codes, [{ sup: [{ id: row }] }]);
+    const linked = await reading("Linked names", lines, "sup", "Line one");
+    const worked = await reading("Worked-out names", lines, "tag", "Line one");
+    const named = await reading("Row names", codes, null, [{ id: code }]);
+    assert.equal((await cells(linked))[0].seen, "North");
+    assert.equal((await cells(worked))[0].seen, "North!");
+    assert.equal((await cells(named))[0].at[0].text, "North!");
+    await w.save(
+      author,
+      regions,
+      definition("Regions", "region", [
+        "key: name, label: Name, type: text",
+        `key: total, label: Total, type: rollup, table: ws/${lines}, link: reg, agg: count, where: { key: sup, value: North }`,
+      ]),
+    );
+    assert.equal((await cells(regions))[0].total, 1);
+    const all = [
+      [linked, lines],
+      [worked, lines],
+      [named, codes],
+      [regions, lines],
+    ];
+    const waiting = new Map();
+    for (const [id, from] of all) {
+      assert.deepEqual(await asks(id), [[from, true]]);
+      waiting.set(id, ok(await submit(id, answered(from, "show")), 201));
+    }
+
+    await moveTo(source, team);
+    for (const [id, from] of all) {
+      const proposal = waiting.get(id);
+      const res = await w.approve(erin, proposal);
+      refused(res, "source-left-public", ["has to be sent again"]);
+      assert.ok(!res.body.includes("North"), res.body);
+      assert.equal(await publishedAs(id), null);
+      const at = await send(author, "GET", `/api/v1/proposals/${proposal.id}`);
+      ok(
+        await send(
+          author,
+          "POST",
+          `/api/v1/proposals/${proposal.id}/decision`,
+          { decision: "withdraw", comment: "" },
+          { "If-Match": at.headers.etag },
+        ),
+      );
+      assert.deepEqual(await asks(id), [[from, false]]);
+      refused(await submit(id, answered(from, "show")), "answer-not-offered");
+      const shown = await publish(id, answered(from, "leave-out"));
+      await silent(shown);
+      assert.equal((await cells(shown, eva))[0].total, undefined);
+    }
+  });
+
+  // Without `stillOpen` in table-publishing.mjs each refused approval below
+  // answers 201 instead of 422, and Eva then reads 1450: in `attach` for
+  // `orders` and `regions`, in `published` for `later`, in `handOver` for the
+  // workbook.
+  await t.test(
+    "a request whose source left Public while it waited is sent again",
+    async () => {
+      const { shown: source, row } = await theirs("Moved while waiting");
+      const { lines, orders, regions } = await through(source);
+      const direct = await table("Waiting orders", ordersText(source));
+      await add(direct, [{ no: "A1", days: 2, sup: [{ id: row }] }]);
+      const { lines: laterLines, orders: later } = await through(source);
+      const laterShown = await publish(
+        later,
+        answered(laterLines, "leave-out"),
+      );
+      await silent(laterShown);
+      const book = await workbook("Waiting book", {
+        orders: await text(orders),
+      });
+      await add(book.orders, [{ no: "A1", line: "Line one" }]);
+
+      const show = answered(lines, "show");
+      const waiting = new Map();
+      for (const [id, answers] of [
+        [orders, show],
+        [regions, show],
+        [later, answered(laterLines, "show")],
+        [book.id, { rows: "move", ...show }],
+      ])
+        waiting.set(id, ok(await submit(id, answers), 201));
+      const unasked = ok(await submit(direct), 201);
+      // Which tables the approval asks about again stays on the server.
+      const review = await send(
+        erin,
+        "GET",
+        `/api/v1/proposals/${waiting.get(orders).id}/table`,
+      );
+      ok(review);
+      assert.ok(!review.body.includes("whileOpen"), review.body);
+      assert.ok(!review.body.includes(source), review.body);
+
+      await moveTo(source, team);
+      ok(await change(source, row, { rate: 1999 }, erin));
+      for (const proposal of waiting.values()) {
+        const res = await w.approve(erin, proposal);
+        refused(res, "source-left-public", ["has to be sent again"]);
+        // The approver may not know that table: neither its name nor its id.
+        for (const word of ["Moved while waiting", source, "1450", "1999"])
+          assert.ok(!res.body.includes(word), res.body);
+        const at = await send(erin, "GET", `/api/v1/proposals/${proposal.id}`);
+        assert.equal(ok(at).status, "submitted");
+      }
+      for (const id of [orders, regions, book.id, book.orders])
+        assert.equal(await publishedAs(id), null);
+      await silent(laterShown);
+      // Nothing was copied for the direct link: approved, and nothing of it is shown.
+      await approve(unasked);
+      await silent(await publishedAs(direct));
+
+      // Sent again it cannot show them; without them it goes through.
+      for (const [id, proposal] of waiting) {
+        const at = await send(
+          author,
+          "GET",
+          `/api/v1/proposals/${proposal.id}`,
+        );
+        ok(
+          await send(
+            author,
+            "POST",
+            `/api/v1/proposals/${proposal.id}/decision`,
+            { decision: "withdraw", comment: "" },
+            { "If-Match": at.headers.etag },
+          ),
+        );
+        const from = id === later ? laterLines : lines;
+        const rows = id === book.id ? { rows: "move" } : {};
+        refused(
+          await submit(id, { ...rows, ...answered(from, "show") }),
+          "answer-not-offered",
+        );
+        await publish(id, { ...rows, ...answered(from, "leave-out") });
+        await silent(await publishedAs(id === book.id ? book.orders : id));
+      }
+    },
+  );
+
+  await t.test("a table deep in Public stays open to everyone", async () => {
+    const below = async (parentId, name) => {
+      const who = {
+        type: "user",
+        tenantId,
+        objectId: erin.actor.objectId,
+      };
+      return (
+        await folders.create({
+          actor: erin.actor,
+          input: {
+            parentId,
+            name,
+            accessMode: "inherited",
+            owners: [who],
+            grants: [{ principal: who, role: "folder-owner" }],
+          },
+          requestId: randomUUID(),
+        })
+      ).value.id;
+    };
+    const { draft, shown: source } = await theirs("Moved deeper");
+    await moveTo(source, await below(await below(toFolder, "Group"), "Part"));
+    for (const id of [source, draft]) {
+      const direct = await table("Deep orders", ordersText(id));
+      await add(direct, [{ no: "A1", days: 2, sup: "North" }]);
+      assert.deepEqual(await asks(direct), []);
+      assert.equal((await cells(await publish(direct), eva))[0].rate, 1450);
+    }
+    const { lines, orders } = await through(source);
+    assert.deepEqual(await asks(orders), [[lines, true]]);
+    const shown = await publish(orders, answered(lines, "show"));
+    assert.equal((await cells(shown, eva))[0].rate, 1450);
+  });
+
+  /** A section of Public whose folders may be hidden; below Products none may. */
+  const assets = area.children["public-assets"].id;
+  const person = (who) => ({
+    type: "user",
+    tenantId,
+    objectId: who.actor.objectId,
+  });
+  /** A folder of Erin's in Public; a hidden one is read by the author and nobody else. */
+  const inPublic = async (parentId, name, accessMode) =>
+    (
+      await folders.create({
+        actor: erin.actor,
+        input: {
+          parentId,
+          name,
+          accessMode,
+          owners: [person(erin)],
+          grants: [
+            { principal: person(erin), role: "folder-owner" },
+            ...(accessMode === "restricted"
+              ? [{ principal: person(author), role: "reader" }]
+              : []),
+          ],
+        },
+        requestId: randomUUID(),
+      })
+    ).value.id;
+
+  // Without `everyone` in `inPublicBy` (table-publishing.mjs) `show` is offered
+  // for both folders, the request is accepted with 201 instead of 422, and
+  // everyone in Public then reads 1450 out of a folder only the author may open.
+  await t.test(
+    "a table in a hidden folder of Public is not open to everyone",
+    async () => {
+      const hidden = await inPublic(assets, "Hidden", "restricted");
+      const inside = await inPublic(hidden, "Inside", "inherited");
+      for (const [title, folderId] of [
+        ["Hidden source", hidden],
+        ["Deeper source", inside],
+      ]) {
+        const { draft, shown: source, row } = await theirs(title);
+        await moveTo(source, folderId);
+        assert.equal((await page(source, eva)).status, 404);
+        for (const id of [source, draft]) {
+          const { lines, orders } = await through(id);
+          assert.deepEqual(await asks(orders), [[lines, false]]);
+          const res = await submit(orders, answered(lines, "show"));
+          refused(res, "answer-not-offered");
+          // Linking to the published table would not help, so none is named.
+          assert.ok(!res.body.includes(title), res.body);
+          await silent(await publish(orders, answered(lines, "leave-out")));
+          // Linked directly nothing is copied: not asked, and each reader's own right decides.
+          const direct = await table("Hidden orders", ordersText(id));
+          await add(direct, [{ no: "A1", days: 2, sup: [{ id: row }] }]);
+          assert.deepEqual(await asks(direct), []);
+          await silent(await publish(direct));
+        }
+      }
+    },
+  );
+
+  // With `publishedItself` asking without `everyone` (table-publishing.mjs) the
+  // approval answers 201 instead of 422, and Eva then reads 1450.
+  await t.test(
+    "a folder hidden while a request waits stops its approval",
+    async () => {
+      const folderId = await inPublic(assets, "Later hidden", "inherited");
+      const { shown: source } = await theirs("Hidden while waiting");
+      await moveTo(source, folderId);
+      const { lines, orders } = await through(source);
+      assert.deepEqual(await asks(orders), [[lines, true]]);
+      const proposal = ok(await submit(orders, answered(lines, "show")), 201);
+      const { rows } = await w.db.query(
+        "SELECT version FROM folders WHERE id=$1",
+        [folderId],
+      );
+      await folders.setGrants({
+        actor: erin.actor,
+        folderId,
+        input: {
+          accessMode: "restricted",
+          owners: [person(erin)],
+          grants: [
+            { principal: person(erin), role: "folder-owner" },
+            { principal: person(author), role: "reader" },
+          ],
+        },
+        ifMatch: aggregateEtag({
+          tenantId,
+          kind: "folder",
+          id: folderId,
+          version: String(rows[0].version),
+        }),
+        requestId: randomUUID(),
+      });
+      assert.equal((await page(source, eva)).status, 404);
+      const res = await w.approve(erin, proposal);
+      refused(res, "source-left-public", ["has to be sent again"]);
+      assert.ok(!res.body.includes("Hidden while waiting"), res.body);
+      assert.equal(await publishedAs(orders), null);
+    },
+  );
+
+  // Without `current: true` in `copyRight` (table-publishing.mjs) `show` is
+  // offered for the version nobody published, and the request is accepted.
+  await t.test(
+    "a published table with a newer version nobody published is a draft",
+    async () => {
+      const { draft, shown: source } = await theirs("Saved in Public");
+      const { lines, orders } = await through(source);
+      // Guard: published again from its own draft, it can still be shown.
+      await approve(ok(await submit(draft, { rows: "move" }, w.owner), 201));
+      assert.deepEqual(await asks(orders), [[lines, true]]);
+      // Only the save: its publication did not go through.
+      await w.save(
+        erin,
+        source,
+        (await text(source)).replace("label: Phone", "label: Telephone"),
+      );
+      assert.deepEqual(await asks(orders), [[lines, false]]);
+      const res = await submit(orders, answered(lines, "show"));
+      refused(res, "answer-not-offered");
+      assert.ok(!res.body.includes("Saved in Public"), res.body);
+    },
+  );
+
+  // With "its newest saved version was published at some time" instead of
+  // `p.revision_id=o.head_revision_id` in `inPublicBy` (table-publishing.mjs)
+  // `show` is offered again in the end, and the request is accepted.
+  await t.test(
+    "a table approved outside Public is not shown by its older saved version",
+    async () => {
+      const { draft, shown: source } = await theirs("Approved elsewhere");
+      const { lines, orders } = await through(source);
+      assert.deepEqual(await asks(orders), [[lines, true]]);
+      await w.save(
+        w.owner,
+        draft,
+        (await text(draft)).replace("label: Phone", "label: Telephone"),
+      );
+      const proposal = ok(await submit(draft, { rows: "move" }, w.owner), 201);
+      await moveTo(source, team);
+      await approve(proposal);
+      await moveTo(source, toFolder);
+      // Outside Public the approved text is not saved into the table itself:
+      // its saved version is the first one, published once, but not now.
+      const { rows } = await w.db.query(
+        `SELECT p.revision_id=d.head_revision_id AS now,
+                EXISTS (SELECT 1 FROM publications h WHERE h.document_id=d.id AND h.revision_id=d.head_revision_id) AS once
+           FROM documents d JOIN publications p ON p.id=d.publication_id WHERE d.id=$1`,
+        [source],
+      );
+      assert.deepEqual(rows, [{ now: false, once: true }]);
+      assert.deepEqual(await asks(orders), [[lines, false]]);
+      refused(
+        await submit(orders, answered(lines, "show")),
+        "answer-not-offered",
+      );
+    },
+  );
+
+  /**
+   * Orders in Public with `show`, naming one of two Lines. Lines are named by
+   * their column Tag, worked out from a table of the author's own; they also
+   * link to somebody else's draft, whose row has a name nobody published.
+   */
+  const tagged = async (title) => {
+    const { draft, row } = await theirs(title, "copy");
+    ok(await change(draft, row, { name: "Hushhush" }, w.owner));
+    const own = await table("Own parts", suppliersText("Own parts"));
+    const [one, two] = await add(own, [{ name: "Part A" }, { name: "Part B" }]);
+    const lines = await table(
+      "Tagged lines",
+      definition("Tagged lines", "line", [
+        `key: own, label: Own, type: link, table: ws/${own}`,
+        `key: far, label: Far, type: link, table: ws/${draft}`,
+        `key: tag, label: Tag, type: formula, formula: '{own} & "!"'`,
+      ]),
+    );
+    const [first, second] = await add(
+      lines,
+      [one, two].map((id) => ({ own: [{ id }], far: [{ id: row }] })),
+    );
+    const orders = await table(
+      "Tagged orders",
+      definition("Tagged orders", "order", [
+        "key: no, label: Order, type: text",
+        `key: line, label: Line, type: link, table: ws/${lines}`,
+      ]),
+    );
+    await add(orders, [{ no: "A1", line: [{ id: first }] }]);
+    assert.deepEqual(await asks(orders), [[lines, true]]);
+    const shown = await publish(orders, answered(lines, "show"));
+    assert.equal((await cells(shown, eva))[0].line[0].text, "Part A!");
+    /** Lines get a column Title, which names their rows from now on. */
+    const retitle = async (more = (yaml) => yaml) => {
+      await w.save(
+        author,
+        lines,
+        more(await text(lines)).replace(
+          "views:",
+          "  - { key: title, label: Title, type: text }\nviews:",
+        ),
+      );
+      ok(await change(lines, second, { title: "Plain" }));
+    };
+    const further = (extra = {}) =>
+      send(author, "POST", rowsPath(orders), {
+        rows: [{ cells: { no: "A2", line: [{ id: second }] } }],
+        ...extra,
+      });
+    return { lines, second, shown, retitle, further };
+  };
+
+  // Without the `barred` check in `exposed` (table-publishing.mjs) the row is
+  // asked about with 409 instead of saved, and after the yes Eva reads "Hushhush!".
+  await t.test(
+    "a further row does not bring somebody else's draft into an old column",
+    async () => {
+      const { shown, retitle, further } = await tagged("Read by the tag");
+      await retitle((yaml) => yaml.replace("{own} &", "{far} &"));
+      for (const extra of [{ dryRun: true }, {}, { confirm: true }]) {
+        const res = await further(extra);
+        assert.ok([200, 201].includes(res.status), res.body);
+        assert.ok(!res.body.includes("needs-confirmation"), res.body);
+      }
+      const { body } = await page(shown, eva);
+      for (const word of ["Hushhush", "Plain", "Part B"])
+        assert.ok(!body.includes(word), `${word}: ${body}`);
+      assert.ok(body.includes("Part A!"), body);
+    },
+  );
+
+  // With `nameKeyOf(target)` instead of `plainNameKey` of the copy in `exposed`
+  // (table-publishing.mjs) the question says "Plain", and Eva reads "Part B!".
+  await t.test(
+    "the question names a further row as Public will name it",
+    async () => {
+      const { lines, second, shown, retitle, further } =
+        await tagged("Beside the tag");
+      await retitle();
+      const res = await further();
+      assert.equal(res.status, 409, res.body);
+      assert.deepEqual(res.json.shows, [
+        {
+          documentId: lines,
+          title: "Tagged lines",
+          columns: ["Tag"],
+          rows: [{ id: second, text: "Part B!" }],
+          count: 1,
+        },
+      ]);
+      ok(await further({ confirm: true }), 201);
+      assert.equal((await cells(shown, eva))[1].line[0].text, "Part B!");
+    },
+  );
+
+  // With `openToAll` instead of the rule in `copyRight` (table-publishing.mjs)
+  // the further row is asked about with 409 instead of saved.
+  await t.test(
+    "what is shown stays when its table turns to somebody else's draft",
+    async () => {
+      const { draft, shown: source } = await theirs("Turned to", "copy");
+      const { lines, orders } = await through(source);
+      const shown = await publish(orders, answered(lines, "show"));
+      const turned = await write(lines, (yaml) =>
+        yaml.replaceAll(source, draft),
+      );
+      assert.equal(turned.status, 201, turned.body);
+      await add(lines, [{ name: "Line two", sup: "North" }]);
+      // Saved without a question, and out of Public.
+      await add(orders, [{ no: "A2", line: "Line two" }]);
+      const res = await page(shown, eva);
+      assert.equal(ok(res).rows[0].cells.rate, 1450);
+      assert.equal(res.json.rows[1].cells.rate, undefined);
+    },
+  );
 
   await t.test("a request turned down leaves nothing behind", async () => {
     const { suppliers, orders } = await world();

@@ -37,6 +37,23 @@ import {
 } from "../area-slots.mjs";
 import { OPEN_PROPOSAL_SQL, notArchivedDraftSql } from "../archived-drafts.mjs";
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
+/**
+ * A folder and its ancestors as `w`, nearest first by `depth`: `folder` and
+ * `levels` (the most steps up) are SQL expressions. `folders.areaSlots` and
+ * `inPublicSql` both read a place through it.
+ */
+const areaWalkSql = (folder, levels) =>
+  `WITH RECURSIVE w AS (SELECT id,parent_id,slot,personal_owner_id,0 AS depth,ARRAY[id] AS path,false AS cycle FROM folders WHERE id=${folder} UNION ALL SELECT f.id,f.parent_id,f.slot,f.personal_owner_id,w.depth+1,w.path||f.id,f.id=ANY(w.path) FROM folders f JOIN w ON f.id=w.parent_id WHERE NOT w.cycle AND w.depth<${levels})`;
+/**
+ * Whether the folder `folder` lies in Public now, for one statement about many
+ * documents (DG-593): the last of its `folders.areaSlots` is `public-root`.
+ * Where that walk throws (deeper than `maxDepth`, a circle) this is false.
+ * Both arguments are SQL expressions. With `everyone`, no folder on the way
+ * to the Public root may be restricted: Public can hold a hidden folder only
+ * chosen people read. The root itself is always restricted, so it is left aside.
+ */
+export const inPublicSql = (folder, maxDepth, { everyone = false } = {}) =>
+  `EXISTS (${areaWalkSql(folder, `${maxDepth}::int+1`)} SELECT 1 FROM w WHERE parent_id IS NULL AND NOT cycle AND depth<=${maxDepth}::int AND personal_owner_id IS NULL AND slot='${PUBLIC_ROOT_SLOT}'${everyone ? " AND NOT EXISTS (SELECT 1 FROM w h JOIN folders f ON f.id=h.id WHERE h.parent_id IS NOT NULL AND f.access_mode='restricted')" : ""})`;
 // The additive counters of a read budget and of its consumption (`depth`,
 // the seventh, is a maximum, not a sum). The scan ledger and its prefetch
 // budget (read-services) use the same list.
@@ -4372,7 +4389,7 @@ export function readModelRepositories(
           bad();
         const rows = (
           await tx.query(
-            "WITH RECURSIVE w AS (SELECT id,parent_id,slot,personal_owner_id,0 AS depth,ARRAY[id] AS path,false AS cycle FROM folders WHERE id=$1 UNION ALL SELECT f.id,f.parent_id,f.slot,f.personal_owner_id,w.depth+1,w.path||f.id,f.id=ANY(w.path) FROM folders f JOIN w ON f.id=w.parent_id WHERE NOT w.cycle AND w.depth<$2) SELECT parent_id,slot,personal_owner_id IS NOT NULL AS personal_root,depth,cycle FROM w ORDER BY depth",
+            `${areaWalkSql("$1", "$2")} SELECT parent_id,slot,personal_owner_id IS NOT NULL AS personal_root,depth,cycle FROM w ORDER BY depth`,
             [v.id, v.maxDepth + 1],
           )
         ).rows;

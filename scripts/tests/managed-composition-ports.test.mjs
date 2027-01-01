@@ -11,10 +11,13 @@ import {
 import { createAssetServices } from "../../server/managed/asset-services.mjs";
 import { composeManagedServices } from "../../server/managed/composition.mjs";
 import { loadManagedConfig } from "../../server/managed/config.mjs";
+import { createContentServices } from "../../server/managed/content-services.mjs";
 import { createMediaServices } from "../../server/managed/media-services.mjs";
+import { createReviewServices } from "../../server/managed/review-services.mjs";
 import { managedRouteFragments } from "../../server/managed/routes/index.mjs";
 import { createScheduler } from "../../server/managed/scheduler.mjs";
 import { RUN_DUE_PATH } from "../../server/managed/scheduler-trigger.mjs";
+import { tableProblems } from "../../server/managed/table-graph.mjs";
 import { configInput } from "./helpers/identity-harness.mjs";
 
 /**
@@ -357,4 +360,35 @@ test("the composed server mounts the trigger for an external setting, and answer
     assert.equal(code(answer), "not-found");
   }
   assert.deepEqual(ran, []);
+});
+
+test("a refused automatic publication answers null and logs only its code", async () => {
+  const logged = [];
+  let publishPublic;
+  const composed = composeManagedServices({
+    services: { identity: configInput, cursorKeys },
+    logger: (entry) => logged.push(entry),
+    seams: {
+      store: ledgerStore().store,
+      createContentServices: (config) => {
+        publishPublic = config.publishPublic;
+        return createContentServices(config);
+      },
+      createReviewServices: (config) => ({
+        ...createReviewServices(config),
+        publishPublicHead: async () => {
+          throw tableProblems([
+            { code: "answer-missing", path: "columns[0]", message: "Secret." },
+          ]);
+        },
+      }),
+    },
+  });
+  const ids = { requestId: "request-1", documentId: "document-1" };
+  assert.equal(await publishPublic({ actor: {}, ...ids }), null);
+  assert.deepEqual(
+    logged.filter((entry) => entry.event === "public-auto-publish-failed"),
+    [{ event: "public-auto-publish-failed", ...ids, code: "invalid-content" }],
+  );
+  await composed.close();
 });

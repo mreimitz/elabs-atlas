@@ -785,7 +785,10 @@ approved folder proposal; `documents.linkPublishedAs({id, expectedVersion,
 publishedAs, audit})` and `documents.publishedAsBase(doc)` (the review base of a
 published original's next revision). Read models (`repositories/read-models.mjs`):
 `folders.areaSlots({tenantId, id, maxDepth})`, the slots of a folder and its
-ancestors, nearest first, for the Public placement check. The services and policy are in
+ancestors, nearest first, for the Public placement check; `inPublicSql(folder,
+maxDepth, {everyone})` asks the same walk inside one statement about many
+documents (DG-593); with `everyone` a hidden folder on the way does not count, so
+it answers which tables everyone may read. The services and policy are in
 [managed-policy.md](managed-policy.md#proposals-into-public-folders-dg-128); the
 contract is in
 [managed-platform-contract.md](managed-platform-contract.md#proposals-into-public-folders-dg-128).
@@ -1456,7 +1459,7 @@ Migration `174-table-publishing.sql` (DG-588, add-only) stores what a published 
 
 - `table_stores.kind` says what a store holds: `table` (a table's own rows, every store before 174), `copy` (a fixed copy of a whole table), `source` (what a published table shows of a table its readers may not open: only the rows in use and the columns in `shown_columns`) or `numbers` (the values it shows by adding up such a table, one row per row of the published table and no source row). The last three have no `document_id`. `shown_in` is the document they go with (the sent draft until the approval, then the published document), `source_store_id` and `proposal_id` say where they came from (no foreign keys: the source may be purged first), and `created_at` is the "as of" date people see. Copies keep the row ids of their source.
 - `table_stores.history_from` is the change number at the move to Public. Changes up to it stay with the publisher.
-- `table_publication_answers` holds one row per request: the way, and the answer for each source table. It is written with the request and never changed.
+- `table_publication_answers` holds one row per request: the way, and the answer for each source table. `whileOpen` in it lists the tables whose values were shown only because they were the published tables in Public, where everyone may read them (never a draft of one, nor one in a hidden folder); the approval checks them again, and no API answer carries the list. The row is written with the request and never changed.
 - `drop_table_copies(stores)` (SECURITY DEFINER) removes the copies of a request that was declined or withdrawn, or that a newer publication replaced. It refuses a table's own store, so the runtime role needs no `DELETE` on `table_stores`.
 - `erase_table_rows` keeps its signature and now also erases the rows from every copy taken from the store, each with its own receipt, so a re-erasure after a restore covers copies. `erase_row_comments` clears the comments in every document that shows the row (`table_store_documents`).
 - An ordinary delete of a row also removes it from every copy in the same transaction (`server/managed/table-rows.mjs`).

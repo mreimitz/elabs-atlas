@@ -276,6 +276,8 @@ exists; after the permanent purge they stay text.
 - While that request waits, `describe` names it as `waitingRequest` and the columns are fixed: a `define`
   that changes one is refused (`validation-failed`, and it says so). Rows go on changing. To change a column, ask the
   person, then `proposal_decide` with `decision: "withdraw"`, change it and send it again.
+- An approval refused with `source-left-public`: a table it shows is no longer open to everyone in Public.
+  Its author withdraws the request and sends it again with new answers.
 - In a table moved to Public, a `write` that would show rows of the person's private table to everyone
   answers `needs-confirmation` with `shows` and saves nothing. Say what it shows; only on their yes send
   it again with `confirm: true`.

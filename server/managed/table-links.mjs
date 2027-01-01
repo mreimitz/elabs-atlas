@@ -47,6 +47,8 @@ import {
  * through other tables is an error, never a loop; `circles` keeps the way
  * round for the check of a save (table-graph.mjs), as `depth` (links crossed
  * one after another) and `reach` (the other tables read) of a source do.
+ * `shows` is `reach` and every table whose rows it shows by name only: what a
+ * publication asks about, never what a save is limited by.
  */
 
 /**
@@ -94,6 +96,9 @@ const TYPE_OF_KIND = Object.freeze({
 });
 /** The column types a linked row is named by, in the order they are looked for. */
 const NAME_TYPES = Object.freeze(["text", "choice", "number", "date"]);
+/** The plain column of `columns` its rows are named by, or null: the only one a copy is named by. */
+export const plainNameKey = (columns) =>
+  columns.find(({ type }) => NAME_TYPES.includes(type))?.key ?? null;
 /** Plain words for an error the database worked out (DG-596's codes). */
 const ERROR_WORDS = Object.freeze({
   "#DIV/0!": "Divided by zero",
@@ -185,7 +190,7 @@ function inputOf(type, value) {
 }
 
 /** A name as text: a cell that does not fit reads as it was typed. */
-function nameText(value) {
+export function nameText(value) {
   if (value === undefined || value === null || isError(value)) return "";
   if (typeof value === "object") return String(value.v ?? "");
   return String(value);
@@ -316,7 +321,11 @@ export function createTableGraph({ tx, open, today, limits, icuReady }) {
   const chain = [];
   /** Each circle met: its columns in order, `[{ documentId, title, key, label }]`, the first again at the end. */
   const circles = [];
-  const NOWHERE = Object.freeze({ depth: 0, reach: new Set() });
+  const NOWHERE = Object.freeze({
+    depth: 0,
+    reach: new Set(),
+    shows: new Set(),
+  });
 
   /**
    * What column `key` of `node` holds: `{ column, closed, error, type, many,
@@ -366,14 +375,22 @@ export function createTableGraph({ tx, open, today, limits, icuReady }) {
     return source;
   }
 
-  /** The depth and reach of a column reading `reads` (sources), in `target` when it crosses a link. */
-  const reached = (reads, target = null) => ({
+  const tablesOf = (reads, set, target) =>
+    new Set([
+      ...(target ? [target.documentId] : []),
+      ...reads.flatMap((read) => [...(read?.[set] ?? [])]),
+    ]);
+
+  /**
+   * The depth, reach and `shows` of a column reading `reads` (sources), in
+   * `target` when it crosses a link. A link itself reads no value there, it
+   * shows the rows of `named` by name.
+   */
+  const reached = (reads, target = null, named = target) => ({
     depth:
       Math.max(0, ...reads.map((read) => read?.depth ?? 0)) + (target ? 1 : 0),
-    reach: new Set([
-      ...(target ? [target.documentId] : []),
-      ...reads.flatMap((read) => [...(read?.reach ?? [])]),
-    ]),
+    reach: tablesOf(reads, "reach", target),
+    shows: tablesOf(reads, "shows", named),
   });
 
   async function describe(node, column) {
@@ -388,7 +405,7 @@ export function createTableGraph({ tx, open, today, limits, icuReady }) {
           closed: !target,
           left: leftOut(node, column),
           many: column.many === true,
-          ...reached([named]),
+          ...reached([named], null, target),
         };
       }
       case "lookup": {
@@ -486,10 +503,7 @@ export function createTableGraph({ tx, open, today, limits, icuReady }) {
    */
   async function nameKeyOf(node) {
     if (node.nameKey !== undefined) return node.nameKey;
-    const plain = node.columns.find((column) =>
-      NAME_TYPES.includes(column.type),
-    );
-    let found = plain?.key ?? null;
+    let found = plainNameKey(node.columns);
     if (!found)
       for (const key of node.plan.order) {
         const source = await sourceOf(node, key);

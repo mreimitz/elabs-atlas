@@ -2,11 +2,12 @@ import { randomUUID } from "node:crypto";
 import { personOrigins } from "../../src/spec/table-person-origin.mjs";
 import { catalogPlace } from "./catalog-documents.mjs";
 import { mayOwnDocuments } from "./owned-charts.mjs";
+import { inPublicSql } from "./repositories/read-models.mjs";
 import { commandAudit } from "./service-context.mjs";
 import { aggregateEtag } from "./preconditions.mjs";
 import { tableProblems } from "./table-graph.mjs";
 import { tablesLinkingTo } from "./table-linked-from.mjs";
-import { tableRef } from "./table-links.mjs";
+import { nameText, plainNameKey, tableRef } from "./table-links.mjs";
 import {
   draftsOf,
   publicationAnswers,
@@ -80,6 +81,7 @@ const listed = (names) =>
     ? names.join("")
     : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
 
+/** `path` names what was sent; null when nothing sent is at fault. */
 const refuse = (code, message, path = "sourceAnswers") =>
   tableProblems([{ code, path, message }]);
 
@@ -105,6 +107,14 @@ function sourcesOf(table, own) {
   }
   return found;
 }
+
+/** The tables whose values or row names `sources` (of columns reading `documentId`) show. */
+const shownBy = (documentId, sources) => [
+  ...new Set([
+    documentId,
+    ...sources.flatMap((source) => [...(source.shows ?? [])]),
+  ]),
+];
 
 const columnsOf = ({ links, lookups, rollups }) => [
   ...links,
@@ -217,18 +227,75 @@ export function createTablePublishing({
   const inPublic = async (tx, state, folderId) =>
     (await catalogPlace(tx, c, state, folderId)) === "public";
 
-  /** Of `ids`, the tables every signed-in person may read the rows of. */
-  async function openToAll(tx, ids) {
+  /**
+   * Those of `ids` with a document (`o`, joined to it by `on`) published with
+   * its rows that lies in Public now; with `everyone`, in no hidden folder there,
+   * with `current`, its newest saved version being the one published now.
+   */
+  async function inPublicBy(
+    tx,
+    ids,
+    on,
+    { everyone = true, current = false } = {},
+  ) {
     if (!ids.length) return new Set();
     const { rows } = await tx.query(
-      `SELECT DISTINCT d.id FROM documents d JOIN documents o ON o.id IN (d.id, d.published_as)
+      `SELECT DISTINCT d.id FROM documents d JOIN documents o ON ${on}
          JOIN publications p ON p.id=o.publication_id
          JOIN table_publication_answers a ON a.proposal_id=p.proposal_id
-        WHERE d.id=ANY($1::uuid[]) AND o.deleted_at IS NULL`,
-      [ids],
+        WHERE d.id=ANY($1::uuid[])${current ? " AND p.revision_id=o.head_revision_id" : ""} AND o.deleted_at IS NULL AND ${inPublicSql("o.folder_id", "$2", { everyone })}`,
+      [ids, c.settings.limits.maxFolderDepth - 1],
     );
     return new Set(rows.map(({ id }) => id));
   }
+
+  /**
+   * For the tables a published table links to DIRECTLY; it never decides what
+   * may be copied. Of `ids`, those that lie in Public, themselves or as the
+   * document they are published as. Nothing is copied from such a table: each
+   * reader sees of it only what they may open, which in a hidden folder of
+   * Public is not everyone. A table moved out of Public keeps its publication,
+   * but only the people of its new folder read it.
+   */
+  const openToAll = (tx, ids) =>
+    inPublicBy(tx, ids, "o.id IN (d.id, d.published_as)", { everyone: false });
+
+  /**
+   * For values COPIED into Public: of `ids`, the tables that are themselves
+   * the published one, in Public now, where every signed-in person may read
+   * them. A draft of it is not, for it may hold rows and columns that were
+   * never published.
+   */
+  const publishedItself = (tx, ids) => inPublicBy(tx, ids, "o.id=d.id");
+
+  /**
+   * THE rule for what may be copied into Public: `barred` are those of `ids`
+   * whose values may not be, because they are neither the person's own (without
+   * private answers) nor the published table itself. That one counts only while
+   * its newest saved version is the one published now (`current`), for whoever
+   * may edit it reads that version. An approval in Public, from the table's own
+   * draft too, saves what it publishes there, so the two differ only after a
+   * save nobody published or an approval outside Public. `facts` of all of them;
+   * `whileOpen` are those shown only because they are the published tables.
+   */
+  async function copyRight(tx, actor, ids) {
+    const facts = await factsOf(tx, ids);
+    const public_ = await inPublicBy(tx, ids, "o.id=d.id", { current: true });
+    const others = ids.filter(
+      (id) =>
+        facts.get(id)?.owner_id !== actor.id ||
+        facts.get(id).private_answers === true,
+    );
+    return {
+      facts,
+      barred: others.filter((id) => !public_.has(id)),
+      whileOpen: others.filter((id) => public_.has(id)),
+    };
+  }
+
+  /** Of `ids`, the drafts whose published table could be copied from instead. */
+  const publishedElsewhere = (tx, ids) =>
+    inPublicBy(tx, ids, "o.id=d.published_as", { current: true });
 
   /** Who owns each of `ids`, whether it holds private answers, and whether its owner could send it. */
   async function factsOf(tx, ids) {
@@ -285,23 +352,22 @@ export function createTablePublishing({
       for (const { key } of every)
         described.push(await graph.sourceOf(node, key));
       const target = described.find((source) => source.target)?.target ?? null;
-      const reach = new Set([
-        documentId,
-        ...described.flatMap((source) => [...(source.reach ?? [])]),
-      ]);
-      const facts = await factsOf(tx, [...reach]);
-      const public_ = await openToAll(tx, [...reach]);
+      const { facts, barred, whileOpen } = await copyRight(
+        tx,
+        actor,
+        shownBy(documentId, described),
+      );
       const own = facts.get(documentId);
       const mine = own?.owner_id === actor.id && target !== null;
-      const showable =
-        mine &&
-        described.every((source) => !source.closed && !source.error) &&
-        [...reach].every(
-          (id) =>
-            public_.has(id) ||
-            (facts.get(id)?.owner_id === actor.id &&
-              facts.get(id).private_answers !== true),
-        );
+      const legible =
+        mine && described.every((source) => !source.closed && !source.error);
+      const showable = legible && !barred.length;
+      // Only drafts of tables in Public stand in the way: the author reads
+      // them, and can link to the published tables instead.
+      const inDraft =
+        legible && barred.length
+          ? await publishedElsewhere(tx, barred)
+          : new Set();
       const used = target
         ? await usedRows(
             tx,
@@ -352,6 +418,12 @@ export function createTablePublishing({
         shownLabels: shownKeys.map((key) => target.byKey.get(key).label),
         sourceLabels: target ? target.columns.map(({ label }) => label) : [],
         head: own?.head_revision_id ?? null,
+        // Shown only because they are the published tables; never part of an answer.
+        whileOpen,
+        drafts:
+          inDraft.size === barred.length
+            ? barred.map((id) => facts.get(id).title)
+            : [],
         answers: [
           ...(showable ? ["show"] : []),
           "leave-out",
@@ -893,12 +965,17 @@ export function createTablePublishing({
       let value = values?.[key];
       if (as) value = fixedValue(column, value, names);
       else if (!Array.isArray(value)) value = readable(column, value, names);
-      if (Array.isArray(value))
-        value = value
+      if (Array.isArray(value)) {
+        const parts = value
           .filter((one) => one !== null && typeof one !== "object")
           .map((one) => (as ? one : readable(column, one, names)))
-          .filter((one) => one !== undefined && one !== "")
-          .join("; ");
+          .filter((one) => one !== undefined && one !== "");
+        // An older copy's person column whose source gives several people by
+        // now: joined, their ids would be stored as a text everyone reads.
+        if (type === "person" && origin === "person" && parts.length > 1)
+          continue;
+        value = parts.join("; ");
+      }
       // An error, a hidden value or one that does not fit its column stays out.
       if (value === undefined || value === null || typeof value === "object")
         continue;
@@ -1119,9 +1196,11 @@ export function createTablePublishing({
    * - `actor` may send or publish `shownIn` by `proposalId`;
    * - `actor` may show this table to the new readers. Reading it is not
    *   enough: as for `show` (`questions`), it and every table its columns
-   *   read (`reads`) is theirs and holds no private answers, or is open to
-   *   every reader in Public. `reads` is for checking that afterwards, in
-   *   the same transaction, where a refusal takes the copy back.
+   *   read or name rows of (`reads`) is theirs and holds no private answers,
+   *   or is itself the published table, where everyone in Public may read it
+   *   (`copyRight`), never somebody else's draft of it (so not `openToAll`). `reads` is for
+   *   checking that afterwards, in the same transaction, where a refusal
+   *   takes the copy back.
    *
    * It locks the store of the table until the transaction ends. A caller that
    * takes several copies takes them in the order of their tables' stores, or
@@ -1190,7 +1269,7 @@ export function createTablePublishing({
             : `${source.column.label} in ${target.title} cannot be worked out.`,
           "columns",
         );
-      for (const id of source.reach) reads.add(id);
+      for (const id of source.shows) reads.add(id);
     }
     await hold(tx, [target.storeId, target.linkStoreId]);
     const { rows: had } = await tx.query(
@@ -1352,7 +1431,11 @@ export function createTablePublishing({
           one.mine ? "the new readers cannot open" : "is not yours to show"
         }. Say whether to ${one.answers
           .map((name) => ways[name])
-          .join(", or ")} (source ${one.documentId}).`,
+          .join(", or ")} (source ${one.documentId}).${
+          one.drafts.length
+            ? ` To show them, link to the published table ${listed(one.drafts)} instead of its draft.`
+            : ""
+        }`,
       });
     }
     if (problems.length) throw tableProblems(problems);
@@ -1636,6 +1719,8 @@ export function createTablePublishing({
       sources,
       ...(Object.keys(notes).length ? { notes } : {}),
     };
+    const whileOpen = new Set(showing.flatMap((one) => one.whileOpen));
+    if (whileOpen.size) entry.whileOpen = [...whileOpen];
     return {
       entry,
       also: asked.flatMap(({ documentId, head }) =>
@@ -1659,7 +1744,9 @@ export function createTablePublishing({
    * readers do not already see: `{ answers }` of the publication before it,
    * or null when that one had none. A table it newly shows, or a column that
    * now works something else out, is refused in words. `together` are the
-   * tables published at the same time.
+   * tables published at the same time. A source nobody was asked about was in
+   * Public then; if it left since, its unchanged columns stand: nothing of it
+   * was copied, so each reader sees there what they may open themselves.
    */
   async function covered(
     tx,
@@ -1686,13 +1773,12 @@ export function createTablePublishing({
       const has = new Set(source?.table.columns.map(({ key }) => key));
       const numbers = before?.shown.numbers?.types ?? {};
       const missing = columnsOf(columns).filter((column) => {
-        if (answer !== "show") return true;
+        const same =
+          old.has(column.key) &&
+          meaning(old.get(column.key)) === meaning(column);
+        if (answer !== "show") return !same;
         if (column.type === "link") return !source;
-        if (
-          !old.has(column.key) ||
-          meaning(old.get(column.key)) !== meaning(column)
-        )
-          return true;
+        if (!same) return true;
         return column.type === "lookup"
           ? !has.has(column.column)
           : !numbers[column.key];
@@ -1708,10 +1794,29 @@ export function createTablePublishing({
     return { before, open: !problems.length };
   }
 
+  /**
+   * Before the approval of a table's request shows anything: the values it
+   * copied out of tables that were shown only because they were the published
+   * ones in Public (`whileOpen`, kept on the server alone) go to Public only
+   * while they still are. Otherwise the whole approval is refused and the
+   * request stays as it is. The approver may not know those tables, so none
+   * is named. A request sent before this was kept has no such list.
+   */
+  async function stillOpen(tx, { whileOpen = [] }) {
+    const open = await publishedItself(tx, whileOpen);
+    if (whileOpen.some((id) => !open.has(id)))
+      throw refuse(
+        "source-left-public",
+        "This shows values from a table that not everyone in Public can open any more. It has to be sent again.",
+        null,
+      );
+  }
+
   /** The approval made the new document `createdId` from `draftId`: its rows, or their copy, go with it. */
   async function attach(tx, { proposalId, draft, createdId }) {
     const answers = await publicationAnswers(tx, proposalId);
     if (!answers || draft.kind !== "table") return;
+    await stillOpen(tx, answers);
     if (answers.rows === "move") await move(tx, draft, createdId);
     await tx.query(
       "UPDATE table_stores SET shown_in=$2::uuid WHERE proposal_id=$1::uuid AND kind<>'table'",
@@ -1727,6 +1832,7 @@ export function createTablePublishing({
    */
   async function handOver(tx, { proposalId, childId, entry, draft, publicId }) {
     if (entry.carries) return;
+    await stillOpen(tx, entry);
     const { rows, seq, titles, columns, sources, notes } = entry;
     await keepAnswers(tx, childId, {
       rows,
@@ -1786,6 +1892,7 @@ export function createTablePublishing({
     if (target.kind !== "table") return;
     const answers = await publicationAnswers(tx, proposalId);
     if (answers) {
+      await stillOpen(tx, answers);
       if (answers.rows === "move" && draft?.publishedAs === target.id) {
         const own = await tx.query(
           "SELECT 1 FROM table_stores WHERE document_id=$1::uuid",
@@ -1825,6 +1932,53 @@ export function createTablePublishing({
       await keepAnswers(tx, proposalId, { rows: "move", sources: {} });
   }
 
+  /** The columns of `copy` that `target`, the table it was taken from, still has. */
+  const keysStillThere = (copy, target) =>
+    copy.table.columns
+      .map(({ key }) => key)
+      .filter((key) => target.byKey.has(key));
+
+  /** The rows `ids` of `target` as its `copy` in Public takes them: `{ columns, added }`. */
+  async function rowsForCopy(tx, graph, target, copy, ids) {
+    // The copy's own columns, of the kind they had when it was taken, and
+    // what they can show of a person's id today.
+    const now = new Map(
+      (await plainColumns(graph, target, keysStillThere(copy, target))).map(
+        (column) => [column.key, column],
+      ),
+    );
+    const columns = copy.table.columns
+      .filter(({ key }) => now.has(key))
+      .map((column) => ({
+        ...column,
+        ...(column.options
+          ? {
+              options: [
+                ...new Set([
+                  ...(now.get(column.key).options ?? []),
+                  ...column.options,
+                ]),
+              ],
+            }
+          : {}),
+        origin: now.get(column.key).origin,
+      }));
+    const found = await graph.linkedRows(
+      target,
+      ids,
+      filledKeys(columns),
+      FOR_A_COPY,
+    );
+    const names = await peopleIn(tx, columns, [...found.values()]);
+    return {
+      columns,
+      added: [...found].map(([id, values]) => ({
+        id,
+        cells: plainCells(columns, values, names),
+      })),
+    };
+  }
+
   /**
    * Rows of a private table that a write in a table moved to Public newly
    * names (`rows`, their link cells resolved; `held(id, key)` the cell
@@ -1833,7 +1987,8 @@ export function createTablePublishing({
    * that table is asked once: without `confirm` the write is refused
    * `needs-confirmation`, naming what everyone would see; with it those rows
    * join the copy, with the columns it already has. Someone who may not show
-   * them is not asked: their link stands, and Public does not show it.
+   * them is not asked: their link stands, and Public does not show it. So it is
+   * when any column of the copy reads a table they may not show by now.
    */
   async function exposed(
     tx,
@@ -1881,45 +2036,48 @@ export function createTablePublishing({
       { d, table: before.table },
       storeId,
     );
-    const mine = (
-      await questions(tx, actor, {
-        d,
-        table: before.table,
-        graph,
-        node,
-        going: new Set(),
-      })
-    ).filter(
-      ({ documentId, answers }) =>
-        named.has(documentId) && answers.includes("show"),
-    );
+    const mine = [];
+    for (const one of await questions(tx, actor, {
+      d,
+      table: before.table,
+      graph,
+      node,
+      going: new Set(),
+    })) {
+      const { documentId, target, answers } = one;
+      if (!named.has(documentId) || !answers.includes("show")) continue;
+      const filled = keysStillThere(
+        before.shown.sources.get(documentId),
+        target,
+      );
+      const sources = [];
+      for (const key of filled) sources.push(await graph.sourceOf(target, key));
+      // The copy's columns may read more today than what was just asked about.
+      const { barred } = await copyRight(
+        tx,
+        actor,
+        shownBy(documentId, sources),
+      );
+      if (!barred.length) mine.push(one);
+    }
     if (!mine.length) return;
     if (confirm !== true) {
       const shows = [];
       for (const { documentId, title, target } of mine) {
-        const { columns } = before.shown.sources.get(documentId).table;
-        const name = await graph.nameKeyOf(target);
-        const found = await graph.linkedRows(
-          target,
-          [...named.get(documentId)],
-          name ? [name] : [],
-          FOR_A_COPY,
-        );
-        const [naming] = name ? await plainColumns(graph, target, [name]) : [];
-        const people = await peopleIn(tx, naming ? [naming] : [], [
-          ...found.values(),
+        const copy = before.shown.sources.get(documentId);
+        // Named as the copy names them, whatever names the table's rows today.
+        const name = plainNameKey(copy.table.columns);
+        const { added } = await rowsForCopy(tx, graph, target, copy, [
+          ...named.get(documentId),
         ]);
         shows.push({
           documentId,
           title,
-          columns: columns.map(({ label }) => label),
-          rows: [...found].slice(0, 50).map(([id, cells]) => ({
-            id,
-            text: String(
-              (naming && readable(naming, cells[name], people)) ?? "",
-            ),
-          })),
-          count: found.size,
+          columns: copy.table.columns.map(({ label }) => label),
+          rows: added
+            .slice(0, 50)
+            .map(({ id, cells }) => ({ id, text: nameText(cells[name]) })),
+          count: added.length,
         });
       }
       throw new TableRowsError("needs-confirmation", { shows });
@@ -1944,46 +2102,13 @@ export function createTablePublishing({
           `Public already shows ${size[0].n.toLocaleString("en-US")} rows of ${title}. Publish ${title} too, or choose another row.`,
           "rows",
         );
-      // The copy's own columns, of the kind they had when it was taken, and
-      // what they can show of a person's id today.
-      const now = new Map(
-        (
-          await plainColumns(
-            graph,
-            target,
-            copy.table.columns
-              .map(({ key }) => key)
-              .filter((key) => target.byKey.has(key)),
-          )
-        ).map((column) => [column.key, column]),
-      );
-      const columns = copy.table.columns
-        .filter(({ key }) => now.has(key))
-        .map((column) => ({
-          ...column,
-          ...(column.options
-            ? {
-                options: [
-                  ...new Set([
-                    ...(now.get(column.key).options ?? []),
-                    ...column.options,
-                  ]),
-                ],
-              }
-            : {}),
-          origin: now.get(column.key).origin,
-        }));
-      const found = await graph.linkedRows(
+      const { columns, added } = await rowsForCopy(
+        tx,
+        graph,
         target,
+        copy,
         ids,
-        filledKeys(columns),
-        FOR_A_COPY,
       );
-      const names = await peopleIn(tx, columns, [...found.values()]);
-      const added = [...found].map(([id, values]) => ({
-        id,
-        cells: plainCells(columns, values, names),
-      }));
       await addCopied(tx, actor, copy.storeId, added, Number(size[0].tail));
       const options = new Map(
         columns.flatMap(({ key, options: every }) => {

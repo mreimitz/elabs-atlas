@@ -218,6 +218,7 @@ export const DB_SUITES = [
   "scripts/integration/managed-public-assets.test.mjs",
   "scripts/integration/managed-placement.test.mjs",
   "scripts/integration/managed-public-auto-publish.test.mjs",
+  "scripts/integration/managed-brand-save.test.mjs",
   "scripts/integration/managed-public-merge.test.mjs",
   "scripts/integration/managed-mcp-public-copy.test.mjs",
   "scripts/integration/managed-publish-together.test.mjs",

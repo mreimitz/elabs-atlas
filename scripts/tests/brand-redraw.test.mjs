@@ -161,8 +161,9 @@ test("a design named like a YAML word is still a name", () => {
 });
 
 test("colour values refuse the redraw and are listed", () => {
+  // A story: a document's own colours are not drawn and do not count.
   const result = redraw(
-    "doc",
+    "story",
     '---\nbrand: off\n---\n<span style="color: #ff0000">x</span>\n',
   );
   assert.equal(result.ok, false);
@@ -171,7 +172,7 @@ test("colour values refuse the redraw and are listed", () => {
   // Every one of them, as the refusal lists them, not only the first.
   assert.deepEqual(
     redraw(
-      "doc",
+      "story",
       '---\nbrand: off\naccent: "rgb(1, 2, 3)"\n---\n<b style="color: #ff0000">x</b>\n<i style="color: #00F">y</i>\n<u style="color: #00f">z</u>\n',
     ).colourValues,
     ["rgb(1, 2, 3)", "#ff0000", "#00F"],

@@ -29,4 +29,8 @@ export function parseCustomColour(value: unknown): CustomColour | null;
 export function canonicalColour(colour: CustomColour): string;
 export function isColourLiteral(value: unknown): boolean;
 export const COLOUR_KEYS: readonly ("fill" | "titleFill")[];
-export function countedColours(data: unknown): string[];
+/** `aliases`: the pack's key spellings (written → canonical); the active pack's by default. */
+export function countedColours(
+  data: unknown,
+  aliases?: { readonly keys: Readonly<Record<string, string>> },
+): string[];

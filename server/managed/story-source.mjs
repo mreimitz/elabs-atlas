@@ -466,15 +466,24 @@ function headingNode(match, line) {
   };
 }
 
-/** Every directive and content heading of a parsed slide, depth first. */
+/**
+ * Every directive and content heading of a parsed slide, depth first. It keeps its own stack: a
+ * generator inside a generator hands each node up through every level, which is slow for
+ * containers nested thousands deep and overflows the call stack.
+ */
 export function* walkSlide(slide) {
-  function* walk(nodes) {
-    for (const node of nodes) {
+  for (const region of slide.regions) {
+    const open = [region.nodes.values()];
+    while (open.length > 0) {
+      const { done, value: node } = open.at(-1).next();
+      if (done) {
+        open.pop();
+        continue;
+      }
       yield node;
-      if (node.type === "directive") yield* walk(node.children);
+      if (node.type === "directive") open.push(node.children.values());
     }
   }
-  for (const region of slide.regions) yield* walk(region.nodes);
 }
 
 const BASE36 = "0123456789abcdefghijklmnopqrstuvwxyz";

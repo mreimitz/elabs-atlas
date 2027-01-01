@@ -25,7 +25,7 @@ const SOURCE = idOf("alice-projects"),
 const DOC = "---\ntitle: A\n---\n# A\n",
   OFF = "---\ntitle: A\nbrand: off\n---\n# A\n",
   OFF_COLOURED =
-    '---\ntitle: A\nbrand: off\n---\n<b style="color:#ff0000">A</b> <i style="color:#00f">b</i>\n',
+    "brand: off\nnodes:\n  - id: a\n    fill: '#ff0000'\n    titleFill: '#00f'\n",
   OWN = "---\ntitle: A\ndesign: ws/other\n---\n# A\n";
 /** Team package: every folder follows it, and it lies outside the Design area. */
 const followed = {
@@ -152,7 +152,7 @@ test("preview: an off-brand asset is left out with its rule and refusal, the res
   const w = previewWorld({
     Plain: {},
     Off: { text: OFF },
-    Coloured: { text: OFF_COLOURED },
+    Coloured: { kind: "diagram", text: OFF_COLOURED },
     Picture: { kind: "diagram", text: "brand: off\nnodes: []\n" },
     Board: { kind: "whiteboard", text: "brand: off\n" },
   });
@@ -267,6 +267,8 @@ function publicationWorld(
     id: randomUUID(),
     headRevisionId: randomUUID(),
     publishedAs: randomUUID(),
+    // A document's own colours do not count, a diagram's fills do.
+    kind: "diagram",
   };
   const pubId = randomUUID(),
     sourceId = randomUUID(),
@@ -368,7 +370,13 @@ function publicationWorld(
           id === part?.id
             ? { ...row, ...part }
             : id === part?.publishedAs
-              ? { ...row, id, folderId: PUBLIC, publicationId: randomUUID() }
+              ? {
+                  ...row,
+                  kind: part.kind,
+                  id,
+                  folderId: PUBLIC,
+                  publicationId: randomUUID(),
+                }
               : row,
       },
     },

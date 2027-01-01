@@ -101,7 +101,8 @@ function moveWorld(fill, { own = {}, ...options } = {}) {
           doc = {
             ...like.document,
             id,
-            kind: "doc",
+            // Only a story's body colours count.
+            kind: /style="color/.test(text) ? "story" : "doc",
             title: name,
             folderId: moved,
             ownerId: "dana",
@@ -494,6 +495,32 @@ test("on-brand content, a draft that was never published, and an allowed setting
   }
 });
 
+test("a large move gets the same answer with both settings allowed as with them off", async () => {
+  // Allowed, the texts are read all the same: a malformed line never goes to Public.
+  for (const settings of [
+    {},
+    { offBrandPublic: true, folderSystemsPublic: true },
+  ]) {
+    const w = moveWorld(
+      ({ document, trashedFolder, moved, facts }) => {
+        facts.limits.maxClosureNodes = 1000;
+        for (let n = 0; n < 120; n++) document(`A${n}`);
+        for (let n = 0; n < 30; n++) {
+          const folderId = trashedFolder(moved);
+          document(`T${n}`, {
+            folderId,
+            deletedAt: DELETED,
+            deletedBy: "dana",
+            deletedRootId: folderId,
+          });
+        }
+      },
+      { settings },
+    );
+    await assertMoves(w, w.folder);
+  }
+});
+
 test("a setting switched off after the preview refuses the commit", async () => {
   const w = moveWorld(
     ({ document }) => document("Off", { text: OFF_COLOURED }),
@@ -520,6 +547,7 @@ test("a publication written after the preview refuses the commit", async () => {
   assert.ok(value);
   const publication = w.facts.publications[w.docs.A.publicationId];
   w.facts.revisions[publication.revisionId].sourceBytes = bytes(OFF_COLOURED);
+  w.docs.A.kind = "story";
   assertRefused(
     w,
     await w.commit(r, value),

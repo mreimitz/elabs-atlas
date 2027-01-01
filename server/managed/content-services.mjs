@@ -3,7 +3,13 @@ import {
   SHIPPED_DESIGN_HEADERS,
 } from "./design-draft-text.mjs";
 import { brandSettingsIn } from "./brand-settings-services.mjs";
-import { FOLDER_SYSTEM_PUBLIC_RULE, brandSwitch } from "./brand-mode.mjs";
+import {
+  FOLDER_SYSTEM_PUBLIC_RULE,
+  brandReading,
+  brandSwitch,
+  requireBrandLine,
+  requireColoursGone,
+} from "./brand-mode.mjs";
 import { createHash, randomUUID } from "node:crypto";
 import { asChoiceRenameRefusal, StoreError } from "./store-errors.mjs";
 import { keepsStoredTitle, shownTitle } from "./shown-title.mjs";
@@ -602,6 +608,26 @@ export function createContentServices(config) {
     return { f, d, r: f.revisions[d.headRevisionId] };
   }
   /**
+   * DG-610: audits the revision just written as `document` when it switches the brand mode (front
+   * matter `brand: off` added or removed), by the actor, in this transaction. `before` is the text
+   * it follows, or null for a new document or copy: one written off brand is one such row.
+   */
+  async function auditBrandSwitch(
+    tx,
+    { actor, kind, before, after, document, requestId },
+  ) {
+    const action = brandSwitch(kind, before, after);
+    if (!action) return;
+    await tx.audit.append({
+      actorId: actor.id,
+      action,
+      resourceId: document.id,
+      resourceVersion: String(document.version),
+      requestId,
+      details: { revisionId: document.headRevisionId },
+    });
+  }
+  /**
    * DG-137: refused invalid content. A document's refusal carries its reference errors (the
    * server's fixed messages at the saver's own directives), as a refused catalog save carries
    * its catalog diagnostics; nothing else is attached. DG-294: a story's refusal also carries
@@ -759,6 +785,8 @@ export function createContentServices(config) {
     const captured = await c.store.read(async (tx) => {
       const state = await c.authenticate(tx, actor),
         { folderId } = await createPlace(tx, actor, state, input, true);
+      // DG-610: a new text is always valid, so its brand line says on or off.
+      requireBrandLine(input.kind, input.yaml);
       const { formTableId = null } = await provenFormTable(sources.load, tx, {
         actor,
         state,
@@ -1516,6 +1544,11 @@ export function createContentServices(config) {
           );
         }
       }
+      // DG-610: no text goes back on brand with custom colours left in it, a private draft's
+      // neither, and a shared one says on or off. Asked once the saver may write here, over the
+      // head they named, and may restore; the colours told are those of the text they sent.
+      requireColoursGone(h.d.kind, h.r.yaml, input.yaml);
+      if (h.d.visibility !== "private") requireBrandLine(h.d.kind, input.yaml);
       // DG-137: a document's pins follow its references on every save, a restore included:
       // they are derived again from the restored text. A reference its saver cannot read keeps
       // the head's pin, else the restored revision's.
@@ -1660,6 +1693,15 @@ export function createContentServices(config) {
           })
         : null;
       if (derived) captured.referenceDiagnostics.push(...derived.diagnostics);
+      // DG-610: a private draft keeps a wrong brand line as an error. The dialect reports a
+      // diagram's itself.
+      const brandLine =
+        h.d.kind === "diagram" ? null : brandReading(h.d.kind, input.yaml);
+      if (brandLine?.state === "invalid")
+        captured.referenceDiagnostics.push({
+          ...referenceDiagnostic("not-in-enum", "error", brandLine.message),
+          stage: "dialect",
+        });
       const ids = derived
         ? derived.assetIds
         : !fixed && Object.hasOwn(input, "assetIds")
@@ -2391,6 +2433,14 @@ export function createContentServices(config) {
           to: d,
           assetIds,
         });
+      await auditBrandSwitch(tx, {
+        actor,
+        kind: p.input.kind,
+        before: null,
+        after: p.input.yaml,
+        document: d,
+        requestId: p.requestId,
+      });
       if (place === "catalog")
         await claimCatalogSlot(tx, {
           documentId: d.id,
@@ -2583,22 +2633,14 @@ export function createContentServices(config) {
           : {}),
       },
     });
-    // DG-610: a revision that switches the brand mode (front matter `brand: off` added or
-    // removed) is audited as such, by the actor, in this transaction (brand-mode.mjs).
-    const brandSwitched = brandSwitch(
-      h.d.kind,
-      h.r?.yaml ?? null,
-      p.input.yaml,
-    );
-    if (brandSwitched)
-      await tx.audit.append({
-        actorId: actor.id,
-        action: brandSwitched,
-        resourceId: p.documentId,
-        resourceVersion: d?.version == null ? null : String(d.version),
-        requestId: p.requestId,
-        details: { revisionId: d?.headRevisionId ?? null },
-      });
+    await auditBrandSwitch(tx, {
+      actor,
+      kind: h.d.kind,
+      before: h.r?.yaml ?? null,
+      after: p.input.yaml,
+      document: d,
+      requestId: p.requestId,
+    });
     if (p.initial.profile)
       d = await applyProfileSave(tx, {
         actor,
@@ -4823,6 +4865,14 @@ export function createContentServices(config) {
           createdAt: new Date(state.now).toISOString(),
         });
       }
+      await auditBrandSwitch(tx, {
+        actor,
+        kind: target.kind,
+        before: null,
+        after: first.text,
+        document: d,
+        requestId,
+      });
       await packaged?.record?.(tx, d.id);
       // DG-584: the table's rows, as the copy asked, in this transaction: a refusal of the row
       // store rolls the whole copy back.

@@ -6,7 +6,12 @@ import {
   publicBrandCheck,
   withoutText,
 } from "./brand-public.mjs";
-import { BRAND_KINDS, brandFacts } from "./brand-mode.mjs";
+import {
+  BRAND_KINDS,
+  BRAND_LINE_RULE,
+  COLOURS_LEFT_RULE,
+  brandFacts,
+} from "./brand-mode.mjs";
 import { diagnosticsRedrawn } from "./brand-redraw.mjs";
 import { historySchema } from "./repositories/common.mjs";
 import {
@@ -6295,7 +6300,18 @@ export function createReviewServices(config) {
         policyMutation: commands.requiresPolicyMutation(handle) === true,
       };
     } catch (e) {
-      if (e instanceof StoreError && e.code === "invalid-content")
+      // DG-610: the merge is on brand with colours left. The approver is told what its author
+      // does, and none of the colours: the merged text is not one they sent.
+      if (e instanceof StoreError && e.rule === COLOURS_LEFT_RULE)
+        throw Object.assign(new StoreError("invalid-input"), {
+          rule: COLOURS_LEFT_RULE,
+          brandRefusal: Object.freeze({ merged: true }),
+        });
+      // A merged brand line that says neither on nor off is no valid content either.
+      if (
+        e instanceof StoreError &&
+        (e.code === "invalid-content" || e.rule === BRAND_LINE_RULE)
+      )
         return {
           ...planned,
           outcome: "conflicts",

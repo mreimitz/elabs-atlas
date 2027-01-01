@@ -1,34 +1,18 @@
+import { isColourLiteral } from "../../src/spec/brand-rules.mjs";
+
 /**
  * DG-610: the CSS colour names, for the check of what an asset's text holds (brand-mode.mjs)
- * and the answer that lists it (http.mjs). `transparent`, `currentColor` and the system colours
- * carry no colour of their own. Pure.
+ * and the answer that lists it (http.mjs). The list itself is src/spec/brand-rules.mjs's. Pure.
  */
-const NAMES = new Set(
-  `
-  aliceblue antiquewhite aqua aquamarine azure beige bisque black blanchedalmond blue
-  blueviolet brown burlywood cadetblue chartreuse chocolate coral cornflowerblue cornsilk
-  crimson cyan darkblue darkcyan darkgoldenrod darkgray darkgreen darkgrey darkkhaki
-  darkmagenta darkolivegreen darkorange darkorchid darkred darksalmon darkseagreen
-  darkslateblue darkslategray darkslategrey darkturquoise darkviolet deeppink deepskyblue
-  dimgray dimgrey dodgerblue firebrick floralwhite forestgreen fuchsia gainsboro ghostwhite
-  gold goldenrod gray green greenyellow grey honeydew hotpink indianred indigo ivory khaki
-  lavender lavenderblush lawngreen lemonchiffon lightblue lightcoral lightcyan
-  lightgoldenrodyellow lightgray lightgreen lightgrey lightpink lightsalmon lightseagreen
-  lightskyblue lightslategray lightslategrey lightsteelblue lightyellow lime limegreen linen
-  magenta maroon mediumaquamarine mediumblue mediumorchid mediumpurple mediumseagreen
-  mediumslateblue mediumspringgreen mediumturquoise mediumvioletred midnightblue mintcream
-  mistyrose moccasin navajowhite navy oldlace olive olivedrab orange orangered orchid
-  palegoldenrod palegreen paleturquoise palevioletred papayawhip peachpuff peru pink plum
-  powderblue purple rebeccapurple red rosybrown royalblue saddlebrown salmon sandybrown
-  seagreen seashell sienna silver skyblue slateblue slategray slategrey snow springgreen
-  steelblue tan teal thistle tomato turquoise violet wheat white whitesmoke yellow yellowgreen
-`
-    .trim()
-    .split(/\s+/),
-);
+
+/** Colour words that carry no colour of their own; the system colours are not in the list. */
+const NO_COLOUR = ["transparent", "currentcolor"];
 
 /** Whether `value` is exactly one CSS colour name, in any case. */
-export const isColourName = (value) => NAMES.has(value.toLowerCase());
+export const isColourName = (value) =>
+  /^[a-z]+$/i.test(value) &&
+  isColourLiteral(value) &&
+  !NO_COLOUR.includes(value.toLowerCase());
 
 /** The CSS properties whose value can hold a colour; a custom property (`--x`) can hold any. */
 const COLOUR_PROPERTY =

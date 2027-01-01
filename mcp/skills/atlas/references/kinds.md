@@ -45,8 +45,9 @@ catalog identity and its `protocol` tag. This supplies the compact protocol icon
 label is used. Keep `label`, `secure`, and `schedule` unchanged. A flow-level `ref` is not supported.
 
 A zone or node (not a note) takes `fill`, a theme fill name (`accent`, `infra`, `zone-sources`, ...;
-`guide` with verb `write` lists them all), and `outline: solid | dashed`. Never write a colour: a
-literal is `not-in-enum`. The text on a fill takes whichever theme ink reads better on it.
+`guide` with verb `write` lists them all), and `outline: solid | dashed`. Never write a
+colour (`#hex`, `rgb()`) unless the diagram's top level says `brand: off`: without it a literal is
+`not-in-enum`. The text on a fill takes whichever theme ink reads better on it.
 `style: { canvas: dark }` draws the diagram on the theme's dark diagram ground (zones on the zone
 fill with muted frames, text and flows in the typography colour) in every lens, the viewer, exports
 and embeds, whatever the app's light or dark mode. `canvas: default` (or no key) draws as before.

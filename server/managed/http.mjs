@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { errorChain } from "./error-chain.mjs";
 import { REQUEST_ID_PATTERN } from "./request-id.mjs";
 import { isColourName } from "./colour-names.mjs";
+import { BRAND_BROKEN } from "./store-errors.mjs";
 
 // Monaco uses same-origin workers and dynamic styles. No external scripts/connections.
 // DG-283: outside link pictures and embedded outside pages load directly in the
@@ -132,6 +133,95 @@ export function brandRefusalDetails(rule, value) {
   };
 }
 
+/** A wrong value as one line to show: no control or invisible character, bounded, well formed. */
+const shownLine = (value, max) =>
+  value
+    .slice(0, max)
+    .replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]+ */gu, " ")
+    .toWellFormed()
+    .trim();
+/** The most characters of a brand line's message (src/spec/brand-rules.mjs `readBrand`). */
+const MAX_BRAND_MESSAGE = 400;
+
+/**
+ * DG-610: what a brand refusal says and advises (MCP `hint`) where its rule's own sentence would
+ * not be true, by a state the service found. Code constants, never user data.
+ */
+const BRAND_CASES = Object.freeze({
+  // `off-brand-public` for a brand line that says neither on nor off.
+  invalid: {
+    error:
+      'The brand line of an asset cannot be read, so the asset may not go to Public. It must be "brand: on" or "brand: off".',
+    hint: "Refused by rule off-brand-public: the brand line of an asset says neither on nor off, so Atlas cannot tell whether the asset is on brand; no setting allows that in Public. brandRefusal (when present) names the asset. Write brand: on or brand: off, in lower case at the top level (a story or document: in the front matter), or remove the line, and propose again; for a move, what is published counts, so publish the corrected asset first. brand: off goes to Public only where the workspace allows it.",
+  },
+  // `off-brand-public` for a text whose YAML cannot be read.
+  unreadable: {
+    error:
+      "The text of an asset cannot be read (its YAML is not valid), so Atlas cannot tell whether it is on brand and it may not go to Public.",
+    hint: "Refused by rule off-brand-public: the YAML of an asset (a story or document: its front matter) is not valid, so Atlas cannot read its brand line; no setting allows that in Public. brandRefusal (when present) names the asset. Correct the YAML and propose again; for a move, what is published counts, so publish the corrected asset first.",
+  },
+  // `brand-colours-left` for an approval: the approver sent no text and can change none.
+  merged: {
+    error:
+      "This suggestion puts the diagram back on brand, but together with the current version custom colours are left in it, so nothing was published. Its author removes the custom colours, or keeps the line brand: off, and suggests it again.",
+    hint: "Refused by rule brand-colours-left: the suggestion merged with the current version is on brand and still holds custom colours, so nothing was published. Do not retry. The author of the suggestion updates it to the current version, then replaces each custom colour in fill and titleFill with a fill of the design, or keeps brand: off, and suggests it again.",
+  },
+});
+/** The sentences of a brand refusal that its rule's own would not say truly, or null. */
+export function brandCase(rule, value) {
+  if (rule === "off-brand-public" && value?.[BRAND_BROKEN] === "invalid")
+    return BRAND_CASES.invalid;
+  if (rule === "off-brand-public" && value?.[BRAND_BROKEN] === "unreadable")
+    return BRAND_CASES.unreadable;
+  if (rule === "brand-colours-left" && value?.merged === true)
+    return BRAND_CASES.merged;
+  return null;
+}
+
+/**
+ * DG-610: what the answer to a brand rule's refusal holds beside its rule, written by the rule
+ * from the details the service error carried in `brandRefusal` (brand-mode.mjs `refusal`):
+ *
+ * - `brand-colours-left`: `brandColours: { values, more }`, the colours left in the text just
+ *   sent, at most 20 of at most 120 characters; `more` says there are others. An approval's
+ *   (`merged`) names none and says what the author does instead.
+ * - `brand-line-invalid`: `error`, the message of the line itself instead of the rule's.
+ * - a Public rule: `brandRefusal` (`brandRefusalDetails`), and for a brand line that cannot be
+ *   read (`BRAND_BROKEN`) an `error` that says so: nobody knows that the asset is off brand.
+ *
+ * Empty for any other rule, or for details that are not what the rule says.
+ */
+export function brandAnswer(rule, value) {
+  const told = brandCase(rule, value),
+    sentence = told ? { error: told.error } : {};
+  if (rule === "brand-colours-left") {
+    const { values, more } = value?.brandColours ?? {};
+    if (told || !Array.isArray(values)) return sentence;
+    const shown = [
+      ...new Set(
+        values
+          .filter((one) => typeof one === "string")
+          .map((one) => shownLine(one, MAX_COLOUR_LENGTH))
+          .filter((one) => one !== ""),
+      ),
+    ];
+    return {
+      brandColours: {
+        values: shown.slice(0, MAX_COLOUR_VALUES),
+        more: more === true || shown.length > MAX_COLOUR_VALUES,
+      },
+    };
+  }
+  if (rule === "brand-line-invalid") {
+    const line = value?.brandLine;
+    const error =
+      typeof line === "string" ? shownLine(line, MAX_BRAND_MESSAGE) : "";
+    return error ? { error } : {};
+  }
+  const brandRefusal = brandRefusalDetails(rule, value);
+  return brandRefusal ? { ...sentence, brandRefusal } : sentence;
+}
+
 export function failure(
   req,
   res,
@@ -143,7 +233,6 @@ export function failure(
   rule,
   brandRefusal,
 ) {
-  const brand = brandRefusalDetails(rule, brandRefusal);
   json(req, res, status, {
     error,
     code,
@@ -152,7 +241,7 @@ export function failure(
     // DG-343: the named refusal rule (store-errors.mjs REFUSAL_RULES).
     ...(typeof rule === "string" ? { rule } : {}),
     // DG-610: what the author of a refused asset can do about it.
-    ...(brand ? { brandRefusal: brand } : {}),
+    ...brandAnswer(rule, brandRefusal),
   });
 }
 

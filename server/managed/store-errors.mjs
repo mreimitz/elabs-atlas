@@ -53,6 +53,12 @@ export function withLimitReason(error, reason) {
     Object.defineProperty(error, LIMIT_REASON, { value: reason });
   return error;
 }
+/**
+ * DG-610: on a refusal's `brandRefusal`, how the brand line is broken (`"invalid"` or
+ * `"unreadable"`): it chooses the sentence of the answer (http.mjs `brandAnswer`) and is no field
+ * of any. A symbol, so a copy of the details keeps it and no JSON ever holds it.
+ */
+export const BRAND_BROKEN = Symbol("atlas.brandBroken");
 // DG-585: a table save's choice rename refused at its rows. Symbol-keyed and non-enumerable,
 // as LIMIT_REASON: only the save's rename step sets it, so the save route answers that
 // `forbidden` as 403 while any other `forbidden` on a save stays the outage it was.
@@ -196,6 +202,10 @@ export const REFUSAL_RULES = Object.freeze({
   "folder-design-system-public": 400,
   // DG-610: an off-brand asset (`brand: off`) going to Public while the settings refuse it.
   "off-brand-public": 400,
+  // DG-610: a save that goes back on brand while custom colours are left in the text.
+  "brand-colours-left": 400,
+  // DG-610: a `brand` line that says neither on nor off, where the text must be valid.
+  "brand-line-invalid": 400,
   // DG-610: a move into Public of something, unreadable to the mover, that these rules refuse.
   "public-move-refused": 400,
   // DG-610: the same for something in the Trash of what moves, which the mover sees there.
@@ -219,6 +229,11 @@ export const REFUSAL_MESSAGES = Object.freeze({
     "This workspace does not allow a folder's own design system in Public.",
   "off-brand-public":
     "This workspace does not allow off-brand assets in Public.",
+  "brand-colours-left":
+    "This diagram still holds custom colours, so it cannot go back on brand. Replace them with fills of the design, or keep it off brand.",
+  // Answered with the line's own message where there is one (http.mjs `brandAnswer`).
+  "brand-line-invalid":
+    'The brand line cannot be read. Write "brand: off" or "brand: on", or remove the line.',
   "public-move-refused":
     "Something in what you move may not go to Public, so it was not moved.",
   "public-move-trashed":

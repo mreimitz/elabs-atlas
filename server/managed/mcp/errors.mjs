@@ -1,4 +1,4 @@
-import { brandRefusalDetails } from "../http.mjs";
+import { brandAnswer, brandCase } from "../http.mjs";
 import { domainError, withRule } from "../routes/domain.mjs";
 import { publicError } from "../routes/transport.mjs";
 import { limitReasonOf } from "../store-errors.mjs";
@@ -42,10 +42,14 @@ export const RULE_HINTS = Object.freeze({
     "Refused by rule folder-design-system-public: this workspace does not allow folder design systems in Public (an administrator's brand setting). A design system cannot be started in a Public folder, a Public folder cannot name one from outside the Design area, and neither an asset drawn with a folder's design system nor a folder that names one can go to Public, by proposal, publication or move. Start the system in a Personal or team folder, remove the folder's design system, or change the asset: brandRefusal (when present) names it, its design system and the colour values in its text (colourValues). When brandRefusal.redraw is true, proposal_submit with redraw: true publishes a copy redrawn with the official design and leaves the asset as it is; ask the person first. Else name a design of the official system in its front matter, replace each colour value with a colour role of the design, and propose again. Or leave it out of Public and share it with people instead, which this rule never refuses.",
   "off-brand-public":
     "Refused by rule off-brand-public: an asset is off brand (brand: off in its front matter) and this workspace does not allow off-brand assets in Public (an administrator's brand setting), by proposal, publication or move. brandRefusal (when present) names the asset and the colour values in its text (colourValues). When brandRefusal.redraw is true, proposal_submit with redraw: true publishes a copy redrawn with the official design and leaves the asset as it is; ask the person first. Else remove brand: off from its front matter, replace each colour value with a colour role of the design, and propose again; for a move, what is published counts, so publish the corrected asset first. Or leave it out of Public and share it with people instead, which this rule never refuses.",
+  "brand-colours-left":
+    "Refused by rule brand-colours-left: the text you sent puts an off-brand diagram back on brand while custom colours are left in it, so nothing was saved. brandColours.values lists them (more: true says there are others). Replace each one in fill and titleFill with a fill of the design, then save again without brand: off; or keep brand: off.",
+  "brand-line-invalid":
+    "Refused by rule brand-line-invalid: the brand line says neither on nor off, so nothing was saved; error names what stands there. Write brand: off or brand: on, in lower case at the top level (a story or document: in the front matter), or remove the line.",
   "public-move-refused":
-    "Refused by rule public-move-refused: something in what you move may not go to Public under this workspace's brand settings, and you may not read it, so Atlas does not say what it is. This item was not moved. Move the parts you know one by one, or ask an administrator.",
+    "Refused by rule public-move-refused: something in what you move may not go to Public (this workspace's brand settings, or a brand line that cannot be read), and you may not read it, so Atlas does not say what it is. This item was not moved. Move the parts you know one by one, or ask an administrator.",
   "public-move-trashed":
-    "Refused by rule public-move-trashed: the folder you move holds something in the Trash that may not go to Public under this workspace's brand settings, and it would move along. The folder was not moved. brandRefusal.documentId (when present) names the item. Restore that item, then move it somewhere else, or correct it and publish it again (what is published counts, not a saved draft); for a folder in the Trash whose design system setting is the reason, restore it and remove or change that setting. Then try the move again.",
+    "Refused by rule public-move-trashed: the folder you move holds something in the Trash that may not go to Public (this workspace's brand settings, or a brand line that cannot be read), and it would move along. The folder was not moved. brandRefusal.documentId (when present) names the item. Restore that item, then move it somewhere else, or correct it and publish it again (what is published counts, not a saved draft); for a folder in the Trash whose design system setting is the reason, restore it and remove or change that setting. Then try the move again.",
   "folder-design-system-in-place":
     "Refused by rule folder-design-system-in-place: this design system lives in a folder and has no private draft. Its owner and editors change the package and its designs where they lie (their documentIds) and publish it with design verb publish and the packageId.",
   "import-unconfirmed":
@@ -597,11 +601,12 @@ export function toolError(
   // advice is the rule's own.
   if (body.rule !== undefined) {
     merged.rule = body.rule;
-    merged.hint = RULE_HINTS[body.rule];
+    merged.hint =
+      brandCase(body.rule, error?.brandRefusal)?.hint ?? RULE_HINTS[body.rule];
   }
   // DG-610: a brand rule's details, the service's own and only the listed fields.
   delete merged.brandRefusal;
-  const brand = brandRefusalDetails(body.rule, error?.brandRefusal);
-  if (brand) merged.brandRefusal = brand;
+  delete merged.brandColours;
+  Object.assign(merged, brandAnswer(body.rule, error?.brandRefusal));
   return { ...text(merged), isError: true };
 }

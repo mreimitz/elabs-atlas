@@ -15,6 +15,7 @@
  *   no pins: the engine answers every reference as a missing file.
  */
 import { COMPOSE_EDITS, ComposeError } from "../compose-edits.mjs";
+import { requireColoursGone } from "./brand-mode.mjs";
 import { StoreError } from "./store-errors.mjs";
 import { YAML_WRITE_LIMITS, yamlWriteProblem } from "./safe-yaml.mjs";
 
@@ -267,7 +268,12 @@ export function createAuthoringServices({ loadEngine, catalog } = {}) {
         if (left > 0) known.set(errorKey(issue), left - 1);
         else added.push(issue);
       }
-      if (added.length > 0) throw new ComposeInvalid(added);
+      if (added.length > 0) {
+        // DG-610: an edit that puts a diagram back on brand with custom colours left is refused
+        // as its save would be, with the list: the caller read the text they stand in.
+        requireColoursGone("diagram", text, next);
+        throw new ComposeInvalid(added);
+      }
       const hints =
         plan.hintIds && plan.hintIds.length > 0 && after.diagram
           ? engine.refHints(

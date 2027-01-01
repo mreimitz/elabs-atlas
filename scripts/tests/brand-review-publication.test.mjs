@@ -17,9 +17,16 @@ import {
 } from "../../server/managed/app.mjs";
 import { loadManagedConfig } from "../../server/managed/config.mjs";
 import { proposalAdapter } from "../../server/managed/routes/proposals.mjs";
-import { approvalError } from "../../server/managed/routes/domain.mjs";
+import {
+  approvalError,
+  writeError,
+} from "../../server/managed/routes/domain.mjs";
 import { toolError } from "../../server/managed/mcp/errors.mjs";
 import { unsafeThenAuthenticate } from "./helpers/unsafe-identity.mjs";
+import {
+  requireBrandLine,
+  requireColoursGone,
+} from "../../server/managed/brand-mode.mjs";
 import { createReviewServices } from "../../server/managed/review-services.mjs";
 import { aggregateEtag } from "../../server/managed/preconditions.mjs";
 import { CONTENT_RENDERER } from "../../server/managed/source-selection.mjs";
@@ -31,6 +38,7 @@ import { NOW } from "./managed-policy-fixtures.mjs";
 import {
   TENANT,
   Unfaked,
+  answers,
   brandWorld,
   bytes,
   idOf,
@@ -41,8 +49,10 @@ const PUBLIC = idOf("public-team"),
   PERSONAL = idOf("alice-projects");
 const ON = "---\ntitle: A\n---\n# A\n",
   OFF = "---\ntitle: A\nbrand: off\n---\n# A\n",
-  OFF_COLOURED =
-    '---\ntitle: A\nbrand: off\n---\n<b style="color:#ff0000">A</b>\n';
+  OFF_COLOURED = "brand: off\nnodes:\n  - id: a\n    fill: '#ff0000'\n";
+// A document's own colours do not count; a diagram's fills and a story's body do.
+const kindOf = (text) =>
+  /^nodes:/m.test(text) ? "diagram" : /style="/.test(text) ? "story" : "doc";
 const PROFILE = {
   content: { version: 1, readVersions: ["1"] },
   catalog: {
@@ -107,7 +117,7 @@ function rowsWorld(fill, options = {}) {
           f.documents[id] = {
             ...like.document,
             id,
-            kind: "doc",
+            kind: kindOf(text),
             title: "A",
             ownerId,
             authorId: ownerId,
@@ -497,6 +507,7 @@ function updatedWorld(text, who) {
         text,
         publishedAs: copy.id,
       });
+      copy.kind = original.kind;
       Object.assign(facts.revisions[original.headRevisionId], {
         reviewTargetId: copy.id,
         reviewBasePublicationId: publicationId,
@@ -713,7 +724,7 @@ function redrawWorld(
     design,
     settings,
     official = "plain",
-    kind = "doc",
+    kind = kindOf(text),
     members,
     proposed = {},
   } = {},
@@ -1206,6 +1217,117 @@ test("a stale suggestion without a digest is approved as before, a stale redraw 
   assert.deepEqual(redrawn.saved, []);
 });
 
+test("a merged text with colours left tells the approver what its author does; a malformed line is a merge conflict", async () => {
+  // Each side alone is right. The save of the merge is refused by the content services' own
+  // brand rules (brand-save.test.mjs proves that they refuse these texts).
+  const diagram = (brand, fill, title = "Plan") =>
+    `diagram: "1"\n${brand}title: ${title}\nnodes:\n  - id: a\n    fill: "${fill}"\n`;
+  for (const [rule, base, current, submitted] of [
+    [
+      "brand-colours-left",
+      diagram("brand: off\n", "accent"),
+      diagram("brand: off\n", "#ff6600"),
+      diagram("", "accent"),
+    ],
+    [
+      "brand-line-invalid",
+      diagram("", "accent"),
+      diagram("brand: nope\n", "accent"),
+      diagram("", "accent", "Plan B"),
+    ],
+  ]) {
+    const w = staleWorld(submitted, { base });
+    w.publish(current);
+    let refusal;
+    const prepared = w.config.contentServices.preparedCommands;
+    prepared.prepareSave = async ({ input }) => {
+      try {
+        requireColoursGone("diagram", current, input.yaml);
+        requireBrandLine("diagram", input.yaml);
+      } catch (error) {
+        refusal = error;
+        throw error;
+      }
+      return { text: input.yaml };
+    };
+    const { error } = await w.approve();
+    assert.equal(refusal?.rule, rule);
+    if (rule === "brand-line-invalid")
+      assert.equal(error?.code, "merge-conflict", error?.stack);
+    else {
+      assert.equal(error?.code, "invalid-input", error?.stack);
+      const http = approvalError(error),
+        tool = answers(error)[1];
+      assert.deepEqual([http.status, http.rule], [400, rule]);
+      for (const body of [answers(error)[0], tool]) {
+        assert.equal(body.rule, rule);
+        assert.match(body.error, /author removes the custom colours, or keeps/);
+        // The approver may not have read the merged text: none of its colours is told.
+        assert.doesNotMatch(
+          JSON.stringify(body),
+          /ff6600|brandColours|merged"/,
+        );
+      }
+      assert.match(tool.hint, /Do not retry/);
+    }
+    assert.deepEqual(w.saved, []);
+    // Another refusal of the save stays what it is.
+    prepared.prepareSave = async () => {
+      throw Object.assign(new StoreError("invalid-input"), { rule: "other" });
+    };
+    assert.equal((await w.approve()).error?.code, "invalid-input");
+  }
+});
+
+const PLAIN_DIAGRAM = (brand, title) =>
+  `diagram: "1"\n${brand}title: ${title}\nnodes:\n  - id: a\n`;
+for (const [kind, base, current, submitted] of [
+  [
+    "diagram",
+    PLAIN_DIAGRAM("", "Plan"),
+    PLAIN_DIAGRAM("brand: nope\n", "Plan"),
+    PLAIN_DIAGRAM("", "Plan B"),
+  ],
+  ["doc", DOC("", ""), DOC("brand: nope\n", ""), DOC("", ", hers")],
+])
+  test(`a merge that ends with a malformed brand line has the 409 answers of a merge conflict, and writes nothing: ${kind}`, async () => {
+    const w = staleWorld(submitted, { base });
+    w.publish(current);
+    let merged, refusal;
+    w.config.contentServices.preparedCommands.prepareSave = async ({
+      input,
+    }) => {
+      merged = input.yaml;
+      // The content services' own rule for a shared save.
+      try {
+        requireBrandLine(kind, input.yaml);
+      } catch (error) {
+        refusal = error;
+        throw error;
+      }
+      return { text: input.yaml };
+    };
+    const { error } = await w.approve();
+    // Both changes merged cleanly: the line alone is what stops it.
+    assert.match(merged, /^brand: nope$/m);
+    assert.match(merged, /Plan B|, hers/);
+    assert.equal(refusal?.rule, "brand-line-invalid");
+    assert.equal(approvalError(error).status, 409);
+    // `proposal_approve` maps its errors with `writeError`.
+    for (const body of answers(error, writeError)) {
+      assert.equal(body.code, "merge-conflict");
+      // The approver may not have read the merged text: nothing of its line is told.
+      assert.doesNotMatch(JSON.stringify(body), /nope/);
+    }
+    assert.deepEqual(w.saved, []);
+    for (const write of [
+      "proposals.decide",
+      "publications.nextNumber",
+      "documents.append",
+    ])
+      assert.ok(!w.calls.includes(write), w.calls.join(", "));
+  });
+
 test("a stale suggestion that cannot be merged is answered no digest, ready redraw or not", async () => {
   for (const [name, text, options] of [
     ["redrawn", DOC("brand: off\n", ", mine"), { redrawDesign: "plain" }],
@@ -1221,20 +1343,21 @@ test("a stale suggestion that cannot be merged is answered no digest, ready redr
 });
 
 test("a merge whose submitted text itself can no longer be redrawn is answered no digest", async () => {
-  // The colour is gone from the published text, so the merge is on brand; the approval redraws
-  // the submission as well, and that still has it.
-  const coloured = (head, one, three) =>
-      DOC(head, three)
-        .replace("One", one)
-        .replace("Two", '<b style="color:#ff0000">Two</b>'),
-    w = staleWorld(coloured("brand: off\n", "One, changed", ""), {
+  // The design that cannot be changed in place is gone from the published text, so the merge can
+  // be redrawn; the approval redraws the submission as well, and that still has it.
+  const held = (brand, one) =>
+      DOC(`design: team#1\nsubtitle: B\nlang: en\n${brand}`, "").replace(
+        "One",
+        one,
+      ),
+    w = staleWorld(held("brand: off\n", "One, changed"), {
       redrawDesign: "plain",
-      base: coloured("", "One", ""),
+      base: held("", "One"),
     });
-  w.publish(DOC("", ""));
+  w.publish(DOC("subtitle: B\nlang: en\n", ""));
   const shown = await w.merge();
   assert.equal(shown.status, "merged");
-  assert.ok(!shown.yaml.includes("#ff0000"));
+  assert.ok(!shown.yaml.includes("team#1"));
   assert.equal(shown.redraw.status, "unavailable");
   assert.equal(shown.publishedTextDigest, null);
   const { error } = await w.approve(digestOf(shown.yaml));

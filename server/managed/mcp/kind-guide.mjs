@@ -70,7 +70,7 @@ export const KIND_GUIDES = Object.freeze({
       // DG-468 (owner decision 2026-11-29, one frame per embed).
       "style.canvas: default draws the slide's framed ground panel, dark a dark one, none no panel (regions stand on the page). A document embed with frame plain or card drops the panel itself; with frame none the canvas is the only frame.",
       // DG-415 (RS-36 contract A1, A3).
-      `A region or tile takes fill (a theme fill name: ${FILL_NAMES.join(", ")}; its text takes whichever theme ink reads better on it) and outline (solid or dashed, a 2 px line in the canvas line colour; dashed without a fill is clear). Never write a colour (#hex, rgb(), a colour word): a literal is not-in-enum.`,
+      `A region or tile takes fill (a theme fill name: ${FILL_NAMES.join(", ")}; its text takes whichever theme ink reads better on it) and outline (solid or dashed, a 2 px line in the canvas line colour; dashed without a fill is clear). Never write a colour (#hex, rgb()) without a top-level brand: off (not-in-enum).`,
       // DG-417 (RS-36 contract A4, A6, A7).
       "Arrows: write a -> b for one head, a <-> b (or direction: both in an object arrow) for a head at each end; the default id is a->b either way. A horizontal region (row, band, or role layer, platform or foundation) with a title takes titlePlacement: cell to draw the title as its first cell, filled titleFill (a fill name, infra when omitted). The root legend: auto keys each fill and outline used, in the sheet under the regions; a map { <fill name or solid/dashed>: <label> } keys exactly those; none (the default) draws no key.",
       // DG-426.

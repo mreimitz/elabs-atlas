@@ -294,6 +294,8 @@ export const RUNTIME_ALLOWLIST = Object.freeze([
   "src/spec/design-follow.mjs",
   // DG-321 D2: theme resolution and the content-root emitter (SHARED_SPEC_RUNTIME).
   "src/spec/theme-resolution.mjs",
+  // DG-610: the brand line and the counted colours brand-mode.mjs reads (imports base-theme-data).
+  "src/spec/brand-rules.mjs",
   "src/spec/theme-css.mjs",
   // DG-326: the contrast measure server/managed/design-impact.mjs shares (SHARED_SPEC_RUNTIME).
   "src/spec/colour-contrast.mjs",
@@ -1318,6 +1320,8 @@ export const SHARED_SPEC_RUNTIME = Object.freeze([
   // word server/managed/story-compile.mjs reads too (imports nothing).
   "src/spec/design-follow.mjs",
   "src/spec/theme-resolution.mjs",
+  // DG-610: the brand line and the counted colours brand-mode.mjs reads (imports base-theme-data).
+  "src/spec/brand-rules.mjs",
   "src/spec/theme-css.mjs",
   // DG-326: the contrast measure the impact report and the Design area share (imports nothing).
   "src/spec/colour-contrast.mjs",
@@ -1860,6 +1864,8 @@ export function opsImportAllowed(file) {
       // word it and the story compiler share (imports nothing).
       "src/spec/design-follow.mjs",
       "src/spec/theme-resolution.mjs",
+      // DG-610: the brand line and the counted colours brand-mode.mjs reads (imports base-theme-data).
+      "src/spec/brand-rules.mjs",
       "src/spec/theme-css.mjs",
       // DG-551: the picture rules server/managed/theme-schema.mjs and the backup read (imports
       // nothing).

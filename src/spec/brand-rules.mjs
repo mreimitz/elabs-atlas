@@ -11,6 +11,8 @@
  * - The count: `countedColours` lists the colours a diagram's text holds, by position.
  */
 
+import { dialectAliases } from "../themes/base-theme-data.mjs";
+
 /** The accepted spelling, for every message about a wrong `brand` line. */
 export const BRAND_SPELLING =
   'Write "brand: off" to allow custom colours, or "brand: on" (the same as no line), at the top level of the file and in lower case.';
@@ -170,43 +172,74 @@ export function isColourLiteral(value) {
 export const COLOUR_KEYS = Object.freeze(["fill", "titleFill"]);
 /** Where a diagram's boxes stand: these root lists, and `children` inside each box. */
 const BOX_LISTS = ["zones", "nodes", "regions"];
+/** What a box is read for. */
+const BOX_KEYS = ["children", ...COLOUR_KEYS];
+
+/** The most characters of a counted colour: what a message, a log or an answer may hold of one. */
+const MAX_COUNTED_LENGTH = 120;
+/** `value` up to that length; a character the cut would halve (a surrogate pair) goes whole. */
+const shortened = (value) =>
+  value.length > MAX_COUNTED_LENGTH
+    ? value.slice(0, MAX_COUNTED_LENGTH).replace(/[\ud800-\udbff]$/, "")
+    : value;
 
 /**
- * The colours a diagram's parsed text holds, as written, in reading order and each once: only
- * `fill` and `titleFill` of a zone, node, region or tile, accepted or not (`red` counts). A theme
- * fill name is no colour. The lists are read whatever the `kind` says (a v0/v1 file ignores it), so
- * no colour the dialect accepts is missed. An illustration's own colours stand in its `elements` and
- * artwork, which are no boxes.
+ * The entries of `rec` a key of `wanted` stands for, as `[canonical key, value]` in written order.
+ * An organization pack's spelling of a key (`aliases.keys`, written → canonical) is read as the
+ * normalizer reads it (dialect/aliases.ts `readAliasedKeys`): the first one, and only when the
+ * canonical key is not written.
  */
-export function countedColours(data) {
+function entriesOf(rec, wanted, aliases) {
+  const renamed = new Set();
+  return Object.entries(rec).flatMap(([key, value]) => {
+    if (wanted.includes(key)) return [[key, value]];
+    const canonical = Object.hasOwn(aliases, key) ? aliases[key] : undefined;
+    if (
+      !wanted.includes(canonical) ||
+      Object.hasOwn(rec, canonical) ||
+      renamed.has(canonical)
+    )
+      return [];
+    renamed.add(canonical);
+    return [[canonical, value]];
+  });
+}
+
+/**
+ * The colours a diagram's parsed text holds, in reading order and each once: only `fill` and
+ * `titleFill` of a zone, node, region or tile, accepted or not (`red` counts). Each is as written,
+ * up to 120 characters. A theme fill name is no colour. The lists are read whatever the `kind` says
+ * (a v0/v1 file ignores it), so no colour the dialect accepts is missed. An illustration's own
+ * colours stand in its `elements` and artwork, which are no boxes. `aliases` are the key spellings
+ * of the organization pack (`{ keys }`), the active one's by default.
+ */
+export function countedColours(data, aliases = dialectAliases) {
   const found = new Set();
   if (!isRecord(data)) return [];
+  const spellings = aliases?.keys ?? {};
   // An alias can make a list its own descendant; each box and list is read once.
   const read = new Set();
   // What is still to read, next one last. Not by recursion: any depth of nesting is counted.
-  const todo = Object.entries(data)
-    .filter(([key]) => BOX_LISTS.includes(key))
+  const todo = entriesOf(data, BOX_LISTS, spellings)
     .map(([, list]) => ["children", list])
     .reverse();
   while (todo.length > 0) {
     const [key, value] = todo.pop();
     if (COLOUR_KEYS.includes(key)) {
-      if (isColourLiteral(value)) found.add(value);
+      if (isColourLiteral(value)) found.add(shortened(value));
       continue;
     }
-    if (typeof value !== "object" || value === null || read.has(value))
-      continue;
+    // A value that is no list where a list belongs is not read here, so it is not marked as read:
+    // an alias may stand for the same mapping where it is a box.
+    const fits = key === "children" ? Array.isArray(value) : isRecord(value);
+    if (!fits || read.has(value)) continue;
     read.add(value);
     if (key === "children") {
-      if (!Array.isArray(value)) continue;
       for (let i = value.length - 1; i >= 0; i -= 1)
         if (isRecord(value[i])) todo.push(["box", value[i]]);
     } else {
       // The keys in written order, so the list reads as the text does.
-      const keys = Object.entries(value).filter(
-        ([name]) => name === "children" || COLOUR_KEYS.includes(name),
-      );
-      todo.push(...keys.reverse());
+      todo.push(...entriesOf(value, BOX_KEYS, spellings).reverse());
     }
   }
   return [...found];

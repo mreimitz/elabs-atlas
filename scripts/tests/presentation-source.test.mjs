@@ -6,6 +6,7 @@ import {
   addPresentationIds,
   parseAttributes,
   parsePresentation,
+  walkSlide,
 } from "../../server/managed/story-source.mjs";
 import { sanitizeHtml } from "../../server/managed/story-html.mjs";
 import contract from "../../tests/fixtures/presentation-contract/corporate.mjs";
@@ -390,4 +391,31 @@ test("DG-596: the formula language the story compiler imports stays browser-safe
   assert.deepEqual([...external].sort(), ["@formulajs/formulajs"]);
   assert.ok(seen.size > 3, `walked ${seen.size} modules`);
   for (const href of seen) assert.match(href, /\/src\/spec\//, href);
+});
+
+test("a slide's directives and headings are walked depth first, however deep they stand", () => {
+  const heading = (text) => ({ type: "heading", text });
+  const box = (text, children) => ({ type: "directive", text, children });
+  const names = (slide) => [...walkSlide(slide)].map(({ text }) => text);
+  assert.deepEqual(
+    names({
+      regions: [
+        {
+          nodes: [
+            heading("1"),
+            box("2", [box("3", [heading("4")]), box("5", []), heading("6")]),
+            heading("7"),
+          ],
+        },
+        { nodes: [] },
+        { nodes: [box("8", [heading("9")])] },
+      ],
+    }),
+    ["1", "2", "3", "4", "5", "6", "7", "8", "9"],
+  );
+  let nodes = [heading("last")];
+  for (let level = 0; level < 50000; level++) nodes = [box("box", nodes)];
+  const walked = names({ regions: [{ nodes }] });
+  assert.equal(walked.length, 50001);
+  assert.equal(walked.at(-1), "last");
 });

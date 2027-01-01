@@ -1,4 +1,4 @@
-import { StoreError } from "./store-errors.mjs";
+import { BRAND_BROKEN, StoreError } from "./store-errors.mjs";
 import {
   areaSlotsOf,
   catalogPlace,
@@ -53,9 +53,9 @@ const NOT_SEEN = Object.freeze([
 
 /**
  * `refusal` for a person who may not read the text it is about: it names `documentId` instead,
- * tells nothing of the text (no colour values) and offers no redraw. The rule, the setting and
- * a design system the person may read stay. The one place this is decided, for an approval
- * (review-services.mjs) and a folder publication (folder-publication-services.mjs).
+ * tells nothing of the text (no colour values) and offers no redraw. The rule, the setting,
+ * whether the brand line can be read and a design system the person may read stay. The one place
+ * this is decided, for an approval (review-services.mjs) and a folder publication (folder-publication-services.mjs).
  */
 export function withoutText(refusal, documentId) {
   refusal.brandRefusal = Object.freeze({
@@ -86,7 +86,9 @@ export function withoutText(refusal, documentId) {
  * - Only a target in the Public tree is checked (catalog-documents.mjs `catalogPlace`); sharing
  *   with people is never checked. Only the kinds with a brand mode (brand-mode.mjs
  *   `BRAND_KINDS`) are checked.
- * - `off-brand-public`: the text says `brand: off` and `offBrandPublic` is off.
+ * - `off-brand-public`: the text says `brand: off` and `offBrandPublic` is off; or its brand line
+ *   cannot be read (`facts.broken`), whatever the settings: nobody knows what it means, so it is
+ *   never public, and no redraw is offered.
  * - `folder-design-system-public`: `folderSystemsPublic` is off and the text follows the nearest
  *   folder's design system (no design choice of its own) while the nearest setting of the target
  *   folder names a package whose document lies outside the Design area. Known gap: a text that
@@ -182,7 +184,7 @@ function publicBrandRules(tx, c, actor, state) {
       read = await factsOf("publication.read", publication);
     return read !== null && may(read, "publication.read", publication);
   }
-  async function refusal(rule, documentId, system, { colourValues }) {
+  async function refusal(rule, documentId, system, { broken, colourValues }) {
     const named =
       system !== null &&
       (await once(shown, system.id, () => mayRead(system.id)));
@@ -192,8 +194,9 @@ function publicBrandRules(tx, c, actor, state) {
         documentId,
         designSystem: named ? { ...system } : null,
         setting: RULE_SETTING[rule],
-        redraw: colourValues.length === 0,
+        redraw: !broken && colourValues.length === 0,
         colourValues: [...colourValues],
+        ...(broken ? { [BRAND_BROKEN]: broken } : {}),
       }),
     });
   }
@@ -208,11 +211,13 @@ function publicBrandRules(tx, c, actor, state) {
       : follows !== undefined
         ? follows
         : await once(systems, folderId, () => folderSystemOf(folderId));
-    if (!facts.off && system === null) return null;
+    if (!facts.off && !facts.broken && system === null) return null;
     const place = await once(places, folderId, () =>
       catalogPlace(tx, c, state, folderId),
     );
     if (place !== "public") return null;
+    if (facts.broken)
+      return refusal(OFF_BRAND_PUBLIC_RULE, documentId, system, facts);
     const allowed = await brandSettings();
     if (facts.off && !allowed.offBrandPublic)
       return refusal(OFF_BRAND_PUBLIC_RULE, documentId, system, facts);
@@ -440,9 +445,9 @@ function trashSeenBy(tx, c, actor, state, trashed) {
  * alone, which tells nothing more, not that it is about the Trash either. What the mover may
  * read or see is asked for the first MOVE_SHOWN_TRIES refused, living and trashed together.
  *
- * Bounded: nothing is read when the destination is not in Public or the settings refuse
- * nothing; the folders in the Trash are one statement, the publications one, and the texts one
- * per MOVE_TEXTS.
+ * Bounded: nothing is read when the destination is not in Public (a text with a broken brand line
+ * is refused whatever the settings, so they spare no read); the folders in the Trash are one
+ * statement, the publications one, and the texts one per MOVE_TEXTS.
  */
 export async function requireMoveIntoPublic(
   tx,
@@ -459,7 +464,6 @@ export async function requireMoveIntoPublic(
   if (!(await inPublic(destinationFolderId)) || (await inPublic(from))) return;
   const rules = publicBrandRules(tx, c, actor, state),
     settings = await rules.settings();
-  if (settings.offBrandPublic && settings.folderSystemsPublic) return;
   const tree = folder ? facts.subtrees[resource.id] : null,
     living = tree?.folderIds ?? [],
     { limits } = c.settings,

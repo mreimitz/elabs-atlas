@@ -23242,7 +23242,9 @@ async function lockoutWarningWalk(origin, { admin, adminName }) {
   await verify(
     `${who}: moving into a folder every diagram reader keeps shows no lockout warning`,
     async () => {
-      await expect(move).toContainText("Who can see it does not change.");
+      await expect(move).toContainText(
+        "Atlas found nobody who gets more access from this move. People who have access only through the current place may lose it.",
+      );
       await expect(lockout).toHaveCount(0);
       await expect(button("Move")).toBeEnabled();
     },
@@ -23252,12 +23254,12 @@ async function lockoutWarningWalk(origin, { admin, adminName }) {
     `${who}: moving to where Dana reads drafts too names my unpublished drafts, with one box to tick`,
     async () => {
       await expect(move).toContainText(
-        "People in the new place can read your unpublished drafts there, not only what you published.",
+        "After this move, more people may be able to read your unpublished drafts, not only what you published.",
       );
       await expect(move.getByRole("checkbox")).toHaveCount(1);
       await expect(
         move.getByRole("checkbox", {
-          name: "I understand that these people can read my drafts.",
+          name: "I understand that more people may be able to read my drafts.",
         }),
       ).not.toBeChecked();
       await expect(button("Move")).toBeDisabled();
@@ -35470,7 +35472,7 @@ async function productEditWalk(
       async () => {
         await expect(moveDialog).toBeVisible({ timeout: 30000 });
         const ack = moveDialog.getByRole("checkbox", {
-          name: /^I understand that (more people will get access|these people can read my drafts)\.$/,
+          name: /^I understand that (this move may give more access|more people may be able to read my drafts)\.$/,
         });
         if (await ack.isVisible()) await ack.check();
         await moveDialog

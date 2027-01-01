@@ -129,7 +129,7 @@ export {
   trashBatch,
 } from "../../../src/managed/batch-actions";
 export { RefusedItems } from "../../../src/managed/batch-dialogs";
-export { ExposureWarning } from "../../../src/managed/move-dialog";
+export { ExposureWarning, MOVE_LABELS } from "../../../src/managed/move-dialog";
 export {
   currentDrag,
   currentDragGroup,

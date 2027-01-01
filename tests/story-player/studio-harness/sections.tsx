@@ -141,7 +141,9 @@ const ASSETS: ChooserAsset[] = [
 const assetSearches: string[] = [];
 const searchAssets = (query: string) => {
   assetSearches.push(query);
-  return Promise.resolve(ASSETS);
+  return Promise.resolve(
+    ASSETS.filter((a) => a.title.toLowerCase().includes(query.toLowerCase())),
+  );
 };
 const freshAssets = params.get("assets") === "fresh";
 

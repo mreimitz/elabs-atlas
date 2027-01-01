@@ -26,7 +26,7 @@ import { TRASH_COPY } from "../shell/copy";
 export const BATCH_LABELS = {
   moveTitle: (count: number) => `Move ${count} items`,
   moveDescription:
-    "Choose where they go. Atlas checks each move first and shows who would gain access.",
+    "Choose where they go. Atlas checks each move first and tells you if anyone may get more access.",
   blockedTitle: "Some items cannot move there",
   blocked: (names: string) =>
     `These would show unpublished history to people who cannot see it today, and stay where they are: ${names}.`,

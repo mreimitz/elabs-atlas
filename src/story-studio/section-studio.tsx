@@ -18,11 +18,19 @@
  */
 import {
   Button,
-  Combobox,
+  Command,
+  CommandEmpty,
+  CommandGroup,
+  CommandInput,
+  CommandItem,
+  CommandList,
   ConfirmDialog,
   Dialog,
   Input,
   Label,
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
   Select,
   SelectContent,
   SelectItem,
@@ -41,8 +49,11 @@ import {
   Tree,
   type TreeNode,
   toast,
+  useLocale,
 } from "@elabs-ai/components-ui";
 import {
+  Check,
+  ChevronsUpDown,
   ExternalLink,
   Lock,
   Plus,
@@ -54,6 +65,7 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { StorySection } from "../../server/managed/story-envelope.mjs";
 import { sectionRemovalPlan } from "../spec/story-ops/section-ops";
 import type { SectionInputDeclaration } from "../spec/story-ops/section-ops";
+import { ListCutLine } from "../managed/list-cut-line";
 import { NAV_LABELS } from "../managed/nav-labels";
 import { PersonCardAvatar } from "../managed/person-card";
 import { DialogShell } from "../shell/dialog-shell";
@@ -84,7 +96,7 @@ import {
   type SectionLibrary,
   type SectionUsage,
 } from "./section-model";
-import type { ChooserAsset, StudioChooserProps } from "./studio-chooser";
+import type { StudioChooserProps } from "./studio-chooser";
 import { TypeGlyph } from "./studio-map";
 import { returnStudioFocus } from "./studio-focus";
 import { pageOutlineNeighbour } from "./studio-outline";
@@ -240,7 +252,10 @@ export interface SectionStudioOptions {
   restricted?(id: string | null): boolean;
 }
 
-type FindAssets = StudioChooserProps["findAssets"];
+type FindAssets = StudioChooserProps["findAssets"] & {
+  /** An asset's title by its id, null where it cannot be read; without it the reference shows. */
+  titleOf?(id: string, signal: AbortSignal): Promise<string | null>;
+};
 
 const NOT_MAPPED = "\u0000none";
 
@@ -1056,12 +1071,18 @@ function InputField({
   );
 }
 
+/** How long typing rests before the assets are searched, as in the chooser. */
+const ASSET_SEARCH_WAIT_MS = 200;
+/** The highlight value of the row that takes the typed text as it is. */
+const TYPED_ASSET = "__typed-asset__";
+
 /**
  * An asset input: the Atlas assets the person may read, found as the chooser finds them, picked
- * by title; a typed `ws/` reference stays possible (the Combobox's custom value) as the fallback.
- * A restricted asset is not offered.
+ * by title; typing searches them all, not only the ones listed first, and a typed `ws/` reference
+ * stays possible as the fallback. A restricted asset is not offered. A list cut before its end
+ * says so. Not the library's Combobox: that one only filters the options it was given.
  */
-function AssetPicker({
+export function AssetPicker({
   id,
   value,
   findAssets,
@@ -1078,8 +1099,24 @@ function AssetPicker({
   describedBy: string;
   onPick(value: string): void;
 }) {
-  const [assets, setAssets] = useState<readonly ChooserAsset[]>([]);
-  // The search is read once per picker: a host that passes a fresh function each render does
+  const { t } = useLocale();
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const [highlighted, setHighlighted] = useState("");
+  const [first, setFirst] = useState<Awaited<ReturnType<FindAssets>>>([]);
+  const [answer, setAnswer] = useState<{
+    query: string;
+    assets: Awaited<ReturnType<FindAssets>>;
+  } | null>(null);
+  // The typed text whose search failed: it will get no answer.
+  const [failed, setFailed] = useState("");
+  // Titles met so far: the picked asset keeps its name when a later search does not list it.
+  const titles = useRef(new Map<string, string>());
+  // Whether the first list has been read, or failed to; and a redraw for each title read by id (a
+  // count: two assets may carry the same title).
+  const [firstRead, setFirstRead] = useState(false);
+  const [, setTitlesRead] = useState(0);
+  // The first list is read once per picker: a host that passes a fresh function each render does
   // not refetch, the latest one is used.
   const search = useRef(findAssets);
   search.current = findAssets;
@@ -1087,38 +1124,173 @@ function AssetPicker({
     const controller = new AbortController();
     search.current("", controller.signal).then(
       (found) => {
-        if (!controller.signal.aborted) setAssets(found);
+        if (controller.signal.aborted) return;
+        setFirst(found);
+        setFirstRead(true);
       },
       // Unreadable: the typed reference still works.
-      () => undefined,
+      () => {
+        if (!controller.signal.aborted) setFirstRead(true);
+      },
     );
     return () => controller.abort();
   }, []);
-  const options = useMemo(
-    () =>
-      assets
-        .filter((a) => a.access === "available")
-        .map((a) => ({ value: `ws/${a.id}`, label: a.title })),
-    [assets],
-  );
+  // A picked asset that the first list does not hold (found by searching) is read by its id.
+  useEffect(() => {
+    const titleOf = search.current.titleOf;
+    if (!firstRead || !titleOf) return;
+    if (!value.startsWith("ws/") || titles.current.has(value)) return;
+    const controller = new AbortController();
+    titleOf(value.slice(3), controller.signal).then(
+      (title) => {
+        if (controller.signal.aborted || title === null) return;
+        titles.current.set(value, title);
+        setTitlesRead((n) => n + 1);
+      },
+      () => undefined,
+    );
+    return () => controller.abort();
+  }, [value, firstRead]);
+  const typed = query.trim();
+  useEffect(() => {
+    if (!typed) return;
+    const controller = new AbortController();
+    setFailed("");
+    const timer = setTimeout(() => {
+      search.current(typed, controller.signal).then(
+        (assets) => {
+          if (!controller.signal.aborted) setAnswer({ query: typed, assets });
+        },
+        // Unreadable: what is listed and the typed reference still work.
+        () => {
+          if (!controller.signal.aborted) setFailed(typed);
+        },
+      );
+    }, ASSET_SEARCH_WAIT_MS);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [typed]);
+  // The search's answer for what is typed now, once it is here.
+  const answered = typed && answer?.query === typed ? answer.assets : null;
+  const options = useMemo(() => {
+    const lower = typed.toLocaleLowerCase();
+    // Until the search answers, the first list is narrowed by title.
+    return (
+      answered ??
+      first.filter((a) => a.title.toLocaleLowerCase().includes(lower))
+    )
+      .filter((a) => a.access === "available")
+      .map((a) => ({ value: `ws/${a.id}`, label: a.title }));
+  }, [typed, answered, first]);
+  for (const option of options) titles.current.set(option.value, option.label);
+  // Until the search answers, only a reference is taken: Enter must not write a name as one.
+  const pending = typed !== "" && !answered && failed !== typed;
+  const takesTyped =
+    typed !== "" &&
+    (!pending || typed.startsWith("ws/")) &&
+    !options.some(
+      (o) => o.label.trim().toLocaleLowerCase() === typed.toLocaleLowerCase(),
+    );
+  // The top match is highlighted again whenever the list changes, so Enter takes it.
+  const top = options[0]?.value ?? (takesTyped ? TYPED_ASSET : "");
+  useEffect(() => setHighlighted(top), [top, typed]);
+  // As in the chooser, the answer for what is typed now says whether it was cut.
+  const cut = (typed ? answered : first)?.cut === true;
+  const close = (next: boolean) => {
+    // Opened again, the first row is highlighted again, as in the library's Combobox.
+    if (next) setHighlighted(top);
+    setOpen(next);
+    if (!next) setQuery("");
+  };
+  const pick = (next: string) => {
+    close(false);
+    onPick(next);
+  };
   return (
-    <Combobox
-      id={id}
-      options={options}
-      value={value}
-      onValueChange={onPick}
-      disabled={disabled}
-      allowCustomValue
-      placeholder={SECTION_STUDIO_LABELS.assetPick}
-      searchPlaceholder={SECTION_STUDIO_LABELS.assetSearch}
-      emptyText={SECTION_STUDIO_LABELS.assetNone}
-      triggerProps={{
-        "aria-invalid": bad || undefined,
-        "aria-describedby": describedBy,
-        "data-asset-picker": true,
-        className: "min-w-0",
+    <Popover
+      open={open && !disabled}
+      onOpenChange={(next) => {
+        if (!disabled) close(next);
       }}
-    />
+    >
+      <PopoverTrigger asChild>
+        <Button
+          id={id}
+          type="button"
+          variant="outline"
+          role="combobox"
+          aria-expanded={open}
+          aria-invalid={bad || undefined}
+          aria-describedby={describedBy}
+          disabled={disabled}
+          data-asset-picker
+          data-slot="combobox"
+          className="w-full min-w-0 justify-between font-normal"
+        >
+          <span className="min-w-0 truncate">
+            {titles.current.get(value) ??
+              (value || SECTION_STUDIO_LABELS.assetPick)}
+          </span>
+          <ChevronsUpDown
+            aria-hidden="true"
+            className="ms-2 size-4 shrink-0 opacity-50"
+          />
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent
+        className="w-[var(--radix-popover-trigger-width)] min-w-56 p-0"
+        data-slot="combobox-content"
+        aria-label={SECTION_STUDIO_LABELS.assetSearch}
+      >
+        <Command
+          shouldFilter={false}
+          value={highlighted}
+          onValueChange={setHighlighted}
+        >
+          <CommandInput
+            placeholder={SECTION_STUDIO_LABELS.assetSearch}
+            value={query}
+            onValueChange={setQuery}
+          />
+          <CommandList>
+            {cut || pending ? null : (
+              <CommandEmpty>{SECTION_STUDIO_LABELS.assetNone}</CommandEmpty>
+            )}
+            <CommandGroup>
+              {options.map((o) => (
+                <CommandItem
+                  key={o.value}
+                  value={o.value}
+                  onSelect={() => pick(o.value === value ? "" : o.value)}
+                >
+                  <Check
+                    aria-hidden="true"
+                    className={`me-2 size-4 ${o.value === value ? "opacity-100" : "opacity-0"}`}
+                  />
+                  {o.label}
+                </CommandItem>
+              ))}
+              {takesTyped ? (
+                <CommandItem
+                  value={TYPED_ASSET}
+                  data-slot="combobox-custom-value"
+                  onSelect={() => pick(typed)}
+                >
+                  <Plus
+                    aria-hidden="true"
+                    className="me-2 size-4 shrink-0 opacity-50"
+                  />
+                  {t("ui.combobox.useCustomValue", { value: typed })}
+                </CommandItem>
+              ) : null}
+            </CommandGroup>
+          </CommandList>
+          <ListCutLine cut={cut} />
+        </Command>
+      </PopoverContent>
+    </Popover>
   );
 }
 

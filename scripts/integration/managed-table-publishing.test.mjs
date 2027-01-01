@@ -377,6 +377,584 @@ test("DG-588 a table published to Public with its rows", async (t) => {
     assert.equal((await cells(orders))[0].rate, 9);
   });
 
+  /**
+   * Firms named by the person who leads them, and visits to them: what the
+   * firms work out from a person is shown where a visit names one.
+   */
+  const led = async (named = "{lead}") => {
+    const firms = await table(
+      "Led firms",
+      definition("Led firms", "firm", [
+        "key: lead, label: Lead, type: person",
+        `key: called, label: Called, type: formula, formula: "${named}"`,
+        `key: cut, label: Cut, type: formula, formula: "LEFT({lead},8)"`,
+        `key: digits, label: Digits, type: formula, formula: 'FIND("-",{lead})'`,
+      ]),
+    );
+    const known = author.actor.id;
+    const unknown = randomUUID();
+    const [first, second, later] = await add(firms, [
+      { lead: known },
+      { lead: unknown },
+      { lead: known },
+    ]);
+    const visits = await table(
+      "Visits",
+      definition("Visits", "visit", [
+        "key: no, label: Visit, type: text",
+        `key: firm, label: Firm, type: link, table: ws/${firms}`,
+        "key: cut, label: Cut, type: lookup, via: firm, column: cut",
+        "key: digits, label: Digits, type: lookup, via: firm, column: digits",
+      ]),
+    );
+    const [one] = await add(visits, [
+      { no: known, firm: [{ id: first }] },
+      { no: "V2", firm: [{ id: second }] },
+    ]);
+    return { firms, visits, known, first, second, later, one };
+  };
+  /** The cells of the copies of kind `kind` that `shown` shows, as stored. */
+  const copied = async (shown, kind) =>
+    (
+      await w.db.query(
+        "SELECT r.id, r.cells FROM table_rows r JOIN table_stores s ON s.id=r.store_id WHERE s.shown_in=$1 AND s.kind=$2 ORDER BY r.position",
+        [shown, kind],
+      )
+    ).rows;
+
+  await t.test("a copy names people and holds nothing of an id", async () => {
+    const { firms, visits, known, first, second } = await led();
+    const shown = await publish(visits, {
+      rows: "copy",
+      sourceAnswers: [{ source: firms, answer: "show" }],
+    });
+    const byId = async (kind) =>
+      Object.fromEntries(
+        (await copied(shown, kind)).map(({ id, cells }) => [id, cells]),
+      );
+    // Somebody unknown here has no name; a cut id and a number from one are empty.
+    assert.deepEqual(await byId("source"), {
+      [first]: { called: "Author" },
+      [second]: {},
+    });
+    // The name Atlas took for a link stays behind, and a text someone typed
+    // stays, whatever it looks like.
+    const kept = (await copied(shown, "copy")).map(({ cells }) => cells);
+    assert.deepEqual(kept, [
+      { no: known, firm: [{ id: first, t: "", p: true }] },
+      { no: "V2", firm: [{ id: second, t: "", p: true }] },
+    ]);
+    const [row] = await cells(shown, eva);
+    assert.equal(row.firm[0].text, "Author");
+    assert.equal(row.cut, undefined);
+    assert.equal(row.digits, undefined);
+
+    // A row added after publishing goes the same way, and so does the question.
+    const moved = await led();
+    const there = await publish(moved.visits, {
+      sourceAnswers: [{ source: moved.firms, answer: "show" }],
+    });
+    const asked = await change(moved.visits, moved.one, {
+      firm: [{ id: moved.later }],
+    });
+    assert.equal(asked.status, 409, asked.body);
+    assert.deepEqual(asked.json.shows[0].rows, [
+      { id: moved.later, text: "Author" },
+    ]);
+    const { version } = (await read(moved.visits)).rows.find(
+      ({ id }) => id === moved.one,
+    );
+    ok(
+      await send(author, "PATCH", rowsPath(moved.visits), {
+        rows: [
+          {
+            rowId: moved.one,
+            version,
+            cells: { firm: [{ id: moved.later }] },
+          },
+        ],
+        confirm: true,
+      }),
+    );
+    assert.deepEqual(
+      (await copied(there, "source")).find(({ id }) => id === moved.later)
+        .cells,
+      { called: "Author" },
+    );
+  });
+
+  await t.test(
+    "the publisher and the reviewer read what stays empty",
+    async () => {
+      const { firms, visits } = await led();
+      const notes = [
+        ["cut", "Cut"],
+        ["digits", "Digits"],
+      ].map(([key, label]) => ({
+        key,
+        label,
+        message: `${label} in Led firms uses a person in a way that cannot be published yet, so it is left empty.`,
+      }));
+      // Before anything is sent: only what showing it takes, never a name or id.
+      const [source] = (await planOf(visits)).sources;
+      assert.deepEqual(source.notes, notes);
+      // The request keeps what applied when its copy was taken.
+      const proposal = ok(
+        await submit(visits, {
+          rows: "copy",
+          sourceAnswers: [{ source: firms, answer: "show" }],
+        }),
+        201,
+      );
+      const at = `/api/v1/proposals/${proposal.id}/table`;
+      const shownTo = async (who) =>
+        ok(await send(who, "GET", at)).table.sources[0];
+      assert.deepEqual((await shownTo(erin)).notes, notes);
+      assert.deepEqual((await shownTo(author)).notes, notes);
+      // One sent before notes were kept says nothing.
+      await w.db.query(
+        "UPDATE table_publication_answers SET answers=answers-'notes' WHERE proposal_id=$1",
+        [proposal.id],
+      );
+      assert.ok(!("notes" in (await shownTo(erin))));
+      await approve(proposal);
+      const { body } = await page(await publishedAs(visits), eva);
+      assert.ok(!body.includes("cannot be published yet"), body);
+
+      // A table that uses no person has none, and neither has one left out.
+      const { suppliers, orders } = await world();
+      assert.ok(!("notes" in (await planOf(orders)).sources[0]));
+      ok(
+        await submit(orders, {
+          sourceAnswers: [{ source: suppliers, answer: "leave-out" }],
+        }),
+        201,
+      );
+      const other = await led();
+      const without = ok(
+        await submit(other.visits, {
+          sourceAnswers: [{ source: other.firms, answer: "leave-out" }],
+        }),
+        201,
+      );
+      const [left] = ok(
+        await send(erin, "GET", `/api/v1/proposals/${without.id}/table`),
+      ).table.sources;
+      assert.ok(!("notes" in left));
+    },
+  );
+
+  await t.test("a note names no column that must stay hidden", async () => {
+    const { firms, visits } = await led();
+    // Marked only for us: the sentence is there, its name is not.
+    await w.save(
+      author,
+      firms,
+      (await text(firms)).replace(/key: cut,/, "key: cut, internal: true,"),
+    );
+    const [marked] = (await planOf(visits)).sources;
+    assert.deepEqual(marked.notes.map(({ key }) => key ?? null).sort(), [
+      "digits",
+      null,
+    ]);
+    assert.ok(!JSON.stringify(marked.notes).includes("Cut"));
+    // A column of the table that nothing here shows is not in any note.
+    await w.save(
+      author,
+      visits,
+      (await text(visits)).replace(/^.*column: digits.*\n/m, ""),
+    );
+    const [fewer] = (await planOf(visits)).sources;
+    assert.equal(fewer.notes.length, 1);
+    assert.ok(!JSON.stringify(fewer.notes).includes("Digits"));
+
+    // Somebody else's table: shown to nobody by this person, so no note.
+    const theirs = await table(
+      "Their firms",
+      definition("Their firms", "firm", [
+        "key: lead, label: Lead, type: person",
+        `key: cut, label: Unseen, type: formula, formula: "LEFT({lead},8)"`,
+      ]),
+      w.brand.id,
+      w.owner,
+    );
+    const mine = await table(
+      "Borrowed visits",
+      definition("Borrowed visits", "visit", [
+        "key: no, label: Visit, type: text",
+        `key: firm, label: Firm, type: link, table: ws/${theirs}`,
+        "key: cut, label: Borrowed, type: lookup, via: firm, column: cut",
+      ]),
+    );
+    const plan = await planOf(mine);
+    assert.equal(plan.sources[0].mine, false);
+    assert.ok(!("notes" in plan.sources[0]));
+    assert.ok(!JSON.stringify(plan).includes("cannot be published yet"));
+  });
+
+  await t.test("a name made from an id is no name in Public", async () => {
+    const { firms, visits, known, first } = await led("RIGHT({lead},12)");
+    const shown = await publish(visits, {
+      rows: "copy",
+      sourceAnswers: [{ source: firms, answer: "show" }],
+    });
+    assert.deepEqual(
+      (await copied(shown, "source")).map(({ cells }) => cells),
+      [{}, {}],
+    );
+    assert.deepEqual((await copied(shown, "copy"))[0].cells, {
+      no: known,
+      firm: [{ id: first, t: "", p: true }],
+    });
+    const { body } = await page(shown, eva);
+    assert.ok(!body.replaceAll(known, "").includes(known.slice(-12)), body);
+  });
+
+  /** The links of the table `id` itself, as stored: `[[entry]]`, a list a row. */
+  const linksOf = async (id) =>
+    (
+      await w.db.query(
+        "SELECT r.cells->'firm' AS firm FROM table_rows r JOIN table_stores s ON s.id=r.store_id WHERE s.document_id=$1 ORDER BY r.position",
+        [id],
+      )
+    ).rows.map(({ firm }) => firm);
+  const drop = async (id, rowId) => {
+    const { version } = (await read(id)).rows.find((one) => one.id === rowId);
+    ok(
+      await send(author, "DELETE", rowsPath(id), {
+        rows: [{ rowId, version }],
+      }),
+    );
+  };
+
+  await t.test(
+    "a name a link took before the naming changed is not copied",
+    async () => {
+      const show = (firms) => ({
+        rows: "copy",
+        sourceAnswers: [{ source: firms, answer: "show" }],
+      });
+      // Named by the person when linked, by a text column since.
+      const added = await led();
+      assert.equal((await linksOf(added.visits))[0][0].t, added.known);
+      ok(
+        await write(added.firms, (yaml) =>
+          yaml.replace(
+            "columns:\n",
+            "columns:\n  - { key: name, label: Name, type: text }\n",
+          ),
+        ),
+        201,
+      );
+      const first = await publish(added.visits, show(added.firms));
+      assert.deepEqual(
+        (await copied(first, "copy")).map(({ cells }) => cells.firm[0].t),
+        ["", ""],
+      );
+      assert.equal((await cells(first, eva))[0].firm[0].text, "");
+      // Its own rows stay as they are.
+      assert.equal((await linksOf(added.visits))[0][0].t, added.known);
+
+      // Named by a piece of the id when linked, by the person since.
+      const turned = await led("LEFT({lead},8)");
+      assert.equal(
+        (await linksOf(turned.visits))[0][0].t,
+        turned.known.slice(0, 8),
+      );
+      ok(
+        await write(turned.firms, (yaml) =>
+          yaml.replace(
+            `label: Called, type: formula, formula: "LEFT({lead},8)"`,
+            `label: Called, type: formula, formula: "{lead}"`,
+          ),
+        ),
+        201,
+      );
+      const second = await publish(turned.visits, show(turned.firms));
+      assert.deepEqual(
+        (await copied(second, "copy")).map(({ cells }) => cells.firm[0].t),
+        ["", ""],
+      );
+      assert.equal((await cells(second, eva))[0].firm[0].text, "Author");
+    },
+  );
+
+  await t.test(
+    "a copy keeps no name of a row or a table that is gone",
+    async () => {
+      const { firms, visits, first, second } = await led();
+      await drop(firms, first);
+      const shown = await publish(visits, {
+        rows: "copy",
+        sourceAnswers: [{ source: firms, answer: "show" }],
+      });
+      assert.deepEqual(
+        (await copied(shown, "copy")).map(({ cells }) => cells.firm),
+        [[{ id: first, t: "", p: true }], [{ id: second, t: "", p: true }]],
+      );
+      assert.equal((await cells(shown, eva))[0].firm, undefined);
+
+      // A table in the Trash is closed to the person who publishes.
+      const other = await led();
+      assert.equal((await linksOf(other.visits))[0][0].t, other.known);
+      const res = await trash(other.firms);
+      assert.ok([200, 204].includes(res.status), res.body);
+      const without = await publish(other.visits, {
+        rows: "copy",
+        sourceAnswers: [{ source: other.firms, answer: "leave-out" }],
+      });
+      assert.deepEqual(
+        (await copied(without, "copy")).map(({ cells }) => cells.firm[0].t),
+        ["", ""],
+      );
+    },
+  );
+
+  /** The table `id` goes to the Trash, and with `forGood` is deleted for good. */
+  const gone = async (id, forGood) => {
+    const res = await trash(id);
+    assert.ok([200, 204].includes(res.status), res.body);
+    if (!forGood) return;
+    const { rows: was } = await w.db.query(
+      "SELECT atlas_administrator AS is FROM subjects WHERE id=$1",
+      [erin.actor.id],
+    );
+    // No trigger may run: Erin's administration is set and put back as a
+    // fixture, without a grant, a version or an audit row of its own.
+    const fixture = async (...statements) => {
+      await w.db.query("BEGIN");
+      try {
+        await w.db.query("SET LOCAL session_replication_role = replica");
+        for (const [sql, values] of statements) await w.db.query(sql, values);
+        await w.db.query("COMMIT");
+      } catch (error) {
+        await w.db.query("ROLLBACK");
+        throw error;
+      }
+    };
+    const administrator = (is) => [
+      "UPDATE subjects SET atlas_administrator=$2 WHERE id=$1",
+      [erin.actor.id, is],
+    ];
+    await fixture(
+      [
+        "UPDATE documents SET deleted_at='2024-01-01 00:00:00+00' WHERE id=$1",
+        [id],
+      ],
+      administrator(true),
+    );
+    const purge = (options) =>
+      runTrashPurge({
+        client: w.db,
+        actorId: erin.actor.id,
+        purgeAfterDays: 30,
+        now: "2024-03-01 00:00:00+00",
+        ...options,
+      });
+    let done;
+    try {
+      const plan = await purge({});
+      done = await purge({ apply: true, expectPlan: plan.planDigest });
+    } finally {
+      await fixture(administrator(was[0].is));
+    }
+    assert.equal(
+      done.entries.find((entry) => entry.id === id)?.result,
+      "purged",
+      JSON.stringify(done.entries),
+    );
+  };
+  /** What Orders asks about a table its author can not read any more. */
+  const asksOfGone = async (orders, suppliers) => {
+    const { sources } = await planOf(orders);
+    assert.equal(sources.length, 1);
+    const [source] = sources;
+    assert.deepEqual(
+      {
+        documentId: source.documentId,
+        title: source.title,
+        mine: source.mine,
+        columns: source.columns,
+        usedRows: source.usedRows,
+        rowCount: source.rowCount,
+        sourceColumns: source.sourceColumns,
+        shownColumns: source.shownColumns,
+        answers: source.answers,
+        before: source.before,
+      },
+      {
+        documentId: suppliers,
+        title: null,
+        mine: false,
+        columns: ["Supplier", "Phone", "Rate", "Level"],
+        usedRows: 0,
+        rowCount: null,
+        sourceColumns: [],
+        shownColumns: [],
+        answers: ["leave-out"],
+        before: null,
+      },
+    );
+  };
+  /** The copy in Public shows the orders and nothing of the suppliers. */
+  const withoutSuppliers = async (shown) => {
+    const res = await page(shown, eva);
+    const body = ok(res);
+    assert.deepEqual(
+      body.rows.map(({ cells: { no, days } }) => [no, days]),
+      [
+        ["A1", 2],
+        ["A2", 3],
+      ],
+    );
+    for (const word of ["North", "South", "555-", "1450", "2900", "Gold"])
+      assert.ok(!said(res.body).includes(word), `${word}: ${res.body}`);
+  };
+
+  for (const [how, forGood] of [
+    ["in the Trash", false],
+    ["deleted for good", true],
+  ])
+    await t.test(
+      `a table whose linked table is ${how} is published without it`,
+      async () => {
+        const { suppliers, orders } = await world();
+        await gone(suppliers, forGood);
+        await asksOfGone(orders, suppliers);
+        refused(await submit(orders, { rows: "copy" }), "answer-missing", [
+          "a table you cannot open",
+        ]);
+        const shown = await publish(orders, {
+          rows: "copy",
+          sourceAnswers: [{ source: suppliers, answer: "leave-out" }],
+        });
+        await withoutSuppliers(shown);
+      },
+    );
+
+  await t.test(
+    "an earlier answer to show a table that is gone is not offered again",
+    async () => {
+      const { suppliers, orders } = await world();
+      await publish(orders, {
+        rows: "copy",
+        sourceAnswers: [{ source: suppliers, answer: "show" }],
+      });
+      assert.equal((await planOf(orders)).sources[0].before, "show");
+      await gone(suppliers, false);
+      await asksOfGone(orders, suppliers);
+      const shown = await publish(orders, {
+        rows: "copy",
+        sourceAnswers: [{ source: suppliers, answer: "leave-out" }],
+      });
+      await withoutSuppliers(shown);
+      // The answer that is still offered is handed back.
+      assert.equal((await planOf(orders)).sources[0].before, "leave-out");
+    },
+  );
+
+  await t.test(
+    "a row write asks about another table while a linked table is gone",
+    async () => {
+      const { suppliers } = await world();
+      const depots = await table(
+        "Depots",
+        definition("Depots", "depot", ["key: name, label: Name, type: text"]),
+      );
+      const [, west] = await add(depots, [{ name: "East" }, { name: "West" }]);
+      const orders = await table(
+        "Orders",
+        ordersText(suppliers).replace(
+          "columns:\n",
+          `columns:\n  - { key: depot, label: Depot, type: link, table: ws/${depots} }\n`,
+        ),
+      );
+      const [first] = await add(orders, [
+        { no: "A1", days: 2, sup: "North", depot: "East" },
+      ]);
+      const shown = await publish(orders, {
+        sourceAnswers: [
+          { source: suppliers, answer: "show" },
+          { source: depots, answer: "show" },
+        ],
+      });
+      await gone(suppliers, false);
+      // The write goes through the entry whose rows moved to Public, and
+      // newly shows a row of the table that is still there.
+      const asked = await change(orders, first, { depot: "West" });
+      assert.equal(asked.status, 409, asked.body);
+      assert.equal(asked.json.code, "needs-confirmation");
+      assert.deepEqual(asked.json.shows, [
+        {
+          documentId: depots,
+          title: "Depots",
+          columns: ["Name"],
+          rows: [{ id: west, text: "West" }],
+          count: 1,
+        },
+      ]);
+      const { version } = (await read(orders)).rows.find(
+        (row) => row.id === first,
+      );
+      ok(
+        await send(author, "PATCH", rowsPath(orders), {
+          rows: [{ rowId: first, version, cells: { depot: "West" } }],
+          confirm: true,
+        }),
+      );
+      assert.equal((await cells(shown, eva))[0].depot[0].text, "West");
+    },
+  );
+
+  await t.test("a copy still names and sorts by the linked rows", async () => {
+    const orderBy = async (id, sort) =>
+      ok(await send(eva, "GET", `${rowsPath(id)}?sort=${sort}`)).rows.map(
+        ({ cells: { no, firm } }) => [no, firm[0].text],
+      );
+    for (const [columns, one, two] of [
+      [
+        "- { key: name, label: Name, type: text }",
+        { name: "B" },
+        { name: "A" },
+      ],
+      // Named by a formula, which is worked out when the copy is read.
+      [
+        `- { key: ok, label: Agreed, type: check }\n  - { key: called, label: Called, type: formula, formula: 'IF({ok},"B","A")' }`,
+        { ok: true },
+        { ok: false },
+      ],
+    ]) {
+      const firms = await table(
+        "Open firms",
+        `table: 1\ntitle: Open firms\none: firm\ncolumns:\n  ${columns}\nviews:\n  - { id: all, name: All, kind: grid }\n`,
+      );
+      const [b, a] = await add(firms, [one, two]);
+      const visits = await table(
+        "Visits",
+        definition("Visits", "visit", [
+          "key: no, label: Visit, type: text",
+          `key: firm, label: Firm, type: link, table: ws/${firms}`,
+        ]),
+      );
+      await add(visits, [
+        { no: "V1", firm: [{ id: b }] },
+        { no: "V2", firm: [{ id: a }] },
+      ]);
+      await publish(firms);
+      const shown = await publish(visits, { rows: "copy" });
+      const byName = [
+        ["V2", "A"],
+        ["V1", "B"],
+      ];
+      assert.deepEqual(await orderBy(shown, "firm"), byName);
+      assert.deepEqual(await orderBy(shown, "-firm"), [...byName].reverse());
+      // Gone after publishing: the reader is told so, without its name.
+      await drop(firms, a);
+      const [, gone] = (await read(shown, eva)).rows;
+      assert.deepEqual(gone.cells.firm, [{ id: a, text: "", deleted: true }]);
+    }
+  });
+
   await t.test("left out, and locked with what it works out", async () => {
     const { suppliers, orders } = await world();
     const shown = await publish(orders, {

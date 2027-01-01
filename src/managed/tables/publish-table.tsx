@@ -36,6 +36,7 @@ import {
   fetchPublishPlan,
   readTableDefinition,
   searchTablePeople,
+  type ColumnNote,
   type PublishPlan,
   type PublishSource,
   type PublishWay,
@@ -297,11 +298,14 @@ function Choice({
   value,
   title,
   hint,
+  notes = [],
   disabled,
 }: {
   readonly value: string;
   readonly title: string;
   readonly hint: string;
+  /** Sentences on what this choice leaves empty, read out with the hint. */
+  readonly notes?: readonly ColumnNote[];
   readonly disabled?: boolean;
 }) {
   const id = useId();
@@ -315,7 +319,7 @@ function Choice({
         value={value}
         id={id}
         disabled={disabled}
-        aria-describedby={`${id}-hint`}
+        aria-describedby={`${id}-hint${notes.length ? ` ${id}-notes` : ""}`}
         className="mt-0.5"
       />
       <span className="flex min-w-0 flex-col gap-0.5">
@@ -323,6 +327,17 @@ function Choice({
         <span id={`${id}-hint`} className="text-xs text-muted-foreground">
           {hint}
         </span>
+        {notes.length > 0 ? (
+          <span
+            id={`${id}-notes`}
+            data-slot="publish-table-notes"
+            className="mt-1 flex flex-col gap-1 text-xs"
+          >
+            {notes.map(({ message }) => (
+              <span key={message}>{message}</span>
+            ))}
+          </span>
+        ) : null}
       </span>
     </Label>
   );
@@ -487,6 +502,7 @@ function SourceQuestion({
                 source.usedRows,
                 source.shownColumns,
               )}
+              notes={source.notes}
             />
           ) : one === "publish" ? (
             <Choice

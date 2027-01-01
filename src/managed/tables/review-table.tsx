@@ -52,7 +52,7 @@ export function ReviewTableRows({
       {table.sources.length > 0 ? (
         <ul className="mt-1 list-disc pl-5 text-muted-foreground">
           {table.sources.map(
-            ({ documentId, title, answer, rowCount, columns }) => {
+            ({ documentId, title, answer, rowCount, columns, notes }) => {
               const name = title ?? PUBLISH_TABLE_LABELS.anotherTable;
               return (
                 <li key={documentId}>
@@ -61,6 +61,16 @@ export function ReviewTableRows({
                     : answer === "publish"
                       ? L.publish(name)
                       : L["leave-out"](name, columns)}
+                  {notes.length > 0 ? (
+                    <ul
+                      data-slot="review-table-notes"
+                      className="list-disc pl-5"
+                    >
+                      {notes.map(({ message }) => (
+                        <li key={message}>{message}</li>
+                      ))}
+                    </ul>
+                  ) : null}
                 </li>
               );
             },

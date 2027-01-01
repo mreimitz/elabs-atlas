@@ -1214,9 +1214,10 @@ export function createTableDownloadServices(config) {
       if (type === "link") {
         if (typeof value !== "object") return { text: String(value) };
         const text = typeof value.text === "string" ? value.text : "";
-        return tableId && value.id && kept.get(tableId).has(value.id)
-          ? { text, rowId: value.id }
-          : { text };
+        if (tableId && value.id && kept.get(tableId).has(value.id))
+          return { text, rowId: value.id };
+        // No name and no row to lead to (a deleted row in a published copy): nothing to write.
+        return text === "" ? null : { text };
       }
       if (typeof value === "object") {
         // A cell that does not fit its column shows what was typed; an error nothing.

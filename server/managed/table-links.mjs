@@ -542,6 +542,10 @@ export function createTableGraph({ tx, open, today, limits, icuReady }) {
    * without ids, never a name Atlas took from that table. A row that is not
    * in the copy a published table shows is answered the same way (DG-588),
    * and a column that was left out has no cells at all.
+   *
+   * DG-593: `options.withoutGone` (what a copy is filled from) leaves out a
+   * name Atlas took from a row that is gone: it goes with the row, and may
+   * have been made from a person's id. A text someone typed stays.
    */
   async function linkCells(node, key, rows, options) {
     const source = await sourceOf(node, key);
@@ -569,7 +573,7 @@ export function createTableGraph({ tx, open, today, limits, icuReady }) {
       entries.flatMap((entry) => {
         if (entry.id == null) return [{ text: entry.t }];
         const row = found.get(entry.id);
-        if (!row && source.target.copied)
+        if (!row && (source.target.copied || options?.withoutGone))
           return entry.p === true ? [] : [{ text: entry.t }];
         if (!row) return [{ id: entry.id, text: entry.t, deleted: true }];
         return [

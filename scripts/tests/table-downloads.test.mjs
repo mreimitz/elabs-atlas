@@ -377,6 +377,7 @@ function world(
     services,
     ids,
     docs,
+    texts,
     f,
     sent,
     writes,
@@ -539,6 +540,26 @@ test("private answers are in no file, and a link to one carries no name", async 
     assert.ok(!raw.includes("J-private"), raw);
     assert.ok(!raw.includes(PRIVATE_NAME), raw);
     assert.equal(page.rows[1].cells.sup, null);
+  }
+});
+
+test("a deleted row without a name leaves no empty entry in a file; a name without a row stays", async () => {
+  const gone = { id: randomUUID(), t: "", p: true };
+  for (const many of [false, true]) {
+    const w = supplied();
+    const { rows, text, head } = w.docs[w.ids.work];
+    w.texts.set(
+      head,
+      many ? text.replace("type: link,", "type: link, many: true,") : text,
+    );
+    rows[0].cells.sup = many
+      ? [{ id: w.north.id, t: "North" }, gone, { t: "Typed" }]
+      : [gone];
+    const page = await w.rows("bob", "work", BODY);
+    assert.deepEqual(
+      page.rows[0].cells.sup,
+      many ? [{ text: "North" }, { text: "Typed" }] : null,
+    );
   }
 });
 

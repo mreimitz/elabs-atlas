@@ -66,6 +66,11 @@ test("a linked cell reads as its names; the same rows are the same value", () =>
   assert.deepEqual(links.linkEntries(undefined), []);
   assert.deepEqual(links.linkEntries([ALDER, DELTA]), [ALDER, DELTA]);
   assert.match(links.linkText([ALDER, DELTA]), /Alder & Co.*Delta Works/);
+  // A deleted row without a name adds no separator.
+  const nameless = { ...DELTA, text: "" };
+  assert.equal(links.linkText([ALDER, nameless]), "Alder & Co");
+  assert.equal(links.linkText([nameless, ALDER]), "Alder & Co");
+  assert.equal(links.linkText([nameless]), "");
   assert.equal(links.sameLinks([ALDER], [{ ...ALDER }]), true);
   assert.equal(links.sameLinks([ALDER], [DELTA]), false);
   assert.equal(links.sameLinks([ALDER], []), false);
@@ -119,6 +124,8 @@ test("a cell draws a deleted row's name as deleted, and an unmatched name apart 
     );
   assert.match(draw([DELTA]), /Delta Works/);
   assert.match(draw([DELTA]), /deleted/);
+  // A published copy keeps no name of a row that is gone.
+  assert.match(draw([{ ...DELTA, text: "" }]), />Deleted row</);
   assert.doesNotMatch(draw([ALDER]), /deleted/);
   assert.notEqual(
     draw([{ text: "Alder & Co" }]),

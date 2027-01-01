@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { personOrigins } from "../../src/spec/table-person-origin.mjs";
 import { catalogPlace } from "./catalog-documents.mjs";
 import { mayOwnDocuments } from "./owned-charts.mjs";
 import { commandAudit } from "./service-context.mjs";
@@ -45,6 +46,10 @@ import { StoreError } from "./store-errors.mjs";
  * a table in each publication: `takeFixedCopy`, `moveFixedCopies` and, for a reader,
  * `fixedCopyOf` (table-published.mjs). They stay as long as the publication
  * they were taken for; a newer one takes its own beside them.
+ *
+ * No copy shows a person's internal id or anything made from one: what a
+ * column can show of it is decided from its definition (`originsOf`), never
+ * from its values.
  */
 export const PUBLISH_LIMITS = Object.freeze({
   rowsPerCopy: 100_000,
@@ -59,9 +64,12 @@ const WAYS = Object.freeze(["move", "copy"]);
 const ANSWERS = Object.freeze(["show", "leave-out", "publish"]);
 /** What a chart reads a column of a fixed copy as. */
 const READ_AS = Object.freeze(["number", "date", "text"]);
+/**
+ * A whole value that is an id. Asked only of a column whose definition says
+ * its people come through unchanged, to tell somebody unknown here from
+ * another answer of it ("Open").
+ */
 const PERSON_ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
-/** The same inside a text, as a formula that joins texts leaves it. */
-const PERSON_IDS = /\b[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b/gi;
 
 /** The parts of a column that say what it works out, for one published before. */
 const meaning = ({ type, table, link, via, column, agg, where, many }) =>
@@ -103,6 +111,93 @@ const columnsOf = ({ links, lookups, rollups }) => [
   ...lookups,
   ...rollups,
 ];
+
+/**
+ * DG-593: what each of `keys` of `node` can show of a person's id,
+ * `Map<key, "none" | "person" | "derived">` (table-person-origin.mjs), over
+ * the tables as `graph` reads them: the text someone typed where a link's
+ * table is closed, and the graph's own choice of what names a row.
+ */
+async function originsOf(graph, node, keys) {
+  // Describing a column describes all it reads, so the rest is synchronous.
+  for (const key of keys) await graph.sourceOf(node, key);
+  const nodes = [];
+  const refOf = (one) => {
+    if (!nodes.includes(one)) nodes.push(one);
+    return `${nodes.indexOf(one)}`;
+  };
+  const described = (one) => (column) => {
+    const { key, type } = column;
+    if (!["link", "lookup", "rollup"].includes(type)) return column;
+    const source = one.sources.get(key);
+    // Not described, a circle or gone: a column of no type can not be told.
+    if (!source || source.error) return { key };
+    if (type === "lookup") return column;
+    if (source.numbers) return { key, type: source.type };
+    if (source.target) return { ...column, table: refOf(source.target) };
+    return type === "link" ? { key, type: "text" } : { key };
+  };
+  const originOf = personOrigins((ref) => {
+    const one = nodes[Number(ref)];
+    return {
+      columns: one.columns.map(described(one)),
+      ...(one.nameKey === undefined ? {} : { nameKey: one.nameKey }),
+    };
+  });
+  const own = refOf(node);
+  return new Map(keys.map((key) => [key, originOf(own, key)]));
+}
+
+/** How the graph is read for a copy, or for the question what one would show. */
+const FOR_A_COPY = Object.freeze({ withoutGone: true });
+
+/** A column as the copy's definition names it, without what only filling it needs. */
+const storedColumn = ({
+  origin: _origin,
+  internal: _internal,
+  as: _as,
+  ...column
+}) => column;
+
+/** Whether the people of a column of a copy are shown in it as text, by name. */
+const namesPeople = ({ origin, type }) =>
+  origin === "person" && type !== "person";
+
+/** One value of a column of a copy as readers may see it, `names` the people known here. */
+function readable(column, value, names) {
+  if (column.origin === "derived") return undefined;
+  return namesPeople(column) &&
+    typeof value === "string" &&
+    PERSON_ID.test(value)
+    ? names.get(value.toLowerCase())
+    : value;
+}
+
+/**
+ * What the publisher is told of the columns of table `title` that a copy
+ * leaves empty: `[{ key, label, message }]`, neither an id nor a name in it.
+ * A column marked only for us is not named: its note is the message alone.
+ */
+export function emptyNotes(title, columns) {
+  const sentence = (what) =>
+    `${what} in ${title} uses a person in a way that cannot be published yet, so it is left empty.`;
+  return mergedNotes(
+    columns.flatMap(({ key, label, origin, internal }) => {
+      if (origin !== "derived") return [];
+      return internal
+        ? [{ message: sentence("A column only for us") }]
+        : [{ key, label, message: sentence(label) }];
+    }),
+  );
+}
+
+/** Notes of several places as one list, each sentence once. */
+const mergedNotes = (notes) => [
+  ...new Map(notes.map((note) => [note.message, note])).values(),
+];
+
+/** The `notes` of an answer: absent when there is nothing to say. */
+const withNotes = (notes) => (notes?.length ? { notes } : {});
 
 /**
  * @param {{
@@ -217,16 +312,35 @@ export function createTablePublishing({
           )
         : [];
       const nameKey = target ? await graph.nameKeyOf(target) : null;
+      // None of a table that can not be read (closed, in the Trash, purged),
+      // and none a lookup reads that the table no longer has.
       const shownKeys = [
-        ...new Set(
-          [nameKey, ...columns.lookups.map(({ column }) => column)].filter(
-            Boolean,
-          ),
-        ),
-      ];
+        ...new Set([nameKey, ...columns.lookups.map(({ column }) => column)]),
+      ].filter((key) => target?.byKey.has(key));
+      // What `show` would leave empty: only of what it takes, and told only
+      // to who may show it, the owner of that table.
+      const notes = showable
+        ? [
+            ...emptyNotes(
+              target.title,
+              columns.links.length
+                ? await plainColumns(graph, target, shownKeys)
+                : [],
+            ),
+            ...emptyNotes(
+              d.title,
+              await plainColumns(
+                graph,
+                node,
+                columns.rollups.map(({ key }) => key),
+              ),
+            ),
+          ]
+        : [];
       out.push({
         documentId,
         title: target?.title ?? null,
+        notes,
         mine,
         kind: columns.links.length ? "rows" : "numbers",
         columns,
@@ -457,6 +571,9 @@ export function createTablePublishing({
               usedRows: Math.max(had.usedRows, one.usedRows),
               shownColumns: both("shownColumns"),
               answers: had.answers.filter((a) => one.answers.includes(a)),
+              ...withNotes(
+                mergedNotes([...(had.notes ?? []), ...(one.notes ?? [])]),
+              ),
               // Asked anew unless every table that shows it was answered alike.
               before: had.before === one.before ? had.before : null,
             }
@@ -579,17 +696,19 @@ export function createTablePublishing({
         shownColumns: one.kind === "rows" ? one.shownLabels : [],
         answers: one.answers,
         before: answeredBefore(before, one),
+        ...withNotes(one.notes),
       })),
     };
   }
 
   /**
    * The answer given for a source last time, for the dialog to start from.
-   * `show` only while nothing more would be shown than then: what is newly
-   * exposed is always answered anew.
+   * Only one that is still offered; `show` only while nothing more would be
+   * shown than then: what is newly exposed is always answered anew.
    */
   function answeredBefore(before, one) {
     const answer = before?.answers.sources?.[one.documentId] ?? null;
+    if (!one.answers.includes(answer)) return null;
     if (answer !== "show") return answer;
     const has = new Set(
       before.shown?.sources
@@ -670,7 +789,12 @@ export function createTablePublishing({
         document,
         from,
         proposalId,
-        shown ? JSON.stringify(shown) : null,
+        shown
+          ? JSON.stringify({
+              ...shown,
+              columns: shown.columns.map(storedColumn),
+            })
+          : null,
         of,
         view,
       ],
@@ -699,16 +823,25 @@ export function createTablePublishing({
    * Every row of a table as it stands, under its own id (the rows' links go
    * on naming it, and an erased row leaves the copy), private answers left
    * behind. The columns the publication does not have never come along.
+   *
+   * A name Atlas took for a link (`p`) stays behind: it was taken when the
+   * link was made, by a definition that may since have changed, and could be a
+   * person's id. A copy needs none: a row that is there is named, sorted and
+   * searched by its name now (`linkCells`, `viaOf` in table-links.mjs), and
+   * one that is gone takes its name along. A text someone typed stays.
    */
-  async function copyTable(tx, actor, { from, to, keys }) {
+  async function copyTable(tx, actor, { from, to, keys, links }) {
     await runStatement(
       tx,
       `INSERT INTO table_rows(store_id, id, position, cells, created_by, updated_by)
          SELECT $2::uuid, r.id, r.position,
-                COALESCE((SELECT jsonb_object_agg(e.key, e.value) FROM jsonb_each(r.cells) e WHERE e.key=ANY($4::text[])), '{}'::jsonb),
+                COALESCE((SELECT jsonb_object_agg(e.key, CASE WHEN e.key<>ALL($5::text[]) OR jsonb_typeof(e.value)<>'array' THEN e.value ELSE (
+                    SELECT COALESCE(jsonb_agg(CASE WHEN n.entry->'p'='true'::jsonb THEN n.entry || '{"t":""}'::jsonb ELSE n.entry END ORDER BY n.at), '[]'::jsonb)
+                      FROM jsonb_array_elements(e.value) WITH ORDINALITY AS n(entry, at)) END)
+                   FROM jsonb_each(r.cells) e WHERE e.key=ANY($4::text[])), '{}'::jsonb),
                 $3::uuid, $3::uuid
            FROM table_rows r WHERE r.store_id=$1::uuid AND NOT r.private_answer`,
-      [from, to, actor.id, keys],
+      [from, to, actor.id, keys, links],
     );
     await runStatement(
       tx,
@@ -722,13 +855,12 @@ export function createTablePublishing({
 
   /**
    * DG-593: a value as a column of a fixed copy keeps it (`fixedColumns`),
-   * undefined for none. A person's id a formula or roll-up answers as text is
-   * the person's name, one of nobody here is no value; inside a longer text a
-   * known one is the name too, and any other stays as it is. Read as a number
-   * or as text, a cell of which one part cannot be used is empty as a whole:
-   * the rest would read as all of it, and a live chart leaves it out too.
+   * undefined for none. Read as a number or as text, a cell of which one part
+   * cannot be used (somebody unknown here, for one) is empty as a whole: the
+   * rest would read as all of it, and a live chart leaves it out too.
    */
-  function fixedValue(as, value, names) {
+  function fixedValue(column, value, names) {
+    const { as } = column;
     const list = [value]
       .flat()
       .filter((one) => one !== undefined && one !== null && one !== "");
@@ -737,14 +869,7 @@ export function createTablePublishing({
         ? list[0]
         : undefined;
     const usable = list
-      .map((one) => {
-        if (typeof one !== "string") return one;
-        if (PERSON_ID.test(one)) return names.get(one.toLowerCase());
-        return one.replace(
-          PERSON_IDS,
-          (id) => names.get(id.toLowerCase()) ?? id,
-        );
-      })
+      .map((one) => readable(column, one, names))
       .filter(
         (one) => one !== undefined && one !== "" && typeof one !== "object",
       );
@@ -758,14 +883,17 @@ export function createTablePublishing({
   /** Worked-out values as cells of `columns`, an error or an empty one left out. */
   function plainCells(columns, values, names = new Map()) {
     const cells = {};
-    for (const { key, type, people, as } of columns) {
+    for (const column of columns) {
+      const { key, type, as, origin } = column;
+      if (origin === "derived") continue;
       let value = values?.[key];
-      if (as) value = fixedValue(as, value, names);
+      if (as) value = fixedValue(column, value, names);
+      else if (!Array.isArray(value)) value = readable(column, value, names);
       if (Array.isArray(value))
         value = value
           .filter((one) => one !== null && typeof one !== "object")
-          .map((one) => (people ? (names.get(one) ?? "") : one))
-          .filter((one) => one !== "")
+          .map((one) => (as ? one : readable(column, one, names)))
+          .filter((one) => one !== undefined && one !== "")
           .join("; ");
       // An error, a hidden value or one that does not fit its column stays out.
       if (value === undefined || value === null || typeof value === "object")
@@ -780,6 +908,10 @@ export function createTablePublishing({
       limits,
     ).set;
   }
+
+  /** The keys of `columns` whose values a copy takes: the others are never read. */
+  const filledKeys = (columns) =>
+    columns.flatMap(({ key, origin }) => (origin === "derived" ? [] : [key]));
 
   async function addCopied(tx, actor, storeId, rows, start) {
     if (!rows.length) return;
@@ -803,12 +935,19 @@ export function createTablePublishing({
     );
   }
 
-  /** What the shown columns of a source are in its copy: plain values, whatever worked them out. */
+  /**
+   * What the shown columns of a source are in its copy: plain values, whatever
+   * worked them out. `origin` says what of a person's id each can show; a
+   * "derived" one is there, and empty.
+   */
   async function plainColumns(graph, target, keys) {
+    const origins = await originsOf(graph, target, keys);
     const out = [];
     for (const key of keys) {
       const source = await graph.sourceOf(target, key);
       const { column } = source;
+      // Only for us in the table itself: a column that shows it can be open.
+      const { internal } = target.byKey.get(key);
       const single =
         !source.many && column.type !== "link" && source.type !== "link";
       const type = single ? source.type : "text";
@@ -818,7 +957,8 @@ export function createTablePublishing({
         label: column.label,
         type: type === "choice" && !options ? "text" : type,
         ...(options ? { options } : {}),
-        ...(source.type === "person" && !single ? { people: true } : {}),
+        origin: origins.get(key),
+        ...(internal ? { internal } : {}),
       });
     }
     return out;
@@ -833,37 +973,30 @@ export function createTablePublishing({
    */
   async function fixedColumns(graph, target, asked) {
     const plain = await plainColumns(graph, target, [...asked.keys()]);
-    return plain.map(({ people: _, ...column }) => {
-      const { key, label } = column;
+    return plain.map((column) => {
+      // Everything but its choices, which only the plain type has.
+      const { options: _options, ...bare } = column;
+      const { key } = column;
       const type = asked.get(key);
-      if (type === "number") return { key, label, type, as: "number" };
+      if (type === "number") return { ...bare, type, as: "number" };
       if (
         PLAIN_COLUMN_TYPES.includes(target.byKey.get(key).type) ||
         column.type === "person"
       )
         return column;
-      if (type) return { key, label, type: "text", as: "text" };
+      if (type) return { ...bare, type: "text", as: "text" };
       return column.type === "text" ? { ...column, as: "plain" } : column;
     });
   }
 
-  /**
-   * The names of the people whose ids are shown as text: several in one cell,
-   * or (DG-593) in a worked-out text of a fixed copy.
-   */
+  /** The names of the people that `values` show as text (`namesPeople`), by their ids. */
   async function peopleIn(tx, columns, values) {
     const ids = new Set();
-    for (const { key, people, as } of columns) {
-      if (!people && (!as || as === "number")) continue;
+    for (const { key } of columns.filter(namesPeople))
       for (const row of values)
-        for (const one of [row?.[key]].flat()) {
-          if (typeof one !== "string") continue;
-          if (people) ids.add(one);
-          else
-            for (const id of one.match(PERSON_IDS) ?? [])
-              ids.add(id.toLowerCase());
-        }
-    }
+        for (const one of [row?.[key]].flat())
+          if (typeof one === "string" && PERSON_ID.test(one))
+            ids.add(one.toLowerCase());
     if (!ids.size) return new Map();
     const { rows } = await tx.query(
       "SELECT id, display_name FROM subjects WHERE tenant_id=$1::uuid AND id::text=ANY($2::text[])",
@@ -882,7 +1015,12 @@ export function createTablePublishing({
     const used = new Map(columns.map(({ key }) => [key, new Set()]));
     for (let at = 0; at < one.used.length; at += PUBLISH_LIMITS.batch) {
       const ids = one.used.slice(at, at + PUBLISH_LIMITS.batch);
-      const found = await graph.linkedRows(one.target, ids, one.shownKeys);
+      const found = await graph.linkedRows(
+        one.target,
+        ids,
+        filledKeys(columns),
+        FOR_A_COPY,
+      );
       const names = await peopleIn(tx, columns, [...found.values()]);
       const rows = ids.flatMap((id) =>
         found.has(id)
@@ -899,18 +1037,16 @@ export function createTablePublishing({
         storeId,
         JSON.stringify({
           ...one.shown,
-          columns: columns.map(
-            ({ people: _, as: _as, options, ...column }) => ({
-              ...column,
-              ...(options
-                ? {
-                    options: options.filter((name) =>
-                      used.get(column.key).has(name),
-                    ),
-                  }
-                : {}),
-            }),
-          ),
+          columns: columns.map(storedColumn).map(({ options, ...column }) => ({
+            ...column,
+            ...(options
+              ? {
+                  options: options.filter((name) =>
+                    used.get(column.key).has(name),
+                  ),
+                }
+              : {}),
+          })),
         }),
       ],
     );
@@ -955,7 +1091,9 @@ export function createTablePublishing({
    * document `shownIn` shows once request `proposalId` is published, in the
    * caller's transaction: the columns `columns` of the rows `rowIds`, in that
    * order (an id given twice counts at its first place), or of every row in
-   * the table's own order. Answers `{ storeId, rowCount, reads }`.
+   * the table's own order. Answers `{ storeId, rowCount, reads, notes }`,
+   * `notes` a sentence for the publisher on each column that stays empty
+   * because it is made from a person's id (`emptyNotes`).
    *
    * A column is its key, or `{ key, type }` with what it is read as (number,
    * date or text): the copy then holds what a chart draws from the table
@@ -1097,11 +1235,16 @@ export function createTablePublishing({
     });
     await copySource(tx, actor, {
       graph,
-      one: { shown, used, target, shownKeys: keys },
+      one: { shown, used, target },
       storeId,
     });
     await settle(tx, storeId);
-    return { storeId, rowCount: used.length, reads: [...reads] };
+    return {
+      storeId,
+      rowCount: used.length,
+      reads: [...reads],
+      notes: emptyNotes(target.title, shown.columns),
+    };
   }
 
   /**
@@ -1142,7 +1285,7 @@ export function createTablePublishing({
 
   /** The added-up values of every row, without the rows behind them. */
   async function copyNumbers(tx, actor, { graph, node, columns, storeId }) {
-    const keys = columns.map(({ key }) => key);
+    const keys = filledKeys(columns);
     let after = null;
     for (let at = 0; ; at += PUBLISH_LIMITS.batch) {
       const { rows } = await tx.query(
@@ -1154,6 +1297,7 @@ export function createTablePublishing({
         node,
         keys,
         rows.map(({ id }) => ({ id, cells: {} })),
+        FOR_A_COPY,
       );
       await addCopied(
         tx,
@@ -1394,12 +1538,14 @@ export function createTablePublishing({
         from: store,
         proposalId,
       });
+      const kept = read.table.columns.filter(
+        ({ type }) => !["lookup", "rollup", "formula"].includes(type),
+      );
       await copyTable(tx, actor, {
         from: store,
         to,
-        keys: read.table.columns
-          .filter(({ type }) => !["lookup", "rollup", "formula"].includes(type))
-          .map(({ key }) => key),
+        keys: kept.map(({ key }) => key),
+        links: kept.flatMap(({ key, type }) => (type === "link" ? [key] : [])),
       });
       await settle(tx, to);
     }
@@ -1461,6 +1607,12 @@ export function createTablePublishing({
       await ownNames(tx, d),
     ).keys())
       if (trip.going.has(documentId)) sources[documentId] ??= "publish";
+    // Kept as they were when the copies were taken, for whoever decides.
+    const notes = Object.fromEntries(
+      showing.flatMap((one) =>
+        one.notes.length ? [[one.documentId, one.notes]] : [],
+      ),
+    );
     const entry = {
       rows: chosen,
       seq: held.get(store),
@@ -1473,6 +1625,7 @@ export function createTablePublishing({
         asked.map(({ documentId, labels }) => [documentId, labels]),
       ),
       sources,
+      ...(Object.keys(notes).length ? { notes } : {}),
     };
     return {
       entry,
@@ -1565,8 +1718,15 @@ export function createTablePublishing({
    */
   async function handOver(tx, { proposalId, childId, entry, draft, publicId }) {
     if (entry.carries) return;
-    const { rows, seq, titles, columns, sources } = entry;
-    await keepAnswers(tx, childId, { rows, seq, titles, columns, sources });
+    const { rows, seq, titles, columns, sources, notes } = entry;
+    await keepAnswers(tx, childId, {
+      rows,
+      seq,
+      titles,
+      columns,
+      sources,
+      ...(notes ? { notes } : {}),
+    });
     await tx.query(
       `UPDATE table_stores SET shown_in=$3::uuid, proposal_id=$4::uuid
         WHERE proposal_id=$1::uuid AND shown_in=$2::uuid AND kind<>'table'`,
@@ -1734,14 +1894,22 @@ export function createTablePublishing({
           target,
           [...named.get(documentId)],
           name ? [name] : [],
+          FOR_A_COPY,
         );
+        const [naming] = name ? await plainColumns(graph, target, [name]) : [];
+        const people = await peopleIn(tx, naming ? [naming] : [], [
+          ...found.values(),
+        ]);
         shows.push({
           documentId,
           title,
           columns: columns.map(({ label }) => label),
-          rows: [...found]
-            .slice(0, 50)
-            .map(([id, cells]) => ({ id, text: String(cells[name] ?? "") })),
+          rows: [...found].slice(0, 50).map(([id, cells]) => ({
+            id,
+            text: String(
+              (naming && readable(naming, cells[name], people)) ?? "",
+            ),
+          })),
           count: found.size,
         });
       }
@@ -1767,7 +1935,8 @@ export function createTablePublishing({
           `Public already shows ${size[0].n.toLocaleString("en-US")} rows of ${title}. Publish ${title} too, or choose another row.`,
           "rows",
         );
-      // The copy's own columns, of the kind they had when it was taken.
+      // The copy's own columns, of the kind they had when it was taken, and
+      // what they can show of a person's id today.
       const now = new Map(
         (
           await plainColumns(
@@ -1793,12 +1962,13 @@ export function createTablePublishing({
                 ],
               }
             : {}),
-          ...(now.get(column.key).people ? { people: true } : {}),
+          origin: now.get(column.key).origin,
         }));
       const found = await graph.linkedRows(
         target,
         ids,
-        columns.map(({ key }) => key),
+        filledKeys(columns),
+        FOR_A_COPY,
       );
       const names = await peopleIn(tx, columns, [...found.values()]);
       const added = [...found].map(([id, values]) => ({
@@ -1932,6 +2102,12 @@ export function createTablePublishing({
               ? (shown?.n ?? null)
               : Math.max(had.rowCount, shown?.n ?? 0),
           columns: [...new Set([...(had?.columns ?? []), ...columns])],
+          ...withNotes(
+            mergedNotes([
+              ...(had?.notes ?? []),
+              ...(answer === "show" ? (entry.notes?.[documentId] ?? []) : []),
+            ]),
+          ),
         });
       }
     }

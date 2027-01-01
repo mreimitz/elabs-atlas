@@ -729,23 +729,217 @@ test("DG-593 the fixed copies of tables a published document shows", async (t) =
         },
       ],
     );
-    // A person's id is a name in a worked-out text, one of nobody is nothing;
-    // inside a longer one a known id is the name and any other stays. A person
-    // column keeps the id, and what someone typed is never touched.
+    // A person answered unchanged is a name, one of nobody here is nothing. A
+    // text joined with one is empty for everybody: it was made from the id. A
+    // person column keeps the id, and what someone typed is never touched.
     for (const view of ["people", "plainPeople"])
       await is(
         view,
         { who: "text", says: "text", owner: "person", note: "text" },
         [
-          { who: "Author", says: "Author - J1", owner: known, note: known },
-          { says: `${unknown} - J2`, owner: unknown, note: unknown },
+          { who: "Author", owner: known, note: known },
+          { owner: unknown, note: unknown },
         ],
       );
   });
 
+  await t.test("nothing made from a person's id is in a copy", async () => {
+    const teams = await table(
+      "Teams",
+      definition("Teams", "team", [
+        "key: lead, label: Lead, type: person",
+        "key: size, label: Size, type: number",
+        `key: called, label: Called, type: formula, formula: "{lead}"`,
+        `key: cut, label: Cut, type: formula, formula: "LEFT({lead},8)"`,
+        `key: digits, label: Digits, type: formula, formula: 'FIND("-",{lead})'`,
+        `key: long, label: Long, type: formula, formula: "LEN({lead})"`,
+        `key: open, label: Open, type: formula, formula: 'IF(ISBLANK({lead}),"Open",{lead})'`,
+        `key: mine, label: Mine, type: formula, formula: 'IF({lead}="Author",1,0)'`,
+        "key: note, label: Note, type: text",
+      ]),
+    );
+    const known = author.actor.id;
+    const unknown = randomUUID();
+    const joined = `see ${known}`;
+    const [first, second, third] = await add(teams, [
+      { lead: known, size: 1, note: known },
+      { lead: unknown, size: 2, note: joined },
+      { size: 3, note: unknown },
+    ]);
+    // Rows named by a text cut from an id, in a table of its own.
+    const codes = await table(
+      "Codes",
+      definition("Codes", "code", [
+        "key: lead, label: Lead, type: person",
+        `key: code, label: Code, type: formula, formula: "LEFT({lead},8)"`,
+      ]),
+    );
+    const [code] = await add(codes, [{ lead: known }]);
+    // Rows named by a formula that is the person: no plain column names them.
+    const leads = await table(
+      "Leads",
+      definition("Leads", "lead", [
+        "key: lead, label: Lead, type: person",
+        `key: called, label: Called, type: formula, formula: "{lead}"`,
+      ]),
+    );
+    const [knownLead, unknownLead] = await add(leads, [
+      { lead: known },
+      { lead: unknown },
+    ]);
+    const jobs = await table(
+      "Team jobs",
+      definition("Team jobs", "job", [
+        "key: no, label: Job, type: text",
+        `key: team, label: Team, type: link, table: ws/${teams}`,
+        `key: code, label: Code, type: link, table: ws/${codes}`,
+        `key: who, label: Who, type: link, table: ws/${leads}`,
+        "key: lead, label: Lead, type: lookup, via: team, column: lead",
+        "key: called, label: Called, type: lookup, via: team, column: called",
+        "key: cut, label: Cut, type: lookup, via: team, column: cut",
+        "key: open, label: Open, type: lookup, via: team, column: open",
+        `key: again, label: Again, type: formula, formula: 'UPPER({called})'`,
+        `key: both, label: Both, type: formula, formula: '{no} & {size}'`,
+        "key: size, label: Size, type: lookup, via: team, column: size",
+      ]),
+    );
+    await add(jobs, [
+      {
+        no: "J1",
+        team: [{ id: first }],
+        code: [{ id: code }],
+        who: [{ id: knownLead }],
+      },
+      { no: "J2", team: [{ id: second }], who: [{ id: unknownLead }] },
+      { no: "J3", team: [{ id: third }] },
+    ]);
+    const all = (type, ...keys) =>
+      type ? keys.map((key) => ({ key, type })) : keys;
+    const ofTeams = "called cut digits long open mine note".split(" ");
+    const ofJobs = "no team code who lead called cut open again both".split(
+      " ",
+    );
+    const { publicationId, taken } = await publish(await parent("People"), [
+      { sourceDocumentId: teams, columns: all(null, ...ofTeams) },
+      {
+        sourceDocumentId: teams,
+        view: "text",
+        columns: all("text", ...ofTeams),
+      },
+      {
+        sourceDocumentId: teams,
+        view: "number",
+        columns: all("number", "cut", "digits", "long", "called"),
+      },
+      { sourceDocumentId: jobs, columns: all(null, ...ofJobs) },
+      { sourceDocumentId: jobs, view: "text", columns: all("text", ...ofJobs) },
+    ]);
+    for (const [view, long] of [
+      [null, known.length],
+      ["text", `${known.length}`],
+    ])
+      assert.deepEqual(await shows(publicationId, teams, view), [
+        { called: "Author", long, open: "Author", note: known },
+        { long, note: joined },
+        { long: view ? "0" : 0, open: "Open", note: unknown },
+      ]);
+    assert.deepEqual(await shows(publicationId, teams, "number"), [
+      { long: known.length },
+      { long: unknown.length },
+      { long: 0 },
+    ]);
+    // A team is named by its first plain column, the size; a lead by the
+    // person, and somebody unknown here has no name.
+    for (const view of [null, "text"])
+      assert.deepEqual(await shows(publicationId, jobs, view), [
+        {
+          no: "J1",
+          team: "1",
+          who: "Author",
+          lead: known,
+          called: "Author",
+          open: "Author",
+          both: "J11",
+        },
+        { no: "J2", team: "2", lead: unknown, both: "J22" },
+        { no: "J3", team: "3", open: "Open", both: "J33" },
+      ]);
+    // An empty column is still there, and the publisher is told why.
+    const { table: shown } = await find(publicationId, teams, null);
+    assert.deepEqual(
+      shown.columns.map(({ key }) => key),
+      ofTeams,
+    );
+    const says = (label, title) =>
+      `${label} in ${title} uses a person in a way that cannot be published yet, so it is left empty.`;
+    assert.deepEqual(
+      taken.map(({ notes }) => notes.map(({ key }) => key)),
+      [
+        ["cut", "digits", "mine"],
+        ["cut", "digits", "mine"],
+        ["cut", "digits"],
+        ["code", "cut", "again"],
+        ["code", "cut", "again"],
+      ],
+    );
+    assert.deepEqual(taken[0].notes[0], {
+      key: "cut",
+      label: "Cut",
+      message: says("Cut", "Teams"),
+    });
+    assert.equal(taken[3].notes[2].message, says("Again", "Team jobs"));
+    for (const { storeId, notes } of taken) {
+      assert.doesNotMatch(
+        JSON.stringify(notes),
+        new RegExp(`${known}|${unknown}|Author`),
+      );
+      // The id is only where someone chose or typed it, no part of it anywhere.
+      for (const cells of await stored(storeId))
+        for (const [key, value] of Object.entries(cells))
+          if (key !== "lead" && key !== "note")
+            assert.doesNotMatch(
+              `${value}`,
+              new RegExp(`${known.slice(0, 8)}|${unknown.slice(0, 8)}`, "i"),
+              key,
+            );
+    }
+  });
+
+  await t.test("a note never names a column marked only for us", async () => {
+    const crew = await table(
+      "Crew",
+      definition("Crew", "member", [
+        "key: lead, label: Lead, type: person",
+        `key: cut, label: Unseen, internal: true, type: formula, formula: "LEFT({lead},8)"`,
+      ]),
+    );
+    await add(crew, [{ lead: author.actor.id }]);
+    const { publicationId, taken } = await publish(await parent("Unseen"), [
+      { sourceDocumentId: crew, columns: ["cut"] },
+      ...["number", "text"].map((type) => ({
+        sourceDocumentId: crew,
+        view: type,
+        columns: [{ key: "cut", type }],
+      })),
+    ]);
+    for (const { notes } of taken)
+      assert.deepEqual(notes, [
+        {
+          message:
+            "A column only for us in Crew uses a person in a way that cannot be published yet, so it is left empty.",
+        },
+      ]);
+    // What the note went by is not part of the copy's own columns.
+    const { table: shown } = await find(publicationId, crew, "number");
+    assert.ok(!("internal" in shown.columns[0]));
+  });
+
   await t.test("links without a row, and values that failed", async () => {
     const firms = await table("Firms that go");
-    const [gone] = await add(firms, [{ name: "Gone", rate: 5 }]);
+    const [gone, taken] = await add(firms, [
+      { name: "Gone", rate: 5 },
+      { name: "Taken", rate: 6 },
+    ]);
     const visits = await table(
       "Visits",
       definition("Visits", "visit", [
@@ -761,13 +955,16 @@ test("DG-593 the fixed copies of tables a published document shows", async (t) =
     await add(visits, [
       { no: "V1", days: 0, lead, sup: "Gone" },
       { no: "V2", days: 2, sup: "Nobody" },
+      { no: "V3", sup: [{ id: taken }] },
     ]);
-    const { version } = await rowOf(firms, gone);
-    ok(
-      await send(author, "DELETE", rowsPath(firms), {
-        rows: [{ rowId: gone, version }],
-      }),
-    );
+    for (const rowId of [gone, taken]) {
+      const { version } = await rowOf(firms, rowId);
+      ok(
+        await send(author, "DELETE", rowsPath(firms), {
+          rows: [{ rowId, version }],
+        }),
+      );
+    }
     const keys = ["no", "lead", "sup", "rate", "part"];
     const chart = ["text", "text", "text", "number", "number"];
     const { publicationId } = await publish(await parent("Loose ends"), [
@@ -784,10 +981,12 @@ test("DG-593 the fixed copies of tables a published document shows", async (t) =
         shown.columns.map(({ type }) => type),
         ["text", "person", "text", "number", "number"],
       );
-      // The name as it was typed; no value of a row that is gone, no error.
+      // The name as it was typed, never one taken from a row that is gone; no
+      // value of such a row either, and no error.
       assert.deepEqual(await shows(publicationId, visits, view), [
         { no: "V1", lead, sup: "Gone" },
         { no: "V2", sup: "Nobody", part: 0.5 },
+        { no: "V3" },
       ]);
     }
   });
@@ -950,6 +1149,11 @@ test("DG-593 the fixed copies of tables a published document shows", async (t) =
 
   // Two transactions on two connections: the delete really waits for the one
   // that takes the copy, which commits only once the database says so. The
+  // delete locks the table's store in a statement of its own. Without that one
+  // it still waits, inside the statement that deletes: that goes on with what
+  // it read before the copy was committed, does not know the copy, and leaves
+  // the row in it. The wait is watched for less than the 2 s a statement may
+  // wait for a lock, past which the delete ends as "busy" and shows neither. The
   // same lock covers what a published table shows of another one: that copy
   // is taken under the same store lock and found by the same statement.
   await t.test(
@@ -983,21 +1187,22 @@ test("DG-593 the fixed copies of tables a published document shows", async (t) =
       const deleting = remove(source, [{ rowId: gone, version: 1 }]);
       let waits = false;
       try {
-        // Up to about 10 s; the pause only spaces the questions.
-        for (let i = 0; i < 400 && !waits; i += 1) {
+        // Up to about 1.5 s; the pause only spaces the questions. What waits is
+        // not asked for by its text, which the database keeps the start of only.
+        for (let i = 0; i < 60 && !waits; i += 1) {
           const { rows } = await w.db.query(
-            "SELECT 1 FROM pg_stat_activity WHERE $1::int=ANY(pg_blocking_pids(pid)) AND wait_event_type='Lock' AND query LIKE '%table_stores%'",
+            "SELECT 1 FROM pg_stat_activity WHERE $1::int=ANY(pg_blocking_pids(pid)) AND wait_event_type='Lock'",
             [pid],
           );
           waits = rows.length > 0;
           if (!waits) await new Promise((resolve) => setTimeout(resolve, 25));
         }
+        assert.ok(waits, "the delete waits for the transaction with the copy");
       } finally {
         commit();
         await Promise.allSettled([taking, deleting]);
       }
       await taking;
-      assert.ok(waits, "the delete waits for the transaction with the copy");
       ok(await deleting);
       assert.equal(await rowOf(source, gone), undefined);
       assert.deepEqual(await stored(storeId), [{ name: "Kept" }]);

@@ -47,10 +47,13 @@ export const isLinkList = (value: unknown): boolean =>
       typeof (item as { text?: unknown }).text === "string",
   );
 
-/** A link cell as one line of text; the same text pasted back links the same rows. */
+/**
+ * A link cell as one line of text; the same text pasted back links the same rows. An entry without
+ * a name (a deleted row in a published copy) adds nothing.
+ */
 export const linkText = (value: unknown): string =>
   linkEntries(value)
-    .map((entry) => entry.text)
+    .flatMap((entry) => (entry.text === "" ? [] : [entry.text]))
     .join("; ");
 
 const word = (text: string) => text.trim().replace(/\s+/g, " ").toLowerCase();

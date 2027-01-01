@@ -39484,6 +39484,26 @@
           "before": {
             "enum": ["show", "leave-out", "publish", null],
             "description": "The answer of the current publication."
+          },
+          "notes": { "$ref": "#/components/schemas/TableColumnNotes" }
+        }
+      },
+      "TableColumnNotes": {
+        "type": "array",
+        "minItems": 1,
+        "maxItems": 400,
+        "description": "The columns that showing this table leaves empty, a sentence each: they use a person in a way that cannot be published yet. Absent when there is none. In a request: as they were when it was sent, absent for one sent before notes were kept.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["message"],
+          "properties": {
+            "key": {
+              "type": "string",
+              "description": "Absent, as is label, for a column marked only for us, which is not named."
+            },
+            "label": { "type": "string" },
+            "message": { "type": "string" }
           }
         }
       },
@@ -39544,6 +39564,9 @@
                           "maxItems": 200,
                           "items": { "type": "string" },
                           "description": "The columns shown, by name."
+                        },
+                        "notes": {
+                          "$ref": "#/components/schemas/TableColumnNotes"
                         }
                       }
                     }

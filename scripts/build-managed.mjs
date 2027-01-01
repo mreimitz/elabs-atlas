@@ -422,6 +422,9 @@ export const RUNTIME_ALLOWLIST = Object.freeze([
   // DG-583: the formula columns of a table, which the source checks every save with and the
   // rows API works out every read with (imports the formula language above only).
   "src/spec/table-formula.mjs",
+  // DG-593: what of a person's id a table column can show, which a copy for Public is taken by
+  // (imports the formula language above only).
+  "src/spec/table-person-origin.mjs",
   // DG-585: a table definition's change (MCP table define; the table page's column card and
   // views); imports the table source, its formulas, the formula language above and yaml only.
   "src/spec/table-define.mjs",
@@ -1413,6 +1416,9 @@ export const SHARED_SPEC_RUNTIME = Object.freeze([
   // DG-583: the formula columns of a table, which the source checks every save with and the
   // rows API works out every read with (imports the formula language above only).
   "src/spec/table-formula.mjs",
+  // DG-593: what of a person's id a table column can show, which a copy for Public is taken by
+  // (imports the formula language above only).
+  "src/spec/table-person-origin.mjs",
   // DG-585: a table definition's change (MCP table define; the table page's column card and
   // views); imports the table source, its formulas, the formula language above and yaml only.
   "src/spec/table-define.mjs",
@@ -1887,6 +1893,9 @@ export function opsImportAllowed(file) {
       // DG-583: the formula columns of a table, which the source checks every save with and the
       // rows API works out every read with (imports the formula language above only).
       "src/spec/table-formula.mjs",
+      // DG-593: what of a person's id a table column can show, which a copy for Public is taken by
+      // (imports the formula language above only).
+      "src/spec/table-person-origin.mjs",
       // DG-585: a table definition's change (MCP table define; the table page's column card and
       // views); imports the table source, its formulas, the formula language above and yaml only.
       "src/spec/table-define.mjs",

@@ -252,7 +252,8 @@ export const COLOUR_LABELS = Object.freeze({
 /** DG-586: columns that link to another table, or show and add up what is there. */
 export const LINK_LABELS = Object.freeze({
   notIn: (table: string) => `Not in ${table || "the other table"}`,
-  deleted: (name: string) => `${name}, deleted`,
+  /** A published copy keeps no name of a row that is gone. */
+  deleted: (name: string) => (name ? `${name}, deleted` : "Deleted row"),
   shownFrom: (column: string, table: string) => `${column} comes from ${table}`,
   addedUpFrom: (column: string, table: string) =>
     `${column} is added up from ${table}`,

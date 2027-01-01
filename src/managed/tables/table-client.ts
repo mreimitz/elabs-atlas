@@ -972,6 +972,14 @@ export async function fetchLinkingColumns(
 /** DG-588: how a table's rows go into Public: the table itself, or a fixed copy. */
 export type PublishWay = "move" | "copy";
 
+/** DG-593: a column that showing a table leaves empty, said in one sentence. */
+export interface ColumnNote {
+  /** Null, as is the label, for a column marked only for us. */
+  readonly key: string | null;
+  readonly label: string | null;
+  readonly message: string;
+}
+
 /** DG-588: a table shown here that the new readers may not open, and what may be answered. */
 export interface PublishSource {
   readonly documentId: string;
@@ -987,6 +995,8 @@ export interface PublishSource {
   readonly shownColumns: readonly string[];
   readonly answers: readonly SourceAnswer[];
   readonly before: SourceAnswer | null;
+  /** What showing it would leave empty; none for most tables. */
+  readonly notes: readonly ColumnNote[];
 }
 
 export interface PublishPlan {
@@ -1029,6 +1039,8 @@ export interface ProposalTable {
     readonly answer: SourceAnswer;
     readonly rowCount: number | null;
     readonly columns: readonly string[];
+    /** What its copy leaves empty, as it was when the request was sent. */
+    readonly notes: readonly ColumnNote[];
   }[];
 }
 
@@ -1048,6 +1060,21 @@ const asWay = (value: unknown): PublishWay | null =>
   value === "move" || value === "copy" ? value : null;
 const listOf = (value: unknown): readonly unknown[] =>
   Array.isArray(value) ? value : [];
+
+const asNotes = (value: unknown): readonly ColumnNote[] =>
+  listOf(value).flatMap((one) => {
+    const note = record(one);
+    const message = asText(note?.message);
+    return message === ""
+      ? []
+      : [
+          {
+            key: asText(note?.key) || null,
+            label: asText(note?.label) || null,
+            message,
+          },
+        ];
+  });
 
 function asInPublic(value: unknown): TableInPublic | null {
   const at = record(value);
@@ -1111,6 +1138,7 @@ export async function fetchPublishPlan(
         shownColumns: texts(listOf(source.shownColumns)),
         answers: listOf(source.answers).flatMap((one) => asAnswer(one) ?? []),
         before: asAnswer(source.before),
+        notes: asNotes(source.notes),
       };
     }),
   };
@@ -1147,6 +1175,7 @@ export async function fetchProposalTable(
         answer: given,
         rowCount: typeof source.rowCount === "number" ? source.rowCount : null,
         columns: texts(listOf(source.columns)),
+        notes: asNotes(source.notes),
       };
     }),
   };

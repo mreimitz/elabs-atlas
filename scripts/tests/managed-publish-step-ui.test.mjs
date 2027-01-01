@@ -828,6 +828,42 @@ test("the answer of the version published now is kept, where it may still be giv
   }
 });
 
+test("DG-593 the window says beside the choice which columns stay empty, and it can still be sent", async () => {
+  const message =
+    "Lead in Suppliers uses a person in a way that cannot be published yet, so it is left empty.";
+  const view = await tableStep({
+    sources: [source({ notes: [{ key: "lead", label: "Lead", message }] })],
+  });
+  try {
+    const show = $('[data-choice="show"]');
+    const notes = show.querySelector('[data-slot="publish-table-notes"]');
+    assert.equal(notes.textContent, message);
+    // Read out with the choice it belongs to, before anything is chosen.
+    const radio = show.querySelector('[role="radio"]');
+    assert.ok(
+      radio.getAttribute("aria-describedby").split(" ").includes(notes.id),
+    );
+    assert.equal(
+      document.querySelectorAll('[data-slot="publish-table-notes"]').length,
+      1,
+    );
+    await click(radio);
+    await until(() => !sendButton().disabled, "the request can be sent");
+  } finally {
+    await view.unmount();
+  }
+});
+
+test("DG-593 a table that leaves nothing empty says nothing about it", async () => {
+  const view = await tableStep();
+  try {
+    assert.ok($('[data-choice="show"]'));
+    assert.equal($('[data-slot="publish-table-notes"]'), null);
+  } finally {
+    await view.unmount();
+  }
+});
+
 test("a table holding private answers can only go as a fixed copy", async () => {
   const view = await tableStep({ privateAnswers: 3, sources: [] });
   try {
@@ -973,6 +1009,51 @@ test("the reviewer reads how many rows changed since and which columns are left 
     );
   } finally {
     await view.unmount();
+  }
+});
+
+test("DG-593 the reviewer reads the same sentences on columns that stay empty, and none of an old request", async () => {
+  const message =
+    "Lead in Suppliers uses a person in a way that cannot be published yet, so it is left empty.";
+  for (const [notes, said] of [
+    [[{ key: "lead", label: "Lead", message }], [message]],
+    [[{ message }], [message]],
+    [undefined, []],
+  ]) {
+    const id = uuid();
+    setUpTable({
+      [`GET /api/v1/proposals/${id}/table`]: () =>
+        respond(200, {
+          proposalId: id,
+          table: {
+            rows: "copy",
+            rowCount: 7,
+            rowsChanged: 0,
+            sources: [
+              {
+                documentId: SUPPLIERS,
+                title: "Suppliers",
+                answer: "show",
+                rowCount: 2,
+                columns: ["Name", "Lead"],
+                ...(notes ? { notes } : {}),
+              },
+            ],
+          },
+        }),
+    });
+    const view = await mount(h(ui.ReviewTableRows, { proposalId: id }));
+    try {
+      await until(() => $('[data-slot="review-table-rows"]'), "the rows part");
+      assert.deepEqual(
+        [
+          ...document.querySelectorAll('[data-slot="review-table-notes"] li'),
+        ].map((one) => one.textContent),
+        said,
+      );
+    } finally {
+      await view.unmount();
+    }
   }
 });
 

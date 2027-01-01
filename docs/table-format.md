@@ -109,6 +109,9 @@ one that needs its own result through other formulas (`circle`), one that depend
 (`RUNNING`, `PREVIOUS`, `FIRSTVALUE`: `order-function`) or a function given the wrong arguments
 (`wrong-arguments`) is refused, one diagnostic a code and column. A formula column's kind
 (number, text, date, yes or no, or list) follows from its formula and the columns it reads.
+A formula reads a `person` column as the stored subject id, not as the name (DG-674); a copy
+made for a publication leaves a column empty that is made from such an id, and shows the name
+where the formula answers exactly the person (`src/spec/table-person-origin.mjs`, DG-593).
 
 ## What a cell does when its value does not fit
 

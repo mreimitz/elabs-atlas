@@ -269,7 +269,8 @@ exists; after the permanent purge they stay text.
   `plan.sources`, a table the new readers may not open: `show` (only the rows in use, with the columns
   named, as they are now), `leave-out` (others do not see those columns) or `publish` (that table goes to
   review too). Never choose for them. Send it with `rows` and `sourceAnswers`; a source without an answer
-  is refused by name. Private answers of a form never go along.
+  is refused by name. Before you ask, tell them each `plan.sources[].notes`: what `show` would leave empty.
+  Private answers of a form never go along.
 - After it: `describe` marks `hiddenInPublic` (left out) and `fixedSince` (values of that moment);
   `proposal_get` answers `table`, with how many rows changed since the request was sent.
 - While that request waits, `describe` names it as `waitingRequest` and the columns are fixed: a `define`

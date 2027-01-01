@@ -1219,7 +1219,7 @@ test("B2 folder workflows on actual PostgreSQL", async (t) => {
       },
     );
     await t.test(
-      "all retained historical sources are inspected; restricted/private/root/cycle/deleted/overflow moves deny",
+      "all retained historical sources are inspected; restricted/private/root/cycle/overflow moves deny, a file in the Trash does not",
       async () => {
         const hidden = await folder("Hidden"),
           s = await doc(hidden.id),
@@ -1313,15 +1313,15 @@ test("B2 folder workflows on actual PostgreSQL", async (t) => {
           requestId: randomUUID(),
         });
         assert.ok(deleted.etag);
-        await assert.rejects(
-          moves.preview({
-            actor: owner,
-            kind: "folder",
-            resourceId: parent.id,
-            destinationFolderId: dest.id,
-            requestId: randomUUID(),
-          }),
-        );
+        // DG-673: the folder moves while a file in it is in the Trash.
+        const withTrashed = await moves.preview({
+          actor: owner,
+          kind: "folder",
+          resourceId: parent.id,
+          destinationFolderId: dest.id,
+          requestId: randomUUID(),
+        });
+        assert.ok(withTrashed.id && withTrashed.sourceEtag);
         await assert.rejects(
           createMoveServices({
             ...settings,

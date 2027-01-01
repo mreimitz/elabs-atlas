@@ -1044,6 +1044,81 @@ test("database roles and grants: Azure-like administrator, real migrations, comp
     },
   );
 
+  // A row write calls the function of migration 183. Expected red without its
+  // line in infra/azure/sql/20-runtime-grants.sql: permission denied, a 503.
+  await t.test(
+    "atlas_runtime adds, changes, deletes and restores the rows of a table",
+    async () => {
+      const { alice } = people;
+      const made = await send(alice, "POST", "/api/v1/documents", {
+        body: {
+          folderId: people.archive,
+          title: "Visits",
+          kind: "table",
+          yaml: `table: 1
+title: Visits
+one: visit
+columns:
+  - { key: no, label: No, type: text }
+  - { key: who, label: Who, type: person }
+views:
+  - { id: all, name: All, kind: grid }
+`,
+          schemaVersion: "1",
+          dependencySelections: [],
+        },
+      });
+      expect(made, 201);
+      const at = `/api/v1/tables/${made.json.id}`;
+      const added = await send(alice, "POST", `${at}/rows`, {
+        body: { rows: [{ cells: { no: "V-1", who: alice.id } }] },
+      });
+      expect(added, 201);
+      const [{ id: rowId }] = added.json.rows;
+      // Once more, now that the table has a store.
+      expect(
+        await send(alice, "POST", `${at}/rows`, {
+          body: { rows: [{ cells: { no: "V-2" } }] },
+        }),
+        201,
+      );
+      const changed = await send(alice, "PATCH", `${at}/rows`, {
+        body: {
+          rows: [
+            {
+              rowId,
+              version: added.json.rows[0].version,
+              cells: { no: "V-3" },
+            },
+          ],
+        },
+      });
+      expect(changed, 200);
+      const restored = await send(alice, "POST", `${at}/restore`, {
+        body: { scope: "cell", rowId, key: "no", seq: added.json.changeSeq },
+      });
+      expect(restored, 200);
+      const now = (await get(alice, `${at}/rows`)).json.rows;
+      assert.deepEqual(
+        now.map((row) => row.cells),
+        [{ no: "V-1", who: alice.id }, { no: "V-2" }],
+      );
+      expect(
+        await send(alice, "DELETE", `${at}/rows`, {
+          body: { rows: [{ rowId, version: now[0].version }] },
+        }),
+        200,
+      );
+      expect(
+        await send(alice, "POST", `${at}/restore`, {
+          body: { scope: "row", rowId, seq: added.json.changeSeq },
+        }),
+        200,
+      );
+      assert.equal((await get(alice, `${at}/rows`)).json.rows.length, 2);
+    },
+  );
+
   await t.test(
     "atlas_runtime is refused DDL, TRUNCATE and writes to permanent records",
     async () => {

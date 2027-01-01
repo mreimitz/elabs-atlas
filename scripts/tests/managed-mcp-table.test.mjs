@@ -66,6 +66,8 @@ function tableWorld({
   history: historyOverrides = {},
   live: liveOverrides,
   yaml = TABLE_YAML,
+  // What `reader` may read of TABLE, `{ title, yaml }`: a newer version is not published.
+  published = null,
 } = {}) {
   const author = actorFor(ID(100));
   const stranger = actorFor(ID(101));
@@ -87,7 +89,10 @@ function tableWorld({
   const notFound = () => new StoreError("not-found");
   // Documents whose read access was taken away after a call (a replay test).
   const revoked = new Set();
+  const onlyPublished = (actor, id) =>
+    published !== null && actor?.id === reader.id && id === TABLE;
   const readable = (actor, id) =>
+    !onlyPublished(actor, id) &&
     (actor?.id === author.id || actor?.id === reader.id) &&
     docs.has(id) &&
     !revoked.has(id);
@@ -242,6 +247,14 @@ function tableWorld({
       };
     },
     async getPublishedDocument({ actor, documentId }) {
+      if (onlyPublished(actor, documentId)) {
+        const { headRevisionId: _head, ...document } = doc(documentId);
+        return {
+          document: { ...document, title: published.title },
+          publication: { id: ID(650), revisionId: "r-published" },
+          snapshot: { root: { yaml: published.yaml } },
+        };
+      }
       if (!readable(actor, documentId)) throw notFound();
       return { document: doc(documentId), publication: { id: ID(650) } };
     },
@@ -288,7 +301,9 @@ function tableWorld({
   const stub = {};
   const tools = createManagedTools({
     reads,
-    writes: stub,
+    writes: published
+      ? { saveRevision: async (input) => calls.push(["saveRevision", input]) }
+      : stub,
     history: stub,
     deletions: stub,
     personal: stub,
@@ -371,6 +386,77 @@ test("a table the person may not read is not-found", async () => {
     w.stranger,
   );
   assert.equal(answer.value.code, "not-found");
+});
+
+test("who may read only the publication gets it, and nothing of the newer version", async () => {
+  const published = {
+    title: "Suppliers 2026",
+    yaml: TABLE_YAML.replace("title: Suppliers", "title: Suppliers 2026")
+      .replace("label: Name", "label: Company")
+      .replace("key: due", "key: until"),
+  };
+  const w = tableWorld({ published });
+  const ask = (args, actor = w.reader) =>
+    w.call("table", { table: TABLE, ...args }, actor);
+  const described = await ask({ verb: "describe" });
+  assert.equal(described.ok, true, JSON.stringify(described.value));
+  assert.equal(described.value.table.title, "Suppliers 2026");
+  assert.deepEqual(
+    described.value.columns.map(({ key, label }) => [key, label]),
+    [
+      ["name", "Company"],
+      ["amount", "Amount"],
+      ["until", "Due"],
+      ["paid", "Paid"],
+      ["status", "Status"],
+    ],
+  );
+  assert.equal(described.value.revisionId, "r-published");
+  assert.equal(described.value.etag, null);
+  const answers = [described];
+  for (const args of [
+    { verb: "read", sort: { key: "until" } },
+    { verb: "query", groupBy: "until" },
+    { verb: "history", rowId: ROW },
+    { verb: "deleted" },
+  ]) {
+    const answer = await ask(args);
+    assert.equal(answer.ok, true, JSON.stringify(answer.value));
+    assert.equal(answer.value.table.title, "Suppliers 2026", args.verb);
+    answers.push(answer);
+  }
+  // A column only the newer version has is unknown, as on the page.
+  const unknown = await ask({ verb: "read", sort: { key: "due" } });
+  assert.equal(unknown.value.code, "unknown-column");
+  for (const { value } of [...answers, unknown])
+    assert.ok(
+      !JSON.stringify(value).includes(`r-${TABLE}`),
+      JSON.stringify(value),
+    );
+  // The rows' service decides a write; the definition is not theirs to save.
+  const write = await ask({
+    verb: "write",
+    operations: [{ op: "add", cells: { until: "2027-01-20" } }],
+  });
+  assert.equal(write.ok, true, JSON.stringify(write.value));
+  const refused = await ask({
+    verb: "define",
+    changes: [{ op: "removeColumn", key: "paid" }],
+    dryRun: true,
+  });
+  assert.equal(refused.value.code, "not-found");
+  assert.deepEqual(w.rowCalls("saveRevision"), []);
+  // An unreadable table answers as before, and its author reads the newest.
+  const hidden = await ask({ verb: "describe" }, w.stranger);
+  const other = await ask({ verb: "describe", table: CHART });
+  assert.deepEqual(hidden.value, {
+    ...other.value,
+    requestId: hidden.value.requestId,
+  });
+  assert.equal(hidden.value.code, "not-found");
+  const own = await ask({ verb: "describe" }, w.author);
+  assert.equal(own.value.table.title, "Suppliers");
+  assert.equal(own.value.revisionId, `r-${TABLE}`);
 });
 
 test("the service's forbidden passes through unchanged", async () => {

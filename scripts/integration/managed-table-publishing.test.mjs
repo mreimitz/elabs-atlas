@@ -20,6 +20,7 @@ import { createCatalogCompatibility } from "../../server/managed/catalog-compati
 import { createContentCompatibility } from "../../server/managed/content-compatibility.mjs";
 import { createFolderServices } from "../../server/managed/folder-services.mjs";
 import { aggregateEtag } from "../../server/managed/preconditions.mjs";
+import { SHOWN_IN_PUBLIC } from "../../server/managed/table-in-public.mjs";
 import { createTableRowServices } from "../../server/managed/table-row-services.mjs";
 import { MCP_PATH } from "../../server/managed/routes/mcp.mjs";
 import { StoreError } from "../../server/managed/store-errors.mjs";
@@ -60,7 +61,13 @@ const ordersText = (suppliers, title = "Orders") =>
 test("DG-588 a table published to Public with its rows", async (t) => {
   // DG-593: runs once an approval or a save rewrote a table's cells, before it commits.
   let afterCells = null;
+  /** The server's `request-complete` entries, by request id. */
+  const completed = new Map();
   const w = await templateWorld(t, {
+    logger: (entry) => {
+      if (entry?.event === "request-complete")
+        completed.set(entry.requestId, entry);
+    },
     seams: {
       createTableRowServices: (config) => {
         const services = createTableRowServices(config);
@@ -2962,11 +2969,177 @@ test("DG-588 a table published to Public with its rows", async (t) => {
     return { id, rows, shown: await publish(id, { rows: "move" }) };
   };
 
+  // Migration 183 asks in a row write what SHOWN_IN_PUBLIC asks everywhere
+  // else, in a second text. Expected red when either loses one of its two
+  // EXISTS conditions, and when the function stops comparing a head.
+  await t.test(
+    "a row write asks Public by the same rule as every read",
+    async () => {
+      const some = randomUUID();
+      const unchanged = async (store, id, head, shown) =>
+        (
+          await w.db.query(
+            "SELECT public.table_definition_unchanged($1::uuid, $2::uuid, $3::uuid, $4::uuid) AS yes",
+            [store, id, head, shown],
+          )
+        ).rows[0].yes;
+      const heads = async (id) =>
+        (
+          await w.db.query(
+            "SELECT head_revision_id AS head, published_as AS there, (SELECT p.head_revision_id FROM documents p WHERE p.id=d.published_as) AS published FROM documents d WHERE d.id=$1",
+            [id],
+          )
+        ).rows[0];
+      /** Both answer that the draft `id` shows `shown` of Public, null for none. */
+      const both = async (title, id, shown) => {
+        const { rows } = await w.db.query(
+          `SELECT o.head_revision_id AS shown FROM documents d ${SHOWN_IN_PUBLIC} WHERE d.id=$1`,
+          [id],
+        );
+        assert.deepEqual(rows, [{ shown }], title);
+        const { head, published } = await heads(id);
+        assert.equal(await unchanged(some, id, head, shown), true, title);
+        for (const other of [some, shown === null ? published : null])
+          if (other !== shown)
+            assert.equal(await unchanged(some, id, head, other), false, title);
+        assert.equal(await unchanged(some, id, some, shown), false, title);
+        // Without a head of its own to compare, only Public counts.
+        assert.equal(await unchanged(some, id, null, shown), true, title);
+        assert.equal(await unchanged(some, id, null, some), false, title);
+        // Without a store nothing was locked.
+        assert.equal(await unchanged(null, id, head, shown), false, title);
+      };
+
+      const there = await moved("Rule moved", PERSON, [null]);
+      const at = await heads(there.id);
+      assert.equal(at.there, there.shown);
+      await both("its rows are in Public", there.id, at.published);
+
+      const copy = await table("Rule copied", visits(PERSON));
+      await add(copy, [{ no: "V-1" }]);
+      assert.notEqual(await publish(copy, { rows: "copy" }), null);
+      await both("Public shows a fixed copy", copy, null);
+
+      const empty = await table("Rule empty", visits(PERSON));
+      const shownEmpty = await publish(empty, { rows: "move" });
+      assert.notEqual(shownEmpty, null);
+      assert.deepEqual(
+        await stores("document_id=ANY($1)", [[empty, shownEmpty]]),
+        [],
+      );
+      await both("nobody wrote a row there yet", empty, null);
+
+      const alone = await table("Rule private", visits(PERSON));
+      await add(alone, [{ no: "V-1" }]);
+      await both("never published", alone, null);
+
+      // A store of its own beside the one in Public: no path of Atlas leaves a
+      // draft so, and both must still name the draft's own rows.
+      await w.db.query("BEGIN");
+      try {
+        await w.db.query(
+          "INSERT INTO table_stores(id, tenant_id, document_id) SELECT $1::uuid, tenant_id, $2::uuid FROM table_stores WHERE document_id=$3::uuid",
+          [randomUUID(), there.id, there.shown],
+        );
+        await both("a store of its own", there.id, null);
+      } finally {
+        await w.db.query("ROLLBACK");
+      }
+
+      assert.equal((await trash(there.shown, erin)).status, 204);
+      await both(
+        "the document in Public is in the Trash",
+        there.id,
+        (await heads(there.id)).published,
+      );
+
+      // No such document: nothing to agree with.
+      assert.equal(await unchanged(some, some, null, null), false);
+      assert.equal(await unchanged(some, some, some, null), false);
+    },
+  );
+
+  // A Person column costs a write nothing, and a fixed copy in Public the one
+  // read that says so. Expected red for the Person column with `unchangedSql`
+  // (table-rows.mjs) answering null, and for the copy without `read.ownStore`
+  // in `writable` and `restorable`: one statement more each.
+  await t.test(
+    "a Person column and a copy in Public cost a row write no more statements",
+    async () => {
+      const sent = async (res, status) => {
+        ok(res, status);
+        const id = res.headers["x-request-id"];
+        for (let i = 0; i < 200 && !completed.has(id); i++)
+          await new Promise((resolve) => setTimeout(resolve, 5));
+        assert.ok(completed.has(id), `no request-complete entry for ${id}`);
+        return completed.get(id).dbStatements;
+      };
+      /** What a second add, edit and restore of `id` send: the first fills what is kept. */
+      const costs = async (id, who) => {
+        const first = ok(
+          await send(author, "POST", rowsPath(id), {
+            rows: [{ cells: { no: "V-1", ...who } }],
+          }),
+          201,
+        );
+        const row = first.rows[0].id;
+        const steps = {
+          add: async (n) =>
+            sent(
+              await send(author, "POST", rowsPath(id), {
+                rows: [{ cells: { no: `N-${n}`, ...who } }],
+              }),
+              201,
+            ),
+          set: async (n) =>
+            sent(await change(id, row, { no: `S-${n}`, ...who })),
+          restore: async () =>
+            sent(
+              await send(author, "POST", `/api/v1/tables/${id}/restore`, {
+                scope: "cell",
+                rowId: row,
+                key: "no",
+                seq: first.changeSeq,
+              }),
+            ),
+        };
+        const out = {};
+        for (const [name, step] of Object.entries(steps)) {
+          await step(1);
+          // Something to put back, each time.
+          if (name === "restore") ok(await change(id, row, { no: "Other" }));
+          out[name] = await step(2);
+        }
+        assert.ok(Object.values(out).every((n) => n > 0));
+        return out;
+      };
+      const plain = await costs(await table("Cost plain", visits(TEXT)), {});
+      const who = { who: eva.actor.id };
+      const person = await costs(
+        await table("Cost person", visits(PERSON)),
+        who,
+      );
+      const copy = await table("Cost copied", visits(PERSON));
+      await add(copy, [{ no: "V-0" }]);
+      assert.notEqual(await publish(copy, { rows: "copy" }), null);
+      const published = await costs(copy, who);
+      const all = JSON.stringify({ plain, person, published });
+      // The limit over HTTP of managed-table-rows-api.test.mjs.
+      for (const step of ["add", "set"]) {
+        assert.ok(plain[step] <= 11, all);
+        assert.ok(person[step] <= plain[step], all);
+        assert.ok(published[step] <= plain[step] + 1, all);
+      }
+      assert.ok(person.restore <= plain.restore, all);
+      assert.ok(published.restore <= plain.restore, all);
+    },
+  );
+
   // Expected red without `await rowsFollow(tx, actor, d, headRevisionId);` in
   // appendSwitched (review-services.mjs): the ids stay. The same call in
   // appendAgain is not reached here; only a unit test reads that it is there.
   await t.test(
-    "a copy approved over Public turns people into names, and names into people",
+    "a copy approved over Public turns people into names, and those names back",
     async () => {
       const a = await moved("Names", PERSON, [
         author.actor.id,
@@ -2984,15 +3157,33 @@ test("DG-588 a table published to Public with its rows", async (t) => {
       // The log names who approved it.
       const { log } = await stored(a.shown);
       assert.equal(log.at(-1).actor, erin.actor.id);
+      // And back: the names this change wrote become the people they were.
+      await approve(await proposeCopy(a.shown, PERSON));
+      assert.deepEqual(await whoOf(a.shown, erin), [
+        author.actor.id,
+        eva.actor.id,
+        undefined,
+        undefined,
+      ]);
 
+      // Typed text never becomes a person, not even the name of one.
       const b = await moved("People", TEXT, ["Eva", "Nobody Known"]);
       await approve(await proposeCopy(b.shown, PERSON));
       assert.deepEqual(await whoOf(b.shown, erin), [
-        eva.actor.id,
+        { v: "Eva", bad: true },
         { v: "Nobody Known", bad: true },
       ]);
     },
   );
+
+  /** `who` owns `id` from now on. */
+  const handOver = async (id, who) => {
+    const { rowCount } = await w.db.query(
+      "UPDATE documents SET owner_id=$2, version=version+1 WHERE id=$1",
+      [id, who.actor.id],
+    );
+    assert.equal(rowCount, 1);
+  };
 
   // Who owns a published table in a team folder approves changes to it, and as
   // a reader of that folder may not write its rows. Expected red with
@@ -3007,10 +3198,7 @@ test("DG-588 a table published to Public with its rows", async (t) => {
       const [row] = await add(id, [{ no: "V-1", who: eva.actor.id }]);
       const first = await w.publish(id);
       assert.equal(first.status, 201, first.body);
-      await w.db.query("UPDATE documents SET owner_id=$2 WHERE id=$1", [
-        id,
-        gil.actor.id,
-      ]);
+      await handOver(id, gil);
       const proposal = await proposeCopy(id, TEXT);
       assert.equal((await change(id, row, { no: "V-2" }, gil)).status, 403);
       const res = await w.approve(gil, proposal);
@@ -3033,15 +3221,14 @@ test("DG-588 a table published to Public with its rows", async (t) => {
       await add(id, [{ no: "V-1", who: eva.actor.id }]);
       const first = await w.publish(id);
       assert.equal(first.status, 201, first.body);
-      await w.db.query("UPDATE documents SET owner_id=$2 WHERE id=$1", [
-        id,
-        gil.actor.id,
-      ]);
       const late = await proposeCopy(id, TEXT);
-      ok(
-        await write(id, (yaml) => yaml.replace("label: No", "label: Nr"), erin),
-        201,
+      // In a team folder a save publishes nothing: a newer version is approved.
+      const newer = await w.publish(
+        id,
+        (await text(id)).replace("label: No", "label: Nr"),
       );
+      assert.equal(newer.status, 201, newer.body);
+      await handOver(id, gil);
       assert.notEqual(await publicationOf(id), late.expectedPublicationId);
       const before = await stored(id);
       const res = await w.approve(gil, late);
@@ -3604,6 +3791,17 @@ test("DG-588 a table published to Public with its rows", async (t) => {
       body,
     });
   };
+  /** The assistant's answer holds the rows, people and closed columns of her page, no more. */
+  const asOnPage = (reads) => {
+    const { result } = reads.assistant.json;
+    assert.notEqual(result.isError, true, reads.assistant.body);
+    const told = JSON.parse(result.content[0].text);
+    const { rows, people, hiddenColumns = [] } = reads.page.json;
+    assert.deepEqual(
+      [told.rows, told.people, told.hiddenColumns],
+      [rows, people ?? {}, hiddenColumns],
+    );
+  };
   /** Every read a mere reader of `shown` has, as raw answers by name. */
   const readersReads = async (shown) => {
     const at = rowsPath(shown);
@@ -3671,6 +3869,7 @@ test("DG-588 a table published to Public with its rows", async (t) => {
 
     const reads = await readersReads(shown);
     nothingOf(ids, reads);
+    asOnPage(reads);
     assert.deepEqual(
       reads.page.json.rows.map((row) => row.cells.who),
       ["Paula", undefined],
@@ -3717,6 +3916,7 @@ test("DG-588 a table published to Public with its rows", async (t) => {
     ok(await change(shown, rows[1], { who: "Typed" }, erin));
     const reads = await readersReads(shown);
     nothingOf([paula.actor.id], reads);
+    asOnPage(reads);
     assert.deepEqual(
       reads.page.json.rows.map((row) => row.cells.who),
       [
@@ -3732,7 +3932,7 @@ test("DG-588 a table published to Public with its rows", async (t) => {
   // read it. Expected red with `found` for `head.published ? closed(found) :
   // found` in `asStored` (table-in-public.mjs): the page shows the name.
   await t.test("nothing of a linked table she cannot open", async () => {
-    const own = await w.restricted("Firms", erin, [[author, "editor"]]);
+    const own = await w.restricted("Firms", erin, [[author, "contributor"]]);
     const firms = await table(
       "Firms",
       definition("Firms", "firm", ["key: name, label: Name, type: text"]),
@@ -3742,8 +3942,8 @@ test("DG-588 a table published to Public with its rows", async (t) => {
     assert.equal((await page(firms, eva)).status, 404);
     // Eva opens and changes this one: its rows are linked from Firm calls too.
     const shared = await w.restricted("Desks", erin, [
-      [author, "editor"],
-      [eva, "editor"],
+      [author, "contributor"],
+      [eva, "contributor"],
     ]);
     const desks = await table(
       "Desks",
@@ -3807,6 +4007,7 @@ test("DG-588 a table published to Public with its rows", async (t) => {
       "from her own table": await page(calls, eva),
     };
     nothingOf(["Northwind"], reads);
+    asOnPage(reads);
     assert.deepEqual(
       reads.page.json.rows.map((row) => row.cells),
       [{ no: "C-1" }],
@@ -3878,6 +4079,21 @@ test("DG-588 a table published to Public with its rows", async (t) => {
     await add(id, [{ no: "V-1", who }]);
     return { id, shown: await publish(id, { rows: "copy" }) };
   };
+  /** Erin takes `id` back to its version `revisionId`, as the page's history does. */
+  const backTo = async (id, revisionId) => {
+    const { headRevisionId, etag } = await head(id, erin);
+    return send(
+      erin,
+      "POST",
+      `/api/v1/documents/${id}/restore`,
+      {
+        revisionId,
+        expectedRevisionId: headRevisionId,
+        summary: "Back to an older version",
+      },
+      { "If-Match": etag },
+    );
+  };
   const inFixedCopy = (res) => refused(res, "column-in-fixed-copy", ["Who"]);
 
   // Each `inFixedCopy` is expected red with `if (apart.length)` replaced by
@@ -3886,23 +4102,30 @@ test("DG-588 a table published to Public with its rows", async (t) => {
   await t.test(
     "a fixed copy in Public takes no text that reads its people as words",
     async () => {
-      const { id, shown } = await fixedCopy("Fixed", PERSON, eva.actor.id);
-      const held = await text(shown);
+      const { id, shown } = await fixedCopy("Fixed", TEXT, "Eva");
+      const asWords = (await head(shown, erin)).headRevisionId;
+      ok(await write(id, retype(PERSON)), 201);
+      ok(await change(id, (await read(id)).rows[0].id, { who: eva.actor.id }));
+      assert.equal(await publish(id, { rows: "copy" }), shown);
+      const held = (await head(shown, erin)).headRevisionId;
       const first = await publicationOf(shown);
+      assert.deepEqual(await whoOf(shown, eva), [eva.actor.id]);
       // `if (part.carries) await fitsCopy(...)` in `submitted` (table-publishing.mjs).
       inFixedCopy(await sendCopy(shown, TEXT));
       // `await keepsCopy(tx, documentId, next)` in `applyDefinition`.
       inFixedCopy(await write(shown, retype(TEXT), erin));
       assert.equal(await publicationOf(shown), first);
       assert.deepEqual(await whoOf(shown, eva), [eva.actor.id]);
-      // Removed in one version and added in the next: the cells are still there.
+      // Removed in one version, the cells are still there. A save never brings
+      // the key back; going back to an older version does.
       ok(
         await write(shown, (yaml) => yaml.replace(/.*key: who.*\n/, ""), erin),
         201,
       );
-      inFixedCopy(await write(shown, () => retype(TEXT)(held), erin));
       assert.deepEqual(await cells(shown, eva), [{ no: "V-1" }]);
-      ok(await write(shown, () => held, erin), 201);
+      inFixedCopy(await backTo(shown, asWords));
+      assert.deepEqual(await cells(shown, eva), [{ no: "V-1" }]);
+      ok(await backTo(shown, held), 201);
       assert.deepEqual(await whoOf(shown, eva), [eva.actor.id]);
 
       // The other way round.
@@ -3977,8 +4200,9 @@ test("DG-588 a table published to Public with its rows", async (t) => {
     async () => {
       const id = await table("Outdated", visits(TEXT));
       const older = (await head(id)).headRevisionId;
-      await add(id, [{ no: "V-1", who: "Eva" }]);
+      const [row] = await add(id, [{ no: "V-1", who: "Eva" }]);
       ok(await write(id, retype(PERSON)), 201);
+      ok(await change(id, row, { who: eva.actor.id }));
       assert.deepEqual(await whoOf(id), [eva.actor.id]);
       const sendVersion = (submittedRevisionId) =>
         send(author, "POST", "/api/v1/proposals", {
@@ -4032,6 +4256,7 @@ test("DG-588 a table published to Public with its rows", async (t) => {
         sourceAnswers: [{ source: diary, answer: "leave-out" }],
       });
       await approve(await proposeCopy(shown, PERSON));
+      ok(await change(shown, visit, { who: eva.actor.id }, erin));
       assert.deepEqual(await whoOf(shown, eva), [eva.actor.id]);
       const sent = ok(
         await submit(id, {
@@ -4105,6 +4330,11 @@ test("DG-588 a table published to Public with its rows", async (t) => {
   const undeleted = async (id, row) =>
     ok(await send(author, "POST", `${rowsPath(id)}/undelete`, { ids: [row] }));
   const copiesWithoutId = async (id) => {
+    // Who sends a version has written it: the restored one is the operator's.
+    ok(
+      await write(id, (yaml) => yaml.replace("label: No,", "label: Nr,")),
+      201,
+    );
     const shown = await publish(id, { rows: "copy" });
     const copy = await page(shown, w.stranger);
     assert.ok(!ok(copy) || !copy.body.includes(eva.actor.id), copy.body);

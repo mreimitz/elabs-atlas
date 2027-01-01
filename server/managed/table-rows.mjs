@@ -1804,9 +1804,40 @@ function guardSql(bind, store, guard, { trashed = false } = {}) {
     actor,
     ctes: [
       `g AS (SELECT ps.epoch FROM policy_state ps WHERE ps.singleton AND pg_advisory_xact_lock_shared(hashtextextended('atlas.policy-queue',0)) IS NOT NULL AND ps.epoch=${bind(guard.epoch)}::bigint AND ${credential} AND ${person} AND ${table} FOR SHARE OF ps)`,
-      `s AS (SELECT st.id, st.tenant_id, st.change_seq, st.row_count, st.bytes, st.tail FROM table_stores st WHERE st.id=${s} AND EXISTS (SELECT 1 FROM g) FOR NO KEY UPDATE OF st)`,
+      `s AS MATERIALIZED (SELECT st.id, st.tenant_id, st.change_seq, st.row_count, st.bytes, st.tail FROM table_stores st WHERE st.id=${s} AND EXISTS (SELECT 1 FROM g) FOR NO KEY UPDATE OF st)`,
     ],
     checks: `(SELECT count(*) FROM g)::int AS admitted, (${credential}) AS credential_ok, (${person}) AS person_ok, (${table}) AS table_ok, (SELECT epoch FROM policy_state WHERE singleton) AS epoch`,
+  };
+}
+
+/** The columns the rows of a write touch. */
+const touchedKeys = (input) => [
+  ...new Set(
+    input.flatMap((row) => [...Object.keys(row.cells), ...(row.clear ?? [])]),
+  ),
+];
+
+/**
+ * DG-593: asks in the write's own statement whether the definition is still
+ * the one the write was prepared from (`check.prepared`, `typeCheck`), so an
+ * unchanged table costs no statement of its own. Null when `check` does not
+ * say, or nothing is touched.
+ *
+ * It must see what was committed while the statement waited for the store. The
+ * function takes a new snapshot for its query (migration 183), and it is
+ * called on the row of `s`, a materialized step that answers a row only once
+ * it holds the lock. So also when the other side only locked the store and
+ * changed nothing in it, where PostgreSQL does not look at the row again: a
+ * call in the WHERE of `s` could have run before the wait. Without a row of
+ * `s` (a refused write) nothing is called and `unchanged` is null.
+ */
+function unchangedSql(bind, check, input) {
+  const from = check?.prepared;
+  if (!from || !touchedKeys(input).length) return null;
+  const id = (value) => `${bind(value)}::uuid`;
+  return {
+    cte: `fits AS MATERIALIZED (SELECT public.table_definition_unchanged(s.id, ${id(from.document)}, ${id(from.head)}, ${id(from.shown)}) AS unchanged FROM s)`,
+    answer: ", (SELECT unchanged FROM fits) AS unchanged",
   };
 }
 
@@ -1968,13 +1999,14 @@ function lostLinks(row) {
  * would mislead too. Without a `check` nothing is looked at; only a write
  * inside the save of the definition itself may go without
  * (scripts/tests/table-type-check.test.mjs lists them).
+ *
+ * `unchanged` is what the statement itself answered (`unchangedSql`): true
+ * settles it, and with anything else `check` reads for itself what changed.
  */
-async function checkTypes(check, input) {
-  if (!check) return;
-  const touched = new Set(
-    input.flatMap((row) => [...Object.keys(row.cells), ...(row.clear ?? [])]),
-  );
-  if (touched.size) await check([...touched]);
+async function checkTypes(check, input, unchanged) {
+  if (!check || unchanged === true) return;
+  const touched = touchedKeys(input);
+  if (touched.length) await check(touched);
 }
 
 /** A write that touched a row the person may not change: `not-own-row`. */
@@ -2092,8 +2124,10 @@ export async function addRows(
     : G.actor;
   const keys = `${bind(personKeys([...map.values()]))}::text[]`;
   const people = personMark(peopleIn(keys, "nw.cells ? pk.k"));
+  const fits = unchangedSql(bind, check, input);
   const sql = `WITH ${[
     ...G.ctes,
+    ...(fits ? [fits.cte] : []),
     `inp AS (SELECT x.id, x.position, x.cells, x.ord FROM ROWS FROM (jsonb_to_recordset(${bind(JSON.stringify(input))}::jsonb) AS (id uuid, position numeric, cells jsonb)) WITH ORDINALITY AS x(id, position, cells, ord))`,
     `nw AS (SELECT inp.id, COALESCE(inp.position, floor(s.tail) + inp.ord) AS position, inp.cells, inp.ord${A ? `, ${A.private} AS private` : ""} FROM inp, s)`,
     ...(links?.ctes ?? []),
@@ -2110,10 +2144,10 @@ export async function addRows(
     ...(links?.writes ?? []),
     `n AS (UPDATE table_stores SET change_seq=go.change_seq + ${bind(n)}, row_count=go.row_count + ${bind(n)}, bytes=go.bytes_after, tail=go.tail FROM go WHERE table_stores.id=go.id RETURNING table_stores.change_seq)`,
   ].join(",\n")}
-SELECT ${G.checks}, (SELECT row_to_json(chk) FROM chk) AS chk, (SELECT count(*) FROM go)::int AS applied, (SELECT max(seq) FROM c) AS seq, (SELECT jsonb_agg(jsonb_build_object('id', id, 'version', version, 'position', position::text)) FROM w) AS written${A ? ", (SELECT count(*) FROM ok)::int AS passed" : ""}${links?.list ?? ""}`;
+SELECT ${G.checks}, (SELECT row_to_json(chk) FROM chk) AS chk, (SELECT count(*) FROM go)::int AS applied, (SELECT max(seq) FROM c) AS seq, (SELECT jsonb_agg(jsonb_build_object('id', id, 'version', version, 'position', position::text)) FROM w) AS written${A ? ", (SELECT count(*) FROM ok)::int AS passed" : ""}${links?.list ?? ""}${fits?.answer ?? ""}`;
   const row = (await runStatement(db, prepared(sql), values)).rows[0];
   refused(row);
-  await checkTypes(check, input);
+  await checkTypes(check, input, row.unchanged);
   if (row.chk?.taken_ids) throw invalid("row id");
   if (form && (row.chk?.answered || (row.passed && !row.applied)))
     throw new TableRowsError("already-answered");
@@ -2214,8 +2248,10 @@ export async function setRows(
   );
   const changed = (side) =>
     `COALESCE((SELECT jsonb_object_agg(k, nw.${side}->k) FROM jsonb_object_keys(nw.old || nw.cells) k WHERE nw.old->k IS DISTINCT FROM nw.cells->k), '{}'::jsonb) || CASE WHEN nw.old_position IS DISTINCT FROM nw.position THEN jsonb_build_object('${POSITION_KEY}', nw.${side === "old" ? "old_position" : "position"}::text) ELSE '{}'::jsonb END || ${people}${form ? ` || ${privateMark("nw")}` : ""}`;
+  const fits = unchangedSql(bind, check, input);
   const sql = `WITH ${[
     ...G.ctes,
+    ...(fits ? [fits.cte] : []),
     `inp AS (SELECT x.* FROM ROWS FROM (jsonb_to_recordset(${bind(JSON.stringify(input))}::jsonb) AS (id uuid, version integer, stay boolean, position numeric, cells jsonb, clear jsonb)) WITH ORDINALITY AS x(id, version, stay, position, cells, clear, ord))`,
     `l AS (SELECT r.id, r.cells, r.version, r.position, r.created_by, r.updated_by, r.updated_at${form ? ", r.private_answer AS private" : ""}${own ? `, ${ownAuthor(G)}` : ""} FROM table_rows r WHERE r.store_id=${G.s} AND r.id IN (SELECT id FROM inp) AND ${readable} AND EXISTS (SELECT 1 FROM s) ORDER BY r.id FOR UPDATE OF r)`,
     `bad AS (SELECT inp.id FROM inp LEFT JOIN l ON l.id=inp.id WHERE l.id IS NULL OR l.version<>inp.version)`,
@@ -2228,10 +2264,10 @@ export async function setRows(
     ...(links?.writes ?? []),
     `n AS (UPDATE table_stores SET change_seq=go.change_seq + (SELECT count(*) FROM nw), bytes=go.bytes_after, tail=go.tail FROM go WHERE table_stores.id=go.id AND EXISTS (SELECT 1 FROM nw) RETURNING table_stores.change_seq)`,
   ].join(",\n")}
-SELECT ${G.checks}, (SELECT row_to_json(chk) FROM chk) AS chk, (SELECT count(*) FROM go)::int AS applied, COALESCE((SELECT max(seq) FROM c), (SELECT change_seq FROM go)) AS seq, (SELECT jsonb_agg(jsonb_build_object('id', x.id, 'version', x.version)) FROM (SELECT id, version FROM w UNION ALL SELECT l.id, l.version FROM l JOIN inp ON inp.id=l.id AND inp.stay WHERE EXISTS (SELECT 1 FROM go)) x) AS written, (SELECT jsonb_agg(jsonb_build_object('id', b.id, 'found', l.id IS NOT NULL, 'version', l.version, 'cells', l.cells, 'updatedBy', l.updated_by, 'updatedAt', l.updated_at)) FROM bad b LEFT JOIN l ON l.id=b.id) AS clashes${links?.list ?? ""}`;
+SELECT ${G.checks}, (SELECT row_to_json(chk) FROM chk) AS chk, (SELECT count(*) FROM go)::int AS applied, COALESCE((SELECT max(seq) FROM c), (SELECT change_seq FROM go)) AS seq, (SELECT jsonb_agg(jsonb_build_object('id', x.id, 'version', x.version)) FROM (SELECT id, version FROM w UNION ALL SELECT l.id, l.version FROM l JOIN inp ON inp.id=l.id AND inp.stay WHERE EXISTS (SELECT 1 FROM go)) x) AS written, (SELECT jsonb_agg(jsonb_build_object('id', b.id, 'found', l.id IS NOT NULL, 'version', l.version, 'cells', l.cells, 'updatedBy', l.updated_by, 'updatedAt', l.updated_at)) FROM bad b LEFT JOIN l ON l.id=b.id) AS clashes${links?.list ?? ""}${fits?.answer ?? ""}`;
   const row = (await runStatement(db, prepared(sql), values)).rows[0];
   refused(row);
-  await checkTypes(check, input);
+  await checkTypes(check, input, row.unchanged);
   notOwn(row.chk);
   if (row.clashes?.length) {
     const sent = new Map(
@@ -3240,8 +3276,10 @@ export async function restoreRows(
     : G.actor;
   const keys = `${bind(personKeys([...map.values()]))}::text[]`;
   const people = personMark(peopleIn(keys, "inp.cells ? pk.k"));
+  const fits = unchangedSql(bind, check, input);
   const sql = `WITH ${[
     ...G.ctes,
+    ...(fits ? [fits.cte] : []),
     `inp AS (SELECT x.id, x.position, x.cells, COALESCE(x.created_by, fe.form_id, ${G.actor}) AS created_by, fe.form_id, x.ord FROM ROWS FROM (jsonb_to_recordset(${bind(JSON.stringify(input))}::jsonb) AS (id uuid, position numeric, cells jsonb, created_by uuid)) WITH ORDINALITY AS x(id, position, cells, created_by, ord) LEFT JOIN form_answers fe ON fe.store_id=${G.s} AND fe.row_id=x.id AND fe.gone_at IS NOT NULL)`,
     `taken AS (SELECT r.id FROM table_rows r WHERE r.store_id=${G.s} AND r.id IN (SELECT id FROM inp))`,
     ...(links?.ctes ?? []),
@@ -3252,10 +3290,10 @@ export async function restoreRows(
     ...(links?.writes ?? []),
     `n AS (UPDATE table_stores SET change_seq=go.change_seq + ${bind(n)}, row_count=go.row_count + ${bind(n)}, bytes=go.bytes_after, tail=go.tail FROM go WHERE table_stores.id=go.id RETURNING table_stores.change_seq)`,
   ].join(",\n")}
-SELECT ${G.checks}, (SELECT row_to_json(chk) FROM chk) AS chk, (SELECT count(*) FROM go)::int AS applied, (SELECT max(seq) FROM c) AS seq, (SELECT jsonb_agg(jsonb_build_object('id', id, 'version', version, 'position', position::text)) FROM w) AS written, (SELECT jsonb_agg(id) FROM taken) AS taken`;
+SELECT ${G.checks}, (SELECT row_to_json(chk) FROM chk) AS chk, (SELECT count(*) FROM go)::int AS applied, (SELECT max(seq) FROM c) AS seq, (SELECT jsonb_agg(jsonb_build_object('id', id, 'version', version, 'position', position::text)) FROM w) AS written, (SELECT jsonb_agg(id) FROM taken) AS taken${fits?.answer ?? ""}`;
   const row = (await runStatement(db, prepared(sql), values)).rows[0];
   refused(row);
-  await checkTypes(check, input);
+  await checkTypes(check, input, row.unchanged);
   if (row.taken?.length)
     throw new TableRowsError("cell-changed", {
       rows: row.taken.map((id) => ({

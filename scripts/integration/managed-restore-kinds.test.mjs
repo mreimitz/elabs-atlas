@@ -424,7 +424,14 @@ test("a restore brings back every kind of content, readable by the same people",
       );
       await client.query(
         "INSERT INTO table_row_changes(store_id, seq, row_id, actor, via, after) VALUES ($1,$2,$3,$4,'browser',$5)",
-        [storeId, i + 1, rowId, bob.id, { no: `A-${i + 1}`, days: i }],
+        [
+          storeId,
+          i + 1,
+          rowId,
+          bob.id,
+          // DG-593: only the last change says which of its cells were people.
+          { no: `A-${i + 1}`, days: i, ...(i === 2 ? { "@person": {} } : {}) },
+        ],
       );
     }
     await client.query(
@@ -593,7 +600,23 @@ test("a restore brings back every kind of content, readable by the same people",
       { storeId: copyId, leftOut: 1, undecided: 0 },
     ]);
     assert.deepEqual(await copyRows(), rowIds);
-    assert.deepEqual(await rowStore(), rowsBefore, "the rows as they were");
+    // DG-593: a change without the mark of Person columns comes back as not known, a marked one
+    // as it was. Red without the CASE in the INSERT of public.table_row_changes.
+    assert.deepEqual(
+      rowsBefore.changes.map(({ after }) => after["@person"]),
+      [undefined, undefined, {}],
+    );
+    assert.deepEqual(
+      await rowStore(),
+      {
+        ...rowsBefore,
+        changes: rowsBefore.changes.map((change) => ({
+          ...change,
+          after: { "@person": null, ...change.after },
+        })),
+      },
+      "the rows as they were",
+    );
     assert.deepEqual(
       rows(applied)
         .filter((r) => r.result !== "created")

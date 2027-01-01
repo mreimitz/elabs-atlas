@@ -1264,7 +1264,8 @@ export function tableTools({
     return tableLive;
   };
 
-  async function definition(actor, documentId) {
+  /** The table at its newest version: `{ document, yaml, etag }`. */
+  async function newest(actor, documentId) {
     const found = await reads.getDocument({ actor, documentId });
     if (found?.value?.kind !== KIND) throw new StoreError("not-found");
     const revision = await reads.getRevision({
@@ -1272,15 +1273,46 @@ export function tableTools({
       documentId,
       revisionId: found.value.headRevisionId,
     });
-    const loaded = loadTable(revision?.yaml);
+    return { document: found.value, yaml: revision?.yaml, etag: found.etag };
+  }
+
+  /**
+   * The same for whoever may read only what is published, as the page shows
+   * it: the published title and text, whose `headRevisionId` is the published
+   * version, and no etag. Nothing says that a newer version exists.
+   */
+  async function asPublished(actor, documentId) {
+    const published = await proposals.getPublishedDocument({
+      actor,
+      documentId,
+    });
+    if (published?.document?.kind !== KIND) throw new StoreError("not-found");
+    return {
+      document: {
+        ...published.document,
+        headRevisionId: published.publication.revisionId,
+      },
+      yaml: published.snapshot?.root?.yaml,
+      etag: null,
+    };
+  }
+
+  /** `toSave`: the newest version or not-found, for a change of the definition. */
+  async function definition(actor, documentId, { toSave = false } = {}) {
+    const found = await newest(actor, documentId).catch((error) => {
+      if (
+        toSave ||
+        !(error instanceof StoreError) ||
+        error.code !== "not-found" ||
+        typeof proposals?.getPublishedDocument !== "function"
+      )
+        throw error;
+      return asPublished(actor, documentId);
+    });
+    const loaded = loadTable(found.yaml);
     if (!loaded.source || loaded.kind !== KIND)
       throw new TableRowsError("table-unreadable");
-    return {
-      document: found.value,
-      source: loaded.source,
-      yaml: revision.yaml,
-      etag: found.etag,
-    };
+    return { ...found, source: loaded.source };
   }
 
   /** Study 9 rule 5: by ID first, then by exact title among readable tables; the ID. */
@@ -1324,8 +1356,8 @@ export function tableTools({
     return same[0].id;
   }
 
-  const resolve = async (actor, table) =>
-    definition(actor, await locate(actor, table));
+  const resolve = async (actor, table, options) =>
+    definition(actor, await locate(actor, table), options);
 
   const place = (document) => ({
     id: document.id,
@@ -1530,7 +1562,7 @@ export function tableTools({
     result:
       "`describe`: `{verb, table, columns, rows, views, colours, count, marked, weaknesses, offers, linkedFrom, here?, rowsRight?, hiddenColumns, revisionId, etag, leftOut, asOf}`; `read`: `{verb, table, rows, marked, hiddenColumns, unsortableColumns?, nextCursor, changeSeq, people, leftOut, asOf}`; `query`: `{verb, table, count, marked, sum?, groups?, people, asOf}`; `define`: `{verb, table, dryRun?, valid, changed, changedViews, stops, renamed?, definition?, formulas, diagnostics, sample?, revision?, etag?}`; `write`: `{verb, table, op, dryRun?, changeSeq, marked?, rows?, deleted?, linked?}` (undelete: rows `{rowId, version, position}`); `history`: `{verb, table, rowId, changes, hiddenColumns, nextBefore, leftOut, asOf}`; `changes`: `{verb, table, changes, people, changeSeq, more, erased, here, leftOut, asOf}`; `deleted`: `{verb, table, rows, nextBefore, leftOut, asOf}`; `restore`: `{verb, table, scope, toSeq, basedOn, changeSeq, rows, dryRun?}`; `download-plan`: `{verb, kind, id, title, format, audience, columns, asOf, fileName, tables, cut, note?}` (tables: `{id, title, one?, rowCount, columnCount, columns?, omitted, hidden, privateAnswers, namesOnly}`); `erase`: `{verb, table, erased, counts?, dryRun?}`; `my-answers`: `{verb, erasure, tables, nextCursor}`; `erase-my-answers`: `{verb, erased?, remaining?, counts?, dryRun?}`",
     operation:
-      "`describe`: `getDocument`, `getRevision`, `listTableRows`, `queryTableRows`, `listTableOffers`, `listTableLinkedFrom`; `read`: `listTableRows`; `query`: `queryTableRows`; `define`: `getDocument`, `getRevision`, `saveRevision`, `listTableRows` (dryRun sample), `dismissTableOffer`; `write`: `addTableRows`, `changeTableRows`, `deleteTableRows`, `undeleteTableRows`; `history`: `listTableRowChanges`; `changes`: `listTableChanges`; `deleted`: `listDeletedTableRows`; `restore`: `restoreTable`; `download-plan`: `planTableDownload`; `erase`: `eraseTableRows`; `my-answers`: `listMyAnswers`; `erase-my-answers`: `eraseMyAnswers`",
+      "`describe`: `getDocument`, `getRevision`, `listTableRows`, `queryTableRows`, `listTableOffers`, `listTableLinkedFrom`; `read`: `listTableRows`; `query`: `queryTableRows`; `define`: `getDocument`, `getRevision`, `saveRevision`, `listTableRows` (dryRun sample), `dismissTableOffer`; a person who may read only the current publication, in every verb but `define`: `getPublishedDocument`; `write`: `addTableRows`, `changeTableRows`, `deleteTableRows`, `undeleteTableRows`; `history`: `listTableRowChanges`; `changes`: `listTableChanges`; `deleted`: `listDeletedTableRows`; `restore`: `restoreTable`; `download-plan`: `planTableDownload`; `erase`: `eraseTableRows`; `my-answers`: `listMyAnswers`; `erase-my-answers`: `eraseMyAnswers`",
     mapError: tableToolError,
     maxBodyBytes: MCP_BODY_BYTES,
     verbs: {
@@ -2102,7 +2134,9 @@ export function tableTools({
               );
             const issues = defineIssues(args);
             if (issues.length) throw new ToolArgumentError(issues);
-            const { document, yaml, etag } = await resolve(actor, args.table);
+            const { document, yaml, etag } = await resolve(actor, args.table, {
+              toSave: true,
+            });
             // DG-586: a declined offer is no part of the definition.
             const [first] = args.changes;
             if (first.op === "dismissOffer") {
@@ -2847,7 +2881,7 @@ export function tableTools({
           args.table = text.toLowerCase();
           return;
         }
-        const { document } = await resolve(actor, text);
+        const { document } = await resolve(actor, text, { toSave: true });
         args.table = document.id;
       },
       // A table refusal's details: the changed rows, the limit, the key.

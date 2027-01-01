@@ -274,7 +274,8 @@ test("Better Auth on PostgreSQL: schema auth, the real engine, sessions, keys, i
   // DG-591's table downloads, 177, DG-593's fixed copies, and 178, DG-610's redraw,
   // add none); 179 (DG-590, the answers of a form) adds form_answers (180,
   // DG-593's erasures in copies, and 181, the day of a copy, add none); 182
-  // (DG-592, Excel and CSV imports) adds table_imports and table_import_parts.
+  // (DG-592, Excel and CSV imports) adds table_imports and table_import_parts
+  // (183, DG-593's question whether a definition still stands, adds none).
   const LATER_PUBLIC_TABLES = [
     "email_invitations",
     "document_search_parts",

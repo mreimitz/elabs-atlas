@@ -224,8 +224,12 @@ function world({
         ? aboutLinked(text, values)
         : fixed && aboutCopy(text, values);
       if (rows) return { rows };
-      if (text.startsWith("SELECT st.id FROM table_stores st WHERE"))
-        return { rows: [{ id: randomUUID() }] };
+      if (text.startsWith("SELECT st.id, st.document_id FROM table_stores st"))
+        return {
+          rows: fixed
+            ? []
+            : [{ id: randomUUID(), document_id: inPublic ? shown : id }],
+        };
       if (text.includes("INSERT INTO table_row_changes")) {
         conversions.push({ text, values });
         return {
@@ -451,7 +455,8 @@ test("a column nobody can tell the values of is not brought back, and a new one 
 });
 
 test("a save that changes a column's type holds the store before anything else, also when no cell changes", async () => {
-  const lock = /^SELECT st\.id FROM table_stores st WHERE .*FOR NO KEY UPDATE/;
+  const lock =
+    /^SELECT st\.id, st\.document_id FROM table_stores st WHERE .*FOR NO KEY UPDATE/;
   for (const [before, after, earlier] of [
     [visits(PERSON), visits(TEXT)],
     [visits(TEXT), visits("type: number")],
@@ -701,6 +706,59 @@ test("a draft may give a column the type it has in Public, and no other", async 
     );
     assert.deepEqual(w.conversions, []);
   }
+});
+
+test("a draft's text becomes a number only where Public has no person or link either", async () => {
+  const LINKED = `type: link, table: ws/${randomUUID()}`;
+  const change = (before, after, inPublic, more = {}) => {
+    const w = world({ after: visits(after), inPublic, ...more });
+    return w.apply(visits(before)).then(() => w.sent);
+  };
+  for (const inTrash of [false, true])
+    for (const [before, after, there] of [
+      [TEXT, "type: number", PERSON],
+      [TEXT, "type: number", LINKED],
+      ["type: number", TEXT, PERSON],
+      // Public has text: a person may become text, and nothing else.
+      [PERSON, "type: number", TEXT],
+      [PERSON, TEXT, "type: number"],
+    ]) {
+      const problem = await refusalOf(
+        change(before, after, visits(there), { inTrash }),
+      );
+      assert.equal(problem.code, "column-in-public", `${before} > ${after}`);
+      assert.match(
+        problem.message,
+        inTrash
+          ? /^columns\[1\]\.type: The rows belong to the table in Public, which is in the Trash\./
+          : /^columns\[1\]\.type: The column Who is shown in Public\./,
+      );
+    }
+  // Removed in Public as a Person column: it counts as what it was there.
+  const removed = await refusalOf(
+    change(TEXT, "type: number", visits(null), {
+      inPublicBefore: [visits(PERSON)],
+    }),
+  );
+  assert.match(
+    removed.message,
+    /which does not have the column Who\. Add a new column/,
+  );
+  for (const [there, more] of [
+    [visits(TEXT)],
+    [visits("type: number")],
+    [visits("type: date")],
+    [visits(TEXT), { inTrash: true }],
+    // The draft's alone.
+    [visits(null), {}],
+    [visits(null), { inPublicBefore: [visits(TEXT)] }],
+  ])
+    await change(TEXT, "type: number", there, more);
+  // Without rows in Public nothing more is read than before: the lock, and
+  // whether the table shows a fixed copy.
+  const sent = await change(TEXT, "type: number", null);
+  assert.equal(sent.length, 2, sent.join("\n"));
+  assert.match(sent[0], /FOR NO KEY UPDATE/);
 });
 
 test("the same counts while the document in Public is in the Trash: it can come back", async () => {

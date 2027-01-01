@@ -2245,7 +2245,7 @@ export function createManagedTools({
       },
       title: "Move document or folder",
       description:
-        'Move a document or folder into another folder in two steps. step "preview" (default) returns a preview: broadensAccess says more people would gain access, blockedRestrictedHistory that the move is refused, and locksOutDiagramUsers that some people who use it in their diagrams or documents will no longer be able to open them. step "commit" moves it with previewId, sourceEtag and destinationEtag from that preview; when broadensAccess is true set acknowledgeExposure: true, and when locksOutDiagramUsers is true set acknowledgeLockout: true, each only after the person agreed. Previews expire; preview again when a commit is refused. Charts, whiteboards, tables and Markdown documents (kind "doc") move like any other document.',
+        'Move a document or folder into another folder in two steps. step "preview" (default) returns a preview: broadensAccess says the move may give more access, blockedRestrictedHistory that the move is refused, and locksOutDiagramUsers that some people who use it in their diagrams or documents will no longer be able to open them. step "commit" moves it with previewId, sourceEtag and destinationEtag from that preview; when broadensAccess is true set acknowledgeExposure: true, and when locksOutDiagramUsers is true set acknowledgeLockout: true, each only after the person agreed. Previews expire; preview again when a commit is refused. Charts, whiteboards, tables and Markdown documents (kind "doc") move like any other document.',
       kind: "destructive",
       maxBodyBytes: withEnvelope(MOVE_BODY_BYTES),
       properties: {
@@ -2267,7 +2267,7 @@ export function createManagedTools({
         acknowledgeExposure: {
           type: "boolean",
           description:
-            "commit: true confirms the wider audience (default false). Required when the preview says broadensAccess.",
+            "commit: true confirms the wider access (default false). Required when the preview says broadensAccess.",
         },
         acknowledgeLockout: {
           type: "boolean",
@@ -3458,6 +3458,14 @@ export function createManagedTools({
               "merge.publishedTextDigest from proposal verb merge, of the text the person was shown; required with a redrawDesign.",
           },
         ),
+        publishedChartsDigest: contractField(
+          "ApproveRequest",
+          "publishedChartsDigest",
+          {
+            description:
+              "charts.publishedChartsDigest from proposal verb charts, of the charts the person was shown; conflict when one changed since.",
+          },
+        ),
         idempotencyKey: uuid(
           "Retry key; reuse it to repeat the same approval safely.",
         ),
@@ -3485,6 +3493,9 @@ export function createManagedTools({
             ...(args.publishedTextDigest === undefined
               ? {}
               : { publishedTextDigest: args.publishedTextDigest }),
+            ...(args.publishedChartsDigest === undefined
+              ? {}
+              : { publishedChartsDigest: args.publishedChartsDigest }),
           },
           ifMatch: args.etag,
           idempotencyKey,

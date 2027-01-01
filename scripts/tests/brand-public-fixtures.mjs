@@ -2,6 +2,7 @@
 // brand-review-publication.test.mjs): the policy fixture's facts and a transaction double, as in
 // managed-publish-yaml-bound.test.mjs. The services run for real; every member that is not faked
 // records its use and throws `Unfaked`, so no write passes unnoticed.
+import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { fixture, NOW } from "./managed-policy-fixtures.mjs";
 import { failure } from "../../server/managed/http.mjs";
@@ -239,6 +240,12 @@ export function answers(error, mapError) {
     refused.brandRefusal,
   );
   const tool = toolError(error, { requestId: "request", mapError });
-  return [JSON.parse(sent.at(-1)), JSON.parse(tool.content[0].text)];
+  const bodies = [JSON.parse(sent.at(-1)), JSON.parse(tool.content[0].text)];
+  // Both say why under `error`: two missing sentences must never compare as equal.
+  for (const body of bodies) {
+    assert.equal(typeof body.error, "string", JSON.stringify(body));
+    assert.notEqual(body.error.trim(), "", JSON.stringify(body));
+  }
+  return bodies;
 }
 export const bytes = (text) => Buffer.from(text, "utf8");

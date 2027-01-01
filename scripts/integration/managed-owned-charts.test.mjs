@@ -487,7 +487,8 @@ test("DG-574 on PostgreSQL: charts that belong to a document", async (t) => {
       requestId: randomUUID(),
     });
   };
-  const approve = async (proposal, who = dana) =>
+  /** `more`: more of ApproveRequest. */
+  const approve = async (proposal, who = dana, more = {}) =>
     review.approve({
       actor: who.actor,
       proposalId: proposal.id,
@@ -495,6 +496,7 @@ test("DG-574 on PostgreSQL: charts that belong to a document", async (t) => {
         expectedPublicationId: proposal.expectedPublicationId,
         submittedRevisionId: proposal.submittedRevisionId,
         comment: "Approved.",
+        ...more,
       },
       ifMatch: (
         await review.proposal({ actor: who.actor, proposalId: proposal.id })
@@ -1180,6 +1182,73 @@ test("DG-574 on PostgreSQL: charts that belong to a document", async (t) => {
     },
   );
 
+  // DG-557: an approval publishes what the board shows, or nothing. The chart of a private copy
+  // is the only kind that is stored with errors; Dana, who approves, may not read it.
+  /** A copy of a new published board, by Carol, with a chart of its own that has errors. */
+  const brokenCopy = async (title, shows) => {
+    const board = await create(bob, team, title, "whiteboard", boardText());
+    await publish(board);
+    const copy = await copyOf(carol, board);
+    const mine = await own(carol, copy, "Broken secret");
+    await save(carol, copy, boardText(mine));
+    await save(carol, copy, `${boardText(shows ? mine : null)}# Changed\n`);
+    await store.transaction(async (tx) => {
+      const d = await tx.documents.get(mine);
+      await tx.documents.append({
+        documentId: mine,
+        expectedHeadRevisionId: d.headRevisionId,
+        expectedVersion: d.version,
+        revision: {
+          sourceBytes: Buffer.from("chart: nonsense\n"),
+          actorId: carol.actor.id,
+          valid: false,
+          schemaVersion: "1",
+          rendererVersion: CONTENT_RENDERER,
+        },
+        audit: fixtureAudit(carol),
+      });
+    });
+    return { board, mine, proposal: await proposeCopy(carol, copy, board) };
+  };
+
+  await t.test(
+    "DG-557: a board that shows a broken chart of its own is not approved, and its name stays with who may read it",
+    async () => {
+      const { board, mine, proposal } = await brokenCopy("Broken board", true);
+      const before = await row(board);
+      await assert.rejects(approve(proposal), (error) => {
+        assert.equal(error.code, "owned-chart-refused", error.stack);
+        assert.equal(error.refusal, "board-chart");
+        assert.equal(error.title, undefined);
+        assert.equal(error.reason, undefined);
+        return true;
+      });
+      assert.deepEqual(await row(board), before);
+      assert.deepEqual(await chartsOf(board), []);
+      assert.equal(await linkOf(mine), null);
+      assert.equal(
+        (
+          await review.proposal({
+            actor: dana.actor,
+            proposalId: proposal.id,
+          })
+        ).status,
+        "submitted",
+      );
+    },
+  );
+
+  await t.test(
+    "DG-557: a broken chart the board no longer shows does not stop its approval",
+    async () => {
+      const { board, mine, proposal } = await brokenCopy("Mended board", false);
+      await approve(proposal);
+      assert.equal(await publishedText(board), `${boardText()}# Changed\n`);
+      assert.deepEqual(await chartsOf(board), []);
+      assert.equal(await linkOf(mine), null);
+    },
+  );
+
   await t.test(
     "the database takes the link of a copy's chart only to a published chart of the original",
     async () => {
@@ -1547,6 +1616,389 @@ test("DG-574 on PostgreSQL: charts that belong to a document", async (t) => {
       },
     );
 
+  // DG-557: whoever reviews a proposal reads the charts its approval publishes. One case for each
+  // way a chart is published; each sends back what it was shown, as the app does.
+  const shownCharts = async (who, proposal) =>
+    ok(await get(who, `proposals/${proposal.id}/charts`));
+  /** Approves as `who`, who was shown `shown`. */
+  const approveShown = (proposal, who, shown) => {
+    assert.match(shown.publishedChartsDigest, /^[a-f0-9]{64}$/);
+    return approve(proposal, who, {
+      publishedChartsDigest: shown.publishedChartsDigest,
+    });
+  };
+  /** The one chart of an answer: its state and text, and that the text is of that revision. */
+  const onlyChart = async (shown, state, n) => {
+    assert.equal(shown.total, 1);
+    assert.equal(shown.next, null);
+    const [chart] = shown.charts;
+    assert.equal(chart.state, state, JSON.stringify(chart));
+    assert.match(chart.yaml, new RegExp(`# State ${n}\\b`));
+    assert.equal(chart.yaml, await textOf(chart.revisionId));
+    return chart;
+  };
+  /** Erin's saves in Public that publish nothing, as before DG-561. */
+  const quiet = createContentServices({
+    store,
+    tenantId,
+    clock: Date.now,
+    administratorEvidence,
+    ...compatibility,
+  });
+  const quietCreate = async (title, kind, yaml) =>
+    (
+      await quiet.create({
+        actor: erin.actor,
+        input: {
+          folderId: assets,
+          title,
+          kind,
+          yaml,
+          schemaVersion: "1",
+          dependencySelections: [],
+        },
+        requestId: randomUUID(),
+      })
+    ).value.id;
+  const quietSave = async (id, yaml) => {
+    const { head_revision_id, publication_id } = await row(id);
+    await quiet.save({
+      actor: erin.actor,
+      documentId: id,
+      input: {
+        expectedRevisionId: head_revision_id,
+        yaml,
+        schemaVersion: "1",
+        summary: "Save",
+        ...(publication_id ? { reviewBasePublicationId: publication_id } : {}),
+      },
+      ifMatch: await etagOf("document", id),
+      requestId: randomUUID(),
+    });
+  };
+
+  await t.test(
+    "DG-557: a document's own chart is shown, and published, as it was proposed",
+    async () => {
+      const plan = await create(carol, team, "Shown plan", "doc", "# Plan\n");
+      const chart = await own(carol, plan, "Plan chart");
+      await save(carol, chart, chartText(201));
+      await save(carol, plan, `# Plan\n\n${placed(chart)}\n`);
+      const proposal = await propose(carol, plan);
+      await save(carol, chart, chartText(202));
+      const shown = await shownCharts(dana, proposal);
+      const seen = await onlyChart(shown, "published-with-this", 201);
+      assert.equal(seen.documentId, chart);
+      // Its author reads the same chart, and gets no fingerprint.
+      const author = await shownCharts(carol, proposal);
+      assert.deepEqual(author.charts, shown.charts);
+      assert.equal(author.publishedChartsDigest, null);
+      // Bob writes in the folder and reviews nothing; Zoe reads nothing in it.
+      const refused = async (who, id) => {
+        const response = await get(who, `proposals/${id}/charts`);
+        assert.equal(response.status, 404, response.body);
+        const { requestId: _, ...body } = response.json;
+        assert.equal(typeof body.error, "string");
+        assert.notEqual(body.error, "");
+        return body;
+      };
+      const unknown = await refused(dana, randomUUID());
+      for (const who of [bob, alice, zoe])
+        assert.deepEqual(await refused(who, proposal.id), unknown);
+
+      await approveShown(proposal, dana, shown);
+      assert.equal((await row(chart)).published_revision_id, seen.revisionId);
+      assert.deepEqual(await pinsOf((await row(plan)).published_revision_id), [
+        seen.revisionId,
+      ]);
+      assert.deepEqual(await refused(dana, proposal.id), unknown);
+    },
+  );
+
+  await t.test(
+    "DG-557: a document whose own chart is in the Trash is not approved, and its reviewer is shown no such chart",
+    async () => {
+      const plan = await create(carol, team, "Lost plan", "doc", "# Lost\n");
+      const chart = await own(carol, plan, "Lost chart");
+      await save(carol, plan, `# Lost\n\n${placed(chart)}\n`);
+      const proposal = await propose(carol, plan);
+      // The database keeps a chart out of the Trash while its document is live, so only a write
+      // past its guards makes this.
+      const lose = (at) =>
+        fixture(
+          "UPDATE documents SET deleted_at=$2,version=version+1 WHERE id=$1",
+          [chart, at],
+        );
+      await lose(new Date());
+      const before = [await row(plan), await row(chart)];
+      for (const who of [dana, carol])
+        assert.deepEqual((await shownCharts(who, proposal)).charts, [
+          { position: 0, state: "cannot-be-shown", readsTable: false },
+        ]);
+      // Nobody reads a chart in the Trash, so the refusal names none: 409 `conflict`.
+      await assert.rejects(approve(proposal), (error) => {
+        assert.equal(error.code, "dependency-unpublished", error.stack);
+        assert.equal(error.followed, true);
+        assert.equal(error.reference, undefined);
+        return true;
+      });
+      assert.deepEqual([await row(plan), await row(chart)], before);
+      assert.equal(
+        (
+          await review.proposal({
+            actor: dana.actor,
+            proposalId: proposal.id,
+          })
+        ).status,
+        "submitted",
+      );
+      await lose(null);
+      await approve(proposal);
+      assert.notEqual((await row(chart)).publication_id, null);
+    },
+  );
+
+  await t.test(
+    "DG-557: a suggestion older than the chart's publication is shown, and published, with the newer one",
+    async () => {
+      const guide = await create(
+        erin,
+        assets,
+        "Shown guide",
+        "doc",
+        "# Guide\n\nOne.\n\nTwo.\n",
+      );
+      const chart = await own(erin, guide, "Guide chart");
+      const text = `# Guide\n\nOne.\n\nTwo.\n\n${placed(chart)}\n`;
+      await save(erin, guide, text);
+      await isPublished(guide);
+      const copy = await copyOf(carol, guide);
+      await save(
+        carol,
+        copy,
+        (await textOf((await row(copy)).head_revision_id)).replace(
+          "One.",
+          "One, by Carol.",
+        ),
+      );
+      const proposal = await proposeCopy(carol, copy, guide);
+      ok(await saveHttp(erin, chart, chartText(211)), 201);
+      const newer = await isPublished(chart);
+      assert.notEqual(
+        (await row(guide)).publication_id,
+        proposal.expectedPublicationId,
+      );
+      const shown = await shownCharts(erin, proposal);
+      const seen = await onlyChart(shown, "already-published", 211);
+      assert.equal(seen.revisionId, newer.published_revision_id);
+      await approveShown(proposal, erin, shown);
+      const after = await row(guide);
+      assert.match(await publishedText(guide), /One, by Carol\./);
+      assert.deepEqual(await pinsOf(after.published_revision_id), [
+        seen.revisionId,
+      ]);
+      assert.equal((await row(chart)).publication_id, newer.publication_id);
+    },
+  );
+
+  await t.test(
+    "DG-557: the chart of a copy is shown as it was proposed, and published as the original's",
+    async () => {
+      for (const kind of ["doc", "whiteboard"]) {
+        const board = kind === "whiteboard",
+          text = (id) =>
+            board ? boardText(id) : `# Report\n\n${placed(id)}\n`;
+        const report = await create(
+          bob,
+          team,
+          `Shown report, ${kind}`,
+          kind,
+          board ? boardText() : "# Report\n",
+        );
+        await publish(report);
+        const copy = await copyOf(carol, report);
+        const mine = await own(carol, copy, "Mine");
+        await save(carol, mine, chartText(221));
+        await save(carol, copy, text(mine));
+        const proposal = await proposeCopy(carol, copy, report);
+        await save(carol, mine, chartText(222));
+        const shown = await shownCharts(dana, proposal);
+        const seen = await onlyChart(shown, "published-with-this", 221);
+        assert.equal(seen.documentId, mine);
+        await approveShown(proposal, dana, shown);
+        const added = await linkOf(mine);
+        assert.deepEqual(await chartsOf(report), [added]);
+        assert.equal(await publishedText(added), seen.yaml);
+      }
+    },
+  );
+
+  await t.test(
+    "DG-557: an unpublished library chart in Public is shown, and published, at its latest state",
+    async () => {
+      const chart = await quietCreate("Shown trend", "chart", chartText(231));
+      const note = await quietCreate(
+        "Shown note",
+        "doc",
+        `# Note\n\n${placed(chart)}\n`,
+      );
+      const pinned = await pinsOf((await row(note)).head_revision_id);
+      assert.deepEqual(pinned, [(await row(chart)).head_revision_id]);
+      await quietSave(chart, chartText(232));
+      const proposal = await propose(erin, note);
+      const before = await shownCharts(erin, proposal);
+      await onlyChart(before, "published-with-this", 232);
+
+      // Saved again after it was shown: a conflict, and nothing is published.
+      await quietSave(chart, chartText(233));
+      await assert.rejects(
+        approveShown(proposal, erin, before),
+        (e) => e.code === "conflict",
+      );
+      for (const id of [chart, note])
+        assert.equal((await row(id)).publication_id, null);
+
+      const shown = await shownCharts(erin, proposal);
+      assert.notEqual(
+        shown.publishedChartsDigest,
+        before.publishedChartsDigest,
+      );
+      const seen = await onlyChart(shown, "published-with-this", 233);
+      assert.notEqual(seen.revisionId, pinned[0]);
+      await approveShown(proposal, erin, shown);
+      assert.equal((await row(chart)).published_revision_id, seen.revisionId);
+      assert.deepEqual(await pinsOf((await row(note)).published_revision_id), [
+        seen.revisionId,
+      ]);
+    },
+  );
+
+  await t.test(
+    "DG-557: another chart's draft is shown as that chart is published, or the approval is refused",
+    async () => {
+      const chart = await create(
+        bob,
+        team,
+        "Shown figure",
+        "chart",
+        chartText(241),
+      );
+      await publish(chart);
+      const was = await row(chart);
+      await save(bob, chart, chartText(242));
+      const memo = await create(
+        bob,
+        team,
+        "Shown memo",
+        "doc",
+        `# Memo\n\n${placed(chart)}\n`,
+      );
+      const proposal = await propose(bob, memo);
+      const shown = await shownCharts(dana, proposal);
+      const seen = await onlyChart(shown, "already-published", 241);
+      assert.equal(seen.revisionId, was.published_revision_id);
+      await approveShown(proposal, dana, shown);
+      assert.equal((await row(chart)).publication_id, was.publication_id);
+      assert.deepEqual(await pinsOf((await row(memo)).published_revision_id), [
+        seen.revisionId,
+      ]);
+
+      const never = await create(
+        bob,
+        team,
+        "Never published",
+        "chart",
+        chartText(243),
+      );
+      const other = await create(
+        bob,
+        team,
+        "Shown other memo",
+        "doc",
+        `# Memo\n\n${placed(never)}\n`,
+      );
+      const waiting = await propose(bob, other),
+        answer = await shownCharts(dana, waiting);
+      assert.deepEqual(answer.charts, [
+        { position: 0, state: "not-published", readsTable: false },
+      ]);
+      await assert.rejects(
+        approveShown(waiting, dana, answer),
+        (e) => e.code === "dependency-unpublished",
+      );
+      assert.equal((await row(other)).publication_id, null);
+    },
+  );
+
+  await t.test(
+    "DG-557: an approval of a board and a save of its chart at the same moment do not wait for each other",
+    async () => {
+      // The save locks its chart before the board: the chart's ID sorts first.
+      let board, chart;
+      do {
+        board = await create(
+          bob,
+          plans,
+          "Busy board",
+          "whiteboard",
+          boardText(),
+        );
+        chart = await own(bob, board, "Busy chart");
+      } while (chart > board);
+      await save(bob, board, boardText(chart));
+      const proposal = await propose(bob, board);
+      const waiting = async (n) => {
+        for (const end = Date.now() + 1500; Date.now() < end;) {
+          const { rows } = await db.query(
+            "SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock' AND pid<>pg_backend_pid()",
+          );
+          if (rows[0].n >= n) return;
+          await new Promise((resolve) => setTimeout(resolve, 10));
+        }
+        assert.fail(`no ${n} transactions wait for a lock`);
+      };
+      /** PostgreSQL's own code for what ended it, or null. */
+      const databaseCode = ({ reason }) => {
+        for (let e = reason; e; e = e.cause)
+          if (/^[0-9A-Z]{5}$/.test(e.code ?? "")) return e.code;
+        return null;
+      };
+      // A third connection holds the board until the approval waits for it, and the save
+      // behind it. Then both go on.
+      const gate = new pg.Client({ connectionString: url.href });
+      await gate.connect();
+      let ended;
+      try {
+        await gate.query("BEGIN");
+        await gate.query("SELECT id FROM documents WHERE id=$1 FOR UPDATE", [
+          board,
+        ]);
+        const approval = approve(proposal);
+        approval.catch(() => {});
+        await waiting(1);
+        const saved = save(bob, chart, chartText(290));
+        saved.catch(() => {});
+        await waiting(2);
+        await gate.query("COMMIT");
+        ended = await Promise.allSettled([approval, saved]);
+      } finally {
+        await gate.end();
+      }
+      // With the board locked first and the chart later, one of them ends with 40P01.
+      assert.deepEqual(ended.map(databaseCode), [null, null]);
+      assert.equal(ended[0].status, "fulfilled", String(ended[0].reason));
+      assert.ok((await row(board)).publication_id);
+      // The save came second: the approval raised the chart's version, which the save's ETag
+      // names, and that is compared before its head (`requireIfMatch`).
+      assert.equal(ended[1].status, "rejected");
+      assert.equal(
+        ended[1].reason.code,
+        "precondition-failed",
+        String(ended[1].reason),
+      );
+    },
+  );
+
   const planOf = async (folderId, body = {}) =>
     ok(
       await http(carol, "POST", `/api/v1/folders/${folderId}/publish-preview`, {
@@ -1693,6 +2145,125 @@ test("DG-574 on PostgreSQL: charts that belong to a document", async (t) => {
       ]);
       await publicChart(latePublic, notePublic, 86);
       await publicChart(noteChartPublic, notePublic, 83);
+    },
+  );
+
+  // Red when `publishPlacedOwned` (review-services.mjs) takes `placedRevision` for a folder
+  // publication too, instead of the revisions it names (`named`): the draft is published.
+  await t.test(
+    "DG-557: a folder published again never publishes the draft of a whiteboard's Public chart",
+    async () => {
+      const source = await carolFolder("Drafted wall folder"),
+        board = await create(
+          carol,
+          source,
+          "Drafted wall",
+          "whiteboard",
+          boardText(),
+        ),
+        chart = await own(carol, board, "Wall chart");
+      await save(carol, chart, chartText(261));
+      await save(carol, board, boardText(chart));
+      await publishFolder(source, true);
+      const boardPublic = await linkOf(board),
+        chartPublic = await linkOf(chart);
+      await publicChart(chartPublic, boardPublic, 261);
+
+      // Somebody's draft on top of the Public chart, which nobody reviewed.
+      await quietSave(chartPublic, chartText(262));
+      await publicChart(chartPublic, boardPublic, 261);
+      const draftStays = async () =>
+        assert.match(
+          await textOf((await row(chartPublic)).head_revision_id),
+          /# State 262\b/,
+        );
+
+      // The chart goes again with its whiteboard: as it was asked for.
+      await save(carol, chart, chartText(263));
+      await publishFolder(source, false);
+      await publicChart(chartPublic, boardPublic, 263);
+      await draftStays();
+
+      // Only the whiteboard changes: its chart stays as it is public.
+      const before = (await row(chartPublic)).publication_id;
+      await save(carol, board, `${boardText(chart).trimEnd()}\n# Changed\n`);
+      assert.deepEqual(actions(await planOf(source)), {
+        "Drafted wall": "update",
+        "Wall chart": "unchanged",
+      });
+      await publishFolder(source, false);
+      assert.match(await publishedText(boardPublic), /# Changed/);
+      assert.equal((await row(chartPublic)).publication_id, before);
+      await draftStays();
+    },
+  );
+
+  await t.test(
+    "DG-557: the charts of a document of a requested folder are shown as its approval publishes them",
+    async () => {
+      const source = await carolFolder("Shown folder");
+      const note = await create(carol, source, "Shown note", "doc", "# Note\n"),
+        board = await create(
+          carol,
+          source,
+          "Shown wall",
+          "whiteboard",
+          boardText(),
+        );
+      const noteChart = await own(carol, note, "Note chart"),
+        wallChart = await own(carol, board, "Wall chart");
+      await save(carol, noteChart, chartText(251));
+      await save(carol, wallChart, chartText(252));
+      await save(carol, note, `# Note\n\n${placed(noteChart)}\n`);
+      await save(carol, board, boardText(wallChart));
+      const asked = await http(carol, "POST", "/api/v1/folder-publications", {
+        body: { sourceFolderId: source, destinationFolderId: assets },
+      });
+      const { id, status } = ok(asked, 201);
+      assert.equal(status, "submitted");
+      const path = (documentId) =>
+        `folder-publications/${id}/items/${documentId}/charts`;
+      const seen = [];
+      for (const [documentId, chart, n] of [
+        [note, noteChart, 251],
+        [board, wallChart, 252],
+      ]) {
+        const shown = ok(await get(erin, path(documentId)));
+        assert.equal(shown.publishedChartsDigest, null);
+        const one = await onlyChart(shown, "published-with-this", n);
+        assert.equal(one.documentId, chart);
+        assert.deepEqual(
+          ok(await get(carol, path(documentId))).charts,
+          shown.charts,
+        );
+        seen.push([chart, one.yaml]);
+      }
+      for (const [who, documentId] of [
+        [zoe, note],
+        [erin, randomUUID()],
+      ])
+        assert.equal((await get(who, path(documentId))).status, 404);
+
+      const response = await call(
+        port,
+        `/api/v1/folder-publications/${id}/approve`,
+        {
+          method: "POST",
+          headers: {
+            Cookie: `__Host-atlas_session=${erin.token}`,
+            Origin: ORIGIN,
+            "X-CSRF-Token": erin.csrf,
+            "If-Match": asked.headers.etag,
+            "Idempotency-Key": randomUUID(),
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({ comment: "Approved." }),
+        },
+      );
+      assert.ok([200, 201].includes(response.status), response.body);
+      for (const [chart, yaml] of seen)
+        assert.equal(await publishedText(await linkOf(chart)), yaml);
+      assert.equal((await get(erin, path(note))).status, 404);
     },
   );
 

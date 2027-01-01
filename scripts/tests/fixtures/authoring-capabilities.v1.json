@@ -1414,7 +1414,7 @@
       "write": true,
       "maxBodyBytes": 32768,
       "cost": 1,
-      "inputSchemaHash": "7b52ba7f824af6d1c8c78b75c1027c54c4f8067c0be3e9aa08e69b641edd2eb5"
+      "inputSchemaHash": "fc120ff243c2d5cb47c97faeb133519c7ac8635352b2727c600403b0991d4325"
     },
     {
       "name": "diagram_read",
@@ -1966,7 +1966,7 @@
       "write": true,
       "maxBodyBytes": 81920,
       "cost": 4,
-      "inputSchemaHash": "cd51418777af4d94fcfbc0165f10158414497d1862e0961cb556b779f3b1959d"
+      "inputSchemaHash": "01e50071c83c88d68647ee983d34a9913308ff418e04b1ae15f22fd3ca9b8f57"
     },
     {
       "name": "proposal_approve",
@@ -1974,7 +1974,7 @@
       "write": true,
       "maxBodyBytes": 81920,
       "cost": 1,
-      "inputSchemaHash": "d8d693cfd1f457f7385bfa19b8533f6582e0ccc3f309cb60ac6eba4e6bc952d9"
+      "inputSchemaHash": "cdcb5996285be40cbc1adae7b47ab5d0797c3ccfa8d6ec9b1e8aa68731151a2e"
     },
     {
       "name": "proposal_decide",

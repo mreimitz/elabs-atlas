@@ -11,10 +11,7 @@ import {
   REFUSAL_MESSAGES,
   refusalRule,
 } from "../store-errors.mjs";
-import {
-  OWNED_CHART_REFUSALS,
-  ownedByParentMessage,
-} from "../owned-charts.mjs";
+import { ownedByParentMessage, ownedChartMessage } from "../owned-charts.mjs";
 import { proposalOpenMessage } from "../archived-drafts.mjs";
 import {
   TransportError,
@@ -604,13 +601,11 @@ export function writeError(error) {
       // design is named for the proposal's author only.
       return new TransportError(409, "conflict", proposalOpenMessage(error));
     case "owned-chart-refused":
-      return Object.hasOwn(OWNED_CHART_REFUSALS, error.refusal ?? "")
-        ? new TransportError(
-            409,
-            "conflict",
-            OWNED_CHART_REFUSALS[error.refusal],
-          )
-        : conflict();
+      // DG-557: a board's chart is named only when the approver may read it
+      // (review-services sets `title` and `reason` only then).
+      return ownedChartMessage(error) === null
+        ? conflict()
+        : new TransportError(409, "conflict", ownedChartMessage(error));
     case "rows-not-at-publication":
       // DG-584: a table's copy "with" rows of a publication that is not of the table's current
       // definition (content-services `rowsAtPublication`); only a reader of the publication

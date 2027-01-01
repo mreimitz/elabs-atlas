@@ -2393,6 +2393,8 @@ export interface ApproveInput {
   comment: string;
   /** DG-610: `ProposalMerge.publishedTextDigest` of the text shown; required with a `redrawDesign`. */
   publishedTextDigest?: string;
+  /** DG-557: `ApprovalCharts.publishedChartsDigest` of the charts this same person was shown. */
+  publishedChartsDigest?: string;
 }
 
 const V1 = "/api/v1";

@@ -334,6 +334,7 @@ test("proposal fragment compiles with every route fragment and is mounted", () =
     [`${p}/snapshot`, "GET", "proposals-snapshot", undefined],
     [`${p}/review`, "GET", "proposals-review", undefined],
     [`${p}/merge`, "GET", "proposals-merge", undefined],
+    [`${p}/charts`, "GET", "proposals-charts", undefined],
     [
       `${p}/whiteboard-combine`,
       "GET",

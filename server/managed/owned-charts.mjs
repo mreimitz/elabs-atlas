@@ -49,7 +49,9 @@ export const MAX_TOGETHER = 50;
  * with `refusal`, 409 `conflict`): each sentence says what to do. All are
  * reached only by someone who may change the chart or its parent, except the
  * `template-` ones (DG-557): anyone who reads the template meets those, so
- * they name nothing.
+ * they name nothing. The `board-` ones (DG-557) are met by who approves a
+ * board: these name nothing either, and `ownedChartMessage` names the chart to
+ * an approver who may read it.
  */
 export const OWNED_CHART_REFUSALS = Object.freeze({
   "full-of-tables": `This already holds ${MAX_WORKBOOK_TABLES} tables, the most there can be. Let one of them stand alone first.`,
@@ -96,12 +98,46 @@ export const OWNED_CHART_REFUSALS = Object.freeze({
   "template-title":
     "This template's header could not take the name. Choose another start, or fix the template.",
   "template-full": `This template has more than ${MAX_OWNED_CHARTS} charts of its own, the most a document can have. Choose another template.`,
+  "board-chart":
+    "This board shows a chart of its own that cannot be published. Restore or correct the chart, or take it off the board, then send the board for review again.",
+  "board-library-chart":
+    "This board shows a library chart that cannot be published. Restore or correct the chart, or take it off the board, then send the board for review again.",
   "moved-since":
     "A chart in this version was changed, but the chart it came from was moved to the library. Use the library chart instead, or undo the change to the chart, then try again.",
 });
-/** The error for one of `OWNED_CHART_REFUSALS`. */
-export const ownedChartRefused = (refusal) =>
-  Object.assign(new StoreError("owned-chart-refused"), { refusal });
+/** The error for one of `OWNED_CHART_REFUSALS`, with what `ownedChartMessage` may name. */
+export const ownedChartRefused = (refusal, named = {}) =>
+  Object.assign(new StoreError("owned-chart-refused"), { refusal, ...named });
+// What is wrong with a board's chart, by reason (approval-charts.mjs), and what helps.
+const BOARD_CHART_REASONS = new Map([
+  ["trashed", ["is in the Trash", "Restore the chart"]],
+  ["invalid", ["has errors", "Correct the chart"]],
+  ["past-bound", ["is too large", "Make the chart smaller"]],
+]);
+/**
+ * The sentence for an `owned-chart-refused` error, or null for a refusal
+ * unknown here. Only a `board-` refusal says more: with the chart's `title`,
+ * set only for an approver who may read that chart, it names the chart and,
+ * when `reason` is known, what is wrong with it. A reason without a title is
+ * never told.
+ */
+export function ownedChartMessage({ refusal, title, reason } = {}) {
+  if (!Object.hasOwn(OWNED_CHART_REFUSALS, refusal ?? "")) return null;
+  const name = quotable(title);
+  if (!refusal.startsWith("board-") || name === null)
+    return OWNED_CHART_REFUSALS[refusal];
+  const [wrong, help] = BOARD_CHART_REASONS.get(reason) ?? [
+    "cannot be published",
+    "Restore or correct the chart",
+  ];
+  return `This board shows ${refusal === "board-chart" ? "its own" : "the library"} chart “${name}”, which ${wrong}. ${help}, or take it off the board, then send the board for review again.`;
+}
+/** `title` cut to a length fit to quote, or null when it is not fit. */
+function quotable(title) {
+  return typeof title === "string" && title.trim() && !/\p{Cc}/u.test(title)
+    ? [...title.trim()].slice(0, 200).join("")
+    : null;
+}
 /**
  * DG-593: the gate every write of a new document passes. A table under a chart
  * is written only when the code that writes it says `chartTable: true`; no
@@ -137,15 +173,12 @@ export function ownedByParentMessage({
 } = {}) {
   const ofChart = kind === "table" && parentKind === "chart";
   const title =
-    typeof parentTitle === "string" &&
-    parentTitle.trim() &&
-    !/\p{Cc}/u.test(parentTitle)
-      ? [...parentTitle.trim()].slice(0, 200).join("")
-      : ofChart
-        ? "the chart it was made in"
-        : kind === "table"
-          ? "the workbook or document it is in"
-          : "the document, story or whiteboard it was made in";
+    quotable(parentTitle) ??
+    (ofChart
+      ? "the chart it was made in"
+      : kind === "table"
+        ? "the workbook or document it is in"
+        : "the document, story or whiteboard it was made in");
   if (ofChart)
     return trash === true
       ? `This table holds the data of ${title}. The chart would lose its data, so the table goes to the Trash only with the chart.`

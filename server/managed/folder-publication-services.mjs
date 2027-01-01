@@ -38,10 +38,12 @@ import { createReviewPreparation } from "./review-preparation.mjs";
 import { createReviewServices } from "./review-services.mjs";
 import { unfinishedSlides } from "./story-save-problems.mjs";
 import { requestCost } from "./request-cost.mjs";
+import { storedPastBound } from "./approval-charts.mjs";
 import { requireYamlBounds, YAML_SOURCE_FORMATS } from "./safe-yaml.mjs";
 import { mayBelong, mayOwnCharts, OWNED_KIND } from "./owned-charts.mjs";
 import { holdingTables, showingTables } from "./chart-table-guard.mjs";
 import { BRAND_KINDS, brandFacts } from "./brand-mode.mjs";
+import { boardIds, lockWithCharts } from "./board-locks.mjs";
 import { publicBrandCheck, withoutText } from "./brand-public.mjs";
 import {
   placementIndex,
@@ -380,6 +382,59 @@ export function createFolderPublicationServices(config) {
         throw new StoreError("conflict");
       requireYamlBounds(item.kind, Buffer.from(r.sourceBytes).toString("utf8"));
     }
+  }
+  /**
+   * Whether `item` of publication `pub` can still go as it was asked: its
+   * `source` is the requester's original (shared, or a private draft whose
+   * snapshot revision has no errors: owner decision 2026-11-06), and its
+   * Public copy `copy` (null when there is none) is still in place. Asked by
+   * each batch before it publishes, and by the read of what it will
+   * (`itemCharts`, DG-557). `publicIds` and `folderOf` are the Public
+   * document and folder of each source.
+   */
+  async function stands(tx, pub, item, { source, copy, publicIds, folderOf }) {
+    if (
+      source.deletedAt !== null ||
+      source.ownerId !== pub.requesterId ||
+      (source.visibility !== "shared" &&
+        !(await tx.revisions.get(item.sourceRevisionId)).valid) ||
+      source.lineage !== null ||
+      source.kind !== item.kind ||
+      (source.parentDocumentId ?? null) !== (item.sourceParentId ?? null) ||
+      (source.publishedAs ?? null) !==
+        (item.action === "create" ? null : item.publicDocumentId)
+    )
+      return false;
+    if (item.action === "create") return !copy;
+    return !(
+      !copy ||
+      copy.publicDocumentId !== item.publicDocumentId ||
+      copy.deleted ||
+      copy.visibility !== "shared" ||
+      copy.kind !== item.kind ||
+      (copy.parentDocumentId ?? null) !==
+        (item.sourceParentId ? publicIds.get(item.sourceParentId) : null) ||
+      copy.folderId !== folderOf.get(item.sourceFolderId) ||
+      // DG-557: a converted chart's copy gets its first publication here.
+      (!copy.publicationId &&
+        !(item.sourceParentId && item.action === "update")) ||
+      (item.action === "unchanged" &&
+        copy.publicationContentHash !== item.contentHash)
+    );
+  }
+  /** The Public copies of `items` now, by source document. */
+  async function copiesBySource(tx, items) {
+    const fp = tx.folderPublications,
+      idsOf = (owned) =>
+        items
+          .filter((i) => Boolean(i.sourceParentId) === owned)
+          .map((i) => i.sourceDocumentId);
+    return new Map(
+      [
+        ...(await fp.copiesOf(idsOf(false))),
+        ...(await fp.chartCopies(idsOf(true))),
+      ].map((copy) => [copy.sourceDocumentId, copy]),
+    );
   }
   /** `requireSourceBounds` for `items`, reading only the YAML kinds' bytes. */
   async function readSourceBounds(tx, items) {
@@ -1896,17 +1951,7 @@ export function createFolderPublicationServices(config) {
       batchItems = pub.items.slice(i0, i1);
     // The earlier batches' documents are published: their copies stand in
     // for them, as an unchanged document's does.
-    const idsOf = (owned) =>
-      pub.items
-        .slice(0, i1)
-        .filter((i) => Boolean(i.sourceParentId) === owned)
-        .map((i) => i.sourceDocumentId);
-    const copies = new Map(
-      [
-        ...(await fp.copiesOf(idsOf(false))),
-        ...(await fp.chartCopies(idsOf(true))),
-      ].map((copy) => [copy.sourceDocumentId, copy]),
-    );
+    const copies = await copiesBySource(tx, pub.items.slice(0, i1));
     const publicIds = new Map(
       pub.items.map((i) => [i.sourceDocumentId, i.publicDocumentId]),
     );
@@ -1918,7 +1963,17 @@ export function createFolderPublicationServices(config) {
           .map((i) => i.publicDocumentId),
       ]),
     ].sort();
-    await tx.documents.lockIds(lockIds);
+    await lockWithCharts(
+      tx,
+      boardIds(
+        batchItems.flatMap(({ kind, action, ...i }) => [
+          { kind, id: i.sourceDocumentId },
+          ...(action === "create" ? [] : [{ kind, id: i.publicDocumentId }]),
+        ]),
+      ),
+      lockIds,
+      (ids) => tx.documents.lockIds(ids),
+    );
     await c.refresh(tx, actor, state);
     const budget = { ...state.readBudget };
     // Folders: the destination is live and in Public; an existing copy, or
@@ -1957,45 +2012,17 @@ export function createFolderPublicationServices(config) {
     const folderOf = new Map(
       pub.folders.map((f) => [f.sourceFolderId, f.publicFolderId]),
     );
-    // Documents: each source is still the requester's original (shared, or
-    // a private draft whose snapshot revision has no errors: owner decision
-    // 2026-11-06), at the snapshot's revision or later, and each copy is
-    // still in place.
+    // Documents: each source and each copy still stands, at the snapshot's
+    // revision or later.
     const current = new Map();
     for (const item of batchItems) {
       cursor.position = item.position;
       const source = await tx.documents.get(item.sourceDocumentId),
         copy = copies.get(item.sourceDocumentId) ?? null;
       if (
-        source.deletedAt !== null ||
-        source.ownerId !== pub.requesterId ||
-        (source.visibility !== "shared" &&
-          !(await tx.revisions.get(item.sourceRevisionId)).valid) ||
-        source.lineage !== null ||
-        source.kind !== item.kind ||
-        (source.parentDocumentId ?? null) !== (item.sourceParentId ?? null) ||
         refused(item.kind, slots) ||
         profileRefused(item.kind) ||
-        (source.publishedAs ?? null) !==
-          (item.action === "create" ? null : item.publicDocumentId)
-      )
-        throw new StoreError("conflict");
-      if (item.action === "create") {
-        if (copy) throw new StoreError("conflict");
-      } else if (
-        !copy ||
-        copy.publicDocumentId !== item.publicDocumentId ||
-        copy.deleted ||
-        copy.visibility !== "shared" ||
-        copy.kind !== item.kind ||
-        (copy.parentDocumentId ?? null) !==
-          (item.sourceParentId ? publicIds.get(item.sourceParentId) : null) ||
-        copy.folderId !== folderOf.get(item.sourceFolderId) ||
-        // DG-557: a converted chart's copy gets its first publication here.
-        (!copy.publicationId &&
-          !(item.sourceParentId && item.action === "update")) ||
-        (item.action === "unchanged" &&
-          copy.publicationContentHash !== item.contentHash)
+        !(await stands(tx, pub, item, { source, copy, publicIds, folderOf }))
       )
         throw new StoreError("conflict");
       current.set(item.sourceDocumentId, copy);
@@ -2408,6 +2435,13 @@ export function createFolderPublicationServices(config) {
           profile,
           switchCopies: false,
           withFolder: true,
+          // Its own charts stay at the revisions published above.
+          charts: new Map(
+            [...ownIds]
+              .map((id) => published.get(id))
+              .filter(Boolean)
+              .map((s) => [s.publicDocumentId, s.revisionId]),
+          ),
         },
       );
       // DG-315: the approval may have published a later revision of the
@@ -3179,6 +3213,116 @@ export function createFolderPublicationServices(config) {
     });
   }
 
+  /**
+   * DG-557: the charts of one document of a submitted folder publication, as
+   * approving it would publish them (review-services.mjs `folderItemCharts`),
+   * for whoever may read the publication (`visible`), from position `from`.
+   * The approval takes no fingerprint of them, so the answer has none.
+   */
+  async function itemCharts(args) {
+    const { actor, folderPublicationId, documentId } = args,
+      from = Object.hasOwn(args, "from") ? args.from : 0;
+    closedInput({ ...args, from }, [
+      "actor",
+      "folderPublicationId",
+      "documentId",
+      "from",
+    ]);
+    requireUuid(folderPublicationId);
+    requireUuid(documentId);
+    if (!Number.isSafeInteger(from) || from < 0)
+      throw new StoreError("invalid-input");
+    return read(async (tx) => {
+      const state = await c.authenticate(tx, actor),
+        pub = await visible(tx, actor, state, folderPublicationId),
+        item = pub.items.find((i) => i.sourceDocumentId === documentId);
+      if (!item || pub.status !== "submitted")
+        throw new StoreError("not-found");
+      const at = {
+        kind: item.kind,
+        selfIds: [item.publicDocumentId, item.sourceDocumentId],
+        folderId: pub.destinationFolderId,
+        authorId: pub.requesterId,
+        from,
+        asApprover: !(await manages(tx, actor, state, anchorOf(pub))),
+      };
+      // What stays as it is in Public shows what its publication pins.
+      if (item.action === "unchanged") {
+        const copy = (await copiesBySource(tx, [item])).get(
+          item.sourceDocumentId,
+        );
+        if (!copy?.publicationId) throw new StoreError("conflict");
+        return review.folderItemCharts(tx, actor, state, {
+          ...at,
+          revisionId: copy.publicationRevisionId,
+          siblings: new Map(),
+          own: new Set(),
+        });
+      }
+      const pins =
+          assetKind(item.kind)?.format === "whiteboard"
+            ? []
+            : (await tx.revisions.get(item.sourceRevisionId)).dependencies,
+        own = new Set(
+          pub.items
+            .filter((i) => i.sourceParentId === item.sourceDocumentId)
+            .map((i) => i.sourceDocumentId),
+        ),
+        pinned = new Set(pins.map((pin) => pin.documentId)),
+        named = pub.items.filter(
+          ({ sourceDocumentId: id }) => own.has(id) || pinned.has(id),
+        ),
+        copies = await copiesBySource(tx, named),
+        publicIds = new Map(
+          pub.items.map((i) => [i.sourceDocumentId, i.publicDocumentId]),
+        ),
+        folderOf = new Map(
+          pub.folders.map((f) => [f.sourceFolderId, f.publicFolderId]),
+        ),
+        siblings = new Map(),
+        // What the batch would refuse now (`stands`).
+        gone = new Set();
+      for (const sibling of named) {
+        const id = sibling.sourceDocumentId,
+          copy = copies.get(id) ?? null,
+          source = await tx.documents.get(id),
+          r = await tx.revisions.get(sibling.sourceRevisionId);
+        if (
+          !(await stands(tx, pub, sibling, {
+            source,
+            copy,
+            publicIds,
+            folderOf,
+          })) ||
+          (sibling.action !== "unchanged" &&
+            (r.valid !== true || storedPastBound(sibling.kind, r)))
+        )
+          gone.add(id);
+        siblings.set(
+          id,
+          sibling.action === "unchanged" && copy?.publicationId
+            ? {
+                revisionId: copy.publicationRevisionId,
+                contentHash: copy.publicationContentHash,
+                publicationId: copy.publicationId,
+              }
+            : {
+                revisionId: r.id,
+                contentHash: r.contentHash,
+                publicationId: null,
+              },
+        );
+      }
+      return review.folderItemCharts(tx, actor, state, {
+        ...at,
+        revisionId: item.sourceRevisionId,
+        siblings,
+        own,
+        gone,
+      });
+    });
+  }
+
   return Object.freeze({
     preview,
     create,
@@ -3188,5 +3332,6 @@ export function createFolderPublicationServices(config) {
     get,
     list,
     itemSnapshot,
+    itemCharts,
   });
 }

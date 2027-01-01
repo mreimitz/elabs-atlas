@@ -50,6 +50,7 @@ import {
 import {
   FIXED_CHROME_CLASS,
   HTML_TAGS,
+  allowSlideColours,
   colourLiteralIn,
   sanitizeHtml,
 } from "./story-html.mjs";
@@ -66,7 +67,15 @@ import {
   storyLinkTarget,
 } from "./story-envelope.mjs";
 import { pairDescriptors } from "../../src/spec/story-pairing.mjs";
-import { resolveFormulas } from "../../src/spec/document-formulas.mjs";
+import {
+  findDirectives,
+  resolveFormulas,
+} from "../../src/spec/document-formulas.mjs";
+import {
+  canonicalColour,
+  parseCustomColour,
+  readBrand,
+} from "../../src/spec/brand-rules.mjs";
 import { FOLLOW } from "../../src/spec/design-follow.mjs";
 import {
   FIGURE_HEROES,
@@ -322,6 +331,11 @@ function contrastRatio(a, b) {
   return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
 }
 
+/** DG-610: text in or on a custom colour below this contrast gets a warning (WCAG AA). */
+const CUSTOM_COLOUR_CONTRAST = 4.5;
+/** Whether an ink or ground in `checkContrast` is a custom colour, not a role's name. */
+const isCustom = (colour) => typeof colour === "object" && colour !== null;
+
 const pairIn = (rules, ink, on) =>
   (rules ?? []).some((rule) => rule.ink.includes(ink) && rule.on.includes(on));
 
@@ -562,6 +576,10 @@ export function compilePresentation(text, contract, resolver, options = {}) {
   // L-001: front matter, kind and template.
   const front = parsed.frontMatter;
   const meta = front?.data ?? {};
+  // DG-610: only a readable `brand: off` allows custom colours. The data is read as it is, not
+  // `meta`, whose `{}` for a front matter that cannot be read would pass for on brand.
+  const customColours =
+    readBrand(front === null ? {} : front.data).state === "off";
   if (!front) report("L-001", "error", "The story has no front matter.");
   for (const error of front?.errors ?? [])
     report("L-001", "error", `Front matter: ${error}`, { line: 1 });
@@ -635,10 +653,14 @@ export function compilePresentation(text, contract, resolver, options = {}) {
         null,
         { purpose },
       );
+      // DG-610: its document is made here without a brand line, so it is always on brand.
       for (const issue of waiting.diagnostics)
-        report(issue.code, issue.severity, `Waiting screen: ${issue.message}`, {
-          line: 1,
-        });
+        report(
+          issue.code,
+          issue.severity,
+          `Waiting screen: ${issue.message}${customColours && issue.code === "L-103" ? " The waiting screen takes no custom colours, also in a story that says brand: off." : ""}`,
+          { line: 1 },
+        );
     }
   }
   const c = usable ? prepare(contract) : null;
@@ -749,6 +771,7 @@ export function compilePresentation(text, contract, resolver, options = {}) {
   for (const slide of parsed.slides) {
     const compiled = compileSlide(slide);
     if (stamp !== null) compiled.node.stamp = stamp;
+    if (c && customColours) allowSlideColours(compiled.node);
     treeSlides.push(compiled.node);
     slides.push(compiled.entry);
     slideStates.push(compiled.state);
@@ -1143,6 +1166,8 @@ export function compilePresentation(text, contract, resolver, options = {}) {
           });
       }
       const shown = html ? source : withResults(source);
+      const generated =
+        customColours && !html ? formulaParts(source, shown) : [];
       if (!c)
         return {
           node: {
@@ -1157,6 +1182,8 @@ export function compilePresentation(text, contract, resolver, options = {}) {
         vocabulary: c.vocabulary,
         markdown: !html,
         icon: iconProblem,
+        customColours,
+        generated,
       });
       for (const problem of result.problems)
         report(problem.code, "error", problem.message, at(problem.at));
@@ -1192,6 +1219,26 @@ export function compilePresentation(text, contract, resolver, options = {}) {
     }
 
     /**
+     * DG-610: where formula results stand in `shown`, `[from, to)` each. The text between two
+     * formulas is unchanged, so each result ends where that text goes on. When the parts do not
+     * add up to `shown`, all of it counts as written by a formula.
+     */
+    function formulaParts(source, shown) {
+      if (source === shown) return [];
+      const parts = [];
+      let built = "";
+      let from = 0;
+      for (const directive of findDirectives(source)) {
+        built += source.slice(from, directive.from);
+        const start = built.length;
+        built += withResults(source.slice(directive.from, directive.to));
+        parts.push([start, built.length]);
+        from = directive.to;
+      }
+      return built + source.slice(from) === shown ? parts : [[0, shown.length]];
+    }
+
+    /**
      * DG-418 (RS-36 B4): null when `ref` names an icon of the design's sets, else the L-105
      * message. Template semantic validation has the declared sets but no catalog inventory
      * (`options.iconNamesAvailable === false`), so it checks the set only.
@@ -1214,8 +1261,12 @@ export function compilePresentation(text, contract, resolver, options = {}) {
       return `Icon ${ref} is not in the template's icon sets.${nearest ? ` Did you mean ${nearest}?` : ""}`;
     }
 
+    /**
+     * `elements` with the ink and ground each is drawn in: role names, or (DG-610) a custom colour
+     * `{ name, rgb }`, the colour as written out and as the three numbers seen on its ground.
+     */
     function checkContrast(elements, at) {
-      if (!surfaceRoles) return;
+      if (!surfaceRoles && !elements.some((element) => element.style)) return;
       const inks = [];
       const backs = [];
       const sizes = [];
@@ -1236,8 +1287,9 @@ export function compilePresentation(text, contract, resolver, options = {}) {
       };
       elements.forEach((element, index) => {
         const root = element.parent === -1;
-        let ink = root ? surfaceRoles.ink : inks[element.parent];
-        let back = root ? surfaceRoles.background : backs[element.parent];
+        let ink = root ? surfaceRoles?.ink : inks[element.parent];
+        const behind = root ? surfaceRoles?.background : backs[element.parent];
+        let back = behind;
         let size = root ? null : sizes[element.parent];
         let weight = root ? regular : weights[element.parent];
         let pending = root ? null : deferred[element.parent];
@@ -1272,10 +1324,25 @@ export function compilePresentation(text, contract, resolver, options = {}) {
             ink = c.inkClasses[name];
             explicit = true;
           }
+        // DG-610: a style on the element wins over its classes, as it does when drawn: its ground
+        // replaces a fill class's, so what shows through it is the ground around the element.
+        if (element.style?.["background-color"])
+          back = customGround(
+            element.style["background-color"],
+            behind,
+            back !== behind,
+          );
+        if (element.style?.color) ink = customColour(element.style.color);
         inks[index] = ink;
         backs[index] = back;
         sizes[index] = size;
         weights[index] = weight;
+        if (isCustom(ink) || isCustom(back)) {
+          deferred[index] = null;
+          if (element.text) checkCustomPair(ink, back, reported, at);
+          return;
+        }
+        if (!surfaceRoles) return;
         if (explicit) {
           pending = null;
           const key = `${ink} on ${back}`;
@@ -1337,6 +1404,73 @@ export function compilePresentation(text, contract, resolver, options = {}) {
           `${pending.problem} The design allows it only for text ${need} (here: ${here}).`,
         );
       });
+    }
+
+    /** A role's or custom colour's three numbers, or null when the design gives no plain hex. */
+    function rgbOf(colour) {
+      if (isCustom(colour)) return colour.rgb;
+      const token = parseCustomColour(contract.tokens?.[colour]);
+      return token && token.alpha === 255 ? token : null;
+    }
+
+    /** A custom colour `over` what lies behind it, as it is seen. */
+    function laidOn(colour, over) {
+      if (colour.alpha === 255) return colour;
+      if (!over) return null;
+      const mix = (channel) =>
+        Math.round(
+          over[channel] +
+            ((colour[channel] - over[channel]) * colour.alpha) / 255,
+        );
+      return { red: mix("red"), green: mix("green"), blue: mix("blue") };
+    }
+
+    function customColour(name) {
+      return { name, ...parseCustomColour(name) };
+    }
+
+    /**
+     * The ground a custom background makes on `behind`. A fully transparent one shows `behind`;
+     * where it took a fill class's ground away (`replaced`), the pair is the author's own making,
+     * so `behind` comes back as a custom ground, under its own name.
+     */
+    function customGround(name, behind, replaced) {
+      const colour = customColour(name);
+      if (colour.alpha !== 0)
+        return { name, rgb: laidOn(colour, rgbOf(behind)) };
+      if (!replaced || behind === undefined || isCustom(behind)) return behind;
+      return { name: roleName(behind), rgb: rgbOf(behind) };
+    }
+
+    /** A role as a message names it, with its colour. */
+    function roleName(role) {
+      return `${role} (${contract.tokens?.[role]})`;
+    }
+
+    /**
+     * DG-610: text whose ink or ground is a custom colour is measured, whatever the design's pairs
+     * say, and a pair that is hard to read is a warning: the colour is the author's own choice.
+     */
+    function checkCustomPair(ink, back, reported, at) {
+      const custom = isCustom(ink);
+      const named = (colour) =>
+        isCustom(colour) ? colour.name : roleName(colour);
+      const ground = rgbOf(back);
+      const seen = custom ? laidOn(ink, ground) : rgbOf(ink);
+      const transparent = custom && ink.alpha === 0;
+      if (!transparent && (!seen || !ground)) return;
+      const hex = (rgb) => canonicalColour({ ...rgb, alpha: 255 });
+      const unseen = transparent || hex(seen) === hex(ground);
+      const ratio = unseen ? 1 : contrastRatio(hex(seen), hex(ground));
+      if (ratio >= CUSTOM_COLOUR_CONTRAST) return;
+      const place = id === null ? `Slide ${slide.index + 1}` : `Slide #${id}`;
+      const on = back === undefined ? "its ground" : named(back);
+      const message = unseen
+        ? `${place}: text in ${named(ink)} on ${on} cannot be read (contrast 1.00:1). Choose another colour.`
+        : `${place}: text in ${named(ink)} on ${on} has a contrast of ${ratio.toFixed(2)}:1; below ${CUSTOM_COLOUR_CONTRAST}:1 it is hard to read.`;
+      if (reported.has(message)) return;
+      reported.add(message);
+      report("L-109", "warn", message, at);
     }
 
     function scanColour(value, at) {
@@ -2361,6 +2495,7 @@ export function compilePresentation(text, contract, resolver, options = {}) {
     copy.id = id;
     copy.expandedFrom = slide.id;
     copy.step = step;
+    if (c && customColours) allowSlideColours(copy);
     return copy;
   }
 

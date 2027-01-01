@@ -9,6 +9,8 @@ import {
   walkSlide,
 } from "../../server/managed/story-source.mjs";
 import { sanitizeHtml } from "../../server/managed/story-html.mjs";
+import { loadOrganizationPack } from "../../server/organization-pack.mjs";
+import { baseThemeDataSource } from "../../server/organization-pack-plugin.mjs";
 import contract from "../../tests/fixtures/presentation-contract/corporate.mjs";
 
 // DG-221 steps 2 and 4: the slide grammar, the save-time id pass and the custom-HTML sanitizer.
@@ -250,6 +252,8 @@ const FORMULAS = "../../src/spec/document-formulas.mjs";
 const FIGURE_DISPLAY = "../../src/illustration/figure/display.mjs";
 /** DG-611: the follow word a story's `template: follow` names. */
 const DESIGN_FOLLOW = "../../src/spec/design-follow.mjs";
+/** DG-610: the brand line and the strict colour grammar of an off-brand story's styles. */
+const BRAND_RULES = "../../src/spec/brand-rules.mjs";
 test("the presentation modules run in a browser bundle: no Node APIs, only yaml and siblings", async () => {
   for (const name of [
     "story-source.mjs",
@@ -276,7 +280,9 @@ test("the presentation modules run in a browser bundle: no Node APIs, only yaml 
           // DG-475: the figure display lists, a module that imports nothing.
           specifier === FIGURE_DISPLAY ||
           // DG-611: the follow word, a module that imports nothing.
-          specifier === DESIGN_FOLLOW,
+          specifier === DESIGN_FOLLOW ||
+          // DG-610: the brand rules; their one import is plain data in every build (below).
+          specifier === BRAND_RULES,
         `${name} imports ${specifier}`,
       );
     assert.doesNotMatch(
@@ -308,6 +314,33 @@ test("the presentation modules run in a browser bundle: no Node APIs, only yaml 
     display,
     /\bimport\(|\brequire\(|\bprocess\.|\bBuffer\b/,
     "display.mjs",
+  );
+  // DG-610: the brand rules reach no Node API. They import one module, the organization pack's
+  // data, and every build writes that module as plain data that imports nothing.
+  const rules = await readFile(
+    fileURLToPath(
+      new URL(BRAND_RULES, new URL("../../server/managed/", import.meta.url)),
+    ),
+    "utf8",
+  );
+  assert.deepEqual(
+    [...rules.matchAll(/^\s*import\s[^;]*;/gm)].map((m) => m[0].trim()),
+    ['import { dialectAliases } from "../themes/base-theme-data.mjs";'],
+    "brand-rules.mjs imports",
+  );
+  const packData = baseThemeDataSource(loadOrganizationPack());
+  assert.match(packData, /^export const dialectAliases = /m);
+  // Every line is a comment or one exported JSON value, so nothing in it can run or import.
+  for (const line of packData.split("\n")) {
+    if (line === "" || line.startsWith("//")) continue;
+    const value = /^export (?:const \w+ =|default) (.*);$/.exec(line);
+    assert.ok(value, `base-theme-data.mjs: ${line.slice(0, 80)}`);
+    assert.doesNotThrow(() => JSON.parse(value[1]), line.slice(0, 80));
+  }
+  assert.doesNotMatch(
+    rules,
+    /\bimport\(|\brequire\(|\bprocess\.|\bBuffer\b/,
+    "brand-rules.mjs",
   );
   assert.doesNotMatch(
     pairing,

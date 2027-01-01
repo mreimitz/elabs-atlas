@@ -8,6 +8,7 @@
  * - The colour: `parseCustomColour` accepts a value by one strict, anchored grammar and returns
  *   numbers; `canonicalColour` writes the one form that may reach a style from those numbers. The
  *   written text never does.
+ * - A story element's style: `storyColourStyle` reads the whole `style` value or nothing of it.
  * - The count: `countedColours` lists the colours a diagram's text holds, by position.
  */
 
@@ -129,6 +130,80 @@ export function canonicalColour({ red, green, blue, alpha }) {
   const opaque = `#${byte(red)}${byte(green)}${byte(blue)}`;
   return byte(alpha) === "ff" ? opaque : opaque + byte(alpha);
 }
+
+/**
+ * The colours of a slide element (a story off brand): the `style` attribute's two properties. A
+ * style is read whole or not at all, by the grammar below; nothing is decoded or repaired.
+ */
+const STYLE_PROPERTIES = Object.freeze(["color", "background-color"]);
+/** No longer text can be right: both properties, the two longest colours and some spaces. */
+export const STORY_STYLE_MAX = 200;
+/** A declaration more than the two properties is already wrong; reading stops there. */
+const STYLE_DECLARATIONS_MAX = STYLE_PROPERTIES.length;
+const STYLE_EXAMPLE =
+  'Write style="color: #1f8f52" or style="background-color: #1f8f52" (or both, with ";" between); a colour is #rgb, #rgba, #rrggbb, #rrggbbaa, rgb(0-255, 0-255, 0-255) or rgba(0-255, 0-255, 0-255, 0-1).';
+/** Written text in a message: at most 40 characters, quoted, control characters escaped. */
+const quoted = (text) => {
+  const all = [...text];
+  return (
+    JSON.stringify(all.slice(0, 40).join("")) + (all.length > 40 ? "..." : "")
+  );
+};
+const trimSpaces = (text) => text.replace(/^ {1,8}/, "").replace(/ {1,8}$/, "");
+
+/** `{ style }` with each property's canonical colour, or `{ problem }`, a sentence. */
+function readStoryStyle(value) {
+  if (typeof value !== "string" || trimSpaces(value) === "")
+    return { problem: "the style is empty" };
+  if (value.length > STORY_STYLE_MAX)
+    return {
+      problem: `the style has ${value.length} characters, more than ${STORY_STYLE_MAX}`,
+    };
+  const parts = value.split(";");
+  if (parts.length > 1 && trimSpaces(parts.at(-1)) === "") parts.pop();
+  if (parts.length > STYLE_DECLARATIONS_MAX)
+    return {
+      problem: `the style has more than ${STYLE_DECLARATIONS_MAX} declarations`,
+    };
+  const style = {};
+  for (const part of parts) {
+    const colon = part.indexOf(":");
+    if (colon === -1)
+      return { problem: `${quoted(part)} is not "property: colour"` };
+    const property = trimSpaces(part.slice(0, colon));
+    if (!STYLE_PROPERTIES.includes(property))
+      return {
+        problem: `${quoted(property)} is not a property a story may set`,
+      };
+    if (Object.hasOwn(style, property))
+      return { problem: `"${property}" is written twice` };
+    const written = trimSpaces(part.slice(colon + 1));
+    const colour = parseCustomColour(written);
+    if (colour === null)
+      return { problem: `${quoted(written)} is not an accepted colour` };
+    style[property] = canonicalColour(colour);
+  }
+  return { style };
+}
+
+/**
+ * The colours a `style` value of a slide element sets, each in canonical form
+ * (`{ color?, "background-color"? }`), or null when any part of the value is not exactly an
+ * accepted declaration. Whether the story may hold a colour at all is the caller's question.
+ */
+export const storyColourStyle = (value) => readStoryStyle(value).style ?? null;
+
+/** Why `storyColourStyle` answers null for `value`, and what to write; null when it does not. */
+export function storyColourStyleProblem(value) {
+  const { problem } = readStoryStyle(value);
+  return problem === undefined ? null : `${problem}. ${STYLE_EXAMPLE}`;
+}
+
+/** The one text a slide's `style` attribute is written as, from `storyColourStyle`'s answer. */
+export const storyStyleText = (style) =>
+  STYLE_PROPERTIES.filter((property) => Object.hasOwn(style, property))
+    .map((property) => `${property}:${style[property]}`)
+    .join(";");
 
 /** The CSS colour names, lower case; `transparent` and `currentcolor` are colours too. */
 const NAMED_COLOURS = new Set(

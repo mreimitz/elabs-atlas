@@ -13,9 +13,65 @@
  * - L-110 a class that addresses fixed chrome (`pr-fixed-…`);
  * - L-111 (DG-430, RS-37 P3/P4) an arrow label longer than 16 characters or holding an element,
  *   a `u-legend` with content (the renderer fills it), a `data-legend` longer than 40 characters.
- * Pure: no imports, no Node APIs. The colour check names no colour: a colour property whose
- * value is anything but a role token (`var(--pr-…)`) is a literal.
+ * Pure: no Node APIs; its one import is the shared brand rules, which import nothing. The colour
+ * check names no colour: a colour property whose value is anything but a role token
+ * (`var(--pr-…)`) is a literal.
+ *
+ * DG-610: the text of a story that says `brand: off` may colour an element: its caller passes
+ * `customColours: true`, and then a `style` with `color` and `background-color`, each at most once
+ * and each an accepted custom colour, is kept, written anew from the colour's numbers. Anything
+ * else in the attribute drops it whole, with an L-103 (L-104 for a font). Without the option the
+ * rules above stand unchanged. The renderer cleans the same text again (`rebuildHtml`) and draws
+ * a style only on a slide the compiler allowed here (`allowSlideColours`).
  */
+import {
+  STORY_STYLE_MAX,
+  storyColourStyle,
+  storyColourStyleProblem,
+  storyStyleText,
+} from "../../src/spec/brand-rules.mjs";
+
+// The renderer reads the same rule through this module (it imports story modules only).
+export { storyColourStyle, storyStyleText };
+
+/**
+ * DG-610: the compiled slides of a story off brand. The permission is this set, not a mark on the
+ * slide: a slide that was stored, sent, copied or made by hand is not in it and takes no custom
+ * colour. Only the compiler adds a slide, from the brand line of the text it has just read.
+ */
+const colourSlides = new WeakSet();
+export const allowSlideColours = (slide) => void colourSlides.add(slide);
+export const slideAllowsColours = (slide) =>
+  typeof slide === "object" && slide !== null && colourSlides.has(slide);
+
+/**
+ * DG-610: where the tags of cleaned Markdown start, by the sanitizer's own reading: a code span
+ * and a tag, with its quoted attributes, are each stepped over whole. A `<` anywhere else (in
+ * code, in an attribute) starts no tag.
+ */
+export function tagStartsOf(markdown) {
+  const starts = [];
+  for (let at = 0; at < markdown.length;) {
+    if (markdown[at] === "`") {
+      at = codeSpanEnd(markdown, at);
+      continue;
+    }
+    TAG.lastIndex = at;
+    const tag = markdown[at] === "<" ? TAG.exec(markdown) : null;
+    if (tag) starts.push(at);
+    at += tag ? tag[0].length : 1;
+  }
+  return starts;
+}
+
+/** The end of the code span, or of the backtick run that never closes, that starts at `at`. */
+function codeSpanEnd(source, at) {
+  let run = at;
+  while (source[run] === "`") run++;
+  const fence = source.slice(at, run);
+  const close = source.indexOf(fence, run);
+  return close === -1 ? run : close + fence.length;
+}
 
 export const HTML_TAGS = Object.freeze([
   "div",
@@ -93,6 +149,46 @@ function styleProblems(value, at, problems) {
 }
 
 /**
+ * DG-610: why the `styles` (the `style` attributes of one tag `name`, as `ATTRIBUTE` matches) are
+ * dropped off brand, `{ code, message }`, or null when the one style is accepted.
+ */
+function styleRefusal(name, styles, rawAttributes, made) {
+  const refuse = (message, code = "L-103") => ({
+    code,
+    message: `The style of <${name}> is removed: ${message}`,
+  });
+  if (made)
+    return refuse(
+      "it comes from a formula result. Write the style in the text itself, with no :value or :calc in the tag.",
+    );
+  if (styles.length > 1)
+    return refuse(
+      `the tag has ${styles.length} style attributes. Write one style attribute with both colours in it.`,
+    );
+  const icon = name === "span" && /\sdata-icon\s*=/i.test(rawAttributes);
+  if (VOID.has(name) || icon)
+    return refuse(
+      `${icon ? "an icon" : `<${name}>`} takes no custom colour. Write the style on the element around it.`,
+    );
+  const [, key, value] = styles[0];
+  if (key !== "style" || value === undefined)
+    return refuse(
+      'the attribute is not written as style="…". Write style in lower case and its value in double quotes.',
+    );
+  const problem = storyColourStyleProblem(value);
+  if (problem === null) return null;
+  const font = value
+    .slice(0, STORY_STYLE_MAX)
+    .split(";")
+    .some((part) =>
+      FONT_PROPERTY.test(part.split(":")[0].trim().toLowerCase()),
+    );
+  return font
+    ? refuse("it sets a font size or family. Use a t-… scale class.", "L-104")
+    : refuse(problem);
+}
+
+/**
  * Sanitizes `source`: `{ html, text, problems, elements }`.
  * - `vocabulary` `{ pattern: RegExp, issued: Set<string> }` the template's class vocabulary.
  * - `markdown` true when `source` is Markdown that may hold inline HTML: code spans are kept
@@ -100,20 +196,35 @@ function styleProblems(value, at, problems) {
  * - `icon` (DG-418, RS-36 B4) `(ref) => null | string`: given, a `span` may carry `data-icon`
  *   (and then `aria-label`); the function answers null for an icon of the design's sets, else
  *   the L-105 message. Without it `data-icon` is removed like any other attribute.
+ * - `customColours` (DG-610) exactly true when the story's own text says `brand: off`; anything
+ *   else is on brand. `generated` `[[from, to]]` the parts of `source` a formula wrote, in text
+ *   order and apart from each other: a tag that touches one takes no style.
  * `problems` `[{ code, message, at }]`, `at` an index into `source`; `text` the text outside
  * tags (for budgets and the colour scan); `elements` the kept elements in document order,
- * `{ tag, classes, parent, text, icon? }`, `parent` an index into `elements` or -1, `text`
- * true when text sits directly in the element, `icon` the kept icon reference.
+ * `{ tag, classes, parent, text, icon?, style? }`, `parent` an index into `elements` or -1,
+ * `text` true when text sits directly in the element, `icon` the kept icon reference, `style` the
+ * kept custom colours (`storyColourStyle`).
  */
 export function sanitizeHtml(
   source,
-  { vocabulary, markdown = false, icon = null } = {},
+  {
+    vocabulary,
+    markdown = false,
+    icon = null,
+    customColours = false,
+    generated = [],
+  } = {},
 ) {
+  const colours = customColours === true;
   const problems = [];
   const elements = [];
   const open = [];
   const openIndex = [];
   let html = "";
+  // DG-610: whether `html` ends with a backtick. Asking `html` itself would copy it each time.
+  let ticked = false;
+  // DG-610: the first part a formula wrote that does not end before the tag being read.
+  let part = 0;
   let text = "";
   let at = 0;
   const report = (code, message, where) =>
@@ -131,12 +242,12 @@ export function sanitizeHtml(
   while (at < source.length) {
     const char = source[at];
     if (markdown && char === "`") {
-      let run = at;
-      while (source[run] === "`") run++;
-      const fence = source.slice(at, run);
-      const close = source.indexOf(fence, run);
-      const end = close === -1 ? run : close + fence.length;
+      const end = codeSpanEnd(source, at);
+      // DG-610: what was removed before this run must not join it to an earlier one, or the
+      // renderer would read other code spans than this pass did.
+      if (colours && ticked && source[at - 1] !== "`") html += " ";
       html += source.slice(at, end);
+      ticked = true;
       text += source.slice(at, end);
       holdsText(source.slice(at, end));
       at = end;
@@ -144,6 +255,7 @@ export function sanitizeHtml(
     }
     if (char !== "<") {
       html += char === ">" && !markdown ? "&gt;" : char;
+      ticked = char === "`";
       text += char;
       holdsText(char);
       at++;
@@ -159,6 +271,7 @@ export function sanitizeHtml(
     const tag = TAG.exec(source);
     if (!tag) {
       html += "&lt;";
+      ticked = false;
       text += char;
       holdsText(char);
       at++;
@@ -174,6 +287,7 @@ export function sanitizeHtml(
       if (index === -1) continue;
       for (let pop = open.length - 1; pop >= index; pop--)
         html += `</${open[pop]}>`;
+      ticked = false;
       open.length = index;
       openIndex.length = index;
       continue;
@@ -211,6 +325,7 @@ export function sanitizeHtml(
     let imageSource = null;
     let iconRef = null;
     let label = null;
+    const styles = [];
     for (const attribute of rawAttributes.matchAll(ATTRIBUTE)) {
       const key = attribute[1].toLowerCase();
       const value = attribute[2] ?? attribute[3] ?? attribute[4] ?? "";
@@ -233,6 +348,8 @@ export function sanitizeHtml(
             );
           else classes.push(className);
         }
+      } else if (key === "style" && colours) {
+        styles.push(attribute);
       } else if (key === "style") {
         report("L-101", "style attribute removed.", start);
         styleProblems(value, start, problems);
@@ -263,6 +380,14 @@ export function sanitizeHtml(
         else kept.push(["data-legend", legend]);
       } else report("L-101", `Attribute ${key} removed from <${name}>.`, start);
     }
+    let style = null;
+    if (styles.length) {
+      while (part < generated.length && generated[part][1] <= start) part++;
+      const made = part < generated.length && generated[part][0] < at;
+      const refused = styleRefusal(name, styles, rawAttributes, made);
+      if (refused) report(refused.code, refused.message, start);
+      else style = storyColourStyle(styles[0][2]);
+    }
     // An icon span keeps its reference and its label; a label without an icon is removed.
     if (iconRef !== null) {
       const problem = icon(iconRef);
@@ -286,7 +411,9 @@ export function sanitizeHtml(
     }
     if (imageSource) kept.unshift(["src", imageSource]);
     if (classes.length) kept.unshift(["class", classes.join(" ")]);
+    if (style) kept.push(["style", storyStyleText(style)]);
     html += `<${name}${kept.map(([k, v]) => ` ${k}="${escapeAttribute(v)}"`).join("")}>`;
+    ticked = false;
     if (open.length) holdsChild[openIndex.at(-1)] = true;
     starts[elements.length] = start;
     elements.push({
@@ -295,6 +422,7 @@ export function sanitizeHtml(
       parent: open.length ? openIndex.at(-1) : -1,
       text: false,
       ...(iconRef !== null ? { icon: iconRef } : {}),
+      ...(style ? { style } : {}),
     });
     if (!VOID.has(name)) {
       open.push(name);

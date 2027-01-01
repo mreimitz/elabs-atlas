@@ -1194,6 +1194,40 @@ scheme the diagram is drawn in).
 names in both modes, and an illustration's artwork may hold colours on brand too. The code is
 `src/spec/brand-rules.mjs`.
 
+##### Stories
+
+A story takes the same `brand` line in its front matter, with the same states. Off brand, an element
+of its text may carry one `style` with `color`, `background-color` or both:
+
+```html
+<span style="color: #1f5f32; background-color: #f2faf4">Live</span>
+```
+
+- The value is one or two declarations, at most 200 characters, each a property in lower case, `:`
+  and one of the colour forms above. Names, `var(…)`, `!important`, comments, escapes and every other
+  property are refused.
+- One refused part drops the whole `style`, with an error (L-103, for a font L-104) that names the
+  tag, what is wrong and what to write. So do a second `style` on the tag, a `style` in single
+  quotes, without quotes or in upper case, one on an `img`, a `br` or an icon, and one that a
+  `:value` or `:calc` result wrote or touches.
+- Only a tag of the whole text takes a `style`. What reads as a tag only because a table row, a list
+  or a line was split inside a quoted attribute is drawn as on brand, without the `style`, also when
+  a formula result wrote the colour. A heading ends a text: the line after it is read as a text of
+  its own.
+- On brand, a `style` is refused as in every story before (L-101, L-103).
+- A colour in prose, a heading or a code span is refused in both modes, and the front matter takes
+  none.
+- The waiting screen takes no custom colours, also in a story off brand. An embedded diagram follows
+  its own `brand` line, not the story's.
+- Text whose ink or ground is a custom colour is measured. Below 4.5:1 the story gets a warning
+  (L-109) with the slide, the two colours and the ratio; text in the colour of its ground, or fully
+  transparent, "cannot be read". A custom ground replaces the element's own fill class, so a
+  transparent one is measured on the ground around the element. A forbidden pair of the design's own
+  colours stays an error.
+
+The published markup is written from the colour's numbers, never from the written text. A document
+takes no custom colour.
+
 ### 8.13 `legend`: the key in the sheet (DG-417)
 
 The root `legend` of a marketecture file draws a key of its fills and outlines in the sheet,

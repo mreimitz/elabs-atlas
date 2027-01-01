@@ -28,7 +28,15 @@
  * and attribute values are escaped; HTML from the tree is re-parsed and rebuilt from the custom
  * HTML allow-list (never passed through), so a hand-made tree cannot inject markup either.
  */
-import { HTML_TAGS, LEGEND_LABEL_MAX, sanitizeHtml } from "./story-html.mjs";
+import {
+  HTML_TAGS,
+  LEGEND_LABEL_MAX,
+  sanitizeHtml,
+  slideAllowsColours,
+  storyColourStyle,
+  storyStyleText,
+  tagStartsOf,
+} from "./story-html.mjs";
 import { inlineIcon } from "./story-icons.mjs";
 import { buildStylesheet } from "./story-stylesheet.mjs";
 import {
@@ -129,6 +137,8 @@ function context(manifest, options = {}) {
     annotate: typeof options.annotate === "function" ? options.annotate : null,
     icons: options.iconCache instanceof Map ? options.iconCache : new Map(),
     omitInternal: options.omitInternal === true,
+    // DG-610: `renderSlide` alone sets it, for a slide the compiler allowed (story off brand).
+    customColours: false,
   };
 }
 
@@ -214,32 +224,70 @@ function inlineMarkdown(escaped) {
   );
 }
 
+// DG-610: the mark below may stand in place of the `<`; `rebuildHtml` says where it may.
 const TAG =
-  /^<(\/?)([A-Za-z][A-Za-z0-9]*)((?:\s+[A-Za-z-]+(?:\s*=\s*"[^"]*")?)*)\s*\/?>/;
+  /^[<\uE001](\/?)([A-Za-z][A-Za-z0-9]*)((?:\s+[A-Za-z-]+(?:\s*=\s*"[^"]*")?)*)\s*\/?>/;
 const TAG_ATTRIBUTE = /([A-Za-z-]+)(?:\s*=\s*"([^"]*)")?/g;
 const unescapeAttribute = (value) =>
   value.replace(/&quot;/g, '"').replace(/&amp;/g, "&");
+
+// DG-610: stands for a `<` that starts no tag for the sanitizer (in a code span, in a quoted
+// attribute) while a text is drawn off brand. The text is then split into lines, items and cells,
+// and a piece may read as a tag from such a `<`: it is drawn as on brand, but takes no style.
+const NO_TAG = "\uE001";
+const unmark = (value) => value.replaceAll(NO_TAG, "<");
+
+/** Markdown with each `<` that starts no tag marked, when the slide takes custom colours. */
+function markTags(ctx, source) {
+  const text = String(source ?? "");
+  if (!ctx.customColours) return text;
+  const plain = text.replaceAll(NO_TAG, "\uFFFD");
+  const out = [];
+  let from = 0;
+  for (const start of tagStartsOf(plain)) {
+    out.push(plain.slice(from, start).replaceAll("<", NO_TAG), "<");
+    from = start + 1;
+  }
+  out.push(plain.slice(from).replaceAll("<", NO_TAG));
+  return out.join("");
+}
+
+/**
+ * DG-610: the `style` attribute of a tag's raw attributes, read again and written from the
+ * colours' numbers, or "" when it is not exactly one accepted style. Nothing is decoded.
+ */
+function colourStyle(name, attributes, icon) {
+  const styles = [...attributes.matchAll(TAG_ATTRIBUTE)].filter(
+    ([, key]) => key.toLowerCase() === "style",
+  );
+  if (styles.length !== 1 || styles[0][1] !== "style") return "";
+  if (VOID.has(name) || icon) return "";
+  const style = storyColourStyle(styles[0][2]);
+  return style ? attr("style", storyStyleText(style)) : "";
+}
 
 /**
  * Custom HTML and Markdown with inline HTML, rebuilt: allow-listed tags keep only issued classes,
  * an `img` keeps a resolved `asset:` source and its alt text; closing tags only close what this
  * fragment opened; everything else is text. `markdown` applies inline Markdown to text runs.
  * `top`: the fragment is a region's top level, so each element it opens there that is a text
- * block gains `data-block` (`TOP_BLOCK_KINDS`).
+ * block gains `data-block` (`TOP_BLOCK_KINDS`). `colours` (DG-610): exactly true where the text is
+ * the author's own on a slide that takes custom colours; a call without it draws no style.
  */
-function rebuildHtml(ctx, source, markdown, top = false) {
+function rebuildHtml(ctx, source, markdown, top = false, colours = false) {
   const text = String(source ?? "");
   const open = [];
   let out = "";
   let run = "";
   const flush = () => {
     if (!run) return;
-    const escaped = escapeText(run);
+    const escaped = escapeText(colours === true ? unmark(run) : run);
     out += markdown ? inlineMarkdown(escaped) : escaped;
     run = "";
   };
   for (let i = 0; i < text.length;) {
-    const match = text[i] === "<" ? TAG.exec(text.slice(i)) : null;
+    const marked = colours === true && text[i] === NO_TAG;
+    const match = text[i] === "<" || marked ? TAG.exec(text.slice(i)) : null;
     const name = match?.[2].toLowerCase();
     if (!match || !ALLOWED.has(name)) {
       run += text[i];
@@ -258,7 +306,9 @@ function rebuildHtml(ctx, source, markdown, top = false) {
     }
     const values = {};
     for (const [, key, value] of match[3].matchAll(TAG_ATTRIBUTE))
-      values[key.toLowerCase()] = unescapeAttribute(value ?? "");
+      values[key.toLowerCase()] = unescapeAttribute(
+        colours === true ? unmark(value ?? "") : (value ?? ""),
+      );
     const classes = (values.class ?? "")
       .split(/\s+/)
       .filter((c) => ctx.issued.has(c));
@@ -297,6 +347,8 @@ function rebuildHtml(ctx, source, markdown, top = false) {
       attrs += attr("alt", values.alt ?? "");
       if (values.src) attrs += attr("data-ref", values.src);
     }
+    if (colours === true && !marked)
+      attrs += colourStyle(name, match[3], "data-icon" in values);
     if (top && !open.length && TOP_BLOCK_KINDS[name])
       attrs = attr("data-block", TOP_BLOCK_KINDS[name]) + attrs;
     out += `<${name}${attrs}>`;
@@ -417,7 +469,7 @@ function markdownTable(ctx, lines, at, top) {
     `<tr>${aligns
       .map(
         (align, i) =>
-          `<${tag}${attr("data-align", align)}>${rebuildHtml(ctx, cells[i] ?? "", true)}</${tag}>`,
+          `<${tag}${attr("data-align", align)}>${rebuildHtml(ctx, cells[i] ?? "", true, false, ctx.customColours)}</${tag}>`,
       )
       .join("")}</tr>`;
   const body = lines
@@ -434,15 +486,21 @@ function markdownTable(ctx, lines, at, top) {
  * marked. `top`: the text sits at a region's top level, so each block carries `data-block`.
  */
 function renderMarkdown(ctx, source, top = false) {
-  const lines = String(source ?? "").split("\n");
+  const lines = markTags(ctx, source).split("\n");
   const blocks = [];
   let paragraph = [];
   let list = null;
   const endParagraph = () => {
     if (!paragraph.length) return;
     const body = paragraph.join("\n");
-    const html = BLOCK_START.test(body);
-    const inner = rebuildHtml(ctx, body.replace(/\n/g, " "), true, html && top);
+    const html = BLOCK_START.test(ctx.customColours ? unmark(body) : body);
+    const inner = rebuildHtml(
+      ctx,
+      body.replace(/\n/g, " "),
+      true,
+      html && top,
+      ctx.customColours,
+    );
     blocks.push(html ? inner : `<p${block(top, "paragraph")}>${inner}</p>`);
     paragraph = [];
   };
@@ -453,7 +511,7 @@ function renderMarkdown(ctx, source, top = false) {
       `<${tag}${block(top, "list")}>${list.items
         .map(
           (item) =>
-            `<li${item.fragment ? attr("data-fragment", "true") : ""}>${rebuildHtml(ctx, item.text, true)}</li>`,
+            `<li${item.fragment ? attr("data-fragment", "true") : ""}>${rebuildHtml(ctx, item.text, true, false, ctx.customColours)}</li>`,
         )
         .join("")}</${tag}>`,
     );
@@ -497,7 +555,7 @@ function renderMarkdown(ctx, source, top = false) {
       endParagraph();
       const tag = heading[1].length <= 3 ? "h3" : "h4";
       blocks.push(
-        `<${tag}${block(top, "heading")}>${rebuildHtml(ctx, heading[2], true)}</${tag}>`,
+        `<${tag}${block(top, "heading")}>${rebuildHtml(ctx, heading[2], true, false, ctx.customColours)}</${tag}>`,
       );
       continue;
     }
@@ -689,7 +747,16 @@ function renderNode(ctx, node, top = false) {
     case "markdown":
       return renderMarkdown(ctx, node.text, top);
     case "html":
-      return rebuildHtml(ctx, node.html, false, top);
+      // DG-610: this text is not split, so nothing in it needs the mark: one in it is no text.
+      return rebuildHtml(
+        ctx,
+        ctx.customColours
+          ? String(node.html ?? "").replaceAll(NO_TAG, "\uFFFD")
+          : node.html,
+        false,
+        top,
+        ctx.customColours,
+      );
     case "code":
       return `<pre${block(top, "code")}><code>${escapeHtml(node.text)}</code></pre>`;
     case "primitive":
@@ -724,12 +791,12 @@ function renderLines(ctx, nodes) {
   return nodes
     .map((node) =>
       node?.type === "markdown"
-        ? String(node.text ?? "")
+        ? markTags(ctx, node.text)
             .split("\n")
             .filter((line) => line.trim())
             .map(
               (line) =>
-                `<div data-line="true" data-block="paragraph">${rebuildHtml(ctx, line, true)}</div>`,
+                `<div data-line="true" data-block="paragraph">${rebuildHtml(ctx, line, true, false, ctx.customColours)}</div>`,
             )
             .join("")
         : renderNode(ctx, node, true),
@@ -772,6 +839,7 @@ export function slideIconRefs(tree) {
  */
 export function renderSlide(slide, manifest, options = {}) {
   const ctx = context(manifest, options);
+  ctx.customColours = slideAllowsColours(slide);
   const layoutId = NAME.test(String(slide?.layout)) ? slide.layout : null;
   const layout = (layoutId && manifest.layouts?.[layoutId]) || null;
   const surfaces = layout?.surfaces ?? (layout ? [layout.surface] : []);
@@ -828,7 +896,8 @@ export function renderSlide(slide, manifest, options = {}) {
   // Template part HTML (decorations), rebuilt like custom HTML.
   const partHtml = layoutId && manifest.parts?.[layoutId]?.html;
   const decoration = partHtml
-    ? `<div data-layer="part">${rebuildHtml(ctx, sanitizeHtml(partHtml, { vocabulary: { pattern: /^(t-|u-|ic-|pr-)[a-z0-9-]+$/, issued: ctx.issued } }).html, false)}</div>`
+    ? // The design's own HTML is no text of the story: both cleaners keep it on brand (DG-610).
+      `<div data-layer="part">${rebuildHtml(ctx, sanitizeHtml(partHtml, { vocabulary: { pattern: /^(t-|u-|ic-|pr-)[a-z0-9-]+$/, issued: ctx.issued } }).html, false)}</div>`
     : "";
 
   const footnote =

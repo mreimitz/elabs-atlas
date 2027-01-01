@@ -1,0 +1,22 @@
+{
+  "sample/pack/neutral/workspace/templates/linear-deck.story.md": "01fe3d0b84d5031ece83b80f99edc72646a550ed1742302f28baf1ee2c075dc9",
+  "sample/pack/neutral/workspace/templates/walkthrough-with-detours.story.md": "fce77f409c889c129d7948fc45ef5af0b089a232b53f27d79347f98442e14a34",
+  "sample/pack/neutral/workspace/templates/demo-story.story.md": "53a5a5bf8b6ad396c8faeb783f7a04fd450bf932573a25575007b6e1a64996f1",
+  "sample/tests/fixtures/stories/minimal-mixed.md": "7dcb9724943e067c0c9c48c2ef16a6072e7cfd06154976d6466712c9d1e85556",
+  "sample/tests/fixtures/story-player/box-slide.md": "549fc2ead0c46b4d550c2708daef2f5ab4b7833416222c1ae08aceae23bf641b",
+  "sample/tests/fixtures/story-player/slide-probe.md": "201b9aa7c70eb07d293eb882af539705630c2793d358fc93e4bf6f33bbed4bef",
+  "sample/tests/fixtures/story-player/stage-scenes.md": "52a11663eab8ef9faa84aba90a9dae996d6dc4b52909e7339c35267b730d5976",
+  "sample/scripts/tests/fixtures/story-v2/story.story.md": "b5f579f5079d07fc10cf7c50ed90081ba5eb2bc53627cc7d6ec28af9e22def3c",
+  "sample/tests/fixtures/presentations/lint/valid-minimal.md": "52d7c5e4af4a6b89dabfbf2b0c7bf739a3732a382cc472e8784870f118c0f24b",
+  "sample/styles": "3b7165f890754c1871f6de0d6b4909a21310eb1721000ffd9a2e6a63f9a0dffd",
+  "neutral/pack/neutral/workspace/templates/linear-deck.story.md": "23238ef64a7713b605a37fe941902822afe460fd4ba2f88fc80511fe7ad83c4a",
+  "neutral/pack/neutral/workspace/templates/walkthrough-with-detours.story.md": "e60aac4f594bc7b50e0192837c09a93212b692536aabf9277c4c7172dc8bc2aa",
+  "neutral/pack/neutral/workspace/templates/demo-story.story.md": "13a276259c2d41bfdc307da5623ed18813eb113678a4c6b36873c161a707b061",
+  "neutral/tests/fixtures/stories/minimal-mixed.md": "420eabd3fe73f32b027ff1127a3889ee4525c2628b5ecc27d3d0b3c1a4276b22",
+  "neutral/tests/fixtures/story-player/box-slide.md": "1ed4ea62109817f66a79da8da10b109da48733582a25e91d6fcacb5a63a0f4f9",
+  "neutral/tests/fixtures/story-player/slide-probe.md": "6301cc01c987eefd2a80cee3e9c96b9361a4b317ad3ba94122374aab91c998e6",
+  "neutral/tests/fixtures/story-player/stage-scenes.md": "19ac631d1b8d0f410c2d52bf3d3b459954e8258b77c4a544ad6a596baa576249",
+  "neutral/scripts/tests/fixtures/story-v2/story.story.md": "7a2f4f754534ee9bb87154677179b9547f71be3375656e8bcbc45901476b3570",
+  "neutral/tests/fixtures/presentations/lint/valid-minimal.md": "d3189dcee558a03bfe906bf539811668b0e433f1b6129031875f742c30d47fae",
+  "neutral/styles": "cfa499207e7849ae42c986298fef4f0779139d7c49b28fe5e8688540f05f5d33"
+}

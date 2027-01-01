@@ -10,6 +10,10 @@ import {
   CUSTOM_COLOUR_PATTERN,
   parseCustomColour,
   readBrand,
+  STORY_STYLE_MAX,
+  storyColourStyle,
+  storyColourStyleProblem,
+  storyStyleText,
 } from "../../src/spec/brand-rules.mjs";
 
 /** As the app reads YAML: nothing when the parser reports an error (a duplicate key is one). */
@@ -269,4 +273,41 @@ test("an unreadable text, a list inside itself and any depth count safely", () =
     "#222",
     "#111",
   ]);
+});
+
+test("a story element's style is read whole or not at all", () => {
+  for (const [value, style, text] of [
+    ["color: #ABC", { color: "#aabbcc" }, "color:#aabbcc"],
+    [
+      "background-color:#000000;color:rgb(1, 2, 3);",
+      { "background-color": "#000000", color: "#010203" },
+      "color:#010203;background-color:#000000",
+    ],
+  ]) {
+    assert.deepEqual(storyColourStyle(value), style);
+    assert.equal(storyStyleText(style), text);
+    assert.equal(storyColourStyleProblem(value), null);
+  }
+  for (const value of [
+    null,
+    undefined,
+    7,
+    ["color: #000"],
+    { toString: () => "color: #000" },
+    "",
+    ";",
+    "color",
+    "color: red",
+    "Color: #000",
+    "color: #000; color: #000",
+    "color: #000; margin: 0",
+    "color: #000;;",
+    "__proto__: #000",
+    "constructor: #000",
+    "color: #000;".repeat(3),
+    `color:${" ".repeat(STORY_STYLE_MAX)}#000`,
+  ]) {
+    assert.equal(storyColourStyle(value), null);
+    assert.match(storyColourStyleProblem(value), / Write style="color: /);
+  }
 });

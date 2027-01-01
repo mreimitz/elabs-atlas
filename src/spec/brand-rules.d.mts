@@ -27,6 +27,15 @@ export const CUSTOM_COLOUR_PATTERN: string;
 export const CUSTOM_COLOUR_FORMS: string;
 export function parseCustomColour(value: unknown): CustomColour | null;
 export function canonicalColour(colour: CustomColour): string;
+/** The colours a slide element's `style` sets, canonical. */
+export interface StoryColourStyle {
+  readonly color?: string;
+  readonly "background-color"?: string;
+}
+export const STORY_STYLE_MAX: number;
+export function storyColourStyle(value: unknown): StoryColourStyle | null;
+export function storyColourStyleProblem(value: unknown): string | null;
+export function storyStyleText(style: StoryColourStyle): string;
 export function isColourLiteral(value: unknown): boolean;
 export const COLOUR_KEYS: readonly ("fill" | "titleFill")[];
 /** `aliases`: the pack's key spellings (written → canonical); the active pack's by default. */

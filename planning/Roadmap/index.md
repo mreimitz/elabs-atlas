@@ -57,7 +57,6 @@
 * [Two-week trial of the project picture](DG-647-project-picture-trial/) - Browse two-week trial of the project picture.
 * [Atlas Sites: websites composed from owned assets and approved blocks](DG-648-atlas-sites/) - Browse atlas sites: websites composed from owned assets and approved blocks.
 * [Design system import of files over 5 MiB](DG-651-design-import-large-files/) - Browse design system import of files over 5 mib.
-* [Slide layouts from an imported PowerPoint master](DG-652-design-import-slide-layouts/) - Browse slide layouts from an imported powerpoint master.
 * [Count how often the draft lock gets in the way](DG-653-draft-lock-counters/) - Browse count how often the draft lock gets in the way.
 * [More than one app replica: Redis and limits counted once](DG-654-redis-and-shared-limits/) - Browse more than one app replica: redis and limits counted once.
 * [Live editing spike A: live text between replicas](DG-655-live-spike-text-relay/) - Browse live editing spike a: live text between replicas.

@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Lenses, styles and stories"
 description: "Interaction, flow particles, story engine, style system and the technical and visual lens switch."
 tags: ["documentation", "DC-05"]
-timestamp: "2026-12-31T21:00:48Z"
+timestamp: "2027-01-01T11:31:40Z"
 status: "current"
 ---
 
@@ -1618,6 +1618,22 @@ Completed 2026-12-31. Roadmap item: [DG-629](/Roadmap/completed/DG-629-design-sy
 
 - `server/managed/repositories/design-records.mjs`
 - `src/design/`
+
+### DG-652 — Slide layouts from an imported PowerPoint master
+
+Completed 2027-01-01. Roadmap item: [DG-652](/Roadmap/completed/DG-652-design-import-slide-layouts/item.md).
+
+**Shipped:** Starting a design system from a PowerPoint fills the story design of the new system with the slide layouts of the file's master: up to twelve Atlas layouts, each with a Check this mark, with the deck's slide colours, footers and logo. The import report counts the filled layouts and names what was not taken. The MCP design import gives the same result.
+
+**Planned vs delivered:** Delivered as planned.
+
+**Known gaps:** Masters that are not 16:9 keep the starter layouts; pictures inside layouts are left out and reported. Checked with files built by the tests, not with a real company master.
+
+**Where the code lives:**
+
+- `server/managed/design-import-slide-layouts.mjs` — picks one PowerPoint layout for each Atlas layout and writes them into the story design
+- `scripts/tests/design-import-slide-layouts.test.mjs`, `scripts/integration/hosted-folder-design-systems.test.mjs` — unit and database cases
+- `scripts/tests/managed-e2e-browser.mjs` — browser step `designImportWalk`
 
 ### DG-86 — Canvas entry, lens control and navigation
 

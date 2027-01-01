@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2027-01-01T05:23:33Z"
+timestamp: "2027-01-01T11:31:41Z"
 status: "active"
 ---
 
@@ -96,7 +96,6 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-647-project-picture-trial](DG-647-project-picture-trial/item.md) — Two-week trial of the project picture · `planned`
 * [DG-648-atlas-sites](DG-648-atlas-sites/item.md) — Atlas Sites: websites composed from owned assets and approved blocks · `planned`
 * [DG-651-design-import-large-files](DG-651-design-import-large-files/item.md) — Design system import of files over 5 MiB · `planned`
-* [DG-652-design-import-slide-layouts](DG-652-design-import-slide-layouts/item.md) — Slide layouts from an imported PowerPoint master · `active`
 * [DG-653-draft-lock-counters](DG-653-draft-lock-counters/item.md) — Count how often the draft lock gets in the way · `planned`
 * [DG-654-redis-and-shared-limits](DG-654-redis-and-shared-limits/item.md) — More than one app replica: Redis and limits counted once · `planned`
 * [DG-655-live-spike-text-relay](DG-655-live-spike-text-relay/item.md) — Live editing spike A: live text between replicas · `planned`
@@ -679,6 +678,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-649-neon-db-roles-plaintext](completed/DG-649-neon-db-roles-plaintext/item.md) — Database roles on Neon: plaintext password literal · `done`
 * [DG-65-data-classification-retention](completed/DG-65-data-classification-retention/item.md) — Data lifecycle, deletion recovery, and approved retention · `done`
 * [DG-650-owner-sign-in-hidden](completed/DG-650-owner-sign-in-hidden/item.md) — Owner sign-in form hidden until asked for · `done`
+* [DG-652-design-import-slide-layouts](completed/DG-652-design-import-slide-layouts/item.md) — Slide layouts from an imported PowerPoint master · `done`
 * [DG-664-one-face-for-every-person](completed/DG-664-one-face-for-every-person/item.md) — One face for every person · `done`
 * [DG-673-move-folder-with-trashed-file](completed/DG-673-move-folder-with-trashed-file/item.md) — Move a folder that has a file in the Trash · `done`
 * [DG-68-shell-polish-title](completed/DG-68-shell-polish-title/item.md) — Shell polish: one title on screen, title block at reading size with description, examples carry descriptions · `done`

@@ -183,6 +183,7 @@ test("a shown value leads to its row only when exactly one live row is linked", 
   );
 });
 
+const GONE = { error: "#REF!", message: "Gone" };
 const POINTS = {
   table: { id: "t-pts", title: "Points" },
   key: "sup",
@@ -374,10 +375,10 @@ test("the sample of an Add up column reads the table the column names", async ()
   };
   const ids = async (tableId, first) => {
     const { asked, transport } = reading(first);
-    const rows = await card.readSourceRows(source, tableId, "s1", {
+    const read = await card.readSourceRows(source, tableId, "s1", {
       transport,
     });
-    return [rows && rows.map(({ id }) => id), asked.length, asked.at(-1)];
+    return [read && read.rows.map(({ id }) => id), asked.length, asked.at(-1)];
   };
   const copiedAt = "2027-01-01T00:00:00.000Z";
   const copy = { copiedAt, rows: [row("c1", [ALDER]), row("c2", [DELTA])] };
@@ -395,6 +396,113 @@ test("the sample of an Add up column reads the table the column names", async ()
   // A copy that is not read whole, or not in that column, gives no sample.
   assert.equal((await ids("t-pub", { ...copy, nextCursor: "n" }))[0], null);
   assert.equal((await ids("t-pub", { ...copy, leftOut: ["sup"] }))[0], null);
+});
+
+// Revert note: let `sampleOf` answer `addUpValue` at once, and each `null` of a count is "0".
+// Without `unread` in `held`, the hidden one is "1".
+test("the sample says nothing of a column the published table does not show, and 0 for no match", async () => {
+  const source = {
+    ...POINTS,
+    publishedTableId: "t-pub",
+    count: 1,
+    rows: [{ id: "r1", name: "Kick-off" }],
+  };
+  const row = (id, sup, cells) => ({
+    id,
+    version: 1,
+    cells: { sup, ...cells },
+  });
+  const rows = [
+    row("r1", [ALDER], { days: 3, st: "Open", secret: "Yes", broken: GONE }),
+    row("r2", [DELTA], { days: 4, st: "Done", secret: "Yes", late: "Yes" }),
+  ];
+  const copiedAt = "2027-01-01T00:00:00.000Z";
+  for (const kind of [{}, { copiedAt }]) {
+    const read = async (path) => ({
+      nextCursor: null,
+      ...(path.includes("ids=")
+        ? { rows: [rows[0]] }
+        : { rows, hiddenColumns: ["secret"], ...kind }),
+    });
+    const given = async (tableId) => {
+      const found = await card.readSourceRows(source, tableId, "s1", {
+        transport: { read },
+      });
+      return (agg, column, key, value) =>
+        card.sampleOf(
+          { type: "rollup", agg, column, where: key ? { key, value } : null },
+          found,
+        );
+    };
+    const sample = await given("t-pub");
+    const count = (key, value) => sample("count", undefined, key, value);
+    assert.equal(count(), "1");
+    assert.equal(count("st", "Open"), "1");
+    assert.equal(count("st", "Done"), "0");
+    assert.equal(count("st", "Never"), "0");
+    assert.equal(
+      count("late", "Yes"),
+      "0",
+      "only a row linked elsewhere has it",
+    );
+    assert.equal(count("fresh", "New"), null, "only the draft has it");
+    assert.equal(count("secret", "Yes"), null, "hidden");
+    assert.equal(count("broken", "Yes"), null, "cannot be worked out");
+    assert.equal(sample("sum", "days"), "3");
+    assert.equal(sample("sum", "fresh"), null);
+    // The draft's own rows: every column offered is there, empty or not.
+    const own = await given("t-pts");
+    assert.equal(own("count", undefined, "fresh", "New"), "0");
+  }
+});
+
+// Revert note: without `read.rowId === rowId` in `useSourceRows` the first row's figure stands
+// under the second while that one is read.
+test("the sample of one row never stands under another", async (t) => {
+  const waiting = [];
+  t.mock.method(globalThis, "fetch", (path) => {
+    const answer = Promise.withResolvers();
+    waiting.push({ path: String(path), answer });
+    return answer.promise;
+  });
+  const row = { id: "c1", version: 1, cells: { days: 3, sup: [ALDER] } };
+  const copiedAt = "2027-01-01T00:00:00.000Z";
+  const source = { ...POINTS, publishedTableId: "t-pub" };
+  const box = document.createElement("div");
+  const page = createRoot(box);
+  const show = (firstId, firstName) =>
+    act(async () =>
+      page.render(
+        h(card.ColumnAddUpFields, {
+          draft: {
+            label: "Days",
+            type: "rollup",
+            table: "ws/t-pub",
+            link: "sup",
+            agg: "sum",
+            column: "days",
+            where: null,
+          },
+          links: [source],
+          here: [],
+          firstId,
+          firstName,
+          onDraft: () => {},
+        }),
+      ),
+    );
+  await show("s1", "Alder");
+  assert.equal(waiting.length, 1);
+  await act(async () =>
+    waiting[0].answer.resolve(
+      Response.json({ rows: [row], nextCursor: null, copiedAt }),
+    ),
+  );
+  assert.match(box.textContent, /First row: Alder, 3/);
+  await show("s9", "Birch");
+  assert.equal(waiting.length, 2);
+  assert.doesNotMatch(box.textContent, /First row/);
+  await act(async () => page.unmount());
 });
 
 test("a visit opens the row over there, and Back retraces each step", () => {

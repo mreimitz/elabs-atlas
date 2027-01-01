@@ -931,6 +931,14 @@ test("what links here: the draft names its place only when both are open and lin
   const ownRows = halves({}, { own: true });
   for (const order of ownRows.orders)
     assert.deepEqual(await told(order), [[ownRows.id, "to", "absent"]]);
+  // A closed one between them answers as its own place: its id is not told. Expected red without
+  // `source.documentId === id` there.
+  const [[first, last]] = halves().orders;
+  const between = { ...last, closed: true, place: randomUUID() };
+  const beyond = { ...last, id: between.place, unnamed: true };
+  assert.deepEqual(await told([first, between, beyond]), [
+    [first.id, "to", "absent"],
+  ]);
 });
 
 // Expected red with the whole place passed over once its draft is listed, or the draft's other

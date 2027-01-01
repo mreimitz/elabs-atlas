@@ -638,12 +638,14 @@ test("a Person column added since the publication empties no name that does not 
 });
 
 test("an approval rewrites the rows of an approver who may not write them", async () => {
-  // The same change as a save of this person's own is refused.
-  const save = world({ after: visits(TEXT), who: "carol" });
-  await assert.rejects(save.apply(visits(PERSON)));
+  // Bob is a contributor: he reads the table itself, and its `rows` let only owners change them.
+  // The same change as a save of his own is refused for that, not as a table he cannot find.
+  const onlyOwners = (who) => `${visits(who)}rows: { change: owners }\n`;
+  const save = world({ after: onlyOwners(TEXT), who: "bob" });
+  await assert.rejects(save.apply(onlyOwners(PERSON)), { code: "forbidden" });
   assert.deepEqual(save.conversions, []);
-  const w = world({ after: visits(TEXT), who: "carol" });
-  assert.deepEqual(await w.apply(visits(PERSON), { approval: true }), {
+  const w = world({ after: onlyOwners(TEXT), who: "bob" });
+  assert.deepEqual(await w.apply(onlyOwners(PERSON), { approval: true }), {
     namesWritten: true,
   });
   assert.equal(w.conversions.length, 1);

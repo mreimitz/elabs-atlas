@@ -98,7 +98,8 @@ async function* openTables(graph, found, documentId, skips = () => false) {
       const links = source.columns.filter(
         (column) => column.type === "link" && tableRef(column) === documentId,
       );
-      for (const entry of entries)
+      // Only a document that answered as itself is named: a closed one gives its place.
+      for (const entry of source.documentId === id ? entries : [])
         if (
           table.some(
             (one) => one.id === entry.source.documentId && one.place === id,

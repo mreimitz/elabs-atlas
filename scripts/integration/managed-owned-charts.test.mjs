@@ -1818,6 +1818,94 @@ test("DG-574 on PostgreSQL: charts that belong to a document", async (t) => {
     },
   );
 
+  /**
+   * Carol's suggestion for a Public guide of Erin's with a chart, older than the guide: `mine`
+   * changes its text in her copy, `theirs` Erin's afterwards, and the chart is published again.
+   */
+  const olderSuggestion = async (title, yaml, { mine, theirs, between }) => {
+    const guide = await create(erin, assets, title, "doc", yaml);
+    const chart = await own(erin, guide, "Its chart");
+    const published = async () => textOf((await row(guide)).head_revision_id);
+    await save(erin, guide, `${await published()}\n${placed(chart)}\n`);
+    await isPublished(guide);
+    const copy = await copyOf(carol, guide);
+    await save(
+      carol,
+      copy,
+      mine(await textOf((await row(copy)).head_revision_id)),
+    );
+    const proposal = await proposeCopy(carol, copy, guide);
+    await between?.(guide);
+    if (theirs) await save(erin, guide, theirs(await published()));
+    ok(await saveHttp(erin, chart, chartText(212)), 201);
+    await isPublished(chart);
+    assert.notEqual(
+      (await row(guide)).publication_id,
+      proposal.expectedPublicationId,
+    );
+    return { guide, chart, copy, proposal };
+  };
+  /** `who` is shown no fingerprint, their approval is refused as `code`, and nothing is written. */
+  const notApproved = async (who, { guide, chart, copy, proposal }, code) => {
+    const stored = async () => [
+      await row(guide),
+      await row(chart),
+      await row(copy),
+      (await review.proposal({ actor: who.actor, proposalId: proposal.id }))
+        .value.status,
+      await authors(guide),
+      await authors(chart),
+    ];
+    const before = await stored();
+    const shown = await shownCharts(who, proposal);
+    assert.equal(shown.publishedChartsDigest, null);
+    assert.equal(shown.total, 1);
+    assert.deepEqual(await stored(), before);
+    await assert.rejects(approve(proposal, who), (error) => {
+      assert.equal(error.code, code, error.stack);
+      return true;
+    });
+    assert.deepEqual(await stored(), before);
+  };
+
+  await t.test(
+    "DG-557: a suggestion that merges into no valid text has no fingerprint, and is not approved",
+    async () => {
+      // Each text is valid, and together they name one field twice.
+      const fields = ["a", "b", "c", "d", "e"].map((name) => `${name}: 1\n`);
+      const suggested = await olderSuggestion(
+        "Twice guide",
+        `---\n${fields.join("")}---\n\n# Guide\n`,
+        {
+          mine: (text) => text.replace("e: 1\n", "e: 1\nowner: Carol\n"),
+          theirs: (text) => text.replace("a: 1\n", "a: 1\nowner: Erin\n"),
+        },
+      );
+      await notApproved(erin, suggested, "merge-conflict");
+    },
+  );
+
+  await t.test(
+    "DG-557: who owns a Public document and may not change it has no fingerprint for a merge, and does not approve it",
+    async () => {
+      // Alice only reads Public, and Erin hands the guide over to her.
+      const suggested = await olderSuggestion(
+        "Handed guide",
+        "# Guide\n\nOne.\n\nTwo.\n",
+        {
+          mine: (text) => text.replace("One.", "One, by Carol."),
+          between: async (guide) => ok(await setOwner(erin, guide, alice)),
+        },
+      );
+      await notApproved(alice, suggested, "conflict");
+      // Erin may change it: the same suggestion has one for her, and she approves with it.
+      const shown = await shownCharts(erin, suggested.proposal);
+      await onlyChart(shown, "already-published", 212);
+      await approveShown(suggested.proposal, erin, shown);
+      assert.match(await publishedText(suggested.guide), /One, by Carol\./);
+    },
+  );
+
   await t.test(
     "DG-557: the chart of a copy is shown as it was proposed, and published as the original's",
     async () => {

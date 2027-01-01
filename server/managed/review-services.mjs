@@ -443,6 +443,16 @@ function authorDto(p) {
   );
 }
 /**
+ * DG-557: whether `e` refuses the merge of a stale proposal to who asks. An
+ * infrastructure, budget or session error (`INFRASTRUCTURE`) does not, nor do
+ * facts the policy could not get (`policy-unavailable`, a 503): an approval
+ * fails with those, so its charts read does too.
+ */
+const refusedToActor = (e) =>
+  e instanceof StoreError &&
+  !INFRASTRUCTURE.has(e.code) &&
+  e.code !== "policy-unavailable";
+/**
  * DG-137 (D11): the first of `pins` that `readable(pin)` admits (it resolves), or null when none
  * does. A store refusal of one pin (not found, not readable) moves on to the next; an
  * infrastructure, budget or session error (`INFRASTRUCTURE`) and any other error propagate, so
@@ -6091,6 +6101,36 @@ export function createReviewServices(config) {
       });
   }
   /**
+   * DG-315: the content services' prepared save of `merged`, a stale
+   * proposal's merged text with its target and the target's state, as `actor`
+   * saves it: what refuses it refuses the approval. It only reads, in a read
+   * of its own.
+   */
+  const prepareMerged = ({ actor, merged, requestId }) =>
+    config.contentServices.preparedCommands.prepareSave(
+      {
+        actor,
+        documentId: merged.targetDocumentId,
+        input: {
+          expectedRevisionId: merged.headRevisionId,
+          yaml: merged.text,
+          schemaVersion: merged.schemaVersion,
+          summary: "Suggestion merged with the current version",
+        },
+        ifMatch: tags.aggregateEtag({
+          tenantId: c.settings.tenantId,
+          kind: "document",
+          id: merged.targetDocumentId,
+          version: merged.version,
+        }),
+        requestId,
+      },
+      // DG-408: the merged text stores every heading with its id, the head's given back.
+      { headingIds: true },
+    );
+  const savesMerged = () =>
+    typeof config.contentServices?.preparedCommands?.prepareSave === "function";
+  /**
    * DG-315: before an approval's transaction, the merge it would make of a
    * stale proposal, saved as `actor` (the approver) through the content
    * services' prepared save: the merged text is inspected and its references
@@ -6108,8 +6148,8 @@ export function createReviewServices(config) {
     input,
     requestId,
   }) {
-    const commands = config.contentServices?.preparedCommands;
-    if (typeof commands?.prepareSave !== "function") return null;
+    if (!savesMerged()) return null;
+    const commands = config.contentServices.preparedCommands;
     const planned = await c.store.read(async (tx) => {
       try {
         const state = await c.authenticate(tx, actor),
@@ -6156,27 +6196,11 @@ export function createReviewServices(config) {
     });
     if (planned?.outcome !== "merged") return planned;
     try {
-      const handle = await commands.prepareSave(
-        {
-          actor,
-          documentId: planned.targetDocumentId,
-          input: {
-            expectedRevisionId: planned.headRevisionId,
-            yaml: planned.text,
-            schemaVersion: planned.schemaVersion,
-            summary: "Suggestion merged with the current version",
-          },
-          ifMatch: tags.aggregateEtag({
-            tenantId: c.settings.tenantId,
-            kind: "document",
-            id: planned.targetDocumentId,
-            version: planned.version,
-          }),
-          requestId,
-        },
-        // DG-408: the merged text stores every heading with its id, the head's given back.
-        { headingIds: true },
-      );
+      const handle = await prepareMerged({
+        actor,
+        merged: planned,
+        requestId,
+      });
       return {
         ...planned,
         handle,
@@ -6400,7 +6424,9 @@ export function createReviewServices(config) {
   /**
    * DG-557: what the merge `merge` of a stale proposal into `target` would
    * pin once the approval saves it, captured as that save captures it and
-   * never written. Null where `actor`'s save would be refused.
+   * never written. Null where they cannot be captured as `actor` reads them.
+   * It asks for `document.read` alone and does not look at the merged text:
+   * whether a reviewer's save of it is refused is `mergeRefused`'s answer.
    */
   async function mergedPins(tx, actor, state, target, merge) {
     const sources = storySources();
@@ -6443,8 +6469,23 @@ export function createReviewServices(config) {
       });
       return captured.dependencies;
     } catch (e) {
-      if (!(e instanceof StoreError) || INFRASTRUCTURE.has(e.code)) throw e;
+      if (!refusedToActor(e)) throw e;
       return null;
+    }
+  }
+  /**
+   * DG-557: whether the approval's own save of `merged` would be refused for
+   * `actor`: a text that is no valid content for them, or a target they may
+   * review and not change. Why is not told. Infrastructure still throws.
+   */
+  async function mergeRefused(actor, merged) {
+    if (!savesMerged()) return true;
+    try {
+      await prepareMerged({ actor, merged, requestId: randomUUID() });
+      return false;
+    } catch (e) {
+      if (!refusedToActor(e)) throw e;
+      return true;
     }
   }
   /** DG-557: one part of `places` from position `from`, as the ApprovalCharts both reads answer. */
@@ -6552,8 +6593,8 @@ export function createReviewServices(config) {
    * same `not-found`. Only a reviewer gets `publishedChartsDigest`, which an
    * approval by the same person may send back (`requireShownCharts`); null
    * too when an approval now would be refused before it asks (a stale
-   * proposal that does not merge), where the charts are those of the
-   * submitted text.
+   * proposal that does not merge, or whose merged text the reviewer's save
+   * would be refused), where the charts are those of the submitted text.
    */
   async function proposalCharts(args) {
     const { actor, proposalId } = args,
@@ -6562,6 +6603,18 @@ export function createReviewServices(config) {
     requireUuid(proposalId);
     if (!Number.isSafeInteger(from) || from < 0)
       throw new StoreError("invalid-input");
+    const shown = await chartsOf(actor, proposalId, from);
+    // Asked after the read, as the approval does: the save reads for itself.
+    return shown.merged && (await mergeRefused(actor, shown.merged))
+      ? (await chartsOf(actor, proposalId, from, { refused: true })).value
+      : shown.value;
+  }
+  /**
+   * `proposalCharts` in one read: the answer as `value`, and for a reviewer
+   * whose approval would save a merged text, that text as `merged`. `refused`:
+   * that save is refused, so the charts are those of the submitted text.
+   */
+  async function chartsOf(actor, proposalId, from, { refused = false } = {}) {
     return c.store.read(async (tx) => {
       const state = await c.authenticate(tx, actor),
         resource = { kind: "proposal", id: proposalId };
@@ -6582,14 +6635,16 @@ export function createReviewServices(config) {
           p.targetDocumentId === null ? null : f.documents[p.targetDocumentId],
         kind = (target ?? f.documents[p.submittedDocumentId]).kind,
         submitted = await tx.revisions.get(p.submittedRevisionId);
-      const answer = ({ places, along }, digest) =>
-        approvalCharts(tx, places, along, from, digest);
+      const answer = async ({ places, along }, digest, merged = null) => ({
+        value: await approvalCharts(tx, places, along, from, digest),
+        merged,
+      });
       // Past its bound: no approval publishes it, and nothing parses it.
       if (storedPastBound(kind, submitted))
         return answer({ places: [], along: [] }, false);
       const merge = await staleMerge(tx, actor, state, f, p),
         pins =
-          merge?.outcome === "merged"
+          merge?.outcome === "merged" && !refused
             ? await mergedPins(tx, actor, state, target, merge)
             : null,
         merging = pins !== null;
@@ -6604,7 +6659,14 @@ export function createReviewServices(config) {
           merging,
           asApprover: !reviews,
         }),
-        reviews && (merge === null || merging),
+        reviews && !refused && (merge === null || merging),
+        reviews && merging
+          ? {
+              ...merge,
+              targetDocumentId: target.id,
+              schemaVersion: f.revisions[p.submittedRevisionId].schemaVersion,
+            }
+          : null,
       );
     });
   }

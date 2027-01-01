@@ -18,8 +18,17 @@ import {
   placedCharts,
   publishedChartsDigest,
 } from "../../server/managed/approval-chart-read.mjs";
+import { createContentCompatibility } from "../../server/managed/content-compatibility.mjs";
+import { createContentServices } from "../../server/managed/content-services.mjs";
+import { REFERENCE_MESSAGES } from "../../server/managed/document-pins.mjs";
+import { factFailure } from "../../server/managed/facts.mjs";
+import { aggregateEtag } from "../../server/managed/preconditions.mjs";
+import { createReviewServices } from "../../server/managed/review-services.mjs";
+import { createServiceContext } from "../../server/managed/service-context.mjs";
+import { createSourceSelection } from "../../server/managed/source-selection.mjs";
+import { StoreError } from "../../server/managed/store-errors.mjs";
 import { approvalError } from "../../server/managed/routes/domain.mjs";
-import { answers } from "./brand-public-fixtures.mjs";
+import { TENANT, answers, outcome } from "./brand-public-fixtures.mjs";
 import {
   INLINE,
   LINKED,
@@ -342,13 +351,47 @@ test("the author reads the charts and gets no fingerprint", async () => {
   assert.equal(answer.publishedChartsDigest, null);
 });
 
-test("a suggestion older than the chart's publication is read as it merges: with the newer chart", async () => {
-  // A Public document with its own chart, both published; Alice's copy of it, with a changed text.
-  const w = world("head", { shows: [{ text: INLINE }] }),
-    { facts, whole } = w,
+/**
+ * A Public document with its own chart, both published, and Alice's proposal from her copy of it,
+ * which adds `added(w)` at its end, or is `changed(text)`. The approver's save of a merged text is
+ * the content services' own, over the same rows. `publishAgain` publishes the chart as LATER and
+ * the document with it, so that the proposal is older than what it changes; `edit(text)` is the
+ * document's new text. `warnings` is what a save of the merged text finds in its references.
+ */
+function suggestion({
+  who = "dana",
+  front = "",
+  added = () => "By Alice.",
+  changed = (text, w) => `${text}\n${added(w)}\n`,
+} = {}) {
+  const w = world("head", { who, shows: [{ text: INLINE }] }),
+    { facts, whole, tx } = w,
     [{ d: chart }] = w.charts;
+  const contentCompatibility = createContentCompatibility({
+    loadEngine: () => assert.fail("A document needs no engine."),
+  });
+  // What a save reads and no approval does.
+  for (const [id, subject] of Object.entries(facts.subjects))
+    subject.displayName = id;
+  Object.assign(w.members.documents, { publishedAsBase: async () => null });
+  tx.documents.publishedAsBase = w.members.documents.publishedAsBase;
+  tx.assetUploads = {
+    listUsable: async () => [],
+    linkedInDocument: async () => [],
+    filedInMedia: async () => [],
+    byteLengths: async () => ({}),
+  };
+  tx.documentBlocks = { pinned: async () => [], heads: async () => [] };
+  const review = createReviewServices({
+    ...w.config,
+    contentServices: createContentServices({
+      ...w.config,
+      contentCompatibility,
+    }),
+    loadEngine: () => import("../../src/spec/dialect/ws-refs.ts"),
+  });
   // As a save pins it: by the chart block.
-  const text = `# Whole\n\n::chart-asset{ref=ws/${chart.id}}\n`;
+  const text = `${front}# Whole\n\n::chart-asset{ref=ws/${chart.id}}\n`;
   w.publish(chart);
   whole.headRevisionId = w.revision(whole.id, text, [[chart]]);
   w.publish(whole);
@@ -365,7 +408,7 @@ test("a suggestion older than the chart's publication is read as it merges: with
       visibility: "private",
       lineage,
     });
-  copy.headRevisionId = w.revision(copy.id, `${text}\nBy Alice.\n`, [], {
+  copy.headRevisionId = w.revision(copy.id, changed(text, w), [], {
     actorId: "alice",
     lineage,
     reviewTargetId: whole.id,
@@ -390,23 +433,217 @@ test("a suggestion older than the chart's publication is read as it merges: with
     expectedPublicationId: whole.publicationId,
   };
   facts.proposals[proposal.id] = proposal;
-  const read = () =>
-    w.review.proposalCharts({ actor: w.actor, proposalId: proposal.id });
-  const before = await read();
-  assert.equal(before.charts[0].yaml, INLINE);
-  // The chart is published again, and the document with it.
-  chart.headRevisionId = w.revision(chart.id, LATER);
-  w.publish(chart);
-  whole.headRevisionId = w.revision(whole.id, text, [[chart]]);
-  whole.version = "2";
-  w.publish(whole);
-  const after = await read();
+  return {
+    ...w,
+    chart,
+    read: () =>
+      review.proposalCharts({ actor: w.actor, proposalId: proposal.id }),
+    publishAgain(edit = (now) => now) {
+      chart.headRevisionId = w.revision(chart.id, LATER);
+      w.publish(chart);
+      whole.headRevisionId = w.revision(whole.id, edit(text), [[chart]]);
+      whole.version = "2";
+      w.publish(whole);
+    },
+    async warnings() {
+      const context = createServiceContext(w.config),
+        sources = createSourceSelection({
+          ...w.config,
+          context,
+          contentCompatibility,
+        }),
+        { value: merge } = await review.mergePreview({
+          actor: w.actor,
+          proposalId: proposal.id,
+        });
+      assert.equal(merge.status, "merged");
+      const head = facts.revisions[whole.headRevisionId],
+        captured = await sources.capture(tx, {
+          actor: w.actor,
+          state: await context.authenticate(tx, w.actor),
+          completion: { kind: "doc", yamlText: merge.yaml },
+          inherited: { f: facts, r: head },
+          references: {
+            documentId: whole.id,
+            folderId: whole.folderId,
+            excludePrivate: true,
+            parentPins: head.dependencies,
+            parentOverrides: [],
+            restoredOverrides: [],
+            blockTargets: [],
+          },
+          candidate: null,
+        });
+      return captured.referenceDiagnostics.map((d) => [
+        d.code,
+        d.severity,
+        d.message,
+      ]);
+    },
+    approve: () =>
+      outcome(() =>
+        review.approve({
+          actor: w.actor,
+          proposalId: proposal.id,
+          input: {
+            submittedRevisionId: proposal.submittedRevisionId,
+            expectedPublicationId: proposal.expectedPublicationId,
+            comment: "",
+          },
+          ifMatch: aggregateEtag({
+            tenantId: TENANT,
+            kind: "proposal",
+            id: proposal.id,
+            version: proposal.version,
+          }),
+          idempotencyKey: randomUUID(),
+          requestId: randomUUID(),
+        }),
+      ),
+  };
+}
+/** An include of the world's part, published as it is, with the number a stored publication has. */
+const included = ({ facts, part, publish }, more = "") => {
+  publish(part);
+  facts.publications[part.publicationId].number = "1";
+  return `::include{ref=ws/${part.id}${more}}`;
+};
+/** What `answer` shows of `w`'s chart. */
+const showsChart = (w, answer, state, yaml) =>
   assert.deepEqual(
-    after.charts.map((c) => [c.state, c.documentId, c.revisionId, c.yaml]),
-    [["already-published", chart.id, chart.headRevisionId, LATER]],
+    answer.charts.map((c) => [c.state, c.documentId, c.yaml]),
+    [[state, w.chart.id, yaml]],
   );
+
+test("a suggestion older than the chart's publication is read as it merges: with the newer chart", async () => {
+  const w = suggestion();
+  const before = await w.read();
+  assert.equal(before.charts[0].yaml, INLINE);
+  w.publishAgain();
+  const after = await w.read();
+  showsChart(w, after, "already-published", LATER);
+  assert.equal(after.charts[0].revisionId, w.chart.headRevisionId);
   assert.match(after.publishedChartsDigest, /^[a-f0-9]{64}$/);
   assert.notEqual(after.publishedChartsDigest, before.publishedChartsDigest);
+  assert.deepEqual(wrote(w), []);
+});
+
+test("a merged text that is no valid content for the approver has no fingerprint, as its approval is refused", async () => {
+  const unknown = randomUUID(),
+    fields = ["a", "b", "c", "d", "e"].map((name) => `${name}: 1\n`).join("");
+  for (const [given, edit] of [
+    // Alice names a document nobody can read, which no save in Public takes.
+    [{ added: () => `::include{ref=ws/${unknown}}` }],
+    // Each text is valid, and together they name one field twice.
+    [
+      {
+        front: `---\n${fields}---\n`,
+        changed: (text) => text.replace("e: 1\n", "e: 1\nowner: Alice\n"),
+      },
+      (text) => text.replace("a: 1\n", "a: 1\nowner: Dana\n"),
+    ],
+  ]) {
+    const w = suggestion(given);
+    w.publishAgain(edit);
+    const answer = await w.read();
+    assert.equal(answer.publishedChartsDigest, null);
+    // The charts are those of the submitted text, and nothing says why.
+    assert.equal(answer.total, 1);
+    assert.ok(!JSON.stringify(answer).includes(unknown));
+    const { error } = await w.approve();
+    assert.equal(error?.code, "merge-conflict", error?.stack);
+    assert.deepEqual(wrote(w), []);
+  }
+});
+
+test("a merged text whose save only warns keeps its fingerprint", async () => {
+  // A part of a document that is there, and has no such section.
+  const w = suggestion({
+    added: (world) => included(world, " section=s-gone"),
+  });
+  w.publishAgain();
+  assert.deepEqual(await w.warnings(), [
+    ["ref-missing", "warning", REFERENCE_MESSAGES.sectionMissing],
+  ]);
+  const answer = await w.read();
+  showsChart(w, answer, "already-published", LATER);
+  assert.match(answer.publishedChartsDigest, /^[a-f0-9]{64}$/);
+});
+
+test("who may review a document and not change it has no fingerprint for a merge, as their approval is refused", async () => {
+  // Carol reads Public as everybody does, and the document was handed over to her.
+  const w = suggestion({ who: "carol" });
+  // A document's own chart has the document's owner.
+  for (const d of [w.whole, w.chart]) d.ownerId = w.actor.id;
+  // Nothing to merge: her approval saves nothing, and she gets the fingerprint.
+  assert.match((await w.read()).publishedChartsDigest, /^[a-f0-9]{64}$/);
+  w.publishAgain();
+  const answer = await w.read();
+  assert.equal(answer.publishedChartsDigest, null);
+  assert.equal(answer.total, 1);
+  const { error } = await w.approve();
+  assert.equal(error?.code, "conflict", error?.stack);
+  assert.deepEqual(wrote(w), []);
+});
+
+test("a merge that cannot be looked at is an error, never a missing fingerprint", async () => {
+  // Every save of a document asks for the pictures it may link, and no read of charts does.
+  const asked = (w) =>
+      w.calls.filter((call) => call === "assetUploads.listUsable").length,
+    unavailable = (who) => {
+      const w = suggestion({ who });
+      w.publishAgain();
+      w.tx.assetUploads.listUsable = async () => {
+        throw new StoreError("store-unavailable");
+      };
+      return w;
+    };
+  // Alice does not review: the same merge is read for her, and no save of it is asked about.
+  const author = unavailable("alice"),
+    answer = await author.read();
+  showsChart(author, answer, "already-published", LATER);
+  assert.equal(answer.publishedChartsDigest, null);
+  assert.equal(asked(author), 0);
+  // Dana does, and the check of her save is what fails.
+  const w = unavailable("dana");
+  const { error } = await outcome(w.read);
+  assert.equal(error?.code, "store-unavailable", error?.stack);
+  assert.equal(asked(w), 1);
+});
+
+test("facts a reviewer's save cannot get are an error, never a missing fingerprint", async () => {
+  const nameless = (who) => {
+    const w = suggestion({ who, added: included });
+    w.publishAgain();
+    // The save resolves the include, and its document's owner has no name there.
+    delete w.facts.subjects[w.part.ownerId].displayName;
+    return w;
+  };
+  // Alice does not review: the same merge is read for her, so no read of it needs the name.
+  const author = nameless("alice"),
+    answer = await author.read();
+  showsChart(author, answer, "already-published", LATER);
+  assert.equal(answer.publishedChartsDigest, null);
+  const { error } = await outcome(nameless("dana").read);
+  assert.equal(error?.code, "policy-unavailable", error?.stack);
+});
+
+test("facts the read of a merge cannot get are an error, never the submitted charts", async () => {
+  // Before any save is asked about, so for the author too.
+  for (const who of ["alice", "dana"]) {
+    const w = suggestion({ who }),
+      loader = w.config.factsLoader,
+      load = loader.load;
+    w.publishAgain();
+    // The document itself, as the merge is read against it.
+    loader.load = async (tx, asked) =>
+      asked.action === "document.read" && asked.resource.id === w.whole.id
+        ? factFailure()
+        : load(tx, asked);
+    const { error } = await outcome(w.read);
+    assert.equal(error?.code, "policy-unavailable", error?.stack);
+    assert.ok(!w.calls.includes("assetUploads.listUsable"));
+  }
 });
 
 test("a whiteboard: its own charts, a broken one, and what its readers will not see", async () => {

@@ -3255,7 +3255,13 @@ export function createReviewServices(config) {
       }
       if (authorityOf(pin) !== "direct") continue;
       let d = await documentRow(tx, pin.documentId);
-      if (!d || d.deletedAt) continue;
+      if (!d || d.deletedAt) {
+        // DG-557: a look notes the own chart of the document it is about. Of any
+        // other chart in the Trash, a part's own too, nothing is told.
+        if (d && run.look && selfIds[0] === run.root && ownedBy(d, parentId))
+          run.look.refused.set(d.id, "trashed");
+        continue;
+      }
       const owned = (d.parentDocumentId ?? null) !== null;
       let place = owned
         ? "owned"

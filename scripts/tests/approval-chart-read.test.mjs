@@ -409,6 +409,63 @@ test("what becomes of a chart the reader may not read does not change its state"
   ]);
 });
 
+test("a document published in place: its own chart in the Trash cannot be shown, and of another's nothing is told", async () => {
+  const state = async (edit = () => {}) => {
+    const w = world("head", { shows: [{ text: INLINE }] }),
+      [{ d: chart, shown }] = w.charts,
+      id = randomUUID();
+    w.facts.proposals[id] = {
+      ...Object.values(w.facts.proposals)[0],
+      id,
+      targetDocumentId: w.whole.id,
+      targetFolderId: null,
+      status: "submitted",
+      submittedDocumentId: w.whole.id,
+      submittedRevisionId: w.whole.headRevisionId,
+      expectedPublicationId: null,
+      createdDocumentId: null,
+      createdRevisionId: null,
+      version: "1",
+      displayMetadata: { status: "recorded", title: "A" },
+      authorId: "dana",
+    };
+    edit(w, chart, shown);
+    const { charts } = await w.review.proposalCharts({
+      actor: w.actor,
+      proposalId: id,
+    });
+    return charts.map((c) => c.state);
+  };
+  const trashed = (chart) => (chart.deletedAt = new Date().toISOString());
+  assert.deepEqual(await state(), ["published-with-this"]);
+  assert.deepEqual(await state((w, chart) => trashed(chart)), [
+    "cannot-be-shown",
+  ]);
+  // A chart of the library, and one of a document that is not published here.
+  for (const parent of [null, randomUUID()])
+    assert.deepEqual(
+      await state((w, chart) => {
+        chart.parentDocumentId = parent;
+        trashed(chart);
+      }),
+      ["not-published"],
+    );
+  // The chart of a part that is published along, which pins it as well.
+  assert.deepEqual(
+    await state((w, chart, shown) => {
+      const { revisions } = w.facts;
+      chart.parentDocumentId = w.part.id;
+      revisions[w.part.headRevisionId].dependencies.push(
+        revisions[w.whole.headRevisionId].dependencies.find(
+          (pin) => pin.revisionId === shown,
+        ),
+      );
+      trashed(chart);
+    }),
+    ["not-published"],
+  );
+});
+
 test("a chart whose Public copy moved away since refuses the approval and is not shown as it was", async () => {
   const id = randomUUID(),
     row = { id, kind: "chart", headRevisionId: "head" },

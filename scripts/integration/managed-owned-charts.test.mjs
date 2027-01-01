@@ -1716,6 +1716,49 @@ test("DG-574 on PostgreSQL: charts that belong to a document", async (t) => {
   );
 
   await t.test(
+    "DG-557: a document whose own chart is in the Trash is not approved, and its reviewer is shown no such chart",
+    async () => {
+      const plan = await create(carol, team, "Lost plan", "doc", "# Lost\n");
+      const chart = await own(carol, plan, "Lost chart");
+      await save(carol, plan, `# Lost\n\n${placed(chart)}\n`);
+      const proposal = await propose(carol, plan);
+      // The database keeps a chart out of the Trash while its document is live, so only a write
+      // past its guards makes this.
+      const lose = (at) =>
+        fixture(
+          "UPDATE documents SET deleted_at=$2,version=version+1 WHERE id=$1",
+          [chart, at],
+        );
+      await lose(new Date());
+      const before = [await row(plan), await row(chart)];
+      for (const who of [dana, carol])
+        assert.deepEqual((await shownCharts(who, proposal)).charts, [
+          { position: 0, state: "cannot-be-shown", readsTable: false },
+        ]);
+      // Nobody reads a chart in the Trash, so the refusal names none: 409 `conflict`.
+      await assert.rejects(approve(proposal), (error) => {
+        assert.equal(error.code, "dependency-unpublished", error.stack);
+        assert.equal(error.followed, true);
+        assert.equal(error.reference, undefined);
+        return true;
+      });
+      assert.deepEqual([await row(plan), await row(chart)], before);
+      assert.equal(
+        (
+          await review.proposal({
+            actor: dana.actor,
+            proposalId: proposal.id,
+          })
+        ).status,
+        "submitted",
+      );
+      await lose(null);
+      await approve(proposal);
+      assert.notEqual((await row(chart)).publication_id, null);
+    },
+  );
+
+  await t.test(
     "DG-557: a suggestion older than the chart's publication is shown, and published, with the newer one",
     async () => {
       const guide = await create(

@@ -425,6 +425,8 @@ export async function restoreFolderTree(
     if (blocking(decision)) found.hiddenFolders++;
   }
   if (blocked(found)) throw refusal(name, found, true);
+  // The folders first: each document below comes back into its settled place, so whether a
+  // design in it counts as a default again (DG-682) is read where the folder now is.
   await tx.folders.untrash({
     rootId: folderId,
     ids: folderIds,

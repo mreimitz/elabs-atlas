@@ -690,6 +690,81 @@ test("DG-323: the DG-178 changes fold into the default theme; the tables freeze 
   await trashAndBack("restoreDeleted");
   await moved("after the default theme came back");
   assert.equal(await tagNow("after the default theme came back"), publishedTag);
+  // DG-682: a default counts only inside the Design area, so moving only a folder changes the
+  // state: the theme's own row stays as it is, and the generation moves with the folder's.
+  const themes = (
+    await store.read((tx) =>
+      tx.query("SELECT folder_id FROM documents WHERE id=$1", [doc.id]),
+    )
+  ).rows[0].folder_id;
+  const fixture = () => ({
+    actorId: gailActor.id,
+    action: "fixture",
+    requestId: uuid(),
+  });
+  const newFolder = (name, parentId) =>
+    store.transaction(
+      (tx) =>
+        tx.folders.create({
+          name,
+          parentId,
+          tenantId,
+          ownerIds: [gailActor.id],
+          grants: [
+            {
+              role: "folder-owner",
+              principal: {
+                tenantId,
+                type: "user",
+                objectId: gailActor.objectId,
+              },
+            },
+          ],
+          accessMode: parentId === null ? "restricted" : "inherited",
+          audit: fixture(),
+        }),
+      { policyMutation: true },
+    );
+  const holder = await newFolder("Holds the default theme", themes),
+    elsewhere = await newFolder("Outside Design", null);
+  await store.transaction(
+    async (tx) => {
+      const { version } = await tx.documents.get(doc.id);
+      await tx.documents.move({
+        id: doc.id,
+        expectedVersion: version,
+        folderId: holder.id,
+        audit: fixture(),
+      });
+    },
+    { policyMutation: true },
+  );
+  await moved("after the default theme moved into a folder");
+  await unchanged(publishedTag, "after the default theme moved into a folder");
+  const themeVersion = async () =>
+    (await store.read((tx) => tx.documents.get(doc.id))).version;
+  const standing = await themeVersion();
+  const moveHolder = (parentId) =>
+    store.transaction(
+      async (tx) => {
+        const { version } = await tx.folders.get(holder.id);
+        await tx.folders.move({
+          id: holder.id,
+          expectedVersion: version,
+          parentId,
+          audit: fixture(),
+        });
+      },
+      { policyMutation: true },
+    );
+  await moveHolder(elsewhere.id);
+  await moved("after only the folder left the Design area");
+  await stale(publishedTag, "after only the folder left the Design area");
+  await tagNow("after only the folder left the Design area");
+  await moveHolder(themes);
+  await moved("after only the folder came back");
+  assert.equal(await tagNow("after only the folder came back"), publishedTag);
+  assert.equal(await themeVersion(), standing, "the theme itself never moved");
   const again = await catalog.readAll({ actor: bobActor, scope: "mine" });
   assert.ok(
     again.design.entries.some((e) => e.name === `design/${RETIRED}`),

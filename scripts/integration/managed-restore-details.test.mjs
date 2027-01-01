@@ -11,6 +11,8 @@ import { createByteStore } from "../../server/managed/byte-store.mjs";
 import { createCommentServices } from "../../server/managed/comment-services.mjs";
 import { createChartConversionServices } from "../../server/managed/chart-conversion-services.mjs";
 import { createContentServices } from "../../server/managed/content-services.mjs";
+import { createFolderServices } from "../../server/managed/folder-services.mjs";
+import { createReviewServices } from "../../server/managed/review-services.mjs";
 import { DESIGN_DEFAULT_SEED_AUDIT_ACTION } from "../../server/managed/starter-seed.mjs";
 import { withRestoreWorld } from "./helpers/restore-world.mjs";
 import { jpegPicture } from "../tests/helpers/theme-pictures.mjs";
@@ -713,7 +715,6 @@ test("a restore brings back the design default choices and the current default",
       members,
       administrators,
       person,
-      folder,
       lose,
       exportBackup,
       cli,
@@ -721,23 +722,52 @@ test("a restore brings back the design default choices and the current default",
     const operator = await person("Operator", [members, administrators]),
       bob = await person("Bob"),
       ghost = await person("Ghost");
-    const brand = await folder("Brand", bob);
+    // A default counts only inside the Design area (DG-682), and a design comes back there only
+    // with its release: the templates are published in Design, as every default is.
+    const { children: sections } = await createFolderServices({
+      ...settings,
+      directory: null,
+    }).ensureDesignArea({ actor: operator, requestId: randomUUID() });
+    const reviews = createReviewServices(settings);
     const manifest = await read(
       "../../tests/fixtures/design/corporate.story-template.yaml",
     );
-    const template = async (name) =>
-      (
-        await createContentServices(settings).createTemplate({
-          actor: bob,
-          folderId: brand.id,
-          title: name,
-          manifest: manifest.replace(
-            /^template: corporate$/m,
-            `template: ${name}`,
-          ),
-          requestId: randomUUID(),
-        })
-      ).value;
+    const template = async (name) => {
+      const { value } = await createContentServices(settings).createTemplate({
+        actor: operator,
+        folderId: sections["design-stories"].id,
+        title: name,
+        manifest: manifest.replace(
+          /^template: corporate$/m,
+          `template: ${name}`,
+        ),
+        requestId: randomUUID(),
+      });
+      const { id: proposalId } = await reviews.submit({
+        actor: operator,
+        input: {
+          targetDocumentId: value.id,
+          submittedDocumentId: value.id,
+          submittedRevisionId: value.headRevisionId,
+          expectedPublicationId: null,
+          summary: "Share it.",
+        },
+        requestId: randomUUID(),
+      });
+      await reviews.approve({
+        actor: operator,
+        proposalId,
+        input: {
+          expectedPublicationId: null,
+          submittedRevisionId: value.headRevisionId,
+          comment: "Approved.",
+        },
+        ifMatch: (await reviews.proposal({ actor: operator, proposalId })).etag,
+        idempotencyKey: randomUUID(),
+        requestId: randomUUID(),
+      });
+      return value;
+    };
     const kept = await template("kept"),
       lost = await template("lost"),
       seeded = await template("seeded");
@@ -782,12 +812,9 @@ test("a restore brings back the design default choices and the current default",
       new Date().toISOString(),
     );
     const current = async () =>
-      (
-        await client.query(
-          "SELECT f.document_id FROM design_defaults f JOIN documents d ON d.id=f.document_id AND d.deleted_at IS NULL AND d.kind=f.kind WHERE f.tenant_id=$1 AND f.kind='story-template' ORDER BY f.created_at DESC,f.id DESC LIMIT 1",
-          [tenantId],
-        )
-      ).rows[0].document_id;
+      (await store.read((tx) => tx.designRecords.defaults(tenantId)))[
+        "story-template"
+      ];
     assert.equal(await current(), seeded.id);
 
     const preview = await cli(operator, ["--all"], backup);

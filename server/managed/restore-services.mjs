@@ -1841,8 +1841,8 @@ export function createRestoreServices(config) {
 
   /**
    * DG-572 C6a: which of the backup's design default choices come back, from what the server
-   * holds now and the documents this restore creates (`written`, id to kind). With `lock`, the
-   * kinds' default locks are held to the end of the transaction.
+   * holds now and the documents this restore creates (`written`, id to `{kind, folderId}`). With
+   * `lock`, the kinds' default locks are held to the end of the transaction.
    */
   async function planDefaults(tx, actor, choices, written, lock = false) {
     const here = await tx.designRecords.defaultsHere({
@@ -1850,6 +1850,13 @@ export function createRestoreServices(config) {
       choiceIds: choices.map((x) => x.id),
       documentIds: [
         ...new Set(choices.map((x) => x.documentId).filter(Boolean)),
+      ],
+      folderIds: [
+        ...new Set(
+          choices
+            .map((x) => written.get(x.documentId)?.folderId)
+            .filter(Boolean),
+        ),
       ],
       seedAction: DESIGN_DEFAULT_SEED_AUDIT_ACTION,
       lock,
@@ -2119,7 +2126,10 @@ export function createRestoreServices(config) {
           const written = new Map();
           for (const run of runs.values())
             if (run.report.action === "create")
-              written.set(run.local.sourceDocumentId, run.local.kind);
+              written.set(run.local.sourceDocumentId, {
+                kind: run.local.kind,
+                folderId: run.report.folderId,
+              });
           return planDefaults(tx, actor, backed.designDefaults, written);
         })
       : null;

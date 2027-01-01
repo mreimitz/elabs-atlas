@@ -27,7 +27,8 @@
  * only what the subject's own text names.
  *
  * Defaults (concept §2.4): the newest design_defaults row of each kind whose document is live
- * and has a publication the caller may read. A story without `template:` uses the default story
+ * and lies in the Design area (DG-682, repositories/design-records.mjs `countingDefaults`), and
+ * has a publication the caller may read. A story without `template:` uses the default story
  * design, a document without `design:` the default document design, and everything without a
  * theme the default theme; `defaults` in the result names which defaults were used.
  *

@@ -56,8 +56,44 @@ const PACKAGE_PUBLICATION_ROW = (row) => ({
 });
 const DESIGN_PUBLICATIONS_SQL = (kinds, limit) =>
   `SELECT p.id AS publication_id,p.number,p.document_id,d.kind,p.revision_id,p.created_at,(d.publication_id=p.id) AS current FROM publications p JOIN documents d ON d.id=p.document_id WHERE d.kind = ANY(${kinds}::text[]) AND d.deleted_at IS NULL ORDER BY p.created_at,p.id LIMIT ${limit}`;
-const DEFAULTS_SQL = (tenant) =>
-  `SELECT DISTINCT ON (f.kind) f.kind,f.document_id FROM design_defaults f JOIN documents d ON d.id=f.document_id AND d.deleted_at IS NULL AND d.kind=f.kind WHERE f.tenant_id=${tenant} ORDER BY f.kind,f.created_at DESC,f.id DESC`;
+/** The live folders of the Design area, its root first, as the relation `area`; walked once. */
+const WITH_DESIGN_AREA =
+  "WITH RECURSIVE area AS (SELECT id,0 AS depth FROM folders WHERE slot='design-root' AND deleted_at IS NULL UNION ALL SELECT f.id,area.depth+1 FROM folders f JOIN area ON f.parent_id=area.id WHERE area.depth<256 AND f.deleted_at IS NULL)";
+/**
+ * DG-682: the one definition of a default that counts, to follow `WITH_DESIGN_AREA`: a
+ * design_defaults row (`f`) whose design (`d`) is live and lies in the Design area. The newest
+ * such row of a kind is that kind's default; without one the kind has no default. Rows are never
+ * deleted, so a design moved back into the area counts again. `live` widens only for
+ * `changedDefaults`, which asks what counted before a design went to the Trash.
+ */
+const countingDefaults = (live = "d.deleted_at IS NULL") =>
+  `design_defaults f JOIN documents d ON d.id=f.document_id AND d.kind=f.kind AND ${live} AND d.folder_id IN (SELECT id FROM area)`;
+/** The current default of each kind of tenant `tenant` (`countingDefaults`). */
+const DEFAULTS_SQL = (tenant, columns = "f.kind,f.document_id") =>
+  `${WITH_DESIGN_AREA} SELECT DISTINCT ON (f.kind) ${columns} FROM ${countingDefaults()} WHERE f.tenant_id=${tenant} ORDER BY f.kind,f.created_at DESC,f.id DESC`;
+
+/**
+ * DG-682: what the change of `documentIds` just made in `tx` did to the defaults, in one
+ * statement: `[{ was, now }]`, document ids or null, for each tenant and kind whose default ever
+ * was one of them. `trashed` says they went to the Trash (they counted before); otherwise they
+ * came back or moved into the Design area (they did not count before).
+ */
+export async function changedDefaults(tx, documentIds, { trashed = false }) {
+  const newest = (from, more = "") =>
+    `(SELECT f.document_id FROM ${from} WHERE f.tenant_id=t.tenant_id AND f.kind=t.kind${more} ORDER BY f.created_at DESC,f.id DESC LIMIT 1)`;
+  const now = newest(countingDefaults());
+  const was = trashed
+    ? newest(
+        countingDefaults("(d.deleted_at IS NULL OR d.id = ANY($1::uuid[]))"),
+      )
+    : newest(countingDefaults(), " AND d.id <> ALL($1::uuid[])");
+  return (
+    await tx.query(
+      `${WITH_DESIGN_AREA},t AS (SELECT DISTINCT tenant_id,kind FROM design_defaults WHERE document_id = ANY($1::uuid[])) SELECT ${was} AS was,${now} AS now FROM t`,
+      [ids(documentIds)],
+    )
+  ).rows.map((row) => ({ was: row.was, now: row.now }));
+}
 const PACKAGE_MEMBERS_JSON = `COALESCE((SELECT json_agg(json_build_object('memberDocumentId',m.member_document_id,'memberPublicationId',m.member_publication_id,'kind',m.kind,'name',m.name,'version',m.version,'changed',m.changed) ORDER BY m.kind,m.name) FROM design_package_members m WHERE m.publication_id=p.id),'[]'::json)`;
 
 /**
@@ -247,7 +283,7 @@ export function designRecordRepositories(tx) {
         const chosen = ids(first);
         return (
           await tx.query(
-            `WITH RECURSIVE area AS (SELECT id,0 AS depth FROM folders WHERE slot='design-root' AND deleted_at IS NULL UNION ALL SELECT f.id,area.depth+1 FROM folders f JOIN area ON f.parent_id=area.id WHERE area.depth<256 AND f.deleted_at IS NULL)
+            `${WITH_DESIGN_AREA}
              SELECT d.id,d.kind,d.title,d.owner_id,d.head_revision_id,d.publication_id,p.revision_id AS publication_revision_id,f.slot,(d.folder_id IN (SELECT id FROM area)) AS design_area FROM documents d LEFT JOIN publications p ON p.id=d.publication_id LEFT JOIN folders f ON f.id=d.folder_id WHERE d.kind=$1 AND d.deleted_at IS NULL ORDER BY ${chosen.length ? "(d.id = ANY($3::uuid[])) DESC," : ""}d.created_at DESC,d.id DESC LIMIT $2`,
             [kind, bound(limit) + 1, ...(chosen.length ? [chosen] : [])],
           )
@@ -350,8 +386,8 @@ export function designRecordRepositories(tx) {
       },
       /**
        * The tenant's current design defaults (the newest design_defaults row of each kind
-       * whose document is live): `{ theme, "story-template", "document-design" }`, each a
-       * document id or null.
+       * whose document is live and lies in the Design area, `countingDefaults`):
+       * `{ theme, "story-template", "document-design" }`, each a document id or null.
        */
       async defaults(tenantId) {
         const primed = PRIMED.get(tx);
@@ -376,7 +412,7 @@ export function designRecordRepositories(tx) {
       async defaultPublications(tenantId) {
         return (
           await tx.query(
-            "SELECT DISTINCT ON (f.kind) f.kind,f.document_id,d.publication_id FROM design_defaults f JOIN documents d ON d.id=f.document_id AND d.deleted_at IS NULL AND d.kind=f.kind WHERE f.tenant_id=$1 ORDER BY f.kind,f.created_at DESC,f.id DESC",
+            DEFAULTS_SQL("$1", "f.kind,f.document_id,d.publication_id"),
             [uuid(tenantId)],
           )
         ).rows.map((row) => ({
@@ -388,8 +424,8 @@ export function designRecordRepositories(tx) {
       /**
        * DG-323: the kinds that have any design_defaults row of tenant `tenantId` (live
        * document or not): the release seed writes a kind's first default only while it has
-       * none, so a default an administrator chose, or one whose document was deleted, is
-       * never replaced by the seed. A Set of kinds.
+       * none, so a default an administrator chose, or one whose document was deleted or moved out
+       * of the Design area, is never replaced by the seed. A Set of kinds.
        */
       async defaultKinds(tenantId) {
         return new Set(
@@ -443,7 +479,7 @@ export function designRecordRepositories(tx) {
           throw new StoreError("invalid-input");
         const rows = (
           await tx.query(
-            `WITH RECURSIVE area AS (SELECT id,0 AS depth FROM folders WHERE slot='design-root' AND deleted_at IS NULL UNION ALL SELECT f.id,area.depth+1 FROM folders f JOIN area ON f.parent_id=area.id WHERE area.depth<256 AND f.deleted_at IS NULL)
+            `${WITH_DESIGN_AREA}
              SELECT d.id,convert_from(r.source_bytes,'UTF8') AS text FROM documents d JOIN publications p ON p.id=d.publication_id JOIN revisions r ON r.id=p.revision_id
               WHERE d.kind=$1 AND d.deleted_at IS NULL AND d.folder_id IN (SELECT id FROM area)
               ORDER BY d.created_at,d.id LIMIT $2`,
@@ -455,7 +491,8 @@ export function designRecordRepositories(tx) {
       },
       /**
        * DG-325: appends the tenant's default of `kind` (document `documentId`, chosen by
-       * `actorId` in `requestId`); the newest row of a kind is the current default. Serialized
+       * `actorId` in `requestId`), which makes it the current default (the caller chose a live
+       * design in the Design area). Serialized
        * per kind like `insertFirstDefault`, so the seed never adds a first default beside it.
        */
       async insertDefault({ tenantId, kind, documentId, actorId, requestId }) {
@@ -480,14 +517,18 @@ export function designRecordRepositories(tx) {
        * DG-572 C6a: what an operator restore of the backup's design defaults needs to know,
        * after taking every kind's default lock (as `insertDefault` does): which of the backup's
        * choices (`choiceIds`) are here already; of the documents they name (`documentIds`), the
-       * kind of each and whether it is live; and per kind the current default (the newest row
-       * that names a live document of that kind) and the newest row a person chose, which is any
-       * row the release's first-default seed did not write (`seedAction`, its audit action).
+       * kind of each and whether it is `live` in the Design area, so that a choice of it counts;
+       * and per kind the current default (`countingDefaults`) and the newest row a person chose,
+       * which is any row the release's first-default seed did not write (`seedAction`, its audit
+       * action). That last one is read from every row, whether its design counts now or not: a
+       * choice made here after the backup's is still a choice. `folderIds` are where the restore
+       * will put designs: `designFolders` answers those that lie in the Design area.
        */
       async defaultsHere({
         tenantId,
         choiceIds,
         documentIds,
+        folderIds = [],
         seedAction,
         lock = false,
       }) {
@@ -511,13 +552,21 @@ export function designRecordRepositories(tx) {
         const documents = (
           await tx.query(
             // Only this tenant's documents: a choice never names another tenant's design.
-            "SELECT d.id,d.kind,d.deleted_at IS NULL AS live FROM documents d JOIN subjects s ON s.id=d.owner_id AND s.tenant_id=$2 WHERE d.id=ANY($1::uuid[])",
+            `${WITH_DESIGN_AREA} SELECT d.id,d.kind,(d.deleted_at IS NULL AND d.folder_id IN (SELECT id FROM area)) AS live FROM documents d JOIN subjects s ON s.id=d.owner_id AND s.tenant_id=$2 WHERE d.id=ANY($1::uuid[])`,
             [ids(documentIds), tenantId],
           )
         ).rows;
+        const designFolders = folderIds.length
+          ? (
+              await tx.query(
+                `${WITH_DESIGN_AREA} SELECT id FROM area WHERE id=ANY($1::uuid[])`,
+                [ids(folderIds)],
+              )
+            ).rows
+          : [];
         const current = (
           await tx.query(
-            "SELECT DISTINCT ON (f.kind) f.kind,f.id,f.document_id,f.created_at FROM design_defaults f JOIN documents d ON d.id=f.document_id AND d.deleted_at IS NULL AND d.kind=f.kind WHERE f.tenant_id=$1 ORDER BY f.kind,f.created_at DESC,f.id DESC",
+            DEFAULTS_SQL("$1", "f.kind,f.id,f.document_id,f.created_at"),
             [tenantId],
           )
         ).rows;
@@ -532,6 +581,7 @@ export function designRecordRepositories(tx) {
           documents: new Map(
             documents.map((r) => [r.id, { kind: r.kind, live: r.live }]),
           ),
+          designFolders: new Set(designFolders.map((r) => r.id)),
           current: new Map(
             current.map((r) => [
               r.kind,

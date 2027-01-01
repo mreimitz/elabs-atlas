@@ -16,10 +16,11 @@ import {
 } from "@elabs-ai/components-ui";
 import { prefersReducedMotion } from "../../motion";
 import type { ProposalChartSource } from "../../managed/approval-charts-view";
-import { isAbort, managedErrorMessage } from "../../managed/client";
+import { isAbort } from "../../managed/client";
 import { ConvertedSourceNote } from "../../managed/converted-charts";
 import type { ManagedDocument, ManagedRevision } from "../../managed/guards";
 import { managedClient } from "../../managed/store";
+import { loaderErrorMessage, withDeadline } from "../../managed/timed-loader";
 import type { ComparePair } from "./compare-link";
 import type { ChangeKind, HistoryCompare } from "./compare-data";
 import { opensOnText, stepChange, tileCounts } from "./compare-model";
@@ -110,11 +111,16 @@ export function useCompareReview({
     const controller = new AbortController();
     setResult({ kind: "loading" });
     const client = managedClient();
-    void Promise.all([
-      client.historyCompare(documentId, from, to, controller.signal),
-      client.getRevision(documentId, from, controller.signal),
-      client.getRevision(documentId, to, controller.signal),
-    ]).then(
+    // The three reads share one deadline: a comparison that is never answered fails in time.
+    void withDeadline(
+      (signal) =>
+        Promise.all([
+          client.historyCompare(documentId, from, to, signal),
+          client.getRevision(documentId, from, signal),
+          client.getRevision(documentId, to, signal),
+        ]),
+      { signal: controller.signal },
+    ).then(
       ([compare, before, after]) => {
         if (!controller.signal.aborted)
           setResult({ kind: "ready", compare, before, after });
@@ -123,7 +129,7 @@ export function useCompareReview({
         if (controller.signal.aborted || isAbort(error)) return;
         setResult({
           kind: "error",
-          message: managedErrorMessage(error),
+          message: loaderErrorMessage(error),
           cause: error,
         });
       },

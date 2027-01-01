@@ -50,8 +50,8 @@ What a person does in this item: Create a form (blank, poll, feedback, request, 
 | Edit title, introduction, questions | `form define` operations |
 | Publish | `form publish {audience, people, afterSending, hiddenNames}` |
 | Close, open, take back, publish changes | `form close`, `open`, `withdraw`, `publish_changes` |
-| Answer, change the answer | `form answer` (`replace: true` while open), `my_answers` |
-| Totals | `form totals` (the same rules: from 5 answers or after closing when names are hidden) |
+| Answer, change the answer | `form answer` (`replace: true` while open), `my_answers` (server operations `readFormToFill`, `sendFormAnswer`, `changeFormAnswer`) |
+| Totals | `form totals` (the same rules: from 5 answers or after closing when names are hidden; server operation `readFormTotals`) |
 | Read answers (owner) | `table read` of the answers table; names hidden when chosen |
 
 Skill: Creates `references/forms.md` in the served skill and adds the `form` tool to `references/tools.md`.

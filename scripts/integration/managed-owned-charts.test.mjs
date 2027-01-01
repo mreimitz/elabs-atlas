@@ -2999,13 +2999,21 @@ test("DG-574 on PostgreSQL: charts that belong to a document", async (t) => {
     await isPublished(chart);
     return { page, chart };
   };
-  /** What a reader opens: the text, the title and the publication of each. */
+  /**
+   * What a reader opens: the text, the title and the publication of each. The
+   * snapshot ids alone are left out: every read draws new ones.
+   */
   const readerSees = async (...ids) =>
     Promise.all(
       ids.map(async (id) => {
         const answer = await get(zoe, `documents/${id}/published`);
         ok(answer);
-        return [answer.body, (await row(id)).publication_id];
+        const body = answer.body.replace(
+          /"snapshot:[A-Za-z0-9_-]{32}"/g,
+          '"snapshot"',
+        );
+        assert.notEqual(body, answer.body);
+        return [body, (await row(id)).publication_id];
       }),
     );
 

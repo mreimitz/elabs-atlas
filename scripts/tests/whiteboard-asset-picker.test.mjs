@@ -252,7 +252,8 @@ test("the board's picker has its own words, searches every kind and places only 
   for (const { searchParams } of asked) {
     assert.deepEqual(
       searchParams.get("kinds").split(",").sort(),
-      [...ui.DOCUMENT_KINDS].sort(),
+      // No board shows a form (board-picker.tsx `PLACED_KINDS`, DG-590).
+      ui.DOCUMENT_KINDS.filter((kind) => kind !== "form").sort(),
     );
     assert.equal(searchParams.get("target"), SELF, "the board is left out");
     assert.equal(searchParams.get("partTypes"), "asset");

@@ -190,13 +190,21 @@ export async function fixedCopyOf(
         AND s.source_view IS NOT DISTINCT FROM $4::text`,
     [publicationId, sourceDocumentId, tenantId, view],
   );
-  if (!rows.length) return null;
-  const { title, columns: taken } = rows[0].shown_columns;
+  return rows.length ? copyRead(tx, rows[0], view) : null;
+}
+
+/**
+ * A fixed copy of a view as it is shown, `{ storeId, table, asOf }`. Of what is
+ * kept with it only the title and the columns are read: `taken` (`takenOf`)
+ * is the server's alone and reaches nobody from here.
+ */
+async function copyRead(tx, row, view) {
+  const { title, columns: taken } = row.shown_columns;
   const choices = taken.filter(({ options }) => options).map(({ key }) => key);
   const { rows: used } = choices.length
     ? await tx.query(
         "SELECT DISTINCT c.key, c.value FROM table_rows r, jsonb_each_text(r.cells) c WHERE r.store_id=$1::uuid AND c.key=ANY($2::text[])",
-        [rows[0].id, choices],
+        [row.id, choices],
       )
     : { rows: [] };
   const columns = taken.map((column) =>
@@ -210,9 +218,146 @@ export async function fixedCopyOf(
       : column,
   );
   return {
-    storeId: rows[0].id,
+    storeId: row.id,
     table: { title, columns, views: view === null ? [] : [{ id: view }] },
-    asOf: valuesFrom(rows[0]),
+    asOf: valuesFrom(row),
+  };
+}
+
+const ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+const isObject = (value) =>
+  value !== null && typeof value === "object" && !Array.isArray(value);
+const isId = (value) => typeof value === "string" && ID.test(value);
+const isWord = (value) => typeof value === "string" && value !== "";
+
+/**
+ * DG-593: how the fixed copy behind a chart was taken, the key `taken` of its
+ * `shown_columns` (`takeFixedCopy` in table-publishing.mjs writes it):
+ *
+ * - `chartRevisionId`: the chart's version it was taken for;
+ * - `seqs`: the change number of every store it read, `{ storeId: "12" }`;
+ * - `behind`: the same of the tables behind the fixed copies among them, whose
+ *   deleted rows leave both copies;
+ * - `erased`: how many rows were erased by then in each of these where one
+ *   counts, as an erase changes no change number;
+ * - `published`: what has to be in Public still at the approval, each with the
+ *   publication it was read with, or null where any is as good;
+ * - `notes`: `[{ code, column }]`, what the publisher is told of a column;
+ * - `used`: `[{ documentId, column, meaning }]`, every column a value or the
+ *   choice of rows comes from, `meaning` a hash of what it works out;
+ * - `readBack`: whether a value of one row may come from another row of the
+ *   same table, so that a deleted one leaves something to take again.
+ *
+ * No cell value and no formula is in it, and it is the server's alone. Null for
+ * one that is missing or not whole: such a copy counts as none.
+ */
+export function takenOf(shown) {
+  const taken = isObject(shown) ? shown.taken : null;
+  if (!isObject(taken)) return null;
+  const {
+    chartRevisionId,
+    seqs,
+    behind,
+    erased,
+    published,
+    notes,
+    used,
+    readBack,
+  } = taken;
+  const areSeqs = (value) =>
+    isObject(value) &&
+    Object.entries(value).every(
+      ([id, seq]) =>
+        isId(id) && typeof seq === "string" && /^\d{1,18}$/.test(seq),
+    );
+  const whole =
+    isId(chartRevisionId) &&
+    areSeqs(seqs) &&
+    Object.keys(seqs).length > 0 &&
+    areSeqs(behind) &&
+    areSeqs(erased) &&
+    isObject(published) &&
+    Object.entries(published).every(
+      ([id, publicationId]) =>
+        isId(id) && (publicationId === null || isId(publicationId)),
+    ) &&
+    Array.isArray(notes) &&
+    notes.every(
+      (note) => isObject(note) && isWord(note.code) && isWord(note.column),
+    ) &&
+    Array.isArray(used) &&
+    used.length > 0 &&
+    used.every(
+      (one) =>
+        isObject(one) &&
+        isId(one.documentId) &&
+        isWord(one.column) &&
+        typeof one.meaning === "string" &&
+        /^[0-9a-f]{64}$/.test(one.meaning),
+    ) &&
+    typeof readBack === "boolean";
+  return whole
+    ? {
+        chartRevisionId,
+        seqs,
+        behind,
+        erased,
+        published,
+        notes,
+        used,
+        readBack,
+      }
+    : null;
+}
+
+/**
+ * DG-593: the fixed copy that request `proposalId` took of the view `view` of
+ * table `sourceDocumentId` for the chart `chartId`, as `fixedCopyOf` answers
+ * one, with the `chartRevisionId` it was taken for and its `notes` (`[{ code,
+ * column }]`, for `fixedCopyNotes`). Null when there is none, when it was
+ * taken for another version of the chart than `chartRevisionId` (where that is
+ * given), or when what is kept with it is not whole (`takenOf`).
+ *
+ * The caller decided that this person may read the request. What else is kept
+ * with the copy stays here.
+ */
+export async function waitingCopyOf(
+  tx,
+  {
+    proposalId,
+    chartId,
+    sourceDocumentId,
+    view = null,
+    chartRevisionId = null,
+    tenantId,
+  },
+) {
+  const { rows } = await tx.query(
+    `SELECT s.id, s.shown_columns, s.created_at
+       FROM table_stores s
+      WHERE s.proposal_id=$1::uuid AND s.shown_in=$2::uuid AND s.source_document_id=$3::uuid
+        AND s.tenant_id=$4::uuid AND s.source_view IS NOT DISTINCT FROM $5::text`,
+    [proposalId, chartId, sourceDocumentId, tenantId, view],
+  );
+  const shown = rows[0]?.shown_columns;
+  const taken = takenOf(shown);
+  if (
+    !taken ||
+    (chartRevisionId !== null && taken.chartRevisionId !== chartRevisionId) ||
+    !isWord(shown.title) ||
+    !Array.isArray(shown.columns) ||
+    !shown.columns.every(
+      (column) =>
+        isObject(column) &&
+        isWord(column.key) &&
+        (column.options === undefined || Array.isArray(column.options)),
+    )
+  )
+    return null;
+  return {
+    ...(await copyRead(tx, rows[0], view)),
+    chartRevisionId: taken.chartRevisionId,
+    notes: taken.notes.map(({ code, column }) => ({ code, column })),
   };
 }
 

@@ -30,6 +30,7 @@ import {
   TABLE_LIMIT_DEFAULTS,
   TableRowsError,
   deleteRows,
+  emptyCopiedCells,
   restoreRows,
   setRows,
 } from "./table-rows.mjs";
@@ -405,6 +406,25 @@ const chunks = (items, size = ROWS_PER_CALL) => {
     out.push(items.slice(i, i + size));
   return out;
 };
+
+/**
+ * DG-593: deletes all `rows` of a restore, `ROWS_PER_CALL` at a time, and tells
+ * `wrote` each change number. One delete holds the charts' fixed copies its
+ * rows are worked into in one list by id; several would hold them in several
+ * lists, which a delete in another table could meet crosswise. So with more
+ * rows than one delete takes, the cells of all of them are emptied first, with
+ * every copy held at once. The caller holds the store and has done its
+ * refusals; one that `deleteRows` still makes takes everything back.
+ */
+export async function removeAll(tx, { rows, ...rest }, wrote) {
+  if (rows.length > ROWS_PER_CALL)
+    await emptyCopiedCells(tx, {
+      storeId: rest.storeId,
+      rowIds: rows.map((row) => row.id),
+    });
+  for (const part of chunks(rows))
+    wrote((await deleteRows(tx, { ...rest, rows: part })).seq);
+}
 
 const MOMENT =
   /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,6})?)?(?:Z|[+-]\d{2}:\d{2})$/;
@@ -1239,19 +1259,18 @@ export function createTableHistoryServices(config) {
               if (n != null && Number.isFinite(n))
                 last = Math.max(last ?? 0, n);
             };
-            for (const part of chunks(plan.remove))
-              wrote(
-                (
-                  await deleteRows(tx, {
-                    storeId: store,
-                    guard,
-                    rows: part,
-                    via,
-                    columns: opened.table.columns,
-                    ownOnly,
-                  })
-                ).seq,
-              );
+            await removeAll(
+              tx,
+              {
+                storeId: store,
+                guard,
+                rows: plan.remove,
+                via,
+                columns: opened.table.columns,
+                ownOnly,
+              },
+              wrote,
+            );
             for (const part of chunks(plan.change))
               wrote(
                 (

@@ -1944,7 +1944,9 @@ test("restore-managed --table-rows takes a dump with published copies, in a prev
 });
 
 test("the report says what became of each published copy by its ID, and which rows were left out (DG-593)", () => {
-  const [full, cut, gone, kept] = [11, 12, 13, 14].map((n) => aCopy(n).id);
+  const [full, cut, gone, kept, bare] = [11, 12, 13, 14, 15].map(
+    (n) => aCopy(n).id,
+  );
   const text = formatRestoreReport({
     mode: "apply",
     manifestHash: DIGEST,
@@ -1959,7 +1961,8 @@ test("the report says what became of each published copy by its ID, and which ro
       tables: [{ sourceDocumentId: TABLE, rows: 3, result: "restored" }],
       copies: [
         { storeId: full, leftOut: 0, undecided: 0 },
-        { storeId: cut, leftOut: 1, undecided: 2 },
+        { storeId: cut, leftOut: 1, undecided: 2, emptied: 3 },
+        { storeId: bare, leftOut: 0, undecided: 0, emptied: 1 },
       ],
       copiesSkipped: [
         { storeId: gone, reason: "source-gone" },
@@ -1968,7 +1971,8 @@ test("the report says what became of each published copy by its ID, and which ro
     },
   });
   for (const line of [
-    `  copy ${cut}: 1 row left out, deleted from the table since the dump; 2 rows left out, because Atlas could not tell whether they were deleted since the dump`,
+    `  copy ${cut}: 1 row left out, deleted from the table since the dump; 2 rows left out, because Atlas could not tell whether they were deleted since the dump; 3 cells left empty, because a row they were made from is gone`,
+    `  copy ${bare}: 1 cell left empty, because a row they were made from is gone`,
     `  copy ${gone}: not brought back, because the table it was taken from is gone (source-gone)`,
     `  copy ${kept}: left as it is (store-in-use)`,
   ])

@@ -228,7 +228,9 @@ const LOCK_SITES = {
   // DG-586: a column that becomes or stops being a link locks the rows it
   // rewrites (convertColumnCells), under the store lock its caller holds.
   // DG-588: a delete locks the copies it takes the rows out of, in id order,
-  // after its own store.
+  // after its own store. DG-593: where a chart's copy shows a value of a
+  // deleted row of another table, those copies and the table's own are locked
+  // in one list by id before the delete.
   // DG-593: a table's first row locks its document shared before it makes the
   // store, in the order of a definition save.
   "table-rows.mjs": [
@@ -239,6 +241,7 @@ const LOCK_SITES = {
     "table_rows",
     "table_rows",
     "table_rows",
+    "table_stores",
     "table_stores",
     "table_stores",
     "table_stores",
@@ -1002,6 +1005,7 @@ test("no privilege beyond what the server and its triggers use", () => {
     "atlas_restoring_history()",
     "canonical_catalog_json(jsonb)",
     "drop_table_copies(uuid[])",
+    "empty_copied_cells(uuid,uuid,uuid[])",
     "erase_table_rows(uuid,uuid[],uuid)",
     "prune_idempotency_results(integer)",
     "prune_table_row_changes(integer,integer)",

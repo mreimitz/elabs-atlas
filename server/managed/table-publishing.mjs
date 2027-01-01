@@ -1,4 +1,5 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
+import { takesSingleValues } from "../../src/spec/table-formula.mjs";
 import { personOrigins } from "../../src/spec/table-person-origin.mjs";
 import { catalogPlace } from "./catalog-documents.mjs";
 import { mayOwnDocuments } from "./owned-charts.mjs";
@@ -9,10 +10,16 @@ import { tableProblems } from "./table-graph.mjs";
 import {
   asInPublic,
   columnsOfCopy,
+  filterInPublic,
   headsUnchanged,
   readOtherwise,
   storedOtherwise,
 } from "./table-in-public.mjs";
+import {
+  createColumnWalk,
+  definitionsNow,
+  viewConditions,
+} from "./table-internal-columns.mjs";
 import { tablesLinkingTo } from "./table-linked-from.mjs";
 import { nameText, plainNameKey, tableRef } from "./table-links.mjs";
 import {
@@ -21,12 +28,18 @@ import {
   publicationAnswers,
   shownIn,
   storeBehind,
+  takenOf,
 } from "./table-published.mjs";
 import {
+  FILTER_ME,
+  FORMULA_SORT_ROWS_MAX,
+  PAGE_MAX,
   PLAIN_COLUMN_TYPES,
+  PRIVATE_KEY,
   TableRowsError,
   createStore,
   prepareCells,
+  readPage,
   runStatement,
 } from "./table-rows.mjs";
 import { StoreError } from "./store-errors.mjs";
@@ -56,7 +69,11 @@ import { StoreError } from "./store-errors.mjs";
  * story, a whiteboard) shows tables by fixed copies of its own, one a view of
  * a table in each publication: `takeFixedCopy`, `moveFixedCopies` and, for a reader,
  * `fixedCopyOf` (table-published.mjs). They stay as long as the publication
- * they were taken for; a newer one takes its own beside them.
+ * they were taken for; a newer one takes its own beside them. A chart goes
+ * through this in one transaction: `holdSources`, `internalUse`, `viewRows`,
+ * `takeFixedCopy`, `mayShowAll`; its approval through `recheckCopies`,
+ * `holdCopies`, `moveFixedCopies` and `drop`. How a copy was taken is kept with
+ * it (`takenOf` in table-published.mjs), on the server alone.
  *
  * No worked-out column of a copy shows a person's internal id or anything made
  * from one: what a column can show of it is decided from its definition
@@ -69,14 +86,43 @@ import { StoreError } from "./store-errors.mjs";
 export const PUBLISH_LIMITS = Object.freeze({
   rowsPerCopy: 100_000,
   rowsPerSource: 20_000,
+  /** DG-593: how many rows all cells of one fixed copy may be worked out with, a row once a cell. */
+  originsPerCopy: 500_000,
   batch: 500,
 });
+
+/** How many of them one statement writes. */
+const ORIGINS_A_STATEMENT = 5_000;
 
 /** The audit event of a row the owner let everyone see after publishing. */
 export const EXPOSURE_AUDIT_ACTION = "table.exposure.confirm";
 
 const WAYS = Object.freeze(["move", "copy"]);
 const ANSWERS = Object.freeze(["show", "leave-out", "publish"]);
+/** DG-593: a chart's copy would keep single values out of a whole table (`takesSingleValues`). */
+const WHOLE_TABLE_VALUE = "column-whole-table-value";
+/**
+ * The sentence for it. `whole` names the column only for somebody who reads it
+ * with that formula; for anyone else the sentence names nothing, not even the
+ * column they asked for.
+ */
+const wholeTableSentence = (target, key, { column, title, own }, path) => {
+  const which = !column
+    ? "Something shown here"
+    : own
+      ? `${column} in ${title}`
+      : `${target.byKey.get(key).label} in ${target.title} is made from ${column} in ${title}, which`;
+  return `${which} takes single values out of a whole table, so they would stay in the chart after their row is deleted. Use a sum, an average or a count over all rows instead, or ${path === "view" ? "choose a view that does not use it" : "leave the column out"}.`;
+};
+/** Why a fixed copy cannot be published any more, as it is read now: the first that holds is said. */
+const RECHECKED = Object.freeze([
+  "table-not-readable",
+  "column-internal",
+  "column-gone",
+  WHOLE_TABLE_VALUE,
+  "column-changed",
+  "source-left-public",
+]);
 /** What a chart reads a column of a fixed copy as. */
 const READ_AS = Object.freeze(["number", "date", "text"]);
 /**
@@ -89,6 +135,15 @@ export const PERSON_ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 /** The parts of a column that say what it works out, for one published before. */
 const meaning = ({ type, table, link, via, column, agg, where, many }) =>
   JSON.stringify([type, table, link, via, column, agg, where, many === true]);
+
+/** A hash, for what is kept or compared and must not be read. */
+const hashOf = (value) =>
+  createHash("sha256").update(JSON.stringify(value)).digest("hex");
+/** What a column works out, its formula too, as a hash. */
+const meaningOf = (column) => hashOf([meaning(column), column.formula ?? null]);
+/** The same of a column that several definitions of its table say. */
+const meaningOfAll = (columns) =>
+  hashOf([...new Set(columns.map(meaningOf))].sort());
 
 const listed = (names) =>
   names.length < 2
@@ -203,17 +258,36 @@ function readable(column, value, names) {
  * A column marked only for us is not named: its note is the message alone.
  */
 export function emptyNotes(title, columns) {
-  const sentence = (what) =>
-    `${what} in ${title} uses a person in a way that cannot be published yet, so it is left empty.`;
   return mergedNotes(
     columns.flatMap(({ key, label, origin, internal }) => {
       if (origin !== "derived") return [];
       return internal
-        ? [{ message: sentence("A column only for us") }]
-        : [{ key, label, message: sentence(label) }];
+        ? [{ message: emptySentence("A column only for us", title) }]
+        : [{ key, label, message: emptySentence(label, title) }];
     }),
   );
 }
+const emptySentence = (what, title) =>
+  `${what} in ${title} uses a person in a way that cannot be published yet, so it is left empty.`;
+
+/** Why a column of a fixed copy is empty, as it is kept with the copy. */
+const MADE_FROM_PERSON = "made-from-person";
+
+/**
+ * DG-593: the `notes` kept with a fixed copy (`waitingCopyOf`) as sentences, in
+ * the form of `emptyNotes`: made when they are read, from the title and the
+ * columns of the copy's own `table`. One with a code unknown here says nothing.
+ */
+export const fixedCopyNotes = (table, notes) =>
+  mergedNotes(
+    notes.flatMap(({ code, column: key }) => {
+      if (code !== MADE_FROM_PERSON) return [];
+      const label = table.columns.find((column) => column.key === key)?.label;
+      return label
+        ? [{ key, label, message: emptySentence(label, table.title) }]
+        : [{ message: emptySentence("A column", table.title) }];
+    }),
+  );
 
 /** Notes of several places as one list, each sentence once. */
 const mergedNotes = (notes) => [
@@ -1378,7 +1452,9 @@ export function createTablePublishing({
   /**
    * The stores a copy is taken from, held until the proposal is written:
    * `Map<storeId, change number>`. Tables first, then copies, each in id
-   * order: a delete takes its table before the table's copies.
+   * order: a delete takes its table before the table's copies, and then, in
+   * one list by id, all copies with a cell made from its rows
+   * (`emptyCopiedCells`, table-rows.mjs; `erase_table_rows` the same).
    */
   async function hold(tx, ids) {
     const { rows } = await tx.query(
@@ -1579,6 +1655,25 @@ export function createTablePublishing({
     );
   }
 
+  /** DG-593: the origins `list` (`rowsBehind`) of the cells of copy `storeId`. */
+  async function addOrigins(tx, storeId, list) {
+    for (let at = 0; at < list.length; at += ORIGINS_A_STATEMENT) {
+      const some = list.slice(at, at + ORIGINS_A_STATEMENT);
+      await runStatement(
+        tx,
+        `INSERT INTO table_links(store_id, row_id, column_key, target_store_id, target_row_id)
+           SELECT $1::uuid, x.* FROM unnest($2::uuid[], $3::text[], $4::uuid[], $5::uuid[]) AS x`,
+        [
+          storeId,
+          some.map(({ rowId }) => rowId),
+          some.map(({ key }) => key),
+          some.map((one) => one.storeId),
+          some.map(({ targetId }) => targetId),
+        ],
+      );
+    }
+  }
+
   /**
    * What the shown columns of a source are in its copy: plain values, whatever
    * worked them out. `origin` says what of a person's id each can show; a
@@ -1653,9 +1748,25 @@ export function createTablePublishing({
    * The rows of a source in use, with the columns shown and nothing else.
    * Of a choice column it keeps the choices these rows use: the others would
    * tell of rows that are not shown.
+   *
+   * DG-593: with `origins` the copy also keeps which rows its cells were
+   * worked out with (`rowsBehind` in table-links.mjs), so that they are emptied
+   * when one of them is deleted or erased. The stores of these rows are held
+   * (`storesBehind`), so none goes before the copy is whole.
    */
-  async function copySource(tx, actor, { graph, one, storeId }) {
+  async function copySource(
+    tx,
+    actor,
+    { graph, one, storeId, origins = false },
+  ) {
     const { columns } = one.shown;
+    let left = PUBLISH_LIMITS.originsPerCopy;
+    const over = () =>
+      refuse(
+        "too-many-rows-shown",
+        `The columns asked for of ${one.target.title} are made from too many rows of other tables. Show fewer rows or columns.`,
+        "rows",
+      );
     const used = new Map(columns.map(({ key }) => [key, new Set()]));
     for (let at = 0; at < one.used.length; at += PUBLISH_LIMITS.batch) {
       const ids = one.used.slice(at, at + PUBLISH_LIMITS.batch);
@@ -1671,9 +1782,30 @@ export function createTablePublishing({
           ? [{ id, cells: plainCells(columns, found.get(id), names) }]
           : [],
       );
+      let behind = [];
+      if (origins) {
+        const kept = await graph.rowsBehind(
+          one.target,
+          new Map(
+            columns.map(({ key }) => [
+              key,
+              rows
+                .filter(({ cells }) => Object.hasOwn(cells, key))
+                .map(({ id }) => id),
+            ]),
+          ),
+          { most: left, over },
+        );
+        const byId = new Map(rows.map((row) => [row.id, row]));
+        for (const { rowId, key } of kept.unclear)
+          delete byId.get(rowId).cells[key];
+        behind = kept.origins;
+        left -= behind.length;
+      }
       for (const { cells } of rows)
         for (const key of Object.keys(cells)) used.get(key).add(cells[key]);
       await addCopied(tx, actor, storeId, rows, at);
+      await addOrigins(tx, storeId, behind);
     }
     await tx.query(
       "UPDATE table_stores SET shown_columns=$2::jsonb WHERE id=$1::uuid",
@@ -1731,6 +1863,440 @@ export function createTablePublishing({
   }
 
   /**
+   * The column `key` of `target` (`openSource`) as a fixed copy may read it,
+   * the graph's source of it. Refused: none of that name, one that reads a
+   * table the person cannot open or cannot be worked out, and one that a table
+   * which is a fixed copy does not hold (`strays`).
+   */
+  async function readableColumn(tx, graph, target, key) {
+    if (!target.byKey.has(key))
+      throw refuse(
+        "unknown-column",
+        `${target.title} has no column "${key}".`,
+        "columns",
+      );
+    const source = await graph.sourceOf(target, key);
+    if (source.closed || source.error)
+      throw refuse(
+        "column-not-readable",
+        source.closed
+          ? `${source.column.label} in ${target.title} shows a table you cannot open.`
+          : `${source.column.label} in ${target.title} cannot be worked out.`,
+        "columns",
+      );
+    const behind = [...(await strays(graph, target, key))];
+    const open = await publishedNow(tx, behind);
+    if (behind.some((id) => target.copied || !open.has(id)))
+      throw refuse(
+        "column-not-readable",
+        `${source.column.label} in ${target.title} comes from another table, and a fixed copy behind ${target.title} does not hold it.`,
+        "columns",
+      );
+    return source;
+  }
+
+  /** The view `view` of `target`, refused when the table has none of that id. */
+  function viewOf(target, view) {
+    const found = (target.table.views ?? []).find(({ id }) => id === view);
+    if (!found)
+      throw refuse(
+        "unknown-view",
+        `${target.title} does not have this view any more.`,
+        "view",
+      );
+    return found;
+  }
+
+  /** The columns the view `view` (null: none) keeps and orders its rows by, each once. */
+  const keysOfView = (target, view) => {
+    if (view === null) return [];
+    const { filters, sort } = viewOf(target, view);
+    return [
+      ...new Set([
+        ...(filters ?? []).map(({ key }) => key),
+        ...(sort ? [sort.key] : []),
+      ]),
+    ];
+  };
+
+  /**
+   * The stores that working out the columns `keys` of `target` reads, at any
+   * distance: `{ read, held, without, readBack }`. `read` holds the one of each
+   * table met (its rows, or the fixed copy that answers for them) and of the
+   * totals a copy holds, `held` the tables behind such copies as well, and
+   * `without` the tables without one so far, `Map<documentId, { title,
+   * publishedAs }>`, `publishedAs` their place in Public as the graph read it.
+   * `readBack` is whether a column leads back to rows of `target` itself, or
+   * reads all of them at once (ALLROWS), so that one row shows something of
+   * another; the link by which a total finds its own row does not. What is
+   * closed, or no column, adds nothing.
+   */
+  async function storesBehind(graph, target, keys) {
+    const read = new Set();
+    const held = new Set();
+    const without = new Map();
+    let readBack = false;
+    const met = new Map();
+    const queue = [];
+    const meet = (node, key = null, joins = false) => {
+      if (!met.has(node)) {
+        met.set(node, new Set());
+        if (node.storeId) {
+          read.add(node.storeId);
+          held.add(node.storeId);
+        } else if (!node.linkStoreId && !node.given)
+          without.set(node.documentId, {
+            title: node.title,
+            // Only a draft with a place in Public has `leaves` (`nodeRows`),
+            // and then that place is its first other name.
+            publishedAs: node.leaves ? node.aliases[0] : null,
+          });
+        if (node.linkStoreId) held.add(node.linkStoreId);
+      }
+      if (key === null) return;
+      // Met first as the link of a total, it is looked at again as a column.
+      const as = `${joins ? "joins" : "shown"} ${key}`;
+      if (met.get(node).has(as)) return;
+      met.get(node).add(as);
+      queue.push([node, key, joins]);
+    };
+    meet(target);
+    for (const key of keys) meet(target, key);
+    while (queue.length) {
+      const [node, key, joins] = queue.shift();
+      const { column, numbers, target: to } = await graph.sourceOf(node, key);
+      if (!column) continue;
+      if (numbers) {
+        read.add(numbers.storeId);
+        held.add(numbers.storeId);
+      }
+      if (column.type === "formula") {
+        for (const one of node.plan.reads.get(key) ?? []) meet(node, one);
+        if (
+          node.plan.wholeTable.has(key) &&
+          node.linkStoreId === target.linkStoreId
+        )
+          readBack = true;
+      }
+      if (column.type === "lookup") meet(node, column.via);
+      if (!to) continue;
+      if (!joins && to.linkStoreId && to.linkStoreId === target.linkStoreId)
+        readBack = true;
+      if (column.type === "link") meet(to, await graph.nameKeyOf(to));
+      if (column.type === "lookup") meet(to, column.column);
+      if (column.type === "rollup") {
+        meet(to, column.link ?? null, true);
+        for (const one of [column.column, column.where?.key])
+          meet(to, one ?? null);
+      }
+    }
+    return { read, held, without, readBack };
+  }
+
+  /**
+   * The table `sourceDocumentId` opened (`openSource`) with the stores behind
+   * `columns` and what the view `view` uses (`storesBehind`). A table that has
+   * never had a row gets its store, so that none can come in beside the copy.
+   *
+   * Not one that is in Public, nor the draft of one: an empty store there would
+   * pass for the rows of the table, so those of its draft could never move to
+   * Public, or the draft would not show those added in Public. It is refused,
+   * `no-rows-yet`, whether or not the draft has rows, which its readers must
+   * not learn here. One that was published since the graph read it gets none
+   * either: `createStore` ends this try, and that error leaves the whole
+   * transaction (see `holdSources`), never only this round.
+   */
+  async function openStores(
+    tx,
+    actor,
+    state,
+    { sourceDocumentId, columns, view = null },
+  ) {
+    const of = String(sourceDocumentId).toLowerCase();
+    // Each round makes the stores the one before did not find.
+    for (let round = 0; round < 3; round += 1) {
+      const { graph, target } = await openSource(tx, actor, state, of);
+      const viewKeys = keysOfView(target, view);
+      const keys = columns.map((column) =>
+        typeof column === "string" ? column : column.key,
+      );
+      const stores = await storesBehind(graph, target, [...keys, ...viewKeys]);
+      if (!stores.without.size) return { graph, target, stores, viewKeys };
+      for (const documentId of [...stores.without.keys()].sort()) {
+        const { title, publishedAs } = stores.without.get(documentId);
+        if (publishedAs !== null || (await draftsOf(tx, documentId)).length)
+          throw refuse(
+            "no-rows-yet",
+            `${title} has no rows yet, so a fixed copy cannot show anything of it. Leave it out, or try again once it has rows.`,
+            "columns",
+          );
+        await createStore(tx, { tenantId, documentId, publishedAs });
+      }
+    }
+    throw new StoreError("transaction-retry-required");
+  }
+
+  /**
+   * Holds `held` (`storesBehind`) and answers their change numbers, as `hold`.
+   * The stores are looked up before they can be held, so one may have gone: a
+   * table published again in between has another copy now. Then nothing is
+   * taken, and the same request can be sent again.
+   *
+   * A fixed copy that is read may also outlive the table it was taken from,
+   * which was removed from the Trash for good. No later try finds that table,
+   * and no delete in it could reach a new copy, so this is refused for good:
+   * `source-removed`. The words name no table, as the one that is gone may be
+   * one this person never read.
+   */
+  async function holdStores(tx, { read, held }) {
+    const numbers = await hold(tx, held);
+    const missing = [...held].filter((id) => !numbers.has(id));
+    if (!missing.length) return numbers;
+    // Only the copies, now held, can say that the table behind them is gone.
+    if (!missing.some((id) => read.has(id))) {
+      const { rows } = await tx.query(
+        "SELECT DISTINCT source_store_id AS id FROM table_stores WHERE id=ANY($1::uuid[]) AND source_store_id=ANY($2::uuid[])",
+        [[...read], missing],
+      );
+      const named = new Set(rows.map(({ id }) => id));
+      if (missing.every((id) => named.has(id)))
+        throw refuse(
+          "source-removed",
+          "Some of these rows are a fixed copy, and the table they were copied from has been deleted for good. Nothing new can be copied from them.",
+          "columns",
+        );
+    }
+    throw new StoreError("transaction-retry-required");
+  }
+
+  /**
+   * DG-593: holds, until the transaction ends, the stores of every table that
+   * the fixed copies `copies` (`[{ sourceDocumentId, columns, view }]`, as
+   * `takeFixedCopy` takes them) will read, all at once and in the one order of
+   * `hold`. Called once, before anything else is read for them, also for a
+   * single copy: then the rows `viewRows` answers are those the copy takes.
+   * Refuses `not-found` for a table `actor` cannot open, `unknown-view`,
+   * `source-removed`, and `transaction-retry-required` when a store has gone
+   * meanwhile (`holdStores`). It answers
+   * nothing: change numbers do not leave this module.
+   *
+   * The caller runs its WHOLE transaction in `repeatOnTypeChange`
+   * (table-type-check.mjs): the decision about rights, this, `viewRows`,
+   * `mayShowAll` and the copies. A table published meanwhile ends the try with
+   * `typesChanged`, and the next one decides everything anew. So the caller
+   * catches nothing in between, and keeps no id, row id or change number of an
+   * earlier try outside of it.
+   */
+  async function holdSources(tx, actor, state, copies) {
+    const all = { read: new Set(), held: new Set() };
+    for (const copy of copies) {
+      const { stores } = await openStores(tx, actor, state, copy);
+      for (const id of stores.read) all.read.add(id);
+      for (const id of stores.held) all.held.add(id);
+    }
+    await holdStores(tx, all);
+  }
+
+  const walkOf = (tx, graph, target) =>
+    createColumnWalk(tx, graph, target, definitionOf);
+
+  /**
+   * DG-593: what of the fixed copy `{ sourceDocumentId, view, columns }` is made
+   * from a column only for us: `[{ key, place, reason, from? }]`, empty when
+   * nothing is. `place` is `column`, `filter` or `sort`; `reason` and `from` are
+   * those of a file for a customer (`createColumnWalk`), `from` naming only
+   * columns `actor` may read. A filter or a sort counts as well when the rows it
+   * keeps or orders say something about a private answer. It decides no right
+   * to show anything (`mayShowAll`).
+   */
+  async function internalUse(
+    tx,
+    actor,
+    state,
+    { sourceDocumentId, view = null, columns },
+  ) {
+    const of = String(sourceDocumentId).toLowerCase();
+    const { graph, target } = await openSource(tx, actor, state, of);
+    const walk = await walkOf(tx, graph, target);
+    const out = [];
+    const ask = async (key, place) => {
+      await readableColumn(tx, graph, target, key);
+      const why = await walk.why(key);
+      if (why) out.push({ key, place, ...why });
+      else if (place !== "column" && (await walk.givesAway(key)))
+        out.push({ key, place, reason: "private-answers" });
+    };
+    for (const key of new Set(
+      columns.map((column) =>
+        typeof column === "string" ? column : column.key,
+      ),
+    ))
+      await ask(key, "column");
+    if (view !== null) {
+      const { filters, sort } = viewOf(target, view);
+      for (const key of new Set((filters ?? []).map((one) => one.key)))
+        await ask(key, "filter");
+      if (sort) await ask(sort.key, "sort");
+    }
+    return out;
+  }
+
+  /**
+   * `used` of `takenOf`: every column that the columns `keys` and those of the
+   * view, `viewKeys`, are worked out from, themselves too. Refused when one is
+   * only for us, whatever the caller asked before. Where a column was read
+   * otherwise than any definition of its table says (a fixed copy holds its
+   * values), all that say it count together.
+   */
+  async function usedColumns(tx, graph, target, { keys, viewKeys }) {
+    const walk = await walkOf(tx, graph, target);
+    for (const key of keys)
+      if (await walk.why(key))
+        throw refuse(
+          "column-internal",
+          `${target.byKey.get(key).label} in ${target.title} is only for us, or is made from a column that is.`,
+          "columns",
+        );
+    for (const key of viewKeys)
+      if (await walk.givesAway(key))
+        throw refuse(
+          "view-uses-internal",
+          `This view of ${target.title} uses ${target.byKey.get(key).label}, which is only for us or is made from a column that is.`,
+          "view",
+        );
+    for (const [asked, path] of [
+      [keys, "columns"],
+      [viewKeys, "view"],
+    ])
+      for (const key of asked) {
+        const whole = await walk.wholeTableValue(key);
+        if (whole)
+          throw refuse(
+            WHOLE_TABLE_VALUE,
+            wholeTableSentence(target, key, whole, path),
+            path,
+          );
+      }
+    const used = new Map();
+    for (const { documentId, column, seen, definitions } of walk.visited()) {
+      const at = `${documentId}/${column}`;
+      if (used.has(at)) continue;
+      const own = seen && meaningOf(seen);
+      used.set(at, {
+        documentId,
+        column,
+        meaning: definitions.some((one) => meaningOf(one) === own)
+          ? own
+          : meaningOfAll(definitions),
+      });
+    }
+    return [...used.keys()].sort().map((at) => used.get(at));
+  }
+
+  /** The columns of `target`'s own cells for the row store: as they are stored, whatever the reader's text says. */
+  const storedColumns = ({ columns, behind }) =>
+    columns
+      .map((column) => {
+        const shown = behind?.retyped.get(column.key)?.shown;
+        return shown ? { ...shown, key: column.key } : column;
+      })
+      .filter(({ type }) => PLAIN_COLUMN_TYPES.includes(type));
+
+  /**
+   * DG-593: the rows the view `view` (null: every row, in the table's order) of
+   * table `sourceDocumentId` keeps for `actor`, in its order: `{ rowIds }`, for
+   * `takeFixedCopy`. A private answer is never one of them. More than `limit`
+   * are refused (`too-many-rows-shown`), never cut. A view that keeps the rows of
+   * whoever looks ("me") has no rows that are right for everyone, so it is
+   * refused (`view-uses-me`); so is one that uses a column `actor` cannot read.
+   *
+   * It asks neither whether these rows may be shown (`mayShowAll`) nor whether
+   * the view uses a column only for us (`internalUse`), and holds nothing:
+   * `holdSources` comes first.
+   */
+  async function viewRows(
+    tx,
+    actor,
+    state,
+    { sourceDocumentId, view = null, limit = PUBLISH_LIMITS.rowsPerSource },
+  ) {
+    const of = String(sourceDocumentId).toLowerCase();
+    const { graph, target } = await openSource(tx, actor, state, of);
+    let filter = [];
+    let sort = null;
+    const keys = keysOfView(target, view);
+    if (view !== null) {
+      for (const key of keys) await readableColumn(tx, graph, target, key);
+      const access = await graph.access(target);
+      graph.refuseHidden(access, keys);
+      const shown = viewOf(target, view);
+      const columns = storedColumns(target);
+      const people = new Set([
+        ...graph.personKeys(access),
+        ...columns
+          .filter(({ type }) => type === "person")
+          .map(({ key }) => key),
+      ]);
+      const conditions = viewConditions(
+        shown,
+        (key) => (target.sources.get(key) ?? target.byKey.get(key))?.type,
+      );
+      if (
+        conditions.some(
+          ({ key, value }) => value === FILTER_ME && people.has(key),
+        )
+      )
+        throw refuse(
+          "view-uses-me",
+          `This view of ${target.title} shows each person their own rows. Choose a view that shows everyone the same.`,
+          "view",
+        );
+      filter = filterInPublic(conditions, target.behind, target);
+      if (shown.sort)
+        sort = {
+          key: shown.sort.key,
+          dir: shown.sort.desc === true ? "desc" : "asc",
+        };
+    }
+    if (!filter || !target.storeId) return { rowIds: [] };
+    // A number too large ends the transaction when the database works a
+    // formula out, so it does that only for a table too large to do here.
+    const noSql = (await rowsIn(tx, target.storeId)) <= FORMULA_SORT_ROWS_MAX;
+    const formulas = await graph.sources(target, keys, { noSql });
+    const rowIds = [];
+    let after = null;
+    do {
+      const page = await readPage(tx, {
+        storeId: target.storeId,
+        columns: storedColumns(target),
+        filter,
+        sort,
+        after,
+        limit: PAGE_MAX,
+        formulas,
+      });
+      rowIds.push(...page.rows.map(({ id }) => id));
+      if (rowIds.length > limit)
+        throw refuse(
+          "too-many-rows-shown",
+          `This shows more than ${limit.toLocaleString("en-US")} rows of ${target.title}. Show fewer of them.`,
+          "rows",
+        );
+      after = page.next;
+    } while (after);
+    return { rowIds };
+  }
+
+  /**
+   * DG-593: whether `actor` may show everyone in Public values of every table
+   * in `ids` (the `reads` of `takeFixedCopy`): each is theirs and holds no
+   * private answer, or is itself the published table (`copyRight`). Yes or no
+   * for all together, so that it tells nothing of a table they cannot open.
+   */
+  const mayShowAll = async (tx, actor, ids) =>
+    (await copyRight(tx, actor, [...new Set(ids)])).barred.length === 0;
+
+  /**
    * DG-593: takes the fixed copy of table `sourceDocumentId` that the
    * document `shownIn` shows once request `proposalId` is published, in the
    * caller's transaction: the columns `columns` of the rows `rowIds`, in that
@@ -1777,10 +2343,27 @@ export function createTablePublishing({
    *   `whilePublished`. One that publishes without an approval does the same
    *   in the transaction that publishes.
    *
-   * It locks the store of the table until the transaction ends. A caller that
-   * takes several copies takes them in the order of their tables' stores, or
-   * holds all those stores first (`hold`): two requests that take the same
-   * tables the other way round would wait for each other.
+   * For a chart `chartRevisionId` is the version of it that is sent. Then, and
+   * only then, the copy keeps how it was taken (`takenOf` in
+   * table-published.mjs), so that `recheckCopies`, `newerRows` and
+   * `waitingCopyOf` can answer for it. `view` is then looked up in the table:
+   * one that is gone is refused, and the columns it filters and sorts by count
+   * in `reads` and are checked as the others are. A column made from one only
+   * for us is refused as well (`internalUse` says it beforehand, with names).
+   * Without `chartRevisionId` there is no `column-internal` and no check for
+   * single values out of a whole table, and nothing is kept that the recheck
+   * at the approval could go by. A caller that shows such a copy to others
+   * must decide both itself.
+   *
+   * It locks the stores of every table its columns read until the transaction
+   * ends, tables first, then copies, each in id order. One of them gone since it
+   * was looked up refuses with `transaction-retry-required`, and a fixed copy
+   * whose own table was deleted for good with `source-removed`. A caller that takes
+   * several copies, or works out the rows before, calls `holdSources` for all of
+   * them first: two requests that take the same tables the other way round
+   * would wait for each other. Either way the whole transaction runs in
+   * `repeatOnTypeChange`, the decision about rights included, and nothing of an
+   * earlier try is kept: no id, row id or change number (`holdSources`).
    */
   async function takeFixedCopy(
     tx,
@@ -1793,15 +2376,21 @@ export function createTablePublishing({
       view = null,
       columns,
       rowIds = null,
+      chartRevisionId = null,
     },
   ) {
     const of = String(sourceDocumentId).toLowerCase();
-    let { graph, target } = await openSource(tx, actor, state, of);
-    if (!target.linkStoreId) {
-      // Without a row so far: the copy names the store its rows will be in.
-      await createStore(tx, { tenantId, documentId: target.documentId });
-      ({ graph, target } = await openSource(tx, actor, state, of));
-    }
+    // What a view keeps its rows by counts where the copy is checked again.
+    const { graph, target, stores, viewKeys } = await openStores(
+      tx,
+      actor,
+      state,
+      {
+        sourceDocumentId: of,
+        columns,
+        view: chartRevisionId === null ? null : view,
+      },
+    );
     const asked = new Map();
     for (const column of columns) {
       const { key, type } =
@@ -1830,35 +2419,16 @@ export function createTablePublishing({
     const reads = new Set([of]);
     const from = new Map();
     for (const key of keys) {
-      if (!target.byKey.has(key))
-        throw refuse(
-          "unknown-column",
-          `${target.title} has no column "${key}".`,
-          "columns",
-        );
-      const source = await graph.sourceOf(target, key);
-      if (source.closed || source.error)
-        throw refuse(
-          "column-not-readable",
-          source.closed
-            ? `${source.column.label} in ${target.title} shows a table you cannot open.`
-            : `${source.column.label} in ${target.title} cannot be worked out.`,
-          "columns",
-        );
-      const behind = [...(await strays(graph, target, key))];
-      const open = await publishedNow(tx, behind);
-      if (behind.some((id) => target.copied || !open.has(id)))
-        throw refuse(
-          "column-not-readable",
-          `${source.column.label} in ${target.title} comes from another table, and a fixed copy behind ${target.title} does not hold it.`,
-          "columns",
-        );
+      const source = await readableColumn(tx, graph, target, key);
       for (const id of source.shows) reads.add(id);
       from.set(source.column.label, [
         ...(from.get(source.column.label) ?? []),
         ...(await readFrom(graph, target, key)),
       ]);
     }
+    for (const key of viewKeys)
+      for (const id of (await readableColumn(tx, graph, target, key)).shows)
+        reads.add(id);
     const { relied, now } = await publishedValues(
       tx,
       [...from.values()].flat(),
@@ -1873,7 +2443,7 @@ export function createTablePublishing({
         )}. One fixed copy keeps one day, so leave out those of the other days.`,
         "columns",
       );
-    await hold(tx, [target.storeId, target.linkStoreId]);
+    const numbers = await holdStores(tx, stores);
     const { rows: had } = await tx.query(
       "SELECT 1 FROM table_stores WHERE shown_in=$1::uuid AND proposal_id=$2::uuid AND source_document_id=$3::uuid AND source_view IS NOT DISTINCT FROM $4::text",
       [document, proposalId, of, view],
@@ -1910,6 +2480,40 @@ export function createTablePublishing({
       columns: await fixedColumns(graph, target, asked),
       ...valuesOfDay(values),
     };
+    const notes = emptyNotes(target.title, shown.columns);
+    // `copySource` writes this object again, so it is whole from the start.
+    if (chartRevisionId !== null) {
+      // The table itself behind each fixed copy that is read. Of the chart's
+      // own, a row that goes matters only where another one shows something of it.
+      const own = new Set([target.storeId, target.linkStoreId]);
+      const counts = (id) => stores.readBack || !own.has(id);
+      shown.taken = {
+        chartRevisionId: String(chartRevisionId).toLowerCase(),
+        seqs: Object.fromEntries(
+          [...stores.read].map((id) => [id, String(numbers.get(id))]),
+        ),
+        behind: Object.fromEntries(
+          [...stores.held]
+            .filter((id) => !stores.read.has(id) && counts(id))
+            .map((id) => [id, String(numbers.get(id))]),
+        ),
+        erased: await erasedIn(tx, [...stores.held].filter(counts)),
+        published: {
+          ...Object.fromEntries(
+            (await copyRight(tx, actor, [...reads])).whileOpen.map((id) => [
+              id,
+              null,
+            ]),
+          ),
+          ...relied,
+        },
+        notes: shown.columns.flatMap(({ key, origin }) =>
+          origin === "derived" ? [{ code: MADE_FROM_PERSON, column: key }] : [],
+        ),
+        used: await usedColumns(tx, graph, target, { keys, viewKeys }),
+        readBack: stores.readBack,
+      };
+    }
     const storeId = await newStore(tx, {
       kind: "source",
       shownIn: document,
@@ -1923,6 +2527,7 @@ export function createTablePublishing({
       graph,
       one: { shown, used, target },
       storeId,
+      origins: true,
     });
     await settle(tx, storeId);
     await stillAsRead(tx, graph);
@@ -1931,8 +2536,246 @@ export function createTablePublishing({
       rowCount: used.length,
       reads: [...reads],
       published: relied,
-      notes: emptyNotes(target.title, shown.columns),
+      notes,
     };
+  }
+
+  /** What the fixed copies `storeIds` keep of how they were taken: `Map<storeId, { of, taken }>`, `taken` null when it is not whole. */
+  async function keptWith(tx, storeIds) {
+    if (!storeIds.length) return new Map();
+    const { rows } = await tx.query(
+      "SELECT id, source_document_id, shown_columns->'taken' AS taken FROM table_stores WHERE id=ANY($1::uuid[]) AND tenant_id=$2::uuid AND source_document_id IS NOT NULL",
+      [storeIds, tenantId],
+    );
+    return new Map(
+      rows.map((row) => [
+        row.id,
+        {
+          of: row.source_document_id,
+          taken: takenOf({ taken: row.taken }),
+        },
+      ]),
+    );
+  }
+
+  /**
+   * DG-593: whether the fixed copies `storeIds` of a request (`waitingCopyOf`)
+   * may still be published, asked at its approval: `Map<storeId, code|null>`,
+   * null for yes. Nobody's right is asked, and the approver may not know these
+   * tables, so a code names none. Nor is a code for the approver: which one it
+   * is already says something of a table they may not open. The caller (the
+   * charts' part) answers them one neutral sentence for every code, and keeps
+   * the code for the publisher. The first of these that holds:
+   *
+   * - `copy-missing`: there is no such copy, or what is kept with it is not whole;
+   * - `table-gone`, `table-in-trash`: a table it took a value from, or chose
+   *   its rows by;
+   * - `table-not-readable`: a definition of one that cannot be read, which may
+   *   mark anything as only for us;
+   * - `column-internal`: a column it used is only for us now, in the draft or as
+   *   published;
+   * - `column-whole-table-value`: a formula it used takes single values out of
+   *   its whole table now;
+   * - `column-gone`, `column-changed`: no definition of its table has it any
+   *   more, or none works it out as it was;
+   * - `source-left-public`: a table that was shown only because everyone may
+   *   read it in Public is not there any more, or was published again where
+   *   that counts.
+   *
+   * Rows are not compared (`newerRows`), nor whether the view keeps others now.
+   *
+   * It holds the documents of all those tables, in id order, until the
+   * transaction ends. So it comes before the copies are held (`holdCopies`).
+   */
+  async function recheckCopies(tx, { storeIds }) {
+    const ids = [...new Set(storeIds)];
+    const kept = await keptWith(tx, ids);
+    const whole = [...kept.values()].flatMap(({ taken }) => taken ?? []);
+    const documents = [
+      ...new Set(
+        whole.flatMap(({ used, published }) => [
+          ...used.map(({ documentId }) => documentId),
+          ...Object.keys(published),
+        ]),
+      ),
+    ];
+    await keepPublished(tx, documents);
+    const { rows } = documents.length
+      ? await tx.query(
+          "SELECT id, deleted_at IS NOT NULL AS in_trash FROM documents WHERE id=ANY($1::uuid[])",
+          [documents],
+        )
+      : { rows: [] };
+    const inTrash = new Map(rows.map((row) => [row.id, row.in_trash]));
+    const open = await publishedItself(tx, [
+      ...new Set(whole.flatMap(({ published }) => Object.keys(published))),
+    ]);
+    const families = new Map();
+    const familyOf = async (documentId) => {
+      if (!families.has(documentId))
+        families.set(
+          documentId,
+          await definitionsNow(tx, definitionOf, documentId).catch((error) => {
+            // A version that went while this asked is one nobody can read.
+            if (error?.code !== "not-found") throw error;
+            return { tables: [] };
+          }),
+        );
+      return families.get(documentId);
+    };
+    // Where a definition still works it out as it was, another one (a draft)
+    // does not count; where none does, each may be the one to come.
+    const singleValuesNow = (now, was) => {
+      const same = now.filter((one) => meaningOf(one) === was);
+      return (same.length ? same : now).some(
+        ({ type, formula }) =>
+          type === "formula" && takesSingleValues(formula ?? ""),
+      );
+    };
+    const reasonOf = async (taken) => {
+      if (!taken) return "copy-missing";
+      const { used, published } = taken;
+      if (used.some(({ documentId }) => !inTrash.has(documentId)))
+        return "table-gone";
+      if (used.some(({ documentId }) => inTrash.get(documentId)))
+        return "table-in-trash";
+      const found = new Set();
+      for (const { documentId, column, meaning: was } of used) {
+        const { tables } = await familyOf(documentId);
+        const now = tables.flatMap(({ columns }) =>
+          columns.filter(({ key }) => key === column),
+        );
+        if (!tables.length) found.add("table-not-readable");
+        else if (now.some(({ internal }) => internal))
+          found.add("column-internal");
+        else if (!now.length) found.add("column-gone");
+        else if (singleValuesNow(now, was)) found.add(WHOLE_TABLE_VALUE);
+        else if (
+          meaningOfAll(now) !== was &&
+          now.every((one) => meaningOf(one) !== was)
+        )
+          found.add("column-changed");
+      }
+      if (
+        Object.entries(published).some(
+          ([id, publicationId]) =>
+            !open.has(id) ||
+            (publicationId !== null && open.get(id) !== publicationId),
+        )
+      )
+        found.add("source-left-public");
+      return RECHECKED.find((code) => found.has(code)) ?? null;
+    };
+    const out = new Map();
+    for (const id of ids)
+      out.set(id, await reasonOf(kept.get(id)?.taken ?? null));
+    return out;
+  }
+
+  /**
+   * DG-593: holds every fixed copy that request `proposalId` took, in the order
+   * of `hold`, until the transaction ends: a delete in a table waits, or was
+   * seen. An approval calls it after `recheckCopies` and before its first
+   * `moveFixedCopies`, and looks for the copies (`waitingCopyOf`) after it.
+   */
+  async function holdCopies(tx, { proposalId }) {
+    const { rows } = await tx.query(
+      "SELECT id FROM table_stores WHERE proposal_id=$1::uuid AND tenant_id=$2::uuid AND source_document_id IS NOT NULL",
+      [proposalId, tenantId],
+    );
+    await hold(
+      tx,
+      rows.map(({ id }) => id),
+    );
+  }
+
+  /**
+   * How many rows were ever erased in each of the stores `ids`, `{ storeId:
+   * "2" }`, by their receipts. An erase takes the changes of its row along and
+   * leaves the change number as it was.
+   */
+  async function erasedIn(tx, ids) {
+    if (!ids.length) return {};
+    const { rows } = await tx.query(
+      "SELECT s.id, (SELECT count(*) FROM table_erasures e WHERE e.store_id=s.id)::text AS erased FROM unnest($1::uuid[]) AS s(id)",
+      [ids],
+    );
+    return Object.fromEntries(rows.map(({ id, erased }) => [id, erased]));
+  }
+
+  /**
+   * DG-593: whether the tables behind the fixed copy `storeId` hold something
+   * newer than it, waiting or published: yes or no, never how much. Of the
+   * chart's own table a row added, changed or brought back counts; a deleted
+   * row does not, as it left the copy at once, unless a value of another row
+   * may come from it (`readBack`: a link within the table, a formula over all
+   * of its rows, or a total of it in another table that is read here). A
+   * private answer never counts: it is never in a copy. Of the other tables it
+   * read every change counts. An erased row leaves no change behind, so the
+   * receipts are counted (`erased`), of the chart's own table where a deleted
+   * row counts; they do not say what was erased, so there a private answer
+   * counts as well. Where it
+   * read a table's fixed copy in Public, a row deleted from that table counts
+   * too (`behind`): it left that copy, and every cell here made from it. Yes as
+   * well where it cannot be told: the changes since are not all kept any more
+   * (they are for 90 days), another copy stands for a table now, or what is
+   * kept with the copy is not whole.
+   *
+   * The caller decided that this person may open the chart's table. Whether it
+   * is in the Trash is not asked here.
+   */
+  async function newerRows(tx, { storeId }) {
+    const kept = (await keptWith(tx, [storeId])).get(storeId);
+    if (!kept?.taken) return true;
+    const { seqs, behind, erased, readBack } = kept.taken;
+    const { rows: at } = await tx.query(
+      "SELECT id, version, published_as, publication_id FROM documents WHERE id=$1::uuid",
+      [kept.of],
+    );
+    const own = at.length
+      ? await storeOf(tx, {
+          id: at[0].id,
+          version: at[0].version,
+          publishedAs: at[0].published_as,
+          publicationId: at[0].publication_id,
+        })
+      : null;
+    if (own && !Object.hasOwn(seqs, own.id)) return true;
+    const others = Object.entries(seqs).filter(([id]) => id !== own?.id);
+    const { rows: now } = await tx.query(
+      "SELECT id, change_seq::text AS seq FROM table_stores WHERE id=ANY($1::uuid[])",
+      [others.map(([id]) => id)],
+    );
+    const seqOf = new Map(now.map((row) => [row.id, row.seq]));
+    if (others.some(([id, seq]) => seqOf.get(id) !== seq)) return true;
+    /** Whether the store in `s` has a change `counts` keeps, or not all changes, since `seq`. */
+    const since = (seq, counts) =>
+      `(EXISTS (SELECT 1 FROM table_row_changes h WHERE h.store_id=s.id AND h.seq>${seq}
+                   AND (${counts})
+                   AND NOT (COALESCE(h.after, h.before) ? '${PRIVATE_KEY}'))
+         OR (s.change_seq>${seq} AND NOT EXISTS (
+               SELECT 1 FROM table_row_changes h WHERE h.store_id=s.id AND h.seq<=${seq}+1)))`;
+    const held = Object.keys(behind);
+    if (held.length) {
+      const { rows: found } = await tx.query(
+        `SELECT COALESCE(bool_or(${since("b.seq", "h.after IS NULL")}), false)
+                OR count(*)<cardinality($1::uuid[]) AS gone
+           FROM unnest($1::uuid[], $2::bigint[]) AS b(id, seq) JOIN table_stores s ON s.id=b.id`,
+        [held, held.map((id) => behind[id])],
+      );
+      if (found[0]?.gone !== false) return true;
+    }
+    const receipts = await erasedIn(tx, Object.keys(erased));
+    if (Object.keys(erased).some((id) => receipts[id] !== erased[id]))
+      return true;
+    // A fixed copy never gets a row.
+    if (own?.kind !== "table") return false;
+    const { rows } = await tx.query(
+      `SELECT ${since("$2::bigint", "h.after IS NOT NULL OR $3::boolean")} AS newer
+         FROM table_stores s WHERE s.id=$1::uuid`,
+      [own.id, seqs[own.id], readBack],
+    );
+    return rows[0]?.newer !== false;
   }
 
   /**
@@ -2138,9 +2981,24 @@ export function createTablePublishing({
       const read = await storeOf(tx, part.d);
       // Its new copy is taken from the fixed copy it shows itself.
       if (read?.kind === "copy") await fitsCopy(tx, part.d.id, part, names);
+      // A table changed in Public itself that has no rows there stays without
+      // a store: an empty one would pass for its rows, and those of its draft
+      // could never move there.
+      const bare =
+        !read &&
+        part.target?.id === part.d.id &&
+        (await draftsOf(tx, part.d.id)).length > 0;
       part.store =
         read?.id ??
-        (await createStore(tx, { tenantId, documentId: part.d.id })).storeId;
+        (bare
+          ? null
+          : (
+              await createStore(tx, {
+                tenantId,
+                documentId: part.d.id,
+                publishedAs: part.d.publishedAs ?? null,
+              })
+            ).storeId);
       // The table whose rows these are, also when they are read from a copy.
       part.original = read?.sourceId ?? part.store;
       part.behind = read;
@@ -2149,7 +3007,9 @@ export function createTablePublishing({
     if (taking.length > 1)
       await hold(
         tx,
-        taking.flatMap(({ original, store }) => [original, store]),
+        taking
+          .flatMap(({ original, store }) => [original, store])
+          .filter(Boolean),
       );
     // All of them before the first copy is taken: one answer counts for each.
     for (const part of taking)
@@ -2361,7 +3221,8 @@ export function createTablePublishing({
       await settle(tx, to);
     }
     const added = showing.flatMap(({ columns }) => columns.rollups);
-    if (added.length) {
+    // Without rows there is no total to keep.
+    if (added.length && original) {
       const columns = await plainColumns(
         graph,
         node,
@@ -2589,7 +3450,7 @@ export function createTablePublishing({
         ? await move(tx, actor, draft, createdId)
         : undefined;
     await tx.query(
-      "UPDATE table_stores SET shown_in=$2::uuid WHERE proposal_id=$1::uuid AND kind<>'table'",
+      "UPDATE table_stores SET shown_in=$2::uuid WHERE proposal_id=$1::uuid AND kind<>'table' AND source_document_id IS NULL",
       [proposalId, createdId],
     );
     return moved;
@@ -2619,7 +3480,7 @@ export function createTablePublishing({
     });
     await tx.query(
       `UPDATE table_stores SET shown_in=$3::uuid, proposal_id=$4::uuid
-        WHERE proposal_id=$1::uuid AND shown_in=$2::uuid AND kind<>'table'`,
+        WHERE proposal_id=$1::uuid AND shown_in=$2::uuid AND kind<>'table' AND source_document_id IS NULL`,
       [proposalId, draft.id, publicId, childId],
     );
     if (rows !== "move" || draft.id === publicId) return;
@@ -2701,7 +3562,7 @@ export function createTablePublishing({
         if (!own.rows.length) moved = await move(tx, actor, draft, target.id);
       }
       await tx.query(
-        "UPDATE table_stores SET shown_in=$2::uuid WHERE proposal_id=$1::uuid AND kind<>'table'",
+        "UPDATE table_stores SET shown_in=$2::uuid WHERE proposal_id=$1::uuid AND kind<>'table' AND source_document_id IS NULL",
         [proposalId, target.id],
       );
       const { rows } = await tx.query(
@@ -2982,14 +3843,16 @@ export function createTablePublishing({
    * not go after all. DG-593: the fixed copies stay that the publication of
    * this request, and of the very document they are shown in, shows; those of
    * a part that did not go with its document leave. So `moveFixedCopies` comes
-   * first, or the copies it would move are gone.
+   * first, or the copies it would move are gone. With `keepCharts` every copy
+   * a chart or another document shows stays, as for a request sent back to its
+   * author, who may look at it still.
    */
-  async function drop(tx, proposalId) {
+  async function drop(tx, proposalId, { keepCharts = false } = {}) {
     const { rows } = await tx.query(
       `SELECT s.id FROM table_stores s WHERE s.proposal_id=$1::uuid AND s.kind<>'table'
           AND (s.source_document_id IS NULL
-            OR NOT EXISTS (SELECT 1 FROM publications p WHERE p.proposal_id=s.proposal_id AND p.document_id=s.shown_in))`,
-      [proposalId],
+            OR (NOT $2::boolean AND NOT EXISTS (SELECT 1 FROM publications p WHERE p.proposal_id=s.proposal_id AND p.document_id=s.shown_in)))`,
+      [proposalId, keepCharts],
     );
     await dropCopies(tx, rows);
   }
@@ -3021,7 +3884,7 @@ export function createTablePublishing({
     const inside = new Set(Object.keys(answers.tables ?? {}));
     const copies = (
       await tx.query(
-        "SELECT kind, shown_in, row_count::int AS n, shown_columns, created_at FROM table_stores WHERE proposal_id=$1::uuid AND kind<>'table'",
+        "SELECT kind, shown_in, row_count::int AS n, shown_columns, created_at FROM table_stores WHERE proposal_id=$1::uuid AND kind<>'table' AND source_document_id IS NULL",
         [proposal.id],
       )
     ).rows;
@@ -3110,7 +3973,14 @@ export function createTablePublishing({
     drop,
     requested,
     exposed,
+    holdSources,
+    internalUse,
+    viewRows,
     takeFixedCopy,
+    mayShowAll,
+    holdCopies,
+    recheckCopies,
+    newerRows,
     moveFixedCopies,
   });
 }

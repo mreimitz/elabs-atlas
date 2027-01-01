@@ -7,9 +7,19 @@ import test from "node:test";
 import { createTableGraph } from "../../server/managed/table-links.mjs";
 import {
   createTablePublishing,
+  fixedCopyNotes,
   strays,
 } from "../../server/managed/table-publishing.mjs";
+import {
+  fixedCopyOf,
+  takenOf,
+  waitingCopyOf,
+} from "../../server/managed/table-published.mjs";
 import { TABLE_LIMIT_DEFAULTS } from "../../server/managed/table-rows.mjs";
+import {
+  TYPE_CHECK_TRIES,
+  repeatOnTypeChange,
+} from "../../server/managed/table-type-check.mjs";
 
 const id = (n) => `0000000${n}-0000-4000-8000-000000000000`;
 const [ORDERS, JOBS, FIRMS, HOURS] = [1, 2, 3, 4].map(id);
@@ -108,7 +118,7 @@ function read(columns, jobs = COPY, top = {}, others = {}, tx = {}) {
     limits: { tablesPerChain: 8, rowsPerFormula: 1000 },
     icuReady: async () => true,
     open: async (documentId) =>
-      documentId === JOBS && jobs === null
+      (documentId === JOBS && jobs === null) || others[documentId] === null
         ? null
         : {
             documentId,
@@ -194,7 +204,9 @@ const USED = { copy: 2, held: 2, later: 3 };
 /** What a request writes, for `says`. */
 const WRITES = {
   "INSERT INTO": [],
-  "change_seq FROM table_stores": [{ id: "orders", change_seq: "1" }],
+  // Every store asked for is there.
+  "change_seq FROM table_stores": (log) =>
+    log.at(-1)[1][0].map((one) => ({ id: one, change_seq: "1" })),
   "SELECT 1 FROM table_stores": [],
   "UPDATE table_stores": [{ total: 1 }],
   "SELECT id FROM table_rows": [],
@@ -210,7 +222,8 @@ const SENT = { ...WRITES, "SELECT DISTINCT k.target_row_id": [] };
  * read from. `parts` makes it a workbook of tables with these columns: `{ columns, top }`, `top`
  * how the table itself is read; with `leaving` it is published as `BOOK`, and these tables leave
  * Public with it. `texts` are the columns of Orders by revision id, where they differ. Rows
- * in `says` may be a function of the statements so far.
+ * in `says` may be a function of the statements so far. `defined` are the tables a definition is
+ * asked for by their id: their columns, or null for one that cannot be read.
  */
 function service(
   columns,
@@ -228,6 +241,7 @@ function service(
     parts = null,
     leaving = null,
     texts = {},
+    defined = {},
   } = {},
 ) {
   const log = [];
@@ -258,9 +272,20 @@ function service(
           )
           .map((one) => ({ id: one, publication_id: publication })),
     ],
+    [
+      /^WITH root AS/,
+      ([of]) =>
+        Object.hasOwn(defined, of)
+          ? [{ document_id: of, revision_id: id(8), revision_document_id: of }]
+          : [],
+    ],
     [/in_trash/, () => [{ id: "copy", kind: "copy", created_at: DAY }]],
     [/^SELECT d\.id, d\.owner_id/, ([ids]) => ids.map(facts)],
     [/FROM documents WHERE published_as/, () => []],
+    [
+      /FROM table_erasures/,
+      ([ids]) => ids.map((of) => ({ id: of, erased: "0" })),
+    ],
     [
       /^SELECT title, publication_id/,
       ([of]) => (of === BOOK ? [{ title: "Book", publication_id: AGAIN }] : []),
@@ -332,15 +357,17 @@ function service(
     tenantId: id(7),
     limits: TABLE_LIMIT_DEFAULTS,
     definitionOf: async (_tx, revision, documentId) =>
-      texts[revision] === null
-        ? null
-        : {
-            table: {
-              title: "Orders",
-              columns:
-                texts[revision] ?? tables.get(documentId)?.columns ?? columns,
+      Object.hasOwn(defined, documentId)
+        ? defined[documentId] && { table: { columns: defined[documentId] } }
+        : texts[revision] === null
+          ? null
+          : {
+              table: {
+                title: "Orders",
+                columns:
+                  texts[revision] ?? tables.get(documentId)?.columns ?? columns,
+              },
             },
-          },
     storeOf: async () => store,
     readAs: async (_tx, read) => read,
     keepsCopy: async () => false,
@@ -1454,4 +1481,1039 @@ test("a source that got a new version while it was copied is refused, to be sent
       ({ code }) => code === "transaction-retry-required",
     );
   }
+});
+
+/** Jobs, live, with the ways to look at them that a chart may show. */
+const VIEWED = {
+  table: {
+    ...TABLES[JOBS],
+    views: [
+      {
+        id: "worked",
+        label: "Worked",
+        type: "table",
+        filters: [{ key: "rate", op: "above", value: 1 }],
+        sort: { key: "twice" },
+      },
+      {
+        id: "mine",
+        label: "Mine",
+        type: "table",
+        filters: [{ key: "lead", op: "is", value: "@me" }],
+      },
+    ],
+  },
+};
+const DEFINED = Object.fromEntries(
+  Object.entries(TABLES).map(([of, { columns }]) => [of, columns]),
+);
+const CHART_VERSION = id(5);
+/** The copy a chart takes of the view `view` of Jobs, as it is stored. */
+async function chartCopy(columns, view = null, options = {}, says = {}) {
+  const made = service(
+    [],
+    VIEWED,
+    { ...WRITES, ...says },
+    { defined: DEFINED, ...options },
+  );
+  const answer = await made.publishing.takeFixedCopy(
+    made.tx,
+    actor,
+    made.state,
+    {
+      shownIn: id(6),
+      proposalId: id(4),
+      sourceDocumentId: JOBS,
+      view,
+      columns,
+      chartRevisionId: CHART_VERSION,
+    },
+  );
+  return { answer, shown: made.written().stores[0].shown, made };
+}
+
+test("a chart's copy keeps how it was taken, without a value or a formula", async () => {
+  const { answer, shown, made } = await chartCopy(["no", "cut"], "worked");
+  const { taken: kept } = shown;
+  assert.equal(kept.chartRevisionId, CHART_VERSION);
+  // The firms only the filter of the view reads.
+  assert.deepEqual(kept.seqs, { jobs: "1", firms: "1" });
+  assert.deepEqual(kept.behind, {});
+  assert.deepEqual(answer.reads.sort(), [JOBS, FIRMS].sort());
+  assert.deepEqual(kept.published, {});
+  assert.deepEqual(kept.notes, [{ code: "made-from-person", column: "cut" }]);
+  assert.deepEqual(
+    kept.used.map(({ documentId, column }) => [documentId, column]),
+    [
+      [JOBS, "cut"],
+      [JOBS, "days"],
+      [JOBS, "firm"],
+      [JOBS, "lead"],
+      [JOBS, "no"],
+      [JOBS, "rate"],
+      [JOBS, "twice"],
+      [FIRMS, "rate"],
+    ].sort((a, b) => (a.join("/") < b.join("/") ? -1 : 1)),
+  );
+  for (const { meaning } of kept.used) assert.match(meaning, /^[0-9a-f]{64}$/);
+  assert.doesNotMatch(JSON.stringify(shown), /LEFT|\{days\}|\* 2/);
+  // The stores are held together, and before anything of the copy is written.
+  const holds = made.log.filter(([sql]) => /change_seq.*FOR NO KEY/s.test(sql));
+  assert.deepEqual(
+    holds.map(([, [ids]]) => [...ids].sort()),
+    [["firms", "jobs"]],
+  );
+  // The sentence is made when it is read, as the publisher was told it.
+  assert.deepEqual(
+    fixedCopyNotes({ title: shown.title, columns: shown.columns }, kept.notes),
+    answer.notes,
+  );
+  // One that is no chart's keeps nothing.
+  assert.ok(!Object.hasOwn(await taken(JOBS, ["no"], {}), "taken"));
+});
+
+/** What `createStore` asked for, in order: `[document, its place in Public]`. */
+const storesAsked = ({ log }) =>
+  log.flatMap(([sql, values]) =>
+    sql.startsWith("INSERT INTO table_stores(id, tenant_id, document_id)")
+      ? [[values[2], values[3]]]
+      : [],
+  );
+const NO_STORE = { storeId: null, linkStoreId: null };
+/** A table that has never had a row, as the graph reads it before and after its store is made. */
+const filling = (made) => ({
+  get storeId() {
+    return made.done ? "firms" : null;
+  },
+  get linkStoreId() {
+    return made.done ? "firms" : null;
+  },
+});
+const FIRST_ROWS = (made) => ({
+  "INSERT INTO table_stores(id, tenant_id, document_id)": () => {
+    made.done = true;
+    return [{ id: id(3) }];
+  },
+});
+const takeJobs = (made, columns) =>
+  made.publishing.takeFixedCopy(made.tx, actor, made.state, {
+    shownIn: id(6),
+    proposalId: id(4),
+    sourceDocumentId: JOBS,
+    columns,
+    chartRevisionId: CHART_VERSION,
+  });
+
+// Reverts in `openStores` of table-publishing.mjs: without `publishedAs` the insert has no third
+// value ("for the place in Public"); with the error caught there, three are asked for.
+test("a store for a chart's copy is made only where the table still is, or all is done again", async () => {
+  // The table that is linked to, and the chart's own.
+  for (const [of, jobs, others] of [
+    [FIRMS, () => VIEWED, (made) => ({ [FIRMS]: filling(made) })],
+    [
+      JOBS,
+      (made) =>
+        Object.defineProperties(
+          { ...VIEWED },
+          Object.getOwnPropertyDescriptors(filling(made)),
+        ),
+      () => ({}),
+    ],
+  ]) {
+    const made = { done: false };
+    const one = service(
+      [],
+      jobs(made),
+      { ...FIRST_ROWS(made), ...WRITES },
+      { defined: DEFINED, others: others(made) },
+    );
+    await takeJobs(one, ["rate"]);
+    assert.deepEqual(storesAsked(one), [[of, null]], "for the place in Public");
+  }
+
+  // Published since the graph read it: nothing is made, and no round of this try asks again.
+  const tries = [];
+  const attempt = () => {
+    const one = service(
+      [],
+      VIEWED,
+      { ...WRITES, "SELECT ts.id FROM table_stores": [] },
+      { defined: DEFINED, others: { [FIRMS]: NO_STORE } },
+    );
+    tries.push(one);
+    return takeJobs(one, ["rate"]);
+  };
+  const again = { code: "transaction-retry-required", typesChanged: true };
+  await assert.rejects(attempt(), again);
+  assert.deepEqual(storesAsked(tries[0]), [[FIRMS, null]]);
+  assert.deepEqual(
+    tries[0].written().stores.filter(({ kind }) => kind === "source"),
+    [],
+  );
+  // The caller's loop sees what it is, and does the whole of it again.
+  tries.length = 0;
+  await assert.rejects(repeatOnTypeChange(attempt), again);
+  assert.equal(tries.length, TYPE_CHECK_TRIES);
+  for (const one of tries) assert.equal(storesAsked(one).length, 1);
+});
+
+// Revert in `openStores`: without the refusal a store is asked for in each of the three cases.
+test("a table in Public without rows gets no empty store for a chart's copy", async () => {
+  const DRAFT = "WHERE published_as=$1";
+  const PLACE = id(8);
+  const ofDraft = { ...NO_STORE, leaves: new Set(), aliases: [PLACE] };
+  const drafts = ([, values]) => (values[0] === FIRMS ? [{ id: id(3) }] : []);
+  for (const [said, columns, jobs, others, says] of [
+    [
+      "linked, its draft may hold the rows",
+      ["rate"],
+      VIEWED,
+      { [FIRMS]: NO_STORE },
+      { [DRAFT]: (log) => drafts(log.at(-1)) },
+    ],
+    [
+      "the linked table is such a draft",
+      ["rate"],
+      VIEWED,
+      { [FIRMS]: ofDraft },
+      {},
+    ],
+    [
+      "the chart's own table is such a draft",
+      ["no"],
+      { ...VIEWED, ...ofDraft },
+      {},
+      {},
+    ],
+  ]) {
+    const one = service(
+      [],
+      jobs,
+      { ...says, ...WRITES },
+      { defined: DEFINED, others },
+    );
+    await assert.rejects(takeJobs(one, columns), ({ storyProblems }) => {
+      assert.equal(storyProblems?.[0].code, "no-rows-yet", said);
+      // It does not say whether the draft has any.
+      assert.doesNotMatch(storyProblems[0].message, /draft|Public/);
+      return true;
+    });
+    assert.deepEqual(
+      one.log.filter(([sql]) => sql.startsWith("INSERT")),
+      [],
+      said,
+    );
+  }
+});
+
+// Revert in `submitted`: without `bare` the first request asks for a store of the table in Public.
+test("a table changed in Public itself without rows there gets no store while it has a draft", async () => {
+  const send = async (drafts) => {
+    const one = service(
+      [text("no")],
+      VIEWED,
+      {
+        "WHERE published_as=$1": drafts,
+        // No fixed copy is shown there either.
+        in_trash: [],
+        "INSERT INTO table_stores(id, tenant_id, document_id)": [{ id: id(3) }],
+        ...SENT,
+      },
+      { store: null },
+    );
+    await one.publishing.submitted(
+      one.tx,
+      actor,
+      one.state,
+      {
+        d: one.d,
+        target: { id: ORDERS, title: "Orders", publicationId: PUBLISHED },
+        folderId: id(6),
+        revisionId: NOW,
+        proposalId: id(4),
+      },
+      async () => {},
+    );
+    return one;
+  };
+  const withDraft = await send([{ id: id(2) }]);
+  assert.deepEqual(storesAsked(withDraft), []);
+  assert.equal(withDraft.written().answers.rows, "move");
+  // Made in Public, no draft has rows for it.
+  assert.deepEqual(storesAsked(await send([])), [[ORDERS, null]]);
+});
+
+// Revert in `submitted`: without `publishedAs` the store is made, and nobody is told to try again.
+test("a table sent for the first time that went to Public meanwhile makes no store", async () => {
+  const one = service(
+    [text("no")],
+    VIEWED,
+    { ...SENT, "SELECT ts.id FROM table_stores": [] },
+    { store: null },
+  );
+  await assert.rejects(
+    one.publishing.submitted(
+      one.tx,
+      actor,
+      one.state,
+      {
+        d: one.d,
+        target: null,
+        folderId: id(6),
+        revisionId: NOW,
+        proposalId: id(4),
+      },
+      async () => {},
+    ),
+    { code: "transaction-retry-required", typesChanged: true },
+  );
+  assert.deepEqual(storesAsked(one), [[ORDERS, null]]);
+  assert.equal(one.written().answers, undefined);
+});
+
+// Reverts in `storesBehind`: `readBack` always false fails all that are true, `joins` ignored
+// "hours", no `wholeTable` "top" and "over", and that without its comparison of tables "best".
+test("a chart's copy knows whether one of its rows shows something of another", async () => {
+  const firms = {
+    [FIRMS]: {
+      table: {
+        ...TABLES[FIRMS],
+        columns: [
+          ...TABLES[FIRMS].columns,
+          total("sum", JOBS, "firm", "days"),
+          formula("highest", "SUM(ALLROWS({rate}))"),
+        ],
+      },
+    },
+  };
+  const jobs = {
+    ...VIEWED,
+    table: {
+      ...VIEWED.table,
+      columns: [
+        ...VIEWED.table.columns,
+        total("later", JOBS, "after", "days"),
+        lookup("ofall", "firm", "sum"),
+        formula("top", "SUM(ALLROWS({days}))"),
+        formula("over", "{top} - {days}"),
+        lookup("best", "firm", "highest"),
+      ],
+    },
+  };
+  const defined = {
+    ...DEFINED,
+    [JOBS]: jobs.table.columns,
+    [FIRMS]: firms[FIRMS].table.columns,
+  };
+  for (const [column, expected] of [
+    ["after", true],
+    ["before", true],
+    ["later", true],
+    // A total in another table, read back.
+    ["ofall", true],
+    ["paid", true],
+    // Every row of the table, in the formula itself or in one it reads.
+    ["top", true],
+    ["over", true],
+    // Every row of another table, where each change counts anyway (`seqs`).
+    ["best", false],
+    // Each row's own total of another table.
+    ["hours", false],
+    ["rate", false],
+    ["no", false],
+  ]) {
+    const one = service([], jobs, WRITES, { defined, others: firms });
+    await takeJobs(one, [column]);
+    assert.equal(
+      one.written().stores[0].shown.taken.readBack,
+      expected,
+      column,
+    );
+  }
+});
+
+test("a chart's copy keeps how many rows were erased where that matters", async () => {
+  const whole = [
+    ...VIEWED.table.columns,
+    formula("top", "SUM(ALLROWS({days}))"),
+  ];
+  const jobs = { ...VIEWED, table: { ...VIEWED.table, columns: whole } };
+  const defined = { ...DEFINED, [JOBS]: whole };
+  const shown = { ...COPY, storeId: "firms shown", linkStoreId: "firms" };
+  const copied = { storeId: "copy", linkStoreId: "jobs", copied: true };
+  const inPublic = {
+    foreign: [FIRMS],
+    open: [FIRMS],
+    others: { [FIRMS]: shown },
+  };
+  for (const [column, table, options, expected] of [
+    // A row erased from the chart's own table left the copy.
+    ["no", jobs, {}, []],
+    ["top", jobs, {}, ["jobs"]],
+    ["rate", jobs, {}, ["firms"]],
+    ["rate", jobs, inPublic, ["firms", "firms shown"]],
+    ["no", { ...jobs, ...copied }, {}, []],
+    ["top", { ...jobs, ...copied }, {}, ["copy", "jobs"]],
+  ]) {
+    const one = service([], table, WRITES, { defined, ...options });
+    await takeJobs(one, [column]);
+    const { erased } = one.written().stores[0].shown.taken;
+    assert.deepEqual(Object.keys(erased).sort(), expected, column);
+    for (const count of Object.values(erased)) assert.equal(count, "0");
+  }
+});
+
+// Revert: `holdStores` without its question answers "try again" each time.
+test("rows whose own table was deleted for good are refused, with a reason that names nothing", async () => {
+  const copied = { ...COPY, storeId: "copy", linkStoreId: "jobs" };
+  const firms = { ...COPY, storeId: "firms shown", linkStoreId: "firms" };
+  const ofJobs = { jobs: { ...VIEWED, ...copied }, column: "no", others: {} };
+  const ofFirms = { jobs: VIEWED, column: "rate", others: { [FIRMS]: firms } };
+  const calls = {
+    takeFixedCopy: (made, column) => takeJobs(made, [column]),
+    holdSources: (made, column) =>
+      made.publishing.holdSources(made.tx, actor, made.state, [
+        { sourceDocumentId: JOBS, columns: [column], view: null },
+      ]),
+  };
+  for (const [name, call] of Object.entries(calls))
+    for (const [said, { jobs, column, others }, missing, named, code] of [
+      ["the chart's own", ofJobs, ["jobs"], ["jobs"], "source-removed"],
+      ["one it reads", ofFirms, ["firms"], ["firms"], "source-removed"],
+      ["the copy went too", ofJobs, ["copy", "jobs"], ["jobs"], null],
+      ["no copy names it", ofJobs, ["jobs"], [], null],
+    ]) {
+      const made = service(
+        [],
+        jobs,
+        {
+          "AS id FROM table_stores": named.map((one) => ({ id: one })),
+          ...WRITES,
+          "change_seq FROM table_stores": (log) =>
+            log
+              .at(-1)[1][0]
+              .filter((one) => !missing.includes(one))
+              .map((one) => ({ id: one, change_seq: "1" })),
+        },
+        {
+          defined: DEFINED,
+          others,
+          ...(others[FIRMS] ? { foreign: [FIRMS], open: [FIRMS] } : {}),
+        },
+      );
+      const at = `${name}: ${said}`;
+      await assert.rejects(call(made, column), (error) => {
+        if (code === null) {
+          assert.equal(error.code, "transaction-retry-required", at);
+          return true;
+        }
+        const [problem] = error.storyProblems ?? [];
+        assert.equal(problem?.code, code, at);
+        assert.match(problem.message, /^columns: /, at);
+        assert.doesNotMatch(problem.message, /Jobs|Firms|Orders|again/, at);
+        return true;
+      });
+      assert.ok(!made.log.some(([sql]) => WRITTEN.test(sql)), at);
+    }
+});
+
+const WHOLE_VALUE = "column-whole-table-value";
+const WRITTEN = /^(INSERT|UPDATE)/;
+/** Jobs and Firms with the columns `jobs` and `firms` as well, and the views `views` of Jobs. */
+function withWhole({
+  jobs = [],
+  firms = [],
+  views = [],
+  read: readAs = {},
+  ...options
+}) {
+  const own = [...VIEWED.table.columns, ...jobs];
+  const theirs = [...TABLES[FIRMS].columns, ...firms];
+  return service(
+    [],
+    {
+      table: {
+        ...VIEWED.table,
+        columns: own,
+        views: [...VIEWED.table.views, ...views],
+      },
+      ...readAs,
+    },
+    WRITES,
+    {
+      defined: { ...DEFINED, [JOBS]: own, [FIRMS]: theirs },
+      others: { [FIRMS]: { table: { ...TABLES[FIRMS], columns: theirs } } },
+      ...options,
+    },
+  );
+}
+const takeView = (made, columns, view = null) =>
+  made.publishing.takeFixedCopy(made.tx, actor, made.state, {
+    shownIn: id(6),
+    proposalId: id(4),
+    sourceDocumentId: JOBS,
+    view,
+    columns,
+    chartRevisionId: CHART_VERSION,
+  });
+/** The one problem a copy of `columns` is refused with, before anything is written. */
+async function wholeProblem(given, columns, view = null) {
+  const made = withWhole(given);
+  let found;
+  await assert.rejects(takeView(made, columns, view), (error) => {
+    if (!error.storyProblems) throw error;
+    found = error.storyProblems;
+    return true;
+  });
+  assert.equal(found.length, 1);
+  assert.equal(found[0].code, WHOLE_VALUE);
+  assert.ok(!made.log.some(([sql]) => WRITTEN.test(sql)));
+  // A problem has no place of its own: its sentence starts with it.
+  const [, path, message] = /^(columns|view): (.*)$/.exec(found[0].message);
+  return { path, message };
+}
+
+test("a column that takes single values out of a whole table is not shown in a chart", async () => {
+  const max = formula("best", "MAX(ALLROWS({days}))");
+  const direct = await wholeProblem({ jobs: [max] }, ["no", "best"]);
+  assert.equal(direct.path, "columns");
+  assert.match(direct.message, /^best in Jobs takes single values/);
+  // By what it reads, at any distance.
+  const made = /^far in Jobs is made from best in Jobs, which takes single/;
+  for (const jobs of [
+    [max, formula("far", "{best} * 2")],
+    [max, formula("far", "SUM(ALLROWS({best}))")],
+    [max, formula("mid", "{best} + 1"), formula("far", "{mid} + 1")],
+  ])
+    assert.match((await wholeProblem({ jobs }, ["far"])).message, made);
+  // Through another table, as its value and as a total of it.
+  const top = formula("top", "MAX(ALLROWS({rate}))");
+  const there = /^(seen|sum) in Jobs is made from top in Firms, which takes/;
+  for (const column of [
+    lookup("seen", "firm", "top"),
+    total("sum", FIRMS, "job", "top"),
+  ]) {
+    const given = { firms: [top, link("job", JOBS)], jobs: [column] };
+    assert.match((await wholeProblem(given, [column.key])).message, there);
+  }
+  // A sum, an average and a count hold no row's own value.
+  const fine = ["SUM", "AVERAGE", "COUNT"].map((name, i) =>
+    formula(`f${i}`, `${name}(ALLROWS({days}))`),
+  );
+  await takeView(withWhole({ jobs: fine }), ["f0", "f1", "f2"]);
+});
+
+test("nor does such a column choose or order the rows of a chart", async () => {
+  const jobs = [formula("best", "MAX(ALLROWS({days}))")];
+  for (const more of [
+    { filters: [{ key: "best", op: "above", value: 1 }] },
+    { sort: { key: "best" } },
+  ]) {
+    const views = [{ id: "v", label: "V", type: "table", ...more }];
+    const { path, message } = await wholeProblem({ jobs, views }, ["no"], "v");
+    assert.equal(path, "view");
+    assert.match(message, /^best in Jobs .*choose a view that does not use it/);
+  }
+});
+
+// Reverts in `wholeTableValue`: the label of the step without opening its table fails the second
+// case, without asking the formula read there the third.
+test("such a column of a table that somebody may not read is refused without a name", async () => {
+  const firms = [formula("top", "MAX(ALLROWS({rate}))")];
+  const jobs = [lookup("seen", "firm", "top")];
+  // Jobs is a fixed copy that holds the values; what made them is read as it is today.
+  const held = {
+    table: { title: "Firms", columns: [text("name"), number("top")] },
+    storeId: "held",
+    linkStoreId: "firms",
+    asOf: DAY,
+  };
+  const shown = {
+    sources: new Map([[FIRMS, held]]),
+    numbers: null,
+    leftOut: new Set(),
+  };
+  const given = { jobs, firms, read: { ...COPY, storeId: "copy", shown } };
+  const sum = formula("top", "SUM(ALLROWS({rate}))");
+  const published = {
+    table: { ...TABLES[FIRMS], columns: [...TABLES[FIRMS].columns, sum] },
+  };
+  for (const [said, others, names] of [
+    ["it can be read", undefined, /^seen in Jobs is made from top in Firms/],
+    ["it cannot be read", { [FIRMS]: null }, null],
+    ["only a draft of it has the formula", { [FIRMS]: published }, null],
+  ]) {
+    const { message } = await wholeProblem(
+      { ...given, ...(others ? { others } : {}) },
+      ["seen"],
+    );
+    if (names) assert.match(message, names, said);
+    else assert.doesNotMatch(message, /seen|top|Jobs|Firms/, said);
+  }
+});
+
+test("only the formula a table is read with counts, not another version of it", async () => {
+  const made = withWhole({
+    jobs: [formula("best", "SUM(ALLROWS({days}))")],
+    defined: {
+      ...DEFINED,
+      [JOBS]: [
+        ...VIEWED.table.columns,
+        formula("best", "MAX(ALLROWS({days}))"),
+      ],
+    },
+  });
+  await takeView(made, ["best"]);
+});
+
+test("a formula between two others that is only for us is seen", async () => {
+  const jobs = [
+    { ...formula("mid", "{days} + 1"), internal: true },
+    formula("far", "{mid} * 2"),
+  ];
+  await assert.rejects(
+    takeView(withWhole({ jobs }), ["far"]),
+    (error) => error.storyProblems?.[0].code === "column-internal",
+  );
+});
+
+test("a chart's copy names what has to be in Public still", async () => {
+  const options = { foreign: [FIRMS], open: [FIRMS] };
+  const live = await chartCopy(["rate"], null, options);
+  assert.deepEqual(live.shown.taken.published, { [FIRMS]: null });
+  assert.deepEqual(live.shown.taken.behind, {});
+  const copied = await chartCopy(["rate"], null, {
+    ...options,
+    others: {
+      [FIRMS]: { ...COPY, storeId: "firms shown", linkStoreId: "firms" },
+    },
+  });
+  // The fixed copy that is read counts, and the table behind it is held.
+  assert.deepEqual(copied.shown.taken.published, { [FIRMS]: PUBLISHED });
+  // A row deleted from it leaves that copy, so it is asked about as well.
+  assert.deepEqual(copied.shown.taken.behind, { firms: "1" });
+});
+
+/** Real ids for the stores and the rows, so that rows are read. */
+const REAL = {
+  [JOBS]: id(7),
+  ...Object.fromEntries(
+    [FIRMS, HOURS].map((of, i) => [of, `f${id(i).slice(1)}`]),
+  ),
+};
+const [R1, R2, R3] = [1, 2, 3].map((n) => `a${id(n).slice(1)}`);
+const to = (row) => [{ id: row, t: "x", p: true }];
+/** What a chart's copy of `columns` of `of` writes, where `rows` are stored: `{ [table]: { [row]: cells } }`. */
+async function copyWithRows(of, columns, rows) {
+  const stored = new Map(Object.entries(rows).map(([at, x]) => [REAL[at], x]));
+  const at = (table) => ({ storeId: REAL[table], linkStoreId: REAL[table] });
+  const made = service(
+    [],
+    { ...VIEWED, ...at(JOBS) },
+    {
+      ...WRITES,
+      "SELECT id FROM table_rows": Object.keys(rows[of]).map((row) => ({
+        id: row,
+      })),
+      "FROM table_rows r": (log) => {
+        const [store, , ids] = log.at(-1)[1];
+        return ids.flatMap((row) => {
+          const cells = stored.get(store)[row];
+          return cells ? [{ id: row, cells }] : [];
+        });
+      },
+    },
+    {
+      defined: DEFINED,
+      others: { [FIRMS]: at(FIRMS), [HOURS]: at(HOURS) },
+    },
+  );
+  const { storeId } = await made.publishing.takeFixedCopy(
+    made.tx,
+    actor,
+    made.state,
+    {
+      shownIn: id(6),
+      proposalId: id(4),
+      sourceDocumentId: of,
+      columns,
+      chartRevisionId: CHART_VERSION,
+    },
+  );
+  return {
+    storeId,
+    cells: made.written().rows[0].map((row) => row.cells),
+    origins: made.log
+      .filter(([sql]) => sql.startsWith("INSERT INTO table_links"))
+      .map(([, values]) => values),
+  };
+}
+
+test("a chart's copy keeps the rows its cells were made from", async () => {
+  const { storeId, cells, origins } = await copyWithRows(JOBS, ["no", "rate"], {
+    [JOBS]: {
+      [R1]: { no: "J1", firm: to(R3) },
+      [R2]: { no: "J2", firm: to(R3) },
+    },
+    [FIRMS]: { [R3]: { rate: 5 } },
+  });
+  assert.deepEqual(cells, [
+    { no: "J1", rate: 5 },
+    { no: "J2", rate: 5 },
+  ]);
+  assert.deepEqual(origins, [
+    [storeId, [R1, R2], ["rate", "rate"], [REAL[FIRMS], REAL[FIRMS]], [R3, R3]],
+  ]);
+});
+
+test("a cell whose rows cannot all be kept is left empty in a chart's copy", async () => {
+  // Somebody gave an entry of Hours the id of its job.
+  const taken = (job) =>
+    copyWithRows(FIRMS, ["name", "hourdays"], {
+      [FIRMS]: { [R1]: { name: "F", hour: to(R2) } },
+      [HOURS]: { [R2]: { job: to(job) } },
+      [JOBS]: { [job]: { days: 4 } },
+    });
+  const usual = await taken(R3);
+  assert.deepEqual(usual.cells, [{ name: "F", hourdays: 4 }]);
+  assert.deepEqual(usual.origins[0][4].toSorted(), [R2, R3]);
+  const same = await taken(R2);
+  assert.deepEqual(same.cells, [{ name: "F" }]);
+  assert.deepEqual(same.origins, []);
+});
+
+test("no copy is taken while a store it reads is gone", async () => {
+  await assert.rejects(
+    chartCopy(
+      ["rate"],
+      null,
+      {},
+      { "change_seq FROM table_stores": [{ id: "jobs", change_seq: "1" }] },
+    ),
+    { code: "transaction-retry-required" },
+  );
+});
+
+test("nothing only for us gets into a chart's copy, nor picks its rows", async () => {
+  const internal = {
+    defined: {
+      ...DEFINED,
+      [FIRMS]: TABLES[FIRMS].columns.map((column) =>
+        column.key === "rate" ? { ...column, internal: true } : column,
+      ),
+    },
+  };
+  const refused = async (code, ...args) =>
+    assert.rejects(chartCopy(...args), (error) => {
+      if (!error.storyProblems) throw error;
+      assert.equal(error.storyProblems[0].code, code);
+      return true;
+    });
+  await refused("column-internal", ["cost"], null, internal);
+  await refused("view-uses-internal", ["no"], "worked", internal);
+  await refused("unknown-view", ["no"], "gone");
+  // Asked before, it says where.
+  const made = service([], VIEWED, {}, internal);
+  const use = (view, columns) =>
+    made.publishing.internalUse(made.tx, actor, made.state, {
+      sourceDocumentId: JOBS,
+      view,
+      columns,
+    });
+  assert.deepEqual(
+    (await use("worked", ["no", "cost"])).map(({ key, place }) => [key, place]),
+    [
+      ["cost", "column"],
+      ["rate", "filter"],
+    ],
+  );
+  assert.deepEqual(await use(null, ["no"]), []);
+});
+
+test("a view that shows each person their own rows has none for a chart", async () => {
+  const made = service([], VIEWED, {});
+  await assert.rejects(
+    made.publishing.viewRows(made.tx, actor, made.state, {
+      sourceDocumentId: JOBS,
+      view: "mine",
+    }),
+    (error) => error.storyProblems?.[0].code === "view-uses-me",
+  );
+});
+
+test("every table a chart's copy read is asked about before everyone sees it", async () => {
+  const may = (ids, options) => {
+    const { publishing, tx } = service([], {}, {}, options);
+    return publishing.mayShowAll(tx, actor, ids);
+  };
+  const { answer } = await chartCopy(["rate"]);
+  assert.equal(await may(answer.reads, {}), true);
+  assert.equal(await may(answer.reads, { foreign: [FIRMS] }), false);
+  assert.equal(
+    await may(answer.reads, { foreign: [FIRMS], open: [FIRMS] }),
+    true,
+  );
+});
+
+const STORE = id(7);
+const HASH = "a".repeat(64);
+const WHOLE = {
+  chartRevisionId: CHART_VERSION,
+  seqs: { [STORE]: "4" },
+  behind: {},
+  erased: {},
+  published: { [FIRMS]: null },
+  notes: [{ code: "made-from-person", column: "cut" }],
+  used: [{ documentId: JOBS, column: "no", meaning: HASH }],
+  readBack: false,
+};
+const NOT_WHOLE = [
+  undefined,
+  null,
+  [],
+  "x",
+  ...Object.keys(WHOLE).flatMap((key) => [
+    { ...WHOLE, [key]: undefined },
+    { ...WHOLE, [key]: 7 },
+    { ...WHOLE, [key]: null },
+  ]),
+  { ...WHOLE, seqs: {} },
+  { ...WHOLE, seqs: { [STORE]: 4 } },
+  { ...WHOLE, seqs: { [STORE]: "4; x" } },
+  { ...WHOLE, seqs: { jobs: "4" } },
+  { ...WHOLE, behind: { jobs: "4" } },
+  { ...WHOLE, behind: { [STORE]: 4 } },
+  { ...WHOLE, erased: { jobs: "4" } },
+  { ...WHOLE, erased: { [STORE]: 4 } },
+  { ...WHOLE, published: { [FIRMS]: "x" } },
+  { ...WHOLE, notes: [{ code: "made-from-person" }] },
+  { ...WHOLE, used: [] },
+  { ...WHOLE, used: [null] },
+  { ...WHOLE, used: [{ ...WHOLE.used[0], documentId: "x" }] },
+  { ...WHOLE, used: [{ ...WHOLE.used[0], column: "" }] },
+  { ...WHOLE, used: [{ ...WHOLE.used[0], meaning: "{a} * 2" }] },
+];
+
+test("what is kept with a chart's copy is whole, or the copy counts as none", async () => {
+  assert.deepEqual(takenOf({ taken: WHOLE }), WHOLE);
+  const copied = { ...WHOLE, behind: { [FIRMS]: "4" } };
+  assert.deepEqual(takenOf({ taken: copied }), copied);
+  // Only what is known is read.
+  assert.deepEqual(takenOf({ taken: { ...WHOLE, cells: ["x"] } }), WHOLE);
+  const copy = (shown) => ({
+    query: async (sql) => ({
+      rows: sql.includes("FROM table_stores s")
+        ? [
+            {
+              id: STORE,
+              created_at: new Date(DAY),
+              shown_columns: shown,
+            },
+          ]
+        : [],
+    }),
+  });
+  const shown = { title: "Jobs", columns: [text("no")], taken: WHOLE };
+  const asked = {
+    proposalId: id(4),
+    chartId: id(6),
+    sourceDocumentId: JOBS,
+    tenantId: id(7),
+  };
+  const found = await waitingCopyOf(copy(shown), asked);
+  assert.deepEqual(Object.keys(found).sort(), [
+    "asOf",
+    "chartRevisionId",
+    "notes",
+    "storeId",
+    "table",
+  ]);
+  const published = await fixedCopyOf(copy(shown), {
+    publicationId: PUBLISHED,
+    shownIn: id(6),
+    sourceDocumentId: JOBS,
+    tenantId: id(7),
+  });
+  for (const answer of [found, published])
+    assert.doesNotMatch(
+      JSON.stringify(answer),
+      new RegExp(`${HASH}|seqs|used|taken|${FIRMS}`),
+    );
+  assert.equal(
+    await waitingCopyOf(copy(shown), { ...asked, chartRevisionId: id(8) }),
+    null,
+  );
+  for (const not of NOT_WHOLE) {
+    const said = JSON.stringify(not) ?? "missing";
+    assert.equal(takenOf({ taken: not }), null, said);
+    const one = copy({ ...shown, taken: not });
+    assert.equal(await waitingCopyOf(one, asked), null, said);
+  }
+  for (const not of [null, { taken: WHOLE }, { ...shown, columns: 1 }])
+    assert.equal(await waitingCopyOf(copy(not), asked), null);
+});
+
+test("a chart's copy is published only while everything it used is as it was", async () => {
+  const { shown } = await chartCopy(["cost"], "worked");
+  // The stores of this database have no real ids; a copy's do.
+  const real = { seqs: { [STORE]: "1" }, erased: { [STORE]: "0" } };
+  const kept = { ...shown.taken, ...real };
+  const recheck = async (one, { trash = [], gone = [], ...options } = {}) => {
+    const { publishing, tx, heldFirst } = service(
+      [],
+      {},
+      {
+        "AS taken FROM table_stores": [
+          { id: STORE, source_document_id: JOBS, taken: one },
+        ],
+        "AS in_trash FROM documents": [JOBS, FIRMS]
+          .filter((of) => !gone.includes(of))
+          .map((of) => ({ id: of, in_trash: trash.includes(of) })),
+      },
+      { defined: DEFINED, ...options },
+    );
+    const answer = await publishing.recheckCopies(tx, { storeIds: [STORE] });
+    assert.deepEqual([...answer.keys()], [STORE]);
+    return { code: answer.get(STORE), held: heldFirst().ids };
+  };
+  const firms = (change) => ({
+    defined: { ...DEFINED, [FIRMS]: TABLES[FIRMS].columns.flatMap(change) },
+  });
+  const rate = (with_) => (column) =>
+    column.key === "rate" ? with_(column) : [column];
+  assert.deepEqual(await recheck(kept), { code: null, held: [JOBS, FIRMS] });
+  for (const [code, options] of [
+    ["table-gone", { gone: [FIRMS] }],
+    ["table-in-trash", { trash: [FIRMS] }],
+    ["table-not-readable", { defined: { ...DEFINED, [FIRMS]: null } }],
+    [
+      "column-internal",
+      firms(rate((column) => [{ ...column, internal: true }])),
+    ],
+    ["column-gone", firms(rate(() => []))],
+    ["column-changed", firms(rate((column) => [{ ...column, type: "text" }]))],
+    [
+      "column-changed",
+      {
+        defined: {
+          ...DEFINED,
+          [JOBS]: TABLES[JOBS].columns.map((column) =>
+            column.key === "cost"
+              ? { ...column, formula: "{rate} + {days}" }
+              : column,
+          ),
+        },
+      },
+    ],
+  ])
+    assert.equal((await recheck(kept, options)).code, code);
+  // A formula that takes single values out of its whole table by now, also one that is only read
+  // by another. While a version of it is still as it was, no other one counts.
+  const more = [formula("mid", "{days} + 1"), formula("far", "{mid} * 2")];
+  const made = withWhole({ jobs: more });
+  await takeView(made, ["far"]);
+  const far = { ...made.written().stores[0].shown.taken, ...real };
+  const now = (...changed) => ({
+    defined: { ...DEFINED, [JOBS]: [...VIEWED.table.columns, ...changed] },
+  });
+  assert.equal((await recheck(far, now(...more))).code, null);
+  const mid = formula("mid", "max(allrows({days}))");
+  assert.equal((await recheck(far, now(mid, more[1]))).code, WHOLE_VALUE);
+  assert.equal((await recheck(far, now(...more, mid))).code, null);
+  const other = formula("mid", "SUM(ALLROWS({days}))");
+  assert.equal(
+    (await recheck(far, now(other, more[1]))).code,
+    "column-changed",
+  );
+  // Another name is no other column.
+  const named = firms(rate((column) => [{ ...column, label: "Price" }]));
+  assert.equal((await recheck(kept, named)).code, null);
+  const relied = { ...kept, published: { [FIRMS]: PUBLISHED } };
+  const left = "source-left-public";
+  assert.equal((await recheck(relied)).code, left);
+  assert.equal((await recheck(relied, { open: [FIRMS] })).code, null);
+  assert.equal(
+    (await recheck(relied, { open: [FIRMS], publication: AGAIN })).code,
+    left,
+  );
+  const open = { ...kept, published: { [FIRMS]: null } };
+  assert.equal((await recheck(open)).code, left);
+  assert.equal(
+    (await recheck(open, { open: [FIRMS], publication: AGAIN })).code,
+    null,
+  );
+  for (const not of NOT_WHOLE)
+    assert.equal((await recheck(not)).code, "copy-missing");
+});
+
+test("newer rows are told of every table a chart's copy read, as yes or no", async () => {
+  const OTHER = id(3);
+  let asked, askedBehind;
+  const newer = async (
+    { taken: one = { ...WHOLE, seqs: { [STORE]: "4", [OTHER]: "2" } } } = {},
+    {
+      other = "2",
+      own = false,
+      gone = [{ gone: false }],
+      erased = "1",
+      store = { id: STORE, kind: "table" },
+    } = {},
+  ) => {
+    const { publishing, tx, log } = service(
+      [],
+      {},
+      {
+        "AS taken FROM table_stores": [
+          { id: STORE, source_document_id: JOBS, taken: one },
+        ],
+        "SELECT id, version": [{ id: JOBS, version: 1 }],
+        "change_seq::text AS seq": other ? [{ id: OTHER, seq: other }] : [],
+        "AS newer": [{ newer: own }],
+        "AS gone": gone,
+        "FROM table_erasures": (log) =>
+          log.at(-1)[1][0].map((one) => ({ id: one, erased })),
+      },
+      { store },
+    );
+    const answer = await publishing.newerRows(tx, { storeId: STORE });
+    asked = log.find(([sql]) => sql.includes("AS newer"));
+    askedBehind = log.filter(([sql]) => sql.includes("AS gone"));
+    return answer;
+  };
+  assert.equal(await newer(), false);
+  assert.equal(await newer({}, { own: true }), true);
+  // A deleted row counts only where another one may have shown something of it. Revert:
+  // `readBack` taken out of the statement's values. What it finds is for PostgreSQL to show.
+  for (const readBack of [false, true]) {
+    const one = { ...WHOLE, seqs: { [STORE]: "4", [OTHER]: "2" }, readBack };
+    await newer({ taken: one });
+    assert.match(asked[0], /h\.after IS NOT NULL OR \$3::boolean/);
+    assert.deepEqual(asked[1], [STORE, "4", readBack]);
+  }
+  // Of the others every change counts, and one whose copy was taken again.
+  assert.equal(await newer({}, { other: "3" }), true);
+  assert.equal(await newer({}, { other: null }), true);
+  assert.deepEqual(askedBehind, []);
+  // Behind a fixed copy in Public only deleted rows count. Reverts: without the question the
+  // first is false; with `!== false` turned to `=== true` the last is.
+  const behind = {
+    taken: {
+      ...WHOLE,
+      seqs: { [STORE]: "4", [OTHER]: "2" },
+      behind: { [id(2)]: "8" },
+    },
+  };
+  assert.equal(await newer(behind, { gone: [{ gone: true }] }), true);
+  assert.match(askedBehind[0][0], /h\.after IS NULL/);
+  assert.deepEqual(askedBehind[0][1], [[id(2)], ["8"]]);
+  assert.equal(await newer(behind), false);
+  assert.equal(await newer(behind, { gone: [] }), true);
+  // An erase leaves no change behind, only its receipt.
+  const receipts = { taken: { ...behind.taken, erased: { [OTHER]: "1" } } };
+  assert.equal(await newer(receipts), false);
+  assert.equal(await newer(receipts, { erased: "2" }), true);
+  // The chart's table is read from another copy now.
+  assert.equal(await newer({}, { store: { id: id(2), kind: "copy" } }), true);
+  for (const not of NOT_WHOLE.slice(1))
+    assert.equal(await newer({ taken: not }), true);
 });

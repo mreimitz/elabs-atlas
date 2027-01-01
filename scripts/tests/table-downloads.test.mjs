@@ -949,6 +949,63 @@ test("a colour rule on a column that stays out is left out and named", async () 
   assert.equal(all.colours.length, 2);
 });
 
+test("an internal formula between two others keeps what is made from it out of a customer's file", async () => {
+  for (const mark of [", internal: true", ""]) {
+    const w = world(() => ({
+      work: {
+        title: "Work",
+        text: tableText(
+          "Work",
+          [
+            "key: no, label: Job, type: text",
+            "key: days, label: Days, type: number",
+            `key: cost, label: Cost, type: formula, formula: "{days} * 7"${mark}`,
+            'key: price, label: Price, type: formula, formula: "{cost} + 1"',
+          ],
+          {
+            views: [
+              "id: dear, name: Dear, kind: grid, filters: [{ key: price, op: above, value: '1' }]",
+              "id: order, name: By price, kind: grid, sort: { key: price, desc: true }",
+            ],
+          },
+        ),
+        rows: [row(1, { no: "J-1", days: 2 })],
+      },
+    }));
+    const [table] = (await w.plan("bob", "work", BODY)).tables;
+    const { rows } = await w.rows("bob", "work", BODY);
+    const cells = Object.keys(rows[0].cells).sort();
+    if (!mark) {
+      assert.deepEqual(labels(table), ["Job", "Days", "Cost", "Price"]);
+      assert.deepEqual(cells, ["cost", "days", "no", "price"]);
+      continue;
+    }
+    assert.deepEqual(labels(table), ["Job", "Days"]);
+    assert.deepEqual(omittedOf(table), {
+      Cost: "internal",
+      Price: "worked-out: Cost",
+    });
+    assert.deepEqual(cells, ["days", "no"]);
+    for (const call of [w.plan, w.rows])
+      assert.deepEqual(
+        await refusal(() => call("bob", "work", { ...BODY, view: "dear" })),
+        [422, "view-uses-internal"],
+      );
+    // A sort by it is dropped: the rows come in the table's order.
+    for (const [body, sorted] of [
+      [BODY, false],
+      [internal, true],
+    ]) {
+      w.sent.length = 0;
+      await w.rows("bob", "work", { ...body, view: "order" });
+      const read = w.sent.find((text) => text.includes("x.change_seq"));
+      assert.equal(read.includes("k0 ASC"), sorted);
+    }
+    const [own] = (await w.plan("bob", "work", internal)).tables;
+    assert.deepEqual(labels(own), ["Job", "Days", "Cost", "Price"]);
+  }
+});
+
 test("a customer view filtering by a column that stays out is refused, a sort by one is dropped", async () => {
   const w = supplied({
     options: {

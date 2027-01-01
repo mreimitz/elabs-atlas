@@ -563,6 +563,7 @@ function restoreTx({
   receipts = [],
   withoutAuthor = 0,
   left = {},
+  cleared = {},
   copyReceipts = 0,
   held = 0,
 } = {}) {
@@ -588,6 +589,11 @@ function restoreTx({
         return {
           rowCount: 1,
           rows: [{ leftOut: 0, undecided: 0, links: 0, ...left[values[0]] }],
+        };
+      if (sql.startsWith("WITH bad AS"))
+        return {
+          rowCount: 1,
+          rows: [{ emptied: 0, links: 0, ...cleared[values[0]] }],
         };
       if (sql.includes("AS receipts"))
         return { rowCount: 1, rows: [{ receipts: copyReceipts, rows: held }] };
@@ -1235,6 +1241,59 @@ test("the rows left out of a copy are counted apart, the undecided ones by thems
   });
 });
 
+// Reverts: without `lost` the cell made from the table that is gone keeps its value and the list is
+// empty; without `storesRead` the other tables are not held. What the statement empties is proven
+// on PostgreSQL (managed-table-fixed-copies.test.mjs).
+test("a chart's copy comes back without the cells made from rows that are gone (DG-593)", async () => {
+  const origin = (key, target) => ({
+    store_id: id(1),
+    row_id: id(5001),
+    column_key: key,
+    target_store_id: id(target),
+    target_row_id: id(5003),
+  });
+  const { lines } = await dumpOf(
+    fakeTx({
+      stores: [
+        fixedCopy(1, 2001, {
+          shown_columns: JSON.stringify({
+            columns: [],
+            taken: { seqs: { [id(8)]: "1", [id(9)]: "1" }, behind: {} },
+          }),
+        }),
+      ],
+      rows: [aRow(1, 1)],
+      links: [origin("Rate", 8), origin("Town", 9)],
+    }),
+  );
+  const tx = restoreTx({
+    documents: [ours(1)],
+    stores: [emptyStore(8)],
+    cleared: { [id(1)]: { emptied: 2, links: 1 } },
+  });
+  const report = await applyTableRowsDump(tx, {
+    lines: linesOf(lines),
+    tenantId: tenant,
+  });
+  const held = tx.calls.find((c) => c.sql.includes("st.kind = 'table'"));
+  assert.deepEqual(held.values[1], [id(8), id(8), id(9)]);
+  assert.match(
+    tx.calls.find((c) => c.sql.includes("cp.kind <> 'table'")).sql,
+    /cp\.source_document_id IS NOT NULL[\s\S]*ORDER BY cp\.id/,
+  );
+  // Last of all, when the counters were checked and the receipts applied.
+  const { sql, values } = tx.calls.at(-1);
+  assert.match(sql, /^WITH bad AS/);
+  assert.deepEqual(
+    [values[0], JSON.parse(values[1])],
+    [id(1), [{ row_id: id(5001), column_key: "Town" }]],
+  );
+  assert.deepEqual(report.copies, [
+    { storeId: id(1), leftOut: 0, undecided: 0, emptied: 2 },
+  ]);
+  assert.equal(report.restored.links, 0);
+});
+
 test("a copy whose table is gone does not come back, nothing of it is written, and the rest does (DG-593)", async () => {
   const { lines } = await dumpOf(
     fakeTx({
@@ -1259,6 +1318,62 @@ test("a copy whose table is gone does not come back, nothing of it is written, a
     assert.equal(report.restored.stores, 1);
     assert.equal(report.restored.rows, 1);
     assert.doesNotMatch(JSON.stringify(tx.writes()), new RegExp(id(1)));
+  }
+});
+
+// Revert: with an empty list instead of `lost` nothing of it is emptied.
+test("a chart's copy named without its table loses the cells made from rows that are gone too (DG-593)", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "rows-copy-"));
+  try {
+    const origin = (key, target) => ({
+      store_id: id(1),
+      row_id: id(5001),
+      column_key: key,
+      target_store_id: id(target),
+      target_row_id: id(5003),
+    });
+    const { lines } = await dumpOf(
+      fakeTx({
+        stores: [
+          fixedCopy(1, 2001, {
+            shown_columns: JSON.stringify({
+              columns: [],
+              taken: { seqs: { [id(8)]: "1", [id(9)]: "1" }, behind: {} },
+            }),
+          }),
+        ],
+        rows: [aRow(1, 1)],
+        links: [origin("Town", 9)],
+      }),
+    );
+    const file = join(dir, "table-rows-2026-12-18.dump");
+    await writeFile(file, gzipSync(lines.join("")));
+    const tx = restoreTx({ documents: [ours(1)], held: 1 });
+    await runTableRowsRestore({
+      argv: ["--file", file, "--copy-without-source", id(1)],
+      env: {
+        ATLAS_RESTORE_DATABASE_URL: "postgresql://x@127.0.0.1/db",
+        ATLAS_RESTORE_DATABASE_TLS: "disable",
+        ATLAS_RESTORE_TENANT_ID: tenant,
+      },
+      deps: {
+        createClient: () => ({
+          connect: async () => {},
+          query: async (sql, values) =>
+            /^(BEGIN|COMMIT|ROLLBACK)/.test(sql)
+              ? { rowCount: 0, rows: [] }
+              : tx.query(sql, values),
+          end: async () => {},
+        }),
+      },
+    });
+    const emptied = tx.calls.find((c) => c.sql.startsWith("WITH bad AS"));
+    assert.equal(emptied?.values[0], id(1));
+    assert.deepEqual(JSON.parse(emptied.values[1]), [
+      { row_id: id(5001), column_key: "Town" },
+    ]);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
   }
 });
 
@@ -1492,7 +1607,9 @@ test("an entry whose row was erased after the dump is left out and is no clash; 
   assert.equal(report.restored.answers, 2);
   // Only the receipts of this workspace, for the same table and row, as the re-erase reads them.
   const asked = tx.calls.find((c) =>
-    c.sql.includes("JOIN public.table_erasures e"),
+    /AS x\(store_id uuid, row_id uuid\)\s+JOIN public\.table_erasures e/.test(
+      c.sql,
+    ),
   );
   assert.match(
     asked.sql,

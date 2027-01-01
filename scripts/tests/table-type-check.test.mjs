@@ -592,6 +592,7 @@ test("no writer of cells goes without the check", () => {
     // Right after `lockStore`, before the plan is made: counted below.
     "table-history.mjs": [
       "deleteRows",
+      "removeAll",
       "setRows",
       "restoreRows",
       "restoreRows",
@@ -605,7 +606,7 @@ test("no writer of cells goes without the check", () => {
     if (!file.endsWith(".mjs") || file === "table-rows.mjs") continue;
     const text = readFileSync(new URL(file, folder), "utf8");
     for (const m of text.matchAll(
-      /\b(addRows|setRows|restoreRows|deleteRows)\(tx, \{/g,
+      /(?<!function )\b(addRows|setRows|restoreRows|deleteRows|removeAll)\(\s*tx,\s*\{/g,
     )) {
       let depth = 0;
       let end = m.index + m[0].length - 1;
@@ -634,9 +635,16 @@ test("no writer of cells goes without the check", () => {
   );
   const removes = services.indexOf("await deleteRows(tx, {");
   assert.match(services.slice(removes - 400, removes), /await w\.check\(/);
+  // A restore deletes through `removeAll`, which hands on all it was given.
+  assert.equal(history.match(/await removeAll\(/g).length, 1);
+  assert.match(
+    history,
+    /function removeAll\(tx, \{ rows, \.\.\.rest \}, wrote\)/,
+  );
+  assert.match(history, /await deleteRows\(tx, \{ \.\.\.rest, rows: part \}\)/);
   for (const [text, at] of [
     [services, removes],
-    [history, history.indexOf("await deleteRows(tx, {")],
+    [history, history.indexOf("await removeAll(")],
   ])
     assert.match(
       text.slice(at, at + 400),

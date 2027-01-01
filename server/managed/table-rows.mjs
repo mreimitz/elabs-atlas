@@ -2460,6 +2460,38 @@ export async function movePositions(db, { storeId, moves }) {
 }
 
 /**
+ * DG-593: the cells of a chart's fixed copies that were worked out with one of
+ * `rowIds` (rows of `storeId`) are emptied, each as a whole. Sent before these
+ * rows are deleted, in the same transaction and with the store already held.
+ * A caller that deletes more rows than one `deleteRows` takes sends this once
+ * with all of them first (`removeAll`, table-history.mjs): the copies are then
+ * held in one list, and the deletes find no such cell any more.
+ *
+ * Lock order, as in an erase (`erase_table_rows`, migration 185), in taking a
+ * copy and in an approval (table-publishing.mjs): the table's own store, then
+ * every copy at once in one list by id, the table's own copies and those of
+ * other tables alike. The first cell is emptied only when all are held
+ * (`array_agg` reads them to the end).
+ */
+export async function emptyCopiedCells(db, { storeId, rowIds }) {
+  await runStatement(
+    db,
+    `WITH held AS MATERIALIZED (
+       SELECT st.id FROM table_stores st
+        WHERE st.id IN (
+          SELECT cp.id FROM table_stores cp WHERE cp.source_store_id=$1::uuid
+          UNION SELECT k.store_id FROM table_links k
+            JOIN table_stores cp ON cp.id=k.store_id AND cp.source_document_id IS NOT NULL
+           WHERE k.target_store_id=$1::uuid AND k.target_row_id=ANY($2::uuid[]))
+        ORDER BY st.id FOR NO KEY UPDATE OF st),
+     list AS (SELECT array_agg(held.id ORDER BY held.id) AS ids FROM held)
+     SELECT count(public.empty_copied_cells(c.id, $1::uuid, $2::uuid[]))::int AS copies
+       FROM list, unnest(list.ids) AS c(id)`,
+    [storeId, rowIds],
+  );
+}
+
+/**
  * Deletes `rows` [{ id, version? }] (at most 500), all or none: a row whose
  * version is given and differs applies nothing (`cell-changed`); a row
  * already gone is skipped. The change keeps the whole row in `before`; the
@@ -2475,6 +2507,13 @@ export async function movePositions(db, { storeId, moves }) {
  * the change then says which cells were people (`PERSON_KEY`). Its caller
  * holds the store and has checked them (`typeCheck`). Without `columns` the
  * change says that nobody knows.
+ *
+ * DG-593: an ordinary delete is one statement. It looks up itself whether a
+ * chart's fixed copy shows a value worked out with one of the rows (`origins`).
+ * Only then it deletes nothing yet, those cells are emptied
+ * (`emptyCopiedCells`), and it is sent again: two statements more, and only
+ * after every refusal had its turn. The entries that name the rows are gone by
+ * then, so the second time finds none.
  * Answers `{ seq, deleted }`.
  */
 export async function deleteRows(
@@ -2510,8 +2549,8 @@ export async function deleteRows(
     `l AS (SELECT r.id, r.cells, r.version, r.position, r.created_by, r.updated_by, r.updated_at, r.private_answer AS private${ownOnly ? `, ${ownAuthor(G)}` : ""} FROM table_rows r WHERE r.store_id=${G.s} AND r.id IN (SELECT id FROM inp)${includePrivate ? "" : " AND NOT r.private_answer"} AND EXISTS (SELECT 1 FROM s) ORDER BY r.id FOR UPDATE OF r)`,
     `bad AS (SELECT inp.id FROM inp JOIN l ON l.id=inp.id WHERE inp.version IS NOT NULL AND l.version<>inp.version)`,
     `nw AS (SELECT l.id, l.cells, l.position, l.private, l.created_by${ownOnly ? ", l.author" : ""}, inp.ord FROM l JOIN inp ON inp.id=l.id)`,
-    `chk AS (SELECT s.id, s.change_seq, s.row_count, s.bytes, (SELECT count(*) FROM bad)::int AS clashes, ${foreign} AS foreign_rows FROM s)`,
-    `go AS (SELECT * FROM chk WHERE clashes=0 AND foreign_rows=0)`,
+    `chk AS (SELECT s.id, s.change_seq, s.row_count, s.bytes, (SELECT count(*) FROM bad)::int AS clashes, ${foreign} AS foreign_rows, (SELECT jsonb_agg(DISTINCT k.target_row_id) FROM table_links k JOIN table_stores cp ON cp.id=k.store_id AND cp.source_document_id IS NOT NULL WHERE k.target_store_id=${G.s} AND k.target_row_id IN (SELECT id FROM l)) AS origins FROM s)`,
+    `go AS (SELECT * FROM chk WHERE clashes=0 AND foreign_rows=0 AND origins IS NULL)`,
     `w AS (DELETE FROM table_rows r USING nw, go WHERE r.store_id=${G.s} AND r.id=nw.id RETURNING r.id, octet_length(r.cells::text) AS size)`,
     `lk AS (DELETE FROM table_links k USING nw, go WHERE k.store_id=${G.s} AND k.row_id=nw.id)`,
     // DG-588: a deleted row leaves every copy taken of the table at once.
@@ -2523,13 +2562,21 @@ export async function deleteRows(
     `n AS (UPDATE table_stores SET change_seq=go.change_seq + (SELECT count(*) FROM nw), row_count=go.row_count - (SELECT count(*) FROM nw), bytes=go.bytes - (SELECT COALESCE(sum(octet_length(cells::text)), 0) FROM nw) FROM go WHERE table_stores.id=go.id RETURNING table_stores.change_seq)`,
   ].join(",\n")}
 SELECT ${G.checks}, (SELECT row_to_json(chk) FROM chk) AS chk, (SELECT count(*) FROM go)::int AS applied, (SELECT max(seq) FROM c) AS seq, (SELECT count(*) FROM w)::int AS deleted, (SELECT jsonb_agg(jsonb_build_object('id', b.id, 'found', true, 'version', l.version, 'updatedBy', l.updated_by, 'updatedAt', l.updated_at)) FROM bad b JOIN l ON l.id=b.id) AS clashes`;
-  const row = (await runStatement(db, prepared(sql), values)).rows[0];
-  refused(row);
-  notOwn(row.chk);
-  if (row.clashes?.length)
-    throw new TableRowsError("cell-changed", {
-      rows: row.clashes.map((c) => ({ ...c, cells: {}, authors: {} })),
-    });
+  const send = async () => {
+    const row = (await runStatement(db, prepared(sql), values)).rows[0];
+    refused(row);
+    notOwn(row.chk);
+    if (row.clashes?.length)
+      throw new TableRowsError("cell-changed", {
+        rows: row.clashes.map((c) => ({ ...c, cells: {}, authors: {} })),
+      });
+    return row;
+  };
+  let row = await send();
+  if (row.chk?.origins?.length) {
+    await emptyCopiedCells(db, { storeId: store, rowIds: row.chk.origins });
+    row = await send();
+  }
   if (!row.applied) throw new TableRowsError("table-gone");
   return {
     seq: row.seq == null ? null : Number(row.seq),
@@ -2652,7 +2699,8 @@ function notOwnErased(chk, only) {
  * without writing: `{ rows, changes, links, threads, pictures }`. `rows` is
  * the number `eraseRows` answers as `erased` (the named rows anything
  * would go of); `changes` the rows' changes; `links` the link entries both
- * ways; `threads` the comment threads on the rows; `pictures` the distinct
+ * ways, without those that say where a cell of a chart's fixed copy came from
+ * (DG-593: they go as well, but nobody linked anything there); `threads` the comment threads on the rows; `pictures` the distinct
  * pictures of those threads' entries. The predicates are those of
  * `erase_table_rows` and `erase_row_comments` (migration 174). Guarded and
  * refused as `eraseRows` is (`refused`, then `not-own-row` with `ownOnly`);
@@ -2678,13 +2726,13 @@ export async function countErasure(
     `chk AS (SELECT s.id, ${foreign} AS foreign_rows FROM s)`,
     `cr AS (SELECT r.id FROM table_rows r JOIN s ON r.store_id=s.id WHERE r.id=ANY(${list}))`,
     `cc AS (SELECT h.row_id FROM table_row_changes h JOIN s ON h.store_id=s.id WHERE h.row_id=ANY(${list}))`,
-    `cl AS (SELECT CASE WHEN k.store_id=s.id AND k.row_id=ANY(${list}) THEN k.row_id ELSE k.target_row_id END AS row_id FROM table_links k JOIN s ON (k.store_id=s.id AND k.row_id=ANY(${list})) OR (k.target_store_id=s.id AND k.target_row_id=ANY(${list})))`,
+    `cl AS (SELECT CASE WHEN k.store_id=s.id AND k.row_id=ANY(${list}) THEN k.row_id ELSE k.target_row_id END AS row_id, EXISTS (SELECT 1 FROM table_stores cp WHERE cp.id=k.store_id AND cp.source_document_id IS NOT NULL) AS origin FROM table_links k JOIN s ON (k.store_id=s.id AND k.row_id=ANY(${list})) OR (k.target_store_id=s.id AND k.target_row_id=ANY(${list})))`,
     // The table's own document, and its drafts once it is in Public.
     `own AS (SELECT st.document_id AS id FROM table_stores st JOIN s ON st.id=s.id UNION SELECT d.id FROM table_stores st JOIN s ON st.id=s.id JOIN documents d ON d.published_as=st.document_id)`,
     `ct AS (SELECT t.id, t.anchor->>'rowId' AS row_id FROM comment_threads t JOIN own ON own.id=t.document_id WHERE t.anchor->>'kind'='row' AND t.anchor->>'rowId'=ANY(${list}::text[]))`,
     `cp AS (SELECT DISTINCT e.picture_id FROM comment_entries e JOIN ct ON e.thread_id=ct.id WHERE e.picture_id IS NOT NULL)`,
   ].join(",\n")}
-SELECT ${G.checks}, (SELECT row_to_json(chk) FROM chk) AS chk, (SELECT count(*) FROM (SELECT id::text FROM cr UNION SELECT row_id::text FROM cc UNION SELECT row_id::text FROM cl UNION SELECT row_id FROM ct) u)::int AS rows, (SELECT count(*) FROM cc)::int AS changes, (SELECT count(*) FROM cl)::int AS links, (SELECT count(*) FROM ct)::int AS threads, (SELECT count(*) FROM cp)::int AS pictures`;
+SELECT ${G.checks}, (SELECT row_to_json(chk) FROM chk) AS chk, (SELECT count(*) FROM (SELECT id::text FROM cr UNION SELECT row_id::text FROM cc UNION SELECT row_id::text FROM cl UNION SELECT row_id FROM ct) u)::int AS rows, (SELECT count(*) FROM cc)::int AS changes, (SELECT count(*) FROM cl WHERE NOT origin)::int AS links, (SELECT count(*) FROM ct)::int AS threads, (SELECT count(*) FROM cp)::int AS pictures`;
   const row = (await runStatement(db, sql, values)).rows[0];
   refused(row);
   notOwnErased(row.chk, only);
@@ -2967,7 +3015,8 @@ export async function rowsLinkingTo(
  * DG-586: how many rows of each table still name one of `rowIds` (rows of
  * `storeId`): `[{ documentId, keys, count }]` (`keys` the link columns),
  * the most first, at most `limit` tables. Private answers are not counted. The caller decides which
- * of the tables may be mentioned.
+ * of the tables may be mentioned. DG-593: a chart's fixed copy links nothing:
+ * its entries say where its cells came from, so it is no such table.
  */
 export async function rowsNaming(db, { storeId, rowIds, limit }) {
   const { rows } = await runStatement(
@@ -2975,7 +3024,7 @@ export async function rowsNaming(db, { storeId, rowIds, limit }) {
     `SELECT l.store_id AS store, ts.document_id AS document, array_agg(DISTINCT l.column_key) AS keys, count(DISTINCT l.row_id)::int AS count
        FROM table_links l
        JOIN table_rows x ON x.store_id=l.store_id AND x.id=l.row_id AND NOT x.private_answer
-       JOIN table_stores ts ON ts.id=l.store_id
+       JOIN table_stores ts ON ts.id=l.store_id AND ts.source_document_id IS NULL
       WHERE l.target_store_id=$1::uuid AND l.target_row_id=ANY($2::uuid[])
       GROUP BY l.store_id, ts.document_id
       ORDER BY 4 DESC, 1 LIMIT $3`,

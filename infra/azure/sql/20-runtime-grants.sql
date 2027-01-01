@@ -764,6 +764,10 @@ GRANT EXECUTE ON FUNCTION public.restore_table_erasures(uuid, jsonb) TO atlas_ru
 -- definition it was prepared from is still in force. It reads with the
 -- runtime's own rights and answers only yes or no.
 GRANT EXECUTE ON FUNCTION public.table_definition_unchanged(uuid, uuid, uuid, uuid) TO atlas_runtime;
+-- DG-593 (schema 185): a deleted row's value also leaves the cells of a
+-- chart's fixed copy that were worked out with it. It works with the runtime's
+-- own rights, which reach those rows anyway.
+GRANT EXECUTE ON FUNCTION public.empty_copied_cells(uuid, uuid, uuid[]) TO atlas_runtime;
 -- DG-572 (schema 143): ten integrity triggers ask this function in their WHEN
 -- condition whether the transaction restores history from a backup. It answers
 -- yes only after the transaction wrote its own operator.restore.history audit

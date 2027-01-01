@@ -393,6 +393,14 @@ export function createTableGraph({
   }
 
   /**
+   * DG-593: the definition this person reads `documentId` with themselves, as
+   * `from` reads it, null when they cannot open it. `nodeAt` may answer what
+   * a fixed copy shows of that table, which has values and no formulas.
+   */
+  const definitionOpen = async (documentId, from) =>
+    (await open(documentId, { inPublic: from?.shown != null }))?.table ?? null;
+
+  /**
    * The table a column of `node` names. In Public a table its readers may not
    * open is what the publication shows of it, the same for everyone, its
    * author too; one that was left out is none.
@@ -829,10 +837,13 @@ export function createTableGraph({
     return out;
   }
 
-  /** A rollup over columns that are worked out themselves: `Map<rowId, value>`. */
-  async function rolledUp(node, source, rows, options) {
+  /**
+   * The rows a rollup of `rows` goes over, those its condition keeps:
+   * `Map<rowId, [{ row, values }]>`, `row` the linking row as it is read and
+   * `values` what it adds (`[true]` where the rows are counted). Null past `max`.
+   */
+  async function countedRows(node, source, rows, options, max) {
     const { column, target, from, where } = source;
-    const out = new Map();
     const every = target.storeId
       ? await linkingRows(tx, {
           storeId: node.linkStoreId,
@@ -843,13 +854,10 @@ export function createTableGraph({
             target,
             [column.column, column.where?.key].filter(Boolean),
           ),
-          max: ALLROWS_ROWS_MAX,
+          max,
         })
       : { rows: [], more: false };
-    if (every.more) {
-      for (const row of rows) out.set(row.id, TOO_MANY_ROWS);
-      return out;
-    }
+    if (every.more) return null;
     const keys = [column.column, column.where?.key].filter(Boolean);
     const linking = await asRead(target, every.rows);
     const values = await valuesOf(target, keys, linking, options);
@@ -871,11 +879,31 @@ export function createTableGraph({
         );
         if (!matches) return;
       }
-      groups
-        .get(row.to)
-        ?.push(from ? [values[i][column.column]].flat() : [true]);
+      groups.get(row.to)?.push({
+        row: linking[i],
+        values: from ? [values[i][column.column]].flat() : [true],
+      });
     });
-    for (const [id, lists] of groups) {
+    return groups;
+  }
+
+  /** A rollup over columns that are worked out themselves: `Map<rowId, value>`. */
+  async function rolledUp(node, source, rows, options) {
+    const { column, from } = source;
+    const out = new Map();
+    const groups = await countedRows(
+      node,
+      source,
+      rows,
+      options,
+      ALLROWS_ROWS_MAX,
+    );
+    if (!groups) {
+      for (const row of rows) out.set(row.id, TOO_MANY_ROWS);
+      return out;
+    }
+    for (const [id, counted] of groups) {
+      const lists = counted.map(({ values }) => values);
       const held = lists.flat().filter((value) => !isEmpty(value));
       if (column.agg === "count") {
         out.set(
@@ -902,6 +930,163 @@ export function createTableGraph({
       }[column.agg]();
       out.set(id, shownValue({ v }, source.kind));
     }
+    return out;
+  }
+
+  /**
+   * DG-593: the rows of other tables (and other rows of the same one) that the
+   * values of a fixed copy were worked out with, so that deleting or erasing
+   * one can empty them. `wanted` is `Map<key, rowIds>`: the cells of `node`
+   * that are stored. It answers `{ origins, unclear }`: `origins` as
+   * `[{ rowId, key, storeId, targetId }]`, `storeId` always the table's own
+   * store, never a copy of it, and `unclear` the cells `[{ rowId, key }]`
+   * whose origins cannot be kept (below). More than `most` of them, or
+   * of one step on the way, throws what `over` answers.
+   *
+   * It takes a node and rows and nothing of a chart, so the linked copy of a
+   * published table could be given the same.
+   *
+   * - A link names its rows, and what a row's name is made from.
+   * - A lookup names the linked rows, also one whose value is empty, and
+   *   what the value there is made from: over two tables, a row of each.
+   * - The largest and the smallest are one row's value: every row that has it.
+   * - A sum, an average and a count have none, also over one row.
+   * - A formula has the origins of all it reads in its own row. Of ALLROWS the
+   *   other rows are not named: each cell would name the whole table.
+   * - A plain value has none, so neither has one that is itself only in the
+   *   fixed copy of a published table: nothing there says where it came from.
+   *
+   * A draft and its place in Public are one table with one store of its own
+   * (`linkStoreId`), so a cell worked out through both names a row once. Rows
+   * of two tables have the same id only where somebody chose it so when adding
+   * them. An entry is kept by the row's id without its store, so a cell made
+   * from both would lose one of them: it is `unclear`, and not shown.
+   */
+  async function rowsBehind(node, wanted, { most, over }) {
+    const out = { origins: [], unclear: [] };
+    const keys = [...wanted.keys()].filter(
+      (key) => wanted.get(key).length && computed(node.byKey.get(key)),
+    );
+    if (!keys.length || !node.storeId) return out;
+    const rows = await storedRows(
+      node,
+      keys,
+      keys.flatMap((key) => wanted.get(key)),
+    );
+    for (const key of keys) {
+      const ids = new Set(wanted.get(key));
+      const shown = rows.filter((row) => ids.has(row.id));
+      const found = await behindCells(node, key, shown, { most, over });
+      shown.forEach(({ id: rowId }, i) => {
+        const named = [...found[i]].map((origin) => origin.split("/"));
+        if (new Set(named.map(([, id]) => id)).size < named.length)
+          out.unclear.push({ rowId, key });
+        else
+          for (const [storeId, targetId] of named)
+            out.origins.push({ rowId, key, storeId, targetId });
+      });
+      if (out.origins.length > most) throw over();
+    }
+    return out;
+  }
+
+  /** The rows `ids` of `node` that are there, with the cells that `keys` read. */
+  const storedRows = async (node, keys, ids) =>
+    asRead(
+      node,
+      [
+        ...(await rowsById(tx, {
+          storeId: node.storeId,
+          keys: cellsFor(node, keys),
+          rowIds: ids,
+        })),
+      ].map(([id, cells]) => ({ id, cells })),
+    );
+
+  /** `rowsBehind` of one column: for each of `rows` a set of `storeId/rowId`. */
+  async function behindCells(node, key, rows, limit) {
+    const out = rows.map(() => new Set());
+    if (!rows.length) return out;
+    let size = 0;
+    const add = (i, origins) => {
+      for (const origin of origins) {
+        if (out[i].has(origin)) continue;
+        out[i].add(origin);
+        size += 1;
+        if (size > limit.most) throw limit.over();
+      }
+    };
+    /** Rows of `target` with what their column `read` (null: none) is made from. */
+    const through = async (target, linked, read) => {
+      if (!target.storeId || !target.linkStoreId || !linked.length)
+        return new Map();
+      const keys = read ? [read] : [];
+      const there = await storedRows(target, keys, linked);
+      const more = read
+        ? await behindCells(target, read, there, limit)
+        : there.map(() => []);
+      return new Map(
+        there.map(({ id }, i) => [
+          id,
+          [`${target.linkStoreId}/${id}`, ...more[i]],
+        ]),
+      );
+    };
+    const source = await sourceOf(node, key);
+    const { column, target } = source;
+    if (!column || source.closed || source.error || !computed(column))
+      return out;
+    if (column.type === "formula") {
+      for (const read of node.plan.reads.get(key) ?? [])
+        (await behindCells(node, read, rows, limit)).forEach((origins, i) =>
+          add(i, origins),
+        );
+      return out;
+    }
+    if (column.type === "link" || column.type === "lookup") {
+      const cells = rows.map((row) =>
+        entriesOf(row.cells?.[column.type === "link" ? key : column.via])
+          .map((entry) => entry.id)
+          .filter((id) => id != null),
+      );
+      const found = await through(
+        target,
+        [...new Set(cells.flat())],
+        column.type === "link" ? await nameKeyOf(target) : column.column,
+      );
+      cells.forEach((ids, i) => {
+        for (const id of ids) add(i, found.get(id) ?? []);
+      });
+      return out;
+    }
+    if (source.numbers || !["largest", "smallest"].includes(column.agg))
+      return out;
+    const groups = await countedRows(node, source, rows, {}, limit.most);
+    if (!groups) throw limit.over();
+    const ends = rows.map(({ id }) => {
+      const held = groups.get(id).flatMap(({ row, values }) =>
+        values
+          .filter((value) => !isEmpty(value))
+          .map((value) => ({ id: row.id, n: inputOf(source.from.type, value) }))
+          .filter(({ n }) => typeof n === "number"),
+      );
+      const end = held.reduce(
+        (a, { n }) =>
+          a === null || (column.agg === "largest" ? n > a : n < a) ? n : a,
+        null,
+      );
+      return [
+        ...new Set(held.filter(({ n }) => n === end).map((one) => one.id)),
+      ];
+    });
+    const found = await through(
+      target,
+      [...new Set(ends.flat())],
+      column.column,
+    );
+    ends.forEach((ids, i) => {
+      for (const id of ids) add(i, found.get(id) ?? []);
+    });
     return out;
   }
 
@@ -1561,6 +1746,7 @@ export function createTableGraph({
   return Object.freeze({
     // DG-588: what a copy for a publication is made of (table-publishing.mjs).
     linkedRows,
+    rowsBehind,
     valuesOf,
     choicesOf,
     circles,
@@ -1570,6 +1756,7 @@ export function createTableGraph({
     namedRows,
     top,
     nodeAt,
+    definitionOpen,
     sourceOf,
     nameKeyOf,
     allNames,

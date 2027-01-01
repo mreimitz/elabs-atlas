@@ -748,7 +748,7 @@ const TABLE_ROWS_WORDS = Object.freeze({
 function copyWords({ copies = [], copiesSkipped = [] }) {
   const rows = (n) => `${n} ${n === 1 ? "row" : "rows"}`;
   return [
-    ...copies.flatMap(({ storeId, leftOut, undecided }) => {
+    ...copies.flatMap(({ storeId, leftOut, undecided, emptied }) => {
       const parts = [
         ...(leftOut
           ? [`${rows(leftOut)} left out, deleted from the table since the dump`]
@@ -756,6 +756,11 @@ function copyWords({ copies = [], copiesSkipped = [] }) {
         ...(undecided
           ? [
               `${rows(undecided)} left out, because Atlas could not tell whether they were deleted since the dump`,
+            ]
+          : []),
+        ...(emptied
+          ? [
+              `${emptied} ${emptied === 1 ? "cell" : "cells"} left empty, because a row they were made from is gone`,
             ]
           : []),
       ];

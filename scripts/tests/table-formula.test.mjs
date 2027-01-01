@@ -11,11 +11,13 @@ import test from "node:test";
 import { dateToSerial } from "../../src/spec/formula/values.mjs";
 import {
   HIDDEN_SOURCE,
+  directReads,
   evaluateTableFormulas,
   tableFormulaEntryKind,
   tableFormulaChecks,
   tableFormulaKinds,
   tableFormulaPlan,
+  takesSingleValues,
 } from "../../src/spec/table-formula.mjs";
 import { loadTable } from "../../src/spec/table-source.mjs";
 
@@ -388,4 +390,46 @@ test("DG-586: one entry of a list formula has the kind its list columns hold; mi
     "text",
     "text",
   ]);
+});
+
+// DG-593: a chart's fixed copy keeps what a formula made of all rows after one of them is deleted.
+// Revert: naming MAX among the allowed ones, or passing the function's name on through arithmetic.
+test("only a sum, an average or a count directly over all rows holds no single row's value", () => {
+  for (const allowed of [
+    "{rate} * 2",
+    "SUM({rate})",
+    "MAX({rate}, 1)",
+    "SUM(ALLROWS({rate}))",
+    "sum(allrows({rate}))",
+    "AVERAGE(ALLROWS({rate}, {no}))",
+    "COUNT(ALLROWS({rate})) + 1",
+    "{rate} / SUM(ALLROWS({rate}))",
+    'IF({rate} > AVERAGE(ALLROWS({rate})), "high", "low")',
+    // It works nothing out.
+    "SUM(",
+  ])
+    assert.equal(takesSingleValues(allowed), false, allowed);
+  for (const refused of [
+    "ALLROWS({rate})",
+    "MAX(ALLROWS({rate}))",
+    "max(allrows({rate}))",
+    "MIN(ALLROWS({rate}))",
+    'TEXTJOIN(", ", TRUE, ALLROWS({no}))',
+    "XLOOKUP({no}, ALLROWS({no}), ALLROWS({rate}))",
+    "INDEX(ALLROWS({rate}), 1)",
+    "COUNTA(ALLROWS({rate}))",
+    "SUMIF(ALLROWS({rate}), 1)",
+    "NOSUCHFUNCTION(ALLROWS({rate}))",
+    "SUM(IF(TRUE, ALLROWS({rate})))",
+    "SUM(ALLROWS({rate}) * 1)",
+    "SUM(-ALLROWS({rate}))",
+    "SUM(ALLROWS({rate})%)",
+    "SUM(ALLROWS(ALLROWS({rate})))",
+    "SUM(ALLROWS({rate})) + MAX(ALLROWS({rate}))",
+    "RUNNING({rate})",
+    "PREVIOUS({rate})",
+    "FIRSTVALUE({rate})",
+  ])
+    assert.equal(takesSingleValues(refused), true, refused);
+  assert.deepEqual(directReads("{rate} + {mainRate}"), ["rate", "mainRate"]);
 });

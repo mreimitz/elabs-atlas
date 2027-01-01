@@ -1154,6 +1154,9 @@ views:
           // DG-181: a folder publication's decision sets only these columns.
           "UPDATE public.folder_publications SET status = status, decision_actor_id = decision_actor_id, decision_at = decision_at, decision_comment = decision_comment, version = version + 1 WHERE false",
           "SELECT id FROM public.folder_publications WHERE false FOR UPDATE",
+          // DG-593 (schema 185): a delete of rows empties the cells of a
+          // chart's copy they were shown in, with the runtime's own rights.
+          "SELECT public.empty_copied_cells(gen_random_uuid(), gen_random_uuid(), ARRAY[gen_random_uuid()])",
           // DG-341: a batch advances the progress, records or clears a failure,
           // or stops the publication.
           "UPDATE public.folder_publications SET folders_done = folders_done, published_count = published_count, batch_count = batch_count, failure_code = failure_code, failure_position = failure_position, failure_at = failure_at, stopped_actor_id = stopped_actor_id, stopped_at = stopped_at WHERE false",

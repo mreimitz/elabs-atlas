@@ -28,7 +28,7 @@ import { CliError } from "./managed-output.mjs";
  * rolled back, so the report is exactly what --apply would write; with it the
  * rows are written in one transaction. ATLAS_RESTORE_DATABASE_URL names a
  * role with SELECT and INSERT on the four row-store tables and form_answers,
- * UPDATE on table_stores, DELETE on table_rows and table_links, and SELECT on
+ * UPDATE on table_stores and table_rows, DELETE on table_rows and table_links, and SELECT on
  * documents, subjects and table_erasures: `atlas_runtime`
  * (infra/azure/sql/20-runtime-grants.sql) holds exactly what it needs;
  * ATLAS_RESTORE_DATABASE_TLS is verify (default) or disable,
@@ -230,6 +230,10 @@ const WITHOUT_AUTHOR_AHEAD = `SELECT count(*)::int AS without_author
  * holds leave the copy. `copies` counts them per restored copy: `leftOut`, and
  * `undecided` for a row left out because nothing tells any more whether it was
  * deleted since; `restored` and `documents` count without both.
+ * A chart's copy also says which rows of other tables each cell was worked out
+ * with. Where one of them is not there any more, or its table did not come
+ * back, the cell comes back empty, as the delete would have left it: `emptied`
+ * counts these cells per copy, only when there are any.
  * `copyWithoutSource` (a store id) restores that one copy, and only when its
  * table is gone. Nothing can be compared then, so rows deleted since the dump
  * may be in it. Answers `{ storeId, receipts, rows, leftOut, reason? }`
@@ -266,6 +270,8 @@ export async function applyTableRowsDump(
   let pending = [],
     named;
   const copies = [];
+  // DG-593: cells of chart's copies made from a row of a table that is not there.
+  const lost = new Map();
   const rows = [],
     links = [],
     changes = [],
@@ -298,6 +304,7 @@ export async function applyTableRowsDump(
       rowsOf.set(o.id, entry);
       done.stores++;
       if (o.kind !== "table") copies.push(o);
+      if (o.sourceDocumentId) lost.set(o.id, []);
     };
     for (const o of tables) await write(o);
     if (copyWithoutSource && hasSource(shown[0]))
@@ -367,7 +374,9 @@ export async function applyTableRowsDump(
         });
         done.links++;
         if (links.length >= RESTORE_BATCH) await flush(tx, INSERT_LINKS, links);
-      }
+      } else
+        // A chart's copy has nothing to rebuild it from: that cell is emptied.
+        lost.get(o.storeId)?.push({ row_id: o.rowId, column_key: o.columnKey });
     } else if (o.t === "change" && take.has(o.storeId)) {
       changes.push({
         store_id: o.storeId,
@@ -426,6 +435,9 @@ export async function applyTableRowsDump(
   const reErased = take.size ? await reapplyErasures(tx, tenantId) : 0;
   if (copyWithoutSource) {
     const [{ storeId, rows: written, reason }] = documents;
+    const cleared = reason
+      ? null
+      : await emptyLostCells(tx, storeId, lost.get(storeId) ?? []);
     const left = await copyLeftovers(
       tx,
       tenantId,
@@ -438,6 +450,7 @@ export async function applyTableRowsDump(
       receipts: left.receipts,
       rows: reason ? 0 : left.rows,
       leftOut: reason ? 0 : written - left.rows,
+      ...(cleared?.emptied ? { emptied: cleared.emptied } : {}),
     };
   }
   // DG-590: only a table's own store has answers; its copies name no form.
@@ -454,8 +467,15 @@ export async function applyTableRowsDump(
     const n = counts.leftOut + counts.undecided;
     rowsOf.get(id).rows -= n;
     done.rows -= n;
-    done.links -= cut;
-    compared.push({ storeId: id, ...counts });
+    const cleared = lost.has(id)
+      ? await emptyLostCells(tx, id, lost.get(id))
+      : { emptied: 0, links: 0 };
+    done.links -= cut + cleared.links;
+    compared.push({
+      storeId: id,
+      ...counts,
+      ...(cleared.emptied ? { emptied: cleared.emptied } : {}),
+    });
   }
   return {
     restored: done,
@@ -470,8 +490,9 @@ export async function applyTableRowsDump(
 /**
  * DG-593: locks the stores of tables this restore works with, in id order, and
  * answers the ids of those that are there: the tables of the dump, the sources
- * of its copies and of the copies already beside them, and every table with an
- * erasure receipt, which is erased again at the end.
+ * of its copies and of the copies already beside them, every table a chart's
+ * copy was worked out with (`seqs` and `behind`, kept with it), and every table
+ * with an erasure receipt, which is erased again at the end.
  */
 async function lockSources(tx, tenantId, tables, copies) {
   const { rows } = await tx.query(
@@ -483,7 +504,10 @@ async function lockSources(tx, tenantId, tables, copies) {
       ORDER BY st.id FOR NO KEY UPDATE OF st`,
     [
       tenantId,
-      [...tables.map((o) => o.id), ...copies.map((o) => o.sourceStoreId)],
+      [
+        ...tables.map((o) => o.id),
+        ...copies.flatMap((o) => [o.sourceStoreId, ...storesRead(o)]),
+      ],
       tables.map((o) => o.owner),
       copies.map((o) => o.owner),
     ],
@@ -491,13 +515,28 @@ async function lockSources(tx, tenantId, tables, copies) {
   return new Set(rows.map((row) => row.id));
 }
 
-/** DG-593: then the copies, in id order, the ones erased again at the end included. */
+/** The stores a chart's copy says it was worked out with; anything that is no id is passed over. */
+function storesRead({ sourceDocumentId, shownColumns }) {
+  if (!sourceDocumentId) return [];
+  const taken = JSON.parse(shownColumns).taken ?? {};
+  return [taken.seqs, taken.behind]
+    .flatMap((seqs) => Object.keys(seqs ?? {}))
+    .filter((id) => UUID.test(id));
+}
+
+/**
+ * DG-593: then the copies, all in one list by id: the ones erased again at the
+ * end included, and those with a cell made from an erased row of any table.
+ */
 async function lockCopies(tx, tenantId, copies) {
   await tx.query(
     `SELECT cp.id FROM public.table_stores cp
       WHERE cp.tenant_id = $1::uuid AND cp.kind <> 'table'
         AND (cp.id = ANY($2::uuid[]) OR cp.shown_in = ANY($3::uuid[])
-          OR EXISTS (SELECT 1 FROM public.table_erasures e WHERE e.store_id IN (cp.id, cp.source_store_id) AND e.tenant_id = $1::uuid))
+          OR EXISTS (SELECT 1 FROM public.table_erasures e WHERE e.store_id IN (cp.id, cp.source_store_id) AND e.tenant_id = $1::uuid)
+          OR (cp.source_document_id IS NOT NULL AND EXISTS (SELECT 1 FROM public.table_links k
+                JOIN public.table_erasures e ON e.store_id = k.target_store_id AND e.row_id = k.target_row_id AND e.tenant_id = $1::uuid
+               WHERE k.store_id = cp.id)))
       ORDER BY cp.id FOR NO KEY UPDATE OF cp`,
     [tenantId, copies.map((o) => o.id), copies.map((o) => o.owner)],
   );
@@ -524,6 +563,36 @@ async function dropLeftRows(tx, copyId, sourceId) {
      s AS (UPDATE public.table_stores st SET row_count = st.row_count - (SELECT count(*) FROM d), bytes = st.bytes - (SELECT COALESCE(sum(size), 0) FROM d) WHERE st.id = $1::uuid)
      SELECT (SELECT count(*) FROM gone WHERE NOT undecided)::int AS "leftOut", (SELECT count(*) FROM gone WHERE undecided)::int AS undecided, (SELECT count(*) FROM l)::int AS links`,
     [copyId, sourceId],
+  );
+  return rows[0];
+}
+
+/**
+ * DG-593: empties the cells of a restored chart's copy that were worked out with
+ * a row that is gone: those in `lost` (`[{ row_id, column_key }]`), whose table
+ * is not there, and those whose row is not, or is younger than the copy's, so
+ * that it was deleted and brought back since (`dropLeftRows` the same). Each
+ * goes as a whole, with every other origin it has, as `empty_copied_cells` of
+ * migration 185 does it. Answers the cells `emptied` and the `links` cut.
+ */
+async function emptyLostCells(tx, copyId, lost) {
+  const { rows } = await tx.query(
+    `WITH bad AS (
+       SELECT x.row_id, x.column_key FROM jsonb_to_recordset($2::jsonb) AS x(row_id uuid, column_key text)
+       UNION
+       SELECT k.row_id, k.column_key FROM public.table_links k
+         JOIN public.table_rows r ON r.store_id = k.store_id AND r.id = k.row_id
+         LEFT JOIN public.table_rows src ON src.store_id = k.target_store_id AND src.id = k.target_row_id
+        WHERE k.store_id = $1::uuid AND (src.id IS NULL OR src.created_at > r.created_at)),
+     cell AS (SELECT row_id, array_agg(column_key) AS keys FROM bad GROUP BY row_id),
+     l AS (DELETE FROM public.table_links k USING cell WHERE k.store_id = $1::uuid AND k.row_id = cell.row_id AND k.column_key = ANY(cell.keys) RETURNING 1),
+     was AS (SELECT r.id, octet_length(r.cells::text) AS size,
+                    (SELECT count(*) FROM unnest(cell.keys) AS key WHERE r.cells ? key) AS held
+               FROM public.table_rows r JOIN cell ON cell.row_id = r.id WHERE r.store_id = $1::uuid),
+     now AS (UPDATE public.table_rows r SET cells = r.cells - cell.keys FROM cell WHERE r.store_id = $1::uuid AND r.id = cell.row_id RETURNING r.id, octet_length(r.cells::text) AS size),
+     s AS (UPDATE public.table_stores st SET bytes = st.bytes - (SELECT COALESCE(sum(was.size - now.size), 0) FROM was JOIN now ON now.id = was.id) WHERE st.id = $1::uuid AND EXISTS (SELECT 1 FROM cell))
+     SELECT (SELECT COALESCE(sum(held), 0) FROM was)::int AS emptied, (SELECT count(*) FROM l)::int AS links`,
+    [copyId, JSON.stringify(lost)],
   );
   return rows[0];
 }

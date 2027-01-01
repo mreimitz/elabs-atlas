@@ -98,6 +98,38 @@ function callsAllRows(ast) {
   return found;
 }
 
+/** The keys a stored formula names itself, other formula columns too; none where it does not parse. */
+export const directReads = (formula) => formulaReads(parse(formula).ast);
+
+/** What a formula may do with every row of a table and still hold no row's own value. */
+const OVER_ALL_ROWS = new Set(["SUM", "AVERAGE", "COUNT"]);
+/** Functions beside ALLROWS that read other rows of their own. Tables refuse them when saved. */
+const OTHER_ROWS = new Set(["RUNNING", "PREVIOUS", "FIRSTVALUE"]);
+
+/**
+ * DG-593: whether a stored formula may hold the value of a single other row, which then stays in
+ * a fixed copy when that row is deleted. It may unless every ALLROWS in it is the direct argument
+ * of SUM, AVERAGE or COUNT. Read from the formula alone, never from values; a column it reads is
+ * asked for itself. One that does not parse works nothing out.
+ */
+export function takesSingleValues(formula) {
+  const walk = (node, within) => {
+    if (!isMap(node)) return false;
+    if (node.type === "call")
+      return (
+        OTHER_ROWS.has(node.name) ||
+        (node.name === "ALLROWS" && !OVER_ALL_ROWS.has(within)) ||
+        node.args.some((arg) => walk(arg, node.name))
+      );
+    if (node.type === "binary")
+      return walk(node.left, null) || walk(node.right, null);
+    if (node.type === "unary" || node.type === "percent")
+      return walk(node.operand, null);
+    return false;
+  };
+  return walk(parse(formula).ast, null);
+}
+
 /** Parsed once per columns array (a stored definition's columns are frozen and cached). */
 const parsedCache = new WeakMap();
 function parsedOf(columns) {

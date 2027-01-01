@@ -87,7 +87,8 @@ export const OUTLINE_LABEL: Readonly<Record<Outline, string>> = Object.freeze({
 
 /** The custom property a fill name paints with (always defined: the corporate fallback or the content root). */
 export function fillProperty(name: string): string | undefined {
-  const role = FILL_ROLE[name];
+  // DG-610: an own name only; `constructor` and `__proto__` are not fills.
+  const role = Object.hasOwn(FILL_ROLE, name) ? FILL_ROLE[name] : undefined;
   return role ? `--atlas-brand-${role.group}-${role.role}` : undefined;
 }
 

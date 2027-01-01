@@ -739,15 +739,16 @@ test("the repository's diagrams hold no colour, and brand: on changes nothing in
   assert.ok(files >= 20, `diagrams read: ${files}`);
 });
 
-test("until custom colours are drawn, one never reaches a style", () => {
+test("a custom colour reaches a style only in its canonical form", () => {
   const { data } = byId(
     compileText(ARCH_ONE("brand: off\n", "rgb(1, 2, 3)")).graph,
     "a",
   );
   const html = renderFlow("arch/service", ServiceNode, data);
-  assert.match(html, /arch-node-tile/);
+  assert.match(
+    html,
+    /data-slot="arch-node-tile" style="[^"]*background:#010203/,
+  );
   assert.equal(html.includes("rgb(1, 2, 3)"), false);
-  assert.match(html, /data-fill="#010203"/, "carried as data only");
-  for (const [, style] of html.matchAll(/style="([^"]*)"/g))
-    assert.equal(style.includes("010203"), false);
+  assert.match(html, /data-fill="#010203"/);
 });

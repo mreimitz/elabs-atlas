@@ -1183,8 +1183,11 @@ other value (a colour name, `hsl(…)`, `var(…)`, a percentage) is `not-in-enu
 lists these forms and the fill names, and is not used.
 
 The colour is read into numbers and the normalized diagram carries the one text written from them,
-`#rrggbb` or `#rrggbbaa`; the written text stays in the source and reaches no style. Atlas does not
-draw custom colours yet: such a box is drawn as if it had no `fill`.
+`#rrggbb` or `#rrggbbaa`; the written text stays in the source and reaches no style. The colour is
+the box's background, the same in light and dark, and its words and icons take whichever of the two
+theme inks contrasts more with it; what lies behind a half-transparent colour is not read, so it is
+measured as laid on the canvas (the dark canvas's ground, else the app's canvas in the light or dark
+scheme the diagram is drawn in).
 
 `legend: auto` leaves custom colours out, and a legend map takes none. The rule covers `fill` and
 `titleFill` of a zone, node, region or tile only. An illustration element's `fill` keeps its own

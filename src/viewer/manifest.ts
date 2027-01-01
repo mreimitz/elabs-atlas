@@ -1,4 +1,5 @@
 import { parseDocument, stringify } from "yaml";
+import { countedColours, readBrand } from "../spec/brand-rules.mjs"; // DG-610
 import { checkText } from "../spec/check-text";
 import {
   catalogLookupOf,
@@ -75,7 +76,7 @@ export interface ViewerSnapshot {
   detail?: "balanced" | "simplified";
 }
 const ROOT_KEYS =
-  "diagram title description documentation direction nodeStyle theme legend layout labelMode labelPlacement acts stages overview zones nodes flows styles component story visual style".split(
+  "diagram title description documentation direction nodeStyle theme brand legend layout labelMode labelPlacement acts stages overview zones nodes flows styles component story visual style".split(
     " ",
   );
 const ZONE_KEYS =
@@ -717,6 +718,13 @@ export function sanitizePublishedText(
     throw new Error(`Cannot publish invalid YAML: ${doc.errors[0]!.message}`);
   const raw: unknown = doc.toJS({ maxAliasCount: 100 });
   bounded(raw);
+  // DG-610: `brand` is kept below, so the check of the published text refuses a wrong value of it
+  // (`Off`, empty, `false`, anything unknown), colour or not; such a diagram published before. A
+  // line under another name (`Brand: off`) or from a merge key is dropped there instead, and the
+  // check would ask for the very line its author thinks they wrote: with a colour, refuse here.
+  const brand = readBrand(raw);
+  if (brand.state === "invalid" && countedColours(raw).length > 0)
+    throw new Error(`Cannot publish: ${brand.message}`);
   const out = pick(raw, ROOT_KEYS);
   if (object(raw)) sequenceKeys(raw, out, text, expandsInline); // DG-92
   for (const key of ["nodes", "zones"])

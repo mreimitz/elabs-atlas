@@ -1461,6 +1461,8 @@ export interface ArchDiagram {
   direction: Direction;
   nodeStyle: NodeStyle;
   theme?: string;
+  /** DG-610: present only when the file says `brand: off`, which allows custom fill colours. */
+  brand?: "off";
   style?: StyleSelection;
   legend: LegendSetting;
   layout: LayoutMode;

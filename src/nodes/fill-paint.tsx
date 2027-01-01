@@ -6,6 +6,9 @@
  * - `fill` paints the box background with the theme role (`fillProperty`); its text and icon
  *   strokes take the ink with the higher WCAG contrast on that fill (`useFillInk`); its own
  *   stroke goes transparent unless `outline` is written.
+ * - DG-610: a custom colour paints the same value in light and dark. This is where it becomes a
+ *   style, so it is parsed here again and only the text written from its numbers is used;
+ *   anything else draws no fill. `data-fill` carries what it was given, and no style reads it.
  * - `outline` draws a 2 px line round the box (`dashed`: dash 8, gap 6), in the canvas line
  *   colour a dark canvas sets (`--atlas-diagram-canvas-line`), else the theme's `diagram.muted`
  *   when the theme writes it, else today's muted ink. A dashed box without a fill has a
@@ -14,7 +17,9 @@
  * A box without either key gets nothing from here: no property, no element.
  */
 import { useLayoutEffect, useRef, useState, type CSSProperties } from "react";
+import { canonicalColour, parseCustomColour } from "../spec/brand-rules.mjs";
 import { fillProperty } from "../spec/dialect/fill-names";
+import { useDiagramCanvas } from "../style/react-style";
 import { useFillInk } from "../themes/content-theme-context";
 
 /** The outline's colour (see the header). */
@@ -22,7 +27,7 @@ export const OUTLINE_STROKE =
   "var(--atlas-diagram-canvas-line, var(--atlas-delta-diagram-muted, var(--muted-foreground)))";
 
 export interface BoxPaint {
-  /** `var(--atlas-brand-…)` of the fill; undefined without one (or with an unknown name). */
+  /** `var(--atlas-brand-…)` or a custom `#rrggbb(aa)`; undefined without an accepted fill. */
   background?: string;
   /** The ink custom property on the fill; undefined without a fill. */
   ink?: string;
@@ -33,18 +38,21 @@ export interface BoxPaint {
   clear: boolean;
 }
 
-/** What `fill` and `outline` ask of a box (both as compiled: names already checked). */
+/** What `fill` and `outline` ask of a box. */
 export function useBoxPaint(
   fill: string | undefined,
   outline: "solid" | "dashed" | undefined,
 ): BoxPaint {
   const property = fill ? fillProperty(fill) : undefined;
-  const ink = useFillInk(property);
+  const parsed = property ? null : parseCustomColour(fill);
+  const custom = parsed ? canonicalColour(parsed) : undefined;
+  const ink = useFillInk(property ?? custom, useDiagramCanvas() === "dark");
+  const background = property ? `var(${property})` : custom;
   return {
-    ...(property && { background: `var(${property})`, ink }),
+    ...(background && { background, ink }),
     ...(outline && { outline }),
-    hideStroke: Boolean(property || outline),
-    clear: outline === "dashed" && !property,
+    hideStroke: Boolean(background || outline),
+    clear: outline === "dashed" && !background,
   };
 }
 

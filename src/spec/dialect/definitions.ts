@@ -651,6 +651,7 @@ export const ROOT_DEF = defineComponent<RootInput>()({
 export interface RootInputV2 extends Omit<RootInput, "diagram"> {
   diagram: "2" | 2;
   kind?: DiagramKind;
+  brand?: "on" | "off"; // DG-610
 }
 
 export const ROOT_FIELDS_V2 = {
@@ -665,6 +666,14 @@ export const ROOT_FIELDS_V2 = {
     default: "architecture",
     tier: "essential",
     description: KIND_DESCRIPTION,
+  }),
+  // DG-610: read in every dialect version; it stands here so the v1 schema stays as it is.
+  // normalize reports a wrong line itself (brand-rules.mjs `readBrand`).
+  brand: field.enum({
+    values: ["on", "off"],
+    default: "on",
+    description:
+      "on (the default, the same as no line) keeps every fill to the theme's fill names. off also allows a custom colour in fill and titleFill. Written in lower case.",
   }),
 };
 

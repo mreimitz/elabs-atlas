@@ -145,21 +145,24 @@ for byte:
 ```sh
 pnpm schema:build
 # → arch-diagram.v1.schema.json: 8 $defs
-# → arch-diagram.v2.schema.json: 84 $defs (27 + the ten sequence $defs, §7.7, + the ten marketecture $defs, §8.7,
-#   + the eleven process $defs, §9.7, + the nine tree $defs, + the seventeen erd $defs, §10.8)
+# → arch-diagram.v2.schema.json: 115 $defs (33 shared + ten sequence, §7.7, + fourteen marketecture, §8.7,
+#   + thirteen process, §9.7, + nine tree, + seventeen erd, §10.8, + nineteen illustration)
 ```
 
 The v2 root is one flat `oneOf`, discriminated first by `diagram:` and then by `kind`
 (`additionalProperties: false` in every branch):
 
-- the legacy branch: `diagram: "0"` or `"1"`, exactly the v1 root keys and no `kind`, so a
-  v0/v1 file validates as it does against the v1 schema and a `kind` beside it is rejected;
+- the legacy branch: `diagram: "0"` or `"1"`, the v1 root keys plus `brand` and no `kind`, so a
+  file that is valid against the v1 schema is valid here and a `kind` beside it is rejected;
 - one branch per kind, each requiring `diagram: "2"` (`$defs/kindDiagram`): `architecture`
   with `kind` optional, every other kind requiring its own `kind` value, each listing the v1
   root keys minus that kind's rejected keys.
 
-The root key schemas are written once under `$defs` (`rootTitle`, `rootZones`, …); the zone,
-node, flow and style `$defs` are v1's.
+The root key schemas are written once under `$defs` (`rootTitle`, `rootZones`, …); the flow and
+style `$defs` are v1's, and so are the zone and node ones but for `fill`, which also takes a custom
+colour (§8.12.1). Every branch takes `brand`, written as a pattern property. The v1 schema does not
+list `brand`: Atlas reads it in a v0/v1 file, a check against that schema alone refuses it. Neither
+schema can say that a custom colour needs `brand: off`; Atlas's own check does.
 
 The in-app editor keeps the v1 schema for a v0/v1 file, so it never offers `kind` there. In a
 `diagram: "2"` file it completes from the branch of the file's `kind` (architecture when it is
@@ -1133,11 +1136,63 @@ is a theme role of its own (default `brand.accent-2`), so a theme can move it li
   dashed box without a fill has no background.
 - An unknown name is `not-in-enum` with the nearest name as `suggestion`; a literal colour
   (`#…`, `rgb(…)`, `oklch(…)`, a CSS colour name) is `not-in-enum` with "Use a theme fill name
-  (…), not a colour.". A wrong `outline` is `not-in-enum`. The value is not used.
+  (…), not a colour.", followed by how to switch the diagram off brand (§8.12.1). A wrong
+  `outline` is `not-in-enum`. The value is not used.
 - In a process, sequence, erd or tree file the two keys are `not-for-kind` on the element.
 
 Canvas, live view, published viewer, export and embeds draw the same thing (one renderer,
 `src/nodes/fill-paint.tsx`).
+
+#### 8.12.1 `brand`: custom colours in `fill` and `titleFill` (DG-610)
+
+The root key `brand` stands beside `theme` in every kind and every dialect version:
+
+| Written                                                                                                                                                                | The diagram is                                  |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------- |
+| no line, or `brand: on`                                                                                                                                                | on brand: a fill is a theme fill name, as above |
+| `brand: off`                                                                                                                                                           | off brand: a fill may also be a custom colour   |
+| anything else: `Off`, `"off "`, `false`, `null`, an empty value, a list, the key in another letter case (`Brand:`), a `brand` line inside a top-level merge key (`<<`) | in error, and no custom colour is accepted      |
+
+The error is one `not-in-enum` on the line that names the accepted spelling. A text that does not
+parse, a duplicate `brand` key included, is no diagram at all.
+
+Off brand, `fill` and `titleFill` take a theme fill name or exactly one of these forms, with
+nothing before or after it:
+
+| Form                                | Digits and numbers                                                                                                          |
+| ----------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `"#rgb"`, `"#rgba"`                 | hexadecimal digits in either case; each digit counts twice                                                                  |
+| `"#rrggbb"`, `"#rrggbbaa"`          | hexadecimal digits in either case                                                                                           |
+| `rgb(<red>, <green>, <blue>)`       | whole numbers 0 to 255, without a sign or a leading zero, with commas; up to four spaces may stand on each side of a number |
+| `rgba(<red>, <green>, <blue>, <a>)` | as `rgb`; `<a>` is 0 to 1 with at most six decimals (`0`, `0.5`, `.5`, `1`)                                                 |
+
+```yaml
+diagram: "2"
+kind: marketecture
+brand: off
+regions:
+  - title: Partner platform
+    type: band
+    fill: "#1f8f52"
+    children:
+      - { label: Portal, fill: accent }
+```
+
+Write a `#` value in quotes: YAML reads `fill: #1f8f52` as a comment and the fill as empty. Any
+other value (a colour name, `hsl(…)`, `var(…)`, a percentage) is `not-in-enum` with a message that
+lists these forms and the fill names, and is not used.
+
+The colour is read into numbers and the normalized diagram carries the one text written from them,
+`#rrggbb` or `#rrggbbaa`; the written text stays in the source and reaches no style. The colour is
+the box's background, the same in light and dark, and its words and icons take whichever of the two
+theme inks contrasts more with it; what lies behind a half-transparent colour is not read, so it is
+measured as laid on the canvas (the dark canvas's ground, else the app's canvas in the light or dark
+scheme the diagram is drawn in).
+
+`legend: auto` leaves custom colours out, and a legend map takes none. The rule covers `fill` and
+`titleFill` of a zone, node, region or tile only. An illustration element's `fill` keeps its own
+names in both modes, and an illustration's artwork may hold colours on brand too. The code is
+`src/spec/brand-rules.mjs`.
 
 ### 8.13 `legend`: the key in the sheet (DG-417)
 

@@ -3,9 +3,11 @@
  * icon strokes in `brand.ink-inverse` or `brand.ink-strong`, whichever has the higher WCAG contrast
  * against the fill's resolved colour in the content root's theme and scheme. Computed from the
  * resolved theme values, never from a table of fills, so a theme that moves a fill moves its ink.
+ * DG-610: a custom colour is measured itself; a half-transparent one as laid on the ground given.
  * React-free (the hook is `useFillInk`, content-theme-context.tsx).
  */
-import { contrastRatio } from "../spec/colour-contrast.mjs";
+import { canonicalColour, parseCustomColour } from "../spec/brand-rules.mjs";
+import { contrastRatio, parseColour } from "../spec/colour-contrast.mjs";
 import baseTokens from "./base-theme-data.mjs";
 
 export type FillInk = "ink-inverse" | "ink-strong";
@@ -49,9 +51,26 @@ export function resolveColourValue(
   return undefined;
 }
 
+/** The custom colour `colour` as seen on `ground`; itself when opaque or `ground` is unread. */
+function laidOn(colour: string, ground: string | undefined): string {
+  const top = parseCustomColour(colour);
+  const under = ground ? parseColour(ground) : null;
+  if (!top || top.alpha === 255 || !under) return colour;
+  const share = top.alpha / 255;
+  const mix = (over: number, below: number) =>
+    over * share + below * 255 * (1 - share);
+  return canonicalColour({
+    red: mix(top.red, under.r),
+    green: mix(top.green, under.g),
+    blue: mix(top.blue, under.b),
+    alpha: 255,
+  });
+}
+
 /**
- * The ink of a box filled with the custom property `fill` (`--atlas-brand-<group>-<role>`) in
- * `properties` (a content root's resolved properties for `scheme`). When a colour cannot be
+ * The ink of a box filled with `fill`: a custom property (`--atlas-brand-<group>-<role>`) in
+ * `properties` (a content root's resolved properties for `scheme`), or a custom colour in its
+ * canonical `#rrggbb(aa)` form, laid on `ground` (a CSS colour) when half-transparent. When a colour cannot be
  * measured (a `color-mix`, a missing value) the inverse ink is used: the theme's fills are its
  * strong colours, which the inverse ink is made for.
  */
@@ -59,8 +78,11 @@ export function fillInk(
   fill: string,
   properties: Readonly<Record<string, string>>,
   scheme: Scheme,
+  ground?: string,
 ): FillInk {
-  const surface = resolveColourValue(properties[fill], properties, scheme);
+  const surface = fill.startsWith("#")
+    ? laidOn(fill, ground)
+    : resolveColourValue(properties[fill], properties, scheme);
   const of = (ink: FillInk) => {
     const colour = resolveColourValue(
       properties[FILL_INK_PROPERTY[ink]],

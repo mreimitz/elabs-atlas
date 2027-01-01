@@ -1,0 +1,982 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Atlas · Lineage · prototype 2</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource-variable/source-sans-3@5/index.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource-variable/source-code-pro@5/index.css">
+<style>
+/* Type, motion and measures. No colour here. */
+html{--ss:"Source Sans 3 Variable","Source Sans 3",system-ui,sans-serif;--mo:"Source Code Pro Variable","Source Code Pro",ui-monospace,monospace;
+--t1:120ms;--t2:160ms;--t3:200ms;--tl:100ms;--tt:480ms;--o:cubic-bezier(.16,1,.3,1);--x:cubic-bezier(.4,0,1,1);--sp:linear(0,.36 9%,.78 19%,1.03 31%,1.06 38%,1.04 47%,1 62%,.995 78%,1);
+--cols:240px minmax(44px,1fr) 264px minmax(44px,1fr) 240px;--padx:48px}
+/* Theme 1 of 3: neutral. Every colour of the file is one of these tokens. */
+:root{--paper:oklch(1 0 0);--onpen:oklch(0.24 0.015 285);--bg:oklch(0.985 0.002 257);--ink:oklch(0.3 0.021 257);--ink2:oklch(0.4 0.021 257);--mut:oklch(0.5 0.012 257);--line:oklch(0.88 0.004 257);--edge:oklch(0.63 0.008 257);--tray:oklch(0.945 0.004 257);--ground:oklch(0.955 0.003 257);--pen:oklch(0.875 0.148 116.5);--pent:oklch(0.44 0.14 116.5);--warn:oklch(0.5 0.14 50);--bad:oklch(0.5 0.2 25);--info:oklch(0.482 0.114 237.3);--side:oklch(0.3 0.021 257);--onside:oklch(0.985 0.002 257);--pens:oklch(0.875 0.148 116.5);--shade:oklch(0.3 0.02 257);
+--pk0:oklch(0.626 0.188 256);--pk1:oklch(0.627 0.107 194);--pk2:oklch(0.429 0.142 143);--pk3:oklch(0.64 0.13 100);--pk4:oklch(0.534 0.147 47);--pk5:oklch(0.67 0.215 19);--pk6:oklch(0.576 0.235 342);--pk7:oklch(0.455 0.192 304)}
+/* Theme 2 of 3: dark. */
+[data-theme="dark"]{--paper:oklch(0.325 0.006 257);--onpen:oklch(0.24 0.015 285);--bg:oklch(0.275 0.005 257);--ink:oklch(0.97 0.002 257);--ink2:oklch(0.87 0.004 257);--mut:oklch(0.74 0.006 257);--line:oklch(0.43 0.006 257);--edge:oklch(0.62 0.008 257);--tray:oklch(0.38 0.006 257);--ground:oklch(0.235 0.005 257);--pen:oklch(0.86 0.16 118);--pent:oklch(0.86 0.16 118);--warn:oklch(0.82 0.14 64);--bad:oklch(0.81 0.13 20);--info:oklch(0.82 0.1 240);--side:oklch(0.93 0.004 257);--onside:oklch(0.24 0.015 285);--pens:oklch(0.42 0.14 118);--shade:oklch(0.08 0.005 257);
+--pk0:oklch(0.74 0.13 256);--pk1:oklch(0.76 0.1 194);--pk2:oklch(0.76 0.14 143);--pk3:oklch(0.8 0.12 100);--pk4:oklch(0.76 0.13 47);--pk5:oklch(0.76 0.15 19);--pk6:oklch(0.74 0.17 342);--pk7:oklch(0.74 0.14 304)}
+/* Theme 3 of 3: another brand. */
+[data-theme="ex"]{--paper:oklch(0.995 0.006 85);--onpen:oklch(0.99 0 0);--bg:oklch(0.975 0.012 85);--ink:oklch(0.27 0.045 300);--ink2:oklch(0.38 0.04 300);--mut:oklch(0.5 0.03 300);--line:oklch(0.87 0.02 85);--edge:oklch(0.62 0.03 300);--tray:oklch(0.94 0.016 85);--ground:oklch(0.945 0.014 85);--pen:oklch(0.52 0.2 300);--pent:oklch(0.52 0.2 300);--warn:oklch(0.52 0.15 45);--bad:oklch(0.5 0.2 25);--info:oklch(0.46 0.12 215);--side:oklch(0.27 0.045 300);--onside:oklch(0.99 0.004 85);--pens:oklch(0.84 0.1 300);--shade:oklch(0.27 0.045 300)}
+[data-rm]{--t1:.01ms;--t2:.01ms;--t3:.01ms;--tl:.01ms}
+[data-rm] *,[data-rm] *::before,[data-rm] *::after{animation-duration:.01ms!important;animation-delay:0s!important;transition-duration:.01ms!important;transition-delay:0s!important}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;font:14px/20px var(--ss);color:var(--ink);background:var(--ground);--cb:color-mix(in oklab,var(--edge) 55%,var(--line))}
+button{font:inherit;color:inherit;cursor:pointer}
+[hidden]{display:none!important}
+:focus{outline:0}
+:focus-visible{outline:2px solid var(--pent);outline-offset:1px}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.m{font:500 11px/16px var(--mo);letter-spacing:.04em;text-transform:uppercase;color:var(--mut);font-variant-numeric:tabular-nums}
+.cap{font-size:13px;line-height:18px;color:var(--mut)}
+.i{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.ib{width:32px;height:32px;display:inline-grid;place-items:center;border:0;background:none;border-radius:4px;color:var(--ink2);padding:0;flex:none}
+.ib:hover{background:var(--tray);color:var(--ink)}
+.btn{height:32px;padding:0 14px;border-radius:4px;font:600 14px/1 var(--ss);border:0;background:var(--tray);color:var(--ink);white-space:nowrap;flex:none;transition:transform var(--t1) var(--o)}
+.btn:hover{background:color-mix(in oklab,var(--ink) 7%,var(--tray))}
+.btn:active{transform:scale(.97)}
+.btn.pri{background:var(--pen);color:var(--onpen)}
+.btn.pri:hover{background:color-mix(in oklab,var(--onpen) 8%,var(--pen))}
+.btn.sm{height:26px;padding:0 10px;font-size:13px}
+.grow{flex:1 1 8px}
+/* The six marks, as on sheet 1 */
+.stamp{display:inline-flex;align-items:center;gap:6px;height:20px;padding:0 7px;border:0;border-radius:2px;font:500 11px/1 var(--mo);letter-spacing:.04em;text-transform:uppercase;background:color-mix(in oklab,currentColor 13%,var(--paper));white-space:nowrap;flex:none}
+.stamp::before{content:"";width:5px;height:5px;background:currentColor;flex:none}
+.stamp.dr::before{background:none;box-shadow:inset 0 0 0 1px currentColor;width:6px;height:6px}
+.stamp.nr::before{background:linear-gradient(90deg,currentColor 50%,transparent 0);box-shadow:inset 0 0 0 1px currentColor;width:6px;height:6px}
+.stamp.hd::before{width:2px;height:10px}
+.stamp.sk::before{background:linear-gradient(45deg,transparent 40%,currentColor 40% 60%,transparent 60%);box-shadow:inset 0 0 0 1px currentColor;width:7px;height:7px}
+.hatch{background-image:repeating-linear-gradient(135deg,transparent 0 5px,color-mix(in oklab,var(--ink) 11%,transparent) 5px 6px)}
+.float{background:var(--paper);border-radius:8px;box-shadow:0 0 0 1px var(--line),0 1px 2px color-mix(in oklab,var(--shade) 10%,transparent),0 8px 24px -6px color-mix(in oklab,var(--shade) 24%,transparent)}
+.c{position:absolute;width:10px;height:10px;border:0 solid var(--ink);pointer-events:none;opacity:0;transition:opacity 90ms var(--x),transform 90ms var(--x)}
+.tl{left:-4px;top:-4px;border-width:2px 0 0 2px;transform:translate(-8px,-8px)}.tr{right:-4px;top:-4px;border-width:2px 2px 0 0;transform:translate(8px,-8px)}
+.bl{left:-4px;bottom:-4px;border-width:0 0 2px 2px;transform:translate(-8px,8px)}.br{right:-4px;bottom:-4px;border-width:0 2px 2px 0;transform:translate(8px,8px)}
+.sel>.c{opacity:1;transform:none;transition:opacity var(--t1) linear,transform var(--t2) var(--o)}
+/* The Ink face, copied from sheet 9 */
+.fc{position:relative;display:inline-flex;flex:none;border-radius:999px;isolation:isolate;--fs:24px;width:var(--fs);height:var(--fs)}
+.fc>.fi{position:absolute;inset:0;border-radius:inherit;display:grid;place-items:center;overflow:hidden;white-space:nowrap;font:500 10px/1 var(--ss);background:color-mix(in oklab,var(--fk) 24%,var(--paper));color:color-mix(in oklab,var(--fk) 45%,var(--ink))}
+.fc>.fi>svg{width:56%;height:56%}
+.fc.as,.fc.as>.fi{border-radius:30%}
+.fc>.fg{position:absolute;left:-15%;top:-15%;width:130%;height:130%;overflow:visible;fill:none;pointer-events:none}
+.fc>.fg path{stroke:var(--fk);stroke-linecap:round}
+.fc>.fc{position:absolute;z-index:1;right:-22%;bottom:-22%;box-shadow:0 0 0 2px var(--paper)}
+.fc .dr{animation:face-draw 480ms cubic-bezier(.2,0,0,1) backwards}
+@keyframes face-draw{from{stroke-dasharray:100 100;stroke-dashoffset:100}to{stroke-dasharray:100 100;stroke-dashoffset:0}}
+.fk{display:inline-flex;align-items:center;--sf:var(--paper)}
+.fk>.fc{box-shadow:0 0 0 calc(var(--fs)*.08) var(--sf)}
+.fk>.fc+.fc{margin-left:calc(var(--fs)*-.06)}
+.who{display:inline-flex;align-items:center;gap:6px;white-space:nowrap;vertical-align:middle}
+
+/* Prototype controls: not part of Atlas */
+.pc{display:flex;flex-wrap:wrap;gap:6px 8px;align-items:center;padding:6px 16px 0}
+.pc button{display:inline-flex;align-items:center;gap:6px;height:26px;padding:0 10px;border:1px solid var(--line);border-radius:4px;background:var(--paper);font:500 12px/1 var(--ss);color:var(--ink2)}
+.pc button[aria-pressed="true"]{border-color:var(--ink);color:var(--ink)}
+.pc .sp{width:1px;height:16px;background:var(--edge);margin:0 6px}
+.pc .fill{flex:1 1 0}
+.ph .who{color:var(--ink);gap:5px;margin-right:2px}
+.ph{padding:4px 16px 8px;border-bottom:1px dashed var(--edge);font-size:13px;line-height:18px;color:var(--ink2)}
+
+.app{margin:12px 16px 16px;background:var(--bg);border:1px solid var(--line);border-radius:4px;position:relative;overflow:clip}
+/* The asset bar */
+.bar{display:flex;align-items:center;gap:10px;min-height:48px;padding:0 8px 0 16px;border-bottom:1px dashed var(--edge);background:var(--paper);position:relative;z-index:22}
+.bar h1{margin:0;font:600 16px/20px var(--ss);white-space:nowrap}
+.bar .kd{display:inline-flex;color:var(--ink2)}
+.bar .lw{color:var(--ink);margin-left:-2px}
+.bar #owner{font-size:13px;color:var(--ink2);margin-left:2px}
+.bar #back{margin-left:-8px;margin-right:-4px}
+.bar .brk{display:none}
+.vs{display:inline-flex}
+.vs .ib[aria-pressed="true"]{color:var(--ink);box-shadow:inset 0 -2px 0 var(--ink);border-radius:4px 4px 0 0}
+/* The mark: a dimension line */
+.mk{display:inline-flex;align-items:center;gap:8px;height:32px;padding:0 8px;margin-left:6px;border:0;background:none;border-radius:4px;flex:none}
+.mk:hover{background:var(--tray)}
+.mk .m{color:var(--ink)}
+.mk .m.w{color:var(--warn)}.mk .m.b{color:var(--bad)}.mk .m.sep{color:var(--mut);margin:0 -3px}
+.mk .n{min-width:2ch;text-align:right}
+.mk .n.r{text-align:left;min-width:0}
+.dl{flex:none;overflow:visible;fill:none;stroke:var(--ink);stroke-width:1;shape-rendering:crispEdges}
+.dl .z{stroke-dasharray:3 3}
+.dl .w{stroke:var(--warn);stroke-width:2}
+.dl .b{stroke:var(--bad);stroke-width:2}
+.dl .sq{fill:var(--ink);stroke:none}
+.dl .t{stroke-width:2}
+.dl .tk0{fill:var(--paper);stroke:var(--ink)}
+.dl .x{stroke:var(--bad);stroke-width:1.5;shape-rendering:auto}
+
+.body{position:relative}
+/* The asset's own page */
+.page{padding:32px 24px 72px;min-height:692px;background:var(--ground);display:flex;justify-content:center;align-items:flex-start}
+.page.ghost{position:absolute;inset:0;background:none;pointer-events:none;z-index:5;overflow:hidden}
+.paper{width:min(760px,100%);background:var(--paper);border:1px solid var(--line);padding:28px 32px 32px;transform-origin:0 0}
+.paper h2{margin:0;font:600 28px/34px var(--ss)}
+.paper .lead{margin:6px 0 0;font-size:14px;line-height:20px;color:var(--ink2)}
+.blocks{display:grid;gap:16px;margin-top:22px}
+.blocks.b1{grid-template-columns:1fr}.blocks.b2,.blocks.b4{grid-template-columns:1fr 1fr}.blocks.b3{grid-template-columns:1fr 1fr 1fr}
+.blk{margin:0;border:1px solid var(--line);background:var(--paper);min-width:0;display:flex;flex-direction:column}
+.blk .ar{padding:6px 10px;height:136px;display:grid;place-items:center}
+.art{display:block;width:100%;height:100%;max-height:132px}
+.art .a0{fill:var(--tray)}.art .a1{fill:var(--line)}.art .a2{fill:none;stroke:var(--edge);stroke-width:1}.art .a3{fill:var(--ink2)}
+.src{display:flex;flex-direction:column;gap:4px;padding:6px 10px 7px;border-top:1px dashed var(--line);flex:1}
+.src .s1{display:flex;align-items:center;gap:6px;min-width:0}.src .s1 .i{width:12px;height:12px;color:var(--mut)}
+.src .s2{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;font-size:13px;color:var(--ink2)}
+.own{margin-top:22px;border:1px solid var(--line);padding:16px}.own .art{max-height:260px}
+
+/* Lineage: the drawing */
+.dots{background:radial-gradient(color-mix(in oklab,var(--ink) 16%,transparent) 1px,transparent 1px) 8px 8px/16px 16px var(--bg)}
+.cv{display:grid;grid-template-columns:var(--cols);max-width:1216px;margin:0 auto;padding-left:var(--padx);padding-right:var(--padx)}
+.rul{height:40px;background:linear-gradient(90deg,var(--ink2) 1px,transparent 1px) 8px 0/80px 9px repeat-x,linear-gradient(90deg,var(--edge) 1px,transparent 1px) 8px 0/16px 5px repeat-x}
+.rul .cv{height:100%;align-items:end}
+.rul .m{color:var(--ink);padding:0 0 5px 8px;position:relative;white-space:nowrap}
+.rul .m::before{content:"";position:absolute;left:0;bottom:8px;width:1px;height:11px;background:var(--ink)}
+.rul .m:empty::before{display:none}
+.map{position:relative;padding-top:6px;padding-bottom:36px;min-height:580px;align-items:start;align-content:start}
+.wires{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:visible}
+.wires .ln{fill:none;stroke:var(--edge);stroke-width:1;shape-rendering:crispEdges}
+.wires .ln.ds{stroke-dasharray:3 4}
+.wires .ln.sel{stroke:var(--ink);stroke-width:2}
+.wires .rail{fill:none;stroke:var(--line);stroke-width:1;stroke-dasharray:2 5;shape-rendering:crispEdges}
+.wires .ah{fill:var(--edge);stroke:none}.wires .ah.sel{fill:var(--ink)}
+.wires .od{fill:var(--bg);stroke:var(--edge);stroke-width:1}
+.wires .tick{fill:none;stroke:var(--ink);stroke-width:2;shape-rendering:crispEdges}
+.wires .pk{fill:var(--bg);stroke:var(--ink);stroke-width:1.25}
+.wires .pk.bad{stroke:var(--bad)}
+.wires.rp .pk.rr{visibility:hidden}.wires.rp .pk.rr.on{visibility:visible}
+.wires .tv{fill:var(--ink);stroke:var(--ink);stroke-width:1.25;transform-box:fill-box;transform-origin:center}
+.wires .tv.hollow{fill:var(--bg)}
+.wires .tv.landed{animation:land var(--t3) var(--sp),fade var(--tl) linear var(--t3) forwards}
+.wires .tv.gone{animation:fade var(--tl) linear forwards}
+@keyframes land{from{transform:scale(1.9)}}
+@keyframes fade{to{opacity:0}}
+.wires .draw{stroke-dasharray:1;stroke-dashoffset:1;animation:draw var(--t3) var(--o) both}
+@keyframes draw{to{stroke-dashoffset:0}}
+.wires .pop{animation:pop var(--t1) linear both}
+@keyframes pop{from{opacity:0}}
+.wires .press{transform-box:fill-box;transform-origin:center;animation:press var(--t3) var(--sp) both}
+@keyframes press{from{opacity:0;transform:scale(1.8)}}
+.lane{display:flex;flex-direction:column;gap:8px;min-width:0;position:relative;z-index:1}
+#LL{grid-column:1;grid-row:1}#LM{grid-column:3;grid-row:1}#LR{grid-column:5;grid-row:1}
+.in{animation:in var(--t2) var(--o) both}
+@keyframes in{from{opacity:0;transform:translateY(5px)}}
+.nd{position:relative;display:flex;flex-direction:column;gap:3px;width:100%;margin:0;padding:8px 10px;border:1px solid var(--cb);border-radius:0;background:var(--paper);text-align:left;color:var(--ink)}
+.nd:hover,.gp:hover{border-color:var(--edge)}
+.t1{display:flex;align-items:flex-start;gap:8px;min-width:0}
+.t1 b{font-weight:600;overflow-wrap:anywhere}
+.t1 .i{margin-top:2px;color:var(--ink2)}
+.t2{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;font-size:13px;line-height:20px;color:var(--ink2);min-height:22px}
+.nd.thru{margin-left:20px;width:calc(100% - 20px)}
+.cx{position:relative;background:var(--paper);border:1px solid var(--cb);padding:11px;display:flex;flex-direction:column;gap:8px}
+.mini{height:118px;border:1px solid var(--line);background:var(--bg);padding:10px 12px;display:flex;flex-direction:column;gap:9px;transform-origin:0 0}
+.mini .mt{display:block;height:7px;width:46%;background:var(--ink2)}
+.mini .ml{display:block;height:4px;width:70%;background:var(--line)}
+.mini .mb{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:8px;flex:1;min-height:0}
+.mini .mp{border:1px solid var(--line);background:var(--paper);display:grid;place-items:center;color:var(--mut)}
+.mini.solo{padding:4px 12px}.mini.solo .art{height:100%;max-height:none}
+.vl{color:var(--ink);position:relative;overflow:hidden;height:16px;display:block}
+.sw{display:inline-block}
+.sw.out{position:absolute;left:0;top:0;right:0;pointer-events:none}
+.sw.rin{animation:rin var(--t2) var(--o) both}.sw.rout{animation:rout var(--tl) var(--x) both}
+@keyframes rin{from{opacity:0;transform:translateY(100%)}}
+@keyframes rout{to{opacity:0;transform:translateY(-100%)}}
+.sw.fin{animation:fin var(--t2) var(--o) both}.sw.fout{animation:fout 90ms var(--x) both}
+@keyframes fin{from{opacity:0;transform:translateY(5px)}}
+@keyframes fout{to{opacity:0}}
+.cpl{height:30px;display:flex;align-items:center;padding-left:calc(50% + 14px);margin:-2px 0}
+.cpl .m{color:var(--ink2)}
+.gp{background:var(--paper);border:1px solid var(--cb);display:flex;flex-direction:column;padding:2px 0 4px}
+.gh{display:flex;align-items:center;gap:10px;width:100%;padding:6px 10px 4px;border:0;background:none;text-align:left;color:var(--ink)}
+button.gh:hover{background:var(--tray)}
+.gh>.i{color:var(--ink2)}
+.gn{display:flex;flex-direction:column;flex:1;min-width:0}
+.gn b{font-weight:600;line-height:18px}
+.gc{line-height:14px}
+.rw{position:relative;display:grid;grid-template-columns:16px minmax(0,1fr);column-gap:8px;align-items:start;width:100%;padding:3px 10px;border:0;background:none;text-align:left;font-size:13px;line-height:18px;color:var(--ink)}
+.rw:hover{background:var(--tray)}
+.rw:focus-visible,.gh:focus-visible{outline-offset:-2px}
+.rw>.i{margin-top:1px;color:var(--ink2)}
+.rw .rt{overflow-wrap:anywhere}
+.rw .stamp{grid-column:2;justify-self:start;margin:1px 0 3px}
+.rw .ry{grid-column:2;font-size:13px;line-height:18px;color:var(--ink2);margin:-1px 0 3px}
+.rw.rpw .stamp,.rw.rpw .ry{visibility:hidden}
+.rw .stamp.stamped{animation:press var(--t3) var(--sp)}
+.rw>.tl{left:1px;top:1px}.rw>.tr{right:1px;top:1px}.rw>.bl{left:1px;bottom:1px}.rw>.br{right:1px;bottom:1px}
+.rw.more{grid-template-columns:1fr;padding-left:34px}
+.nd.un{border:1px dashed var(--edge);padding:9px 10px;background:repeating-linear-gradient(135deg,transparent 0 5px,color-mix(in oklab,var(--ink) 13%,transparent) 5px 6px) var(--bg)}
+.un .m{color:var(--ink);background:var(--bg);padding:2px 8px;align-self:flex-start}
+.og .t1{align-items:center}
+.stub{display:flex;align-items:center;gap:10px;padding:2px 0 0 2px}
+.stub .m{color:var(--ink);white-space:nowrap}
+.slot{border:1px dashed var(--edge);background-color:var(--bg);min-height:58px;display:flex;align-items:center;padding:0 12px}
+.note{grid-column:1/-1;margin-top:44px;max-width:560px;display:flex;flex-direction:column;gap:4px;font-size:14px;line-height:20px;color:var(--ink2);position:relative;z-index:1}
+.note b{font:600 16px/22px var(--ss);color:var(--ink)}
+/* The publication ruler, which is also the reading line */
+.band{position:sticky;bottom:0;z-index:6;min-height:72px;background:linear-gradient(90deg,var(--edge) 1px,transparent 1px) 8px 0/16px 5px repeat-x,var(--paper);border-top:1px solid var(--edge);padding:13px 24px 11px;display:flex}
+.band>.sw{display:flex;align-items:center;gap:16px;width:100%;min-height:46px}
+.band>.sw.out{left:24px;right:24px;top:13px;width:auto}
+.pr{display:flex;align-items:center;gap:14px;width:100%}
+.vts{display:inline-flex;align-items:flex-start;border-top:1px solid var(--edge);min-width:0;flex:1}
+.vt{position:relative;padding:7px 15px 0 7px;white-space:nowrap}
+.vt i{position:absolute;left:0;top:0;width:1px;height:9px;background:var(--edge)}
+.vt.cur{padding-right:0}
+.vt.cur i{height:18px;width:2px;background:var(--ink)}
+.vt.cur .m{color:var(--ink)}
+.rd{display:flex;align-items:center;gap:16px;width:100%}
+.rn{display:inline-flex;align-items:center;gap:8px;font-weight:600;white-space:nowrap}
+.rn .i{color:var(--ink2)}
+.rs{margin:0;flex:1 1 0;min-width:0;font-size:14px;line-height:22px;color:var(--ink2)}
+.rs .who,.tip .who,.toast .who,.dlg .who,.lsub .who{color:var(--ink);font-weight:500;gap:5px;margin-left:3px}
+.ba{display:inline-flex;align-items:center;gap:10px;flex:none}
+.ba figure{margin:0;display:flex;flex-direction:column;gap:2px}
+.ba .art{width:76px;height:38px;border:1px solid var(--line);background:var(--bg)}
+.ba .m{line-height:14px}
+.ba .bt{font-size:13px;line-height:16px;color:var(--ink2);max-width:112px}
+.ba .bb{display:flex;gap:8px;align-items:center}
+.rtools{display:inline-flex;align-items:center;gap:2px;flex:none}
+.rtools .btn{margin-left:8px}
+/* Lineage: the list */
+.list{padding:8px 24px 72px;max-width:1040px;margin:0 auto}
+.lsec{margin-top:18px}
+.lcap{display:flex;align-items:center;gap:8px;padding:0 0 6px 8px;border-bottom:1px solid var(--ink);position:relative}
+.lcap::before{content:"";position:absolute;left:0;bottom:0;width:1px;height:11px;background:var(--ink)}
+.lcap .m{color:var(--ink)}
+.lh,.lr{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,.8fr) 132px 186px;column-gap:16px;align-items:center;padding:6px 8px}
+.lh{padding-top:8px;padding-bottom:2px}
+.lr{border-bottom:1px solid var(--line);min-height:44px}
+.lr.ind .la{padding-left:24px}
+.la{display:flex;align-items:flex-start;gap:8px;min-width:0}
+.la>.i{margin-top:2px;color:var(--ink2)}
+.lt{display:flex;flex-direction:column;min-width:0}
+.lt b{font-weight:600;overflow-wrap:anywhere}
+.lsub{font-size:13px;line-height:20px;color:var(--ink2)}
+.lo{font-size:13px;color:var(--ink2);min-width:0}
+.ls{display:flex;flex-wrap:wrap;gap:4px}
+.lx{display:flex;justify-content:flex-end;gap:2px;min-width:32px}
+.lr.un{border:1px dashed var(--edge);margin-top:6px}
+.lr.un .m{color:var(--ink);background:var(--bg);padding:2px 8px;justify-self:start}
+.lfoot{margin-top:22px;padding:9px 0 0 8px;border-top:1px solid var(--edge);position:relative}
+.lfoot::before{content:"";position:absolute;left:0;top:0;width:2px;height:16px;background:var(--ink)}
+.lfoot .m{color:var(--ink)}
+/* Floating things */
+#over{position:absolute;inset:0;pointer-events:none;z-index:20}
+#over>*{pointer-events:auto}
+.scrim{position:absolute;left:0;right:0;top:48px;bottom:0;background:color-mix(in oklab,var(--shade) 22%,transparent);animation:pop var(--t1) linear both}
+.scrim.out{animation:fade var(--tl) linear forwards}
+.dlg{position:absolute;left:50%;top:84px;width:448px;max-width:calc(100% - 24px);padding:16px 18px 14px;display:flex;flex-direction:column;gap:6px;animation:rise var(--t3) var(--o) both}
+.dlg.out{animation:sink 110ms var(--x) forwards}
+@keyframes rise{from{opacity:0;transform:translate(-50%,10px) scale(.98)}to{transform:translate(-50%,0)}}
+@keyframes sink{from{transform:translate(-50%,0)}to{opacity:0;transform:translate(-50%,8px) scale(.98)}}
+.dh{display:flex;align-items:baseline;gap:10px;padding-bottom:4px}.dh b{font-size:16px;font-weight:600}
+.cr{display:grid;grid-template-columns:18px minmax(0,1fr);gap:8px;align-items:start;padding:7px 0;border-top:1px dashed var(--line);animation:pop var(--t1) linear both;animation-delay:calc(var(--n)*60ms + 120ms)}
+.cr .ci{display:inline-flex;margin-top:2px;color:var(--ink2)}
+.cr .ci.inf{color:var(--info)}.cr .ci.bad{color:var(--bad)}.cr .ci.wrn{color:var(--warn)}
+.cm{display:flex;flex-direction:column;gap:1px;line-height:22px}
+.cm .fk{margin-top:3px}
+.df{display:flex;align-items:center;gap:8px;padding-top:8px;border-top:1px dashed var(--line)}
+.menu{position:absolute;width:300px;padding:6px;display:flex;flex-direction:column;transform-origin:top left;animation:mopen var(--t2) var(--o) both}
+.menu.out{animation:mclose var(--tl) var(--x) forwards}
+@keyframes mopen{from{opacity:0;transform:translateY(-4px) scale(.97)}}
+@keyframes mclose{to{opacity:0;transform:translateY(-4px) scale(.97)}}
+.menu .mh{padding:4px 8px 6px}
+.mi{display:flex;align-items:flex-start;gap:10px;padding:7px 8px;border:0;background:none;border-radius:4px;text-align:left;color:var(--ink);animation:in var(--t2) var(--o) both;animation-delay:calc(var(--n)*14ms + 30ms)}
+.mi:hover,.mi:focus-visible{background:var(--tray)}
+.mi>.i{margin-top:2px;color:var(--ink2)}
+.mi .mx{display:flex;flex-direction:column;gap:3px;flex:1;min-width:0}
+.mi b{font-weight:600}
+.mi .t2{min-height:0}
+.toasts{position:sticky;bottom:16px;height:0;z-index:30}
+.toast{position:absolute;left:24px;bottom:12px;display:flex;align-items:center;gap:14px;min-height:40px;max-width:min(620px,calc(100% - 48px));padding:9px 14px 11px;background:var(--side);color:var(--onside);border-radius:4px;box-shadow:0 0 0 1px var(--line);font-size:14px;line-height:22px;overflow:hidden;animation:toast var(--t3) var(--o) both}
+.app.mapv .toast{bottom:88px}
+.toast.out{animation:toastout var(--tl) var(--x) forwards}
+@keyframes toast{from{opacity:0;transform:translateY(12px)}}
+@keyframes toastout{to{opacity:0;transform:translateY(8px)}}
+.toast .who{color:var(--onside)}
+.toast .tb{border:0;background:none;color:var(--pens);font-weight:600;padding:2px 2px;white-space:nowrap;border-radius:2px;flex:none}
+.toast .tb:focus-visible{outline-color:var(--pens)}
+.toast .th{position:absolute;left:0;bottom:0;height:2px;width:100%;background:var(--pens);transform-origin:left}
+.tip{position:fixed;z-index:60;max-width:320px;padding:6px 9px;border-radius:4px;background:var(--side);color:var(--onside);box-shadow:0 0 0 1px var(--line);font:13px/20px var(--ss);pointer-events:none;animation:pop var(--t1) linear both}
+.tip .who{color:var(--onside)}
+
+@media (max-width:1140px){html{--padx:28px}}
+@media (max-width:1010px){html{--cols:220px minmax(56px,1fr) 240px minmax(56px,1fr) 220px;--padx:16px}}
+@media (max-width:899px){
+ .bar #owner>.who>span:last-child{display:none}
+ .list{padding-left:16px;padding-right:16px}
+}
+@media (max-width:639px){
+ .app{margin:8px}.pc{padding:8px 8px 0}.ph{padding:6px 8px 10px}
+ .bar{flex-wrap:wrap;padding:8px 6px 6px 12px;row-gap:2px;gap:8px}
+ .bar .brk{display:block;flex-basis:100%;height:0}
+ .mk{margin-left:auto;padding:0 6px}
+ .page{padding:12px 10px 72px;min-height:520px}
+ .paper{padding:18px 14px 16px}.paper h2{font-size:22px;line-height:28px}
+ .blocks.b2,.blocks.b3,.blocks.b4{grid-template-columns:1fr}
+ .list{padding:2px 10px 72px}
+ .lh{display:none}
+ .lr{grid-template-columns:minmax(0,1fr) auto;row-gap:4px;padding:8px 4px;align-items:start}
+ .la{grid-column:1;grid-row:1}.ls{grid-column:2;grid-row:1;justify-content:flex-end}.lo{grid-column:1;grid-row:2;padding-left:24px}.lx{grid-column:2;grid-row:2}
+ .lr.ind .lo{padding-left:48px}
+ .lo:empty,.lx:empty{display:none}
+ .toast{left:10px;max-width:calc(100% - 20px)}
+ .lfoot .m{white-space:normal}
+}
+</style>
+</head>
+<body>
+
+<div class="pc" role="group" aria-label="Prototype controls, not part of Atlas">
+  <span class="m">Prototype controls · not part of Atlas</span>
+  <span class="fill"></span><span class="m">Theme</span>
+  <button data-theme-set="" aria-pressed="true">Neutral</button><button data-theme-set="dark" aria-pressed="false">Dark</button><button data-theme-set="ex" aria-pressed="false">Another brand</button>
+  <span class="sp"></span><button id="rmSet" aria-pressed="false">Reduce motion</button>
+</div>
+<div class="pc" role="group" aria-label="Scenes">
+  <span class="m">Scene</span>
+  <button data-scene="anna" data-p="anna">1 · Anna is about to publish</button>
+  <button data-scene="mia" data-p="mia">2 · Mia holds an older version</button>
+  <button data-scene="copy">3 · An assistant made a copy</button>
+  <button data-scene="empty">4 · Nothing reused yet</button>
+  <button data-scene="hub">5 · A hub: 214 uses of 31 owners</button>
+</div>
+<div class="ph" id="hint"></div>
+
+<div class="app" id="app">
+  <header class="bar" id="bar">
+    <button class="ib" id="back" hidden></button>
+    <span class="kd" id="kind" role="img"></span>
+    <h1 id="title"></h1>
+    <span class="m lw" id="lw" hidden>Lineage</span>
+    <span class="brk"></span>
+    <span id="stamp"></span>
+    <span id="owner"></span>
+    <button class="mk" id="mark"></button>
+    <span class="grow"></span>
+    <button class="btn" id="holdall" hidden></button>
+    <span class="vs" id="vs" role="group" aria-label="View" hidden><button class="ib" id="vMap" data-tip="Drawing" aria-label="Drawing"></button><button class="ib" id="vList" data-tip="List" aria-label="List"></button></span>
+    <button class="ib" id="close" data-tip="Close Lineage (Esc)" aria-label="Close Lineage" hidden></button>
+    <button class="btn pri" id="pub" hidden></button>
+  </header>
+  <div class="body" id="body">
+    <main class="page" id="page"></main>
+    <section id="lin" aria-label="Lineage" hidden>
+      <div class="dots" id="draw">
+        <div class="rul"><div class="cv"><span class="m" id="rl"></span><span class="m" id="rc" style="grid-column:3"></span><span class="m" id="rr" style="grid-column:5"></span></div></div>
+        <div class="map cv" id="map" role="group" aria-label="Lineage drawing. Arrow keys move between cards, Enter selects, Space replays.">
+          <svg class="wires" id="wires" aria-hidden="true"><g id="gl"></g><g id="gs"></g><g id="gm"></g><g id="gt"></g><g id="gx" visibility="hidden"></g></svg>
+          <div class="lane" id="LL"></div><div class="lane" id="LM"></div><div class="lane" id="LR"></div>
+          <div class="note" id="note" hidden><b>Nothing is built on this yet.</b><span>Use it in another asset and it stays one source. Change it here once and every asset that uses it shows the change.</span></div>
+        </div>
+      </div>
+      <div class="band" id="band" data-sw="div"></div>
+      <div class="list" id="list" hidden></div>
+    </section>
+  </div>
+  <div id="over"></div>
+  <div class="toasts" id="toasts"></div>
+  <div class="sr" aria-live="polite" aria-atomic="true" id="say"></div>
+</div>
+<div class="tip" id="tip" role="tooltip" hidden></div>
+
+<script>
+'use strict';
+const NS='http://www.w3.org/2000/svg';
+const $=(s,r=document)=>r.querySelector(s),$$=(s,r=document)=>[...r.querySelectorAll(s)];
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const setH=(el,h)=>{if(el._h!==h){el.innerHTML=h;el._h=h}};
+const IC={
+ story:'<rect x="2.5" y="3" width="11" height="8" rx="1"/><path d="M8 11v2.5M5.5 13.5h5"/>',
+ scene:'<rect x="2.5" y="3.5" width="11" height="9" rx="1"/><path d="M5 6.5h6M5 9h3.5"/>',
+ chart:'<path d="M3 13V3M3 13h10M6 10.5V8M9 10.5V5.5M12 10.5V7"/>',
+ diagram:'<rect x="2.5" y="2.5" width="4" height="4" rx=".5"/><rect x="9.5" y="9.5" width="4" height="4" rx=".5"/><path d="M6.5 4.5h3a2 2 0 0 1 2 2v3"/>',
+ table:'<rect x="2.5" y="3" width="11" height="10" rx="1"/><path d="M2.5 6.5h11M2.5 9.75h11M6.5 3v10"/>',
+ doc:'<path d="M4 2.5h5l3 3v8H4z"/><path d="M9 2.5v3h3M6 8.5h4M6 11h4"/>',
+ page:'<rect x="2.5" y="2.5" width="11" height="11" rx="1"/><path d="M2.5 6h11M6.5 6v7.5"/>',
+ image:'<rect x="2.5" y="3" width="11" height="10" rx="1"/><path d="M2.5 11l3.5-3.5 2.5 2.5 2-2 3 3"/><circle cx="6" cy="6" r="1"/>',
+ lin:'<path d="M2 8h12M2 4.5v7M14 4.5v7"/><rect x="6.5" y="6.5" width="3" height="3" fill="currentColor"/>',
+ open:'<path d="M6 3H3v10h10v-3M9 3h4v4M13 3L7.5 8.5"/>',
+ ask:'<path d="M2.5 3.5h11v7h-6l-3 2.5v-2.5h-2z"/>',
+ list:'<path d="M5.5 4h8M5.5 8h8M5.5 12h8M2.5 4h.01M2.5 8h.01M2.5 12h.01"/>',
+ graph:'<rect x="1.5" y="6" width="4" height="4" rx=".5"/><rect x="10.5" y="2" width="4" height="4" rx=".5"/><rect x="10.5" y="10" width="4" height="4" rx=".5"/><path d="M5.5 8h2.5M8 4v8M8 4h2.5M8 12h2.5"/>',
+ play:'<path d="M5 3.5l7 4.5-7 4.5z"/>',
+ x:'<path d="M4 4l8 8M12 4l-8 8"/>',
+ back:'<path d="M13 8H3M7 4L3 8l4 4"/>',
+ down:'<path d="M4 6l4 4 4-4"/>',up:'<path d="M4 10l4-4 4 4"/>',
+ check:'<path d="M3 8.5l3.2 3.2L13 4.5"/>',
+ warn:'<path d="M8 2.5l6 11H2zM8 7v3M8 12v.01"/>',
+ hold:'<path d="M2 8h6M10.5 3v10"/>',
+ follow:'<path d="M2 8h10M9 5l3 3-3 3"/>',
+ stuck:'<rect x="3.5" y="3.5" width="9" height="9"/><path d="M3.5 12.5l9-9"/>',
+ unseen:'<rect x="3" y="3" width="10" height="10"/><path d="M3 9l6-6M5 13l8-8M9 13l4-4"/>'
+};
+const ic=n=>`<svg class="i" viewBox="0 0 16 16" aria-hidden="true">${IC[n]}</svg>`;
+const KIND={scene:'Scene',story:'Story',chart:'Chart',diagram:'Diagram',table:'Table',doc:'Document',page:'Page',image:'Image'};
+
+/* People. Inks and hands are taken from the person, as on sheet 9. */
+const P={anna:{n:'Anna Keller',i:'AK',k:2,h:0},sara:{n:'Sara Lindqvist',i:'SL',k:0,h:1},tom:{n:'Tom Reyes',i:'TR',k:1,h:2},lena:{n:'Lena Fischer',i:'LF',k:4,h:3},ben:{n:'Ben Okafor',i:'BO',k:7,h:1},mia:{n:'Mia Brandt',i:'MB',k:6,h:0},joe:{n:'Joe Tanaka',i:'JT',k:3,h:2},priya:{n:'Priya Nair',i:'PN',k:5,h:3}};
+['Alma Duarte','Bram Visser','Carla Monti','Dev Anand','Elin Sjoberg','Farid Haddad','Greta Lang','Hugo Marchetti','Ines Prado','Jonas Weber','Kaito Mori','Lucia Vega','Marek Nowak','Nadia Rahman','Oskar Lund','Paula Ferreira','Quentin Roux','Rosa Blanco','Stefan Ilic','Tessa de Boer','Uma Pillai','Viktor Hahn','Wanjiru Kamau','Yara Saleh'].forEach((n,i)=>{const w=n.split(' ');P['x'+i]={n,i:w[0][0]+w[w.length-1][0],k:(i*3+1)%8,h:i%4}});
+const HANDS=[['M61.4 7.5 C63.5 8.4 70.2 10.5 74.1 12.9 C77.9 15.4 81.5 18.6 84.4 22.1 C87.3 25.7 89.7 29.9 91.3 34.1 C92.9 38.4 93.8 43.2 94.0 47.7 C94.2 52.2 93.5 57.0 92.3 61.3 C91.0 65.7 89.0 70.0 86.5 73.7 C84.0 77.4 80.7 80.9 77.3 83.7 C73.8 86.4 69.7 88.8 65.5 90.4 C61.3 92.0 56.7 93.0 52.3 93.3 C47.8 93.6 43.1 93.2 38.7 92.1 C34.4 91.0 30.0 89.1 26.2 86.7 C22.4 84.3 18.8 81.1 15.9 77.6 C13.1 74.1 10.7 69.9 9.1 65.7 C7.5 61.5 6.6 56.8 6.5 52.3 C6.3 47.8 6.9 43.1 8.2 38.8 C9.4 34.5 11.4 30.2 13.9 26.6 C16.4 22.9 19.6 19.4 23.0 16.7 C26.5 13.9 30.5 11.6 34.7 10.0 C38.8 8.4 43.3 7.4 47.8 7.1 C52.2 6.9 56.9 7.3 61.2 8.4 C65.5 9.5 71.5 12.8 73.6 13.7',5],
+['M92.0 61.3 C91.1 63.4 89.0 70.1 86.6 74.0 C84.2 77.8 80.9 81.5 77.4 84.4 C73.8 87.3 69.6 89.8 65.3 91.4 C61.0 93.1 56.2 94.0 51.6 94.2 C47.0 94.4 42.1 93.8 37.6 92.5 C33.2 91.3 28.8 89.1 25.0 86.5 C21.2 83.9 17.7 80.4 14.9 76.8 C12.2 73.1 9.9 68.7 8.5 64.4 C7.0 60.0 6.3 55.2 6.3 50.6 C6.3 46.1 7.1 41.3 8.5 37.0 C10.0 32.7 12.2 28.4 14.9 24.8 C17.6 21.2 21.0 17.9 24.7 15.3 C28.3 12.7 32.6 10.6 36.9 9.2 C41.1 7.9 45.8 7.2 50.3 7.3 C54.7 7.3 61.4 9.2 63.6 9.5',5],
+['M84.3 78.8 C82.5 80.4 77.6 85.8 73.6 88.3 C69.6 90.9 65.0 92.9 60.4 94.0 C55.8 95.2 50.7 95.6 46.0 95.2 C41.2 94.8 36.3 93.6 31.9 91.7 C27.5 89.8 23.2 87.1 19.7 83.9 C16.1 80.7 12.9 76.8 10.6 72.6 C8.2 68.5 6.5 63.7 5.6 59.0 C4.7 54.4 4.5 49.3 5.1 44.6 C5.8 39.9 7.2 35.1 9.3 30.8 C11.4 26.6 14.3 22.5 17.6 19.1 C20.9 15.8 24.9 12.8 29.1 10.7 C33.2 8.5 37.9 7.0 42.5 6.3 C47.1 5.6 52.1 5.6 56.7 6.3 C61.3 7.0 65.9 8.6 70.1 10.7 C74.2 12.8 78.1 15.7 81.4 19.0 C84.7 22.3 87.5 26.3 89.6 30.5 C91.7 34.6 93.2 39.3 93.9 43.9 C94.5 48.5 94.5 53.5 93.7 58.1 C92.9 62.7 91.3 67.4 89.1 71.5 C86.9 75.7 81.9 81.0 80.5 82.9',9],
+['M16.1 26.3 C17.6 24.7 21.7 19.5 25.1 16.9 C28.5 14.4 32.5 12.2 36.5 10.9 C40.6 9.5 45.0 8.7 49.3 8.6 C53.5 8.5 58.0 9.2 62.1 10.4 C66.2 11.7 70.3 13.6 73.7 16.1 C77.2 18.5 80.5 21.7 83.1 25.1 C85.6 28.5 87.8 32.5 89.1 36.5 C90.5 40.6 91.3 45.0 91.4 49.3 C91.5 53.5 90.8 58.0 89.6 62.1 C88.3 66.2 86.4 70.3 83.9 73.7 C81.5 77.2 78.3 80.5 74.9 83.1 C71.5 85.6 67.5 87.8 63.5 89.1 C59.4 90.5 55.0 91.3 50.7 91.4 C46.5 91.5 42.0 90.8 37.9 89.6 C33.8 88.3 29.7 86.4 26.3 83.9 C22.8 81.5 19.6 78.3 16.9 74.9 C14.2 71.6 12.0 67.8 10.1 63.7 C8.3 59.7 6.7 55.3 6.0 50.8 C5.3 46.2 5.0 41.2 5.8 36.5 C6.6 31.8 8.2 26.7 10.7 22.5 C13.1 18.2 16.7 14.1 20.6 11.0 C24.5 7.9 29.4 5.5 34.1 3.9 C38.9 2.2 44.1 1.3 49.1 1.2 C54.2 1.1 59.5 1.9 64.3 3.3 C69.1 4.8 73.9 7.1 78.0 10.0 C82.1 12.9 85.9 16.6 89.0 20.6 C92.0 24.6 94.5 29.4 96.1 34.1 C97.8 38.9 98.7 44.1 98.8 49.1 C98.9 54.2 98.1 59.5 96.7 64.3 C95.2 69.1 92.9 73.9 90.0 78.0 C87.1 82.1 83.4 85.9 79.4 89.0 C75.4 92.0 70.6 94.5 65.9 96.1 C61.1 97.8 55.9 98.7 50.9 98.8 C45.8 98.9 40.5 98.1 35.7 96.7 C30.9 95.2 26.1 92.9 22.0 90.0 C17.9 87.1 14.1 83.4 11.0 79.4 C8.0 75.4 5.1 68.1 3.9 65.9',3.2]];
+const SPARK='<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"/></svg>';
+const FS={12:6,16:7,18:8,20:9,22:9,24:10,28:11,32:12};
+let HERE=new Set(),A,E,S={},PH=false,reduce=false;
+// face: the wash, the initials, a ring in the person's hand when they are here, the assistant's square
+function face(p,s=20,o={}){const q=P[p],ring=HERE.has(p)&&!o.flat;
+ const fg=ring?`<svg class="fg" viewBox="0 0 100 100" aria-hidden="true"><path class="dr" d="${HANDS[q.h][0]}" stroke-width="${HANDS[q.h][1]}" pathLength="100"/></svg>`:'';
+ const bot=o.bot?`<span class="fc as" style="--fs:${Math.round(s/2)}px;--fk:var(--pk${q.k})"><span class="fi">${SPARK}</span></span>`:'';
+ const lab=o.alone?` role="img" aria-label="${esc(q.n)}" data-tip="${esc(q.n)}"`:' aria-hidden="true"';
+ return `<span class="fc"${lab} style="--fs:${s}px;--fk:var(--pk${q.k})"><span class="fi" style="font-size:${FS[s]||Math.round(s*.4)}px"><span style="position:relative;z-index:1">${q.i}</span></span>${fg}${bot}</span>`}
+const nm=p=>p===S.me?'You':P[p].n;
+const who=(p,s=20,o={})=>`<span class="who">${face(p,s,o)}<span>${esc(o.real?P[p].n:nm(p))}</span></span>`;
+// sentences name people as {id}: drawn with the face, read as the name
+const tx=(t,s=18)=>esc(t).replace(/\{(\w+)\}/g,(_,p)=>`<span class="who">${face(p,s)}<span>${esc(P[p].n)}</span></span>`);
+const pl=t=>String(t).replace(/\{(\w+)\}/g,(_,p)=>P[p].n);
+
+/* One believable world */
+const COMPLETE=new Set(['scene','key','cp','plat','churn']);
+function seed(after){
+ A={
+  scene:{t:'Automation pricing',k:'scene',o:'anna',st:'c',v:4,when:'3 weeks ago',next:'in 9 weeks',pub:'6 weeks ago',rest:3,content:'old',draft:5,good:4,lead:'Three plans today. The Automation plan arrives with v5.',change:'Adds the Automation plan and removes the slide Monthly billing.',diff:['3 plans, billed monthly','4 plans, adds Automation']},
+  rev:{t:'Revenue by plan',k:'chart',o:'sara',st:'c',v:7,when:'2 weeks ago'},
+  plat:{t:'Platform overview',k:'diagram',o:'tom',st:'c',v:12,when:'5 days ago',next:'in 11 weeks',pub:'5 days ago',rest:9,good:11,lead:'How the platform fits together, from connectors to delivery.'},
+  price:{t:'Price list 2027',k:'table',o:'lena',st:'r',v:3,when:'7 months ago',due:'12 November 2026'},
+  s1:{t:'Partner pitch',k:'story',o:'ben',st:'p'},s2:{t:'Bank demo',k:'story',o:'ben',st:'c'},s3:{t:'Retail demo',k:'story',o:'ben',st:'p'},
+  key:{t:'Keynote Zurich',k:'story',o:'mia',st:'c',v:6,when:'yesterday',next:'in 12 weeks',pub:'yesterday',lead:'The opening keynote, Zurich, 14 January 2027.'},
+  s6:{t:'Analyst briefing',k:'story',o:'mia',st:'p'},
+  s7:{t:'Onboarding deck',k:'story',o:'joe',st:'c'},s8:{t:'Sales academy · module 3',k:'story',o:'joe',st:'p'},s9:{t:'Quarterly review template',k:'story',o:'joe',st:'c'},
+  h1:{t:'Customer hub · Northwind',k:'page',o:'priya',st:'p'},h2:{t:'Renewal playbook',k:'doc',o:'priya',st:'c'},s10:{t:'Pricing FAQ',k:'doc',o:'sara',st:'c'},
+  open:{t:'Opening',k:'scene',o:'mia',st:'c',v:2,when:'yesterday'},logos:{t:'Customer logos',k:'image',o:'priya',st:'p',v:5,when:'last month'},road:{t:'Roadmap 2027',k:'chart',o:'tom',st:'c',v:9,when:'5 days ago'},
+  cp:{t:'Automation pricing (copy)',k:'scene',o:'joe',by:'bot',st:'p',v:1,when:'2 weeks ago',pub:'2 weeks ago',copyOf:'scene',copyAt:3,lead:'Made by an assistant for the workshop deck.'},
+  wk:{t:'Workshop deck',k:'story',o:'joe',st:'p'},
+  churn:{t:'Churn by segment',k:'chart',o:'anna',st:'p',v:1,when:'2 days ago',pub:'2 days ago',lead:'Monthly churn for the four customer segments.'},
+  launch:{t:'Launch story',k:'story',o:'anna',st:'d'},board:{t:'Board update Q1',k:'story',o:'anna',st:'c'},
+  base:{t:'Customer base 2026',k:'table',o:'sara',st:'c',v:4,when:'1 week ago'},
+  conn:{t:'Connector catalogue',k:'table',o:'priya',st:'c',v:8,when:'1 week ago'},depl:{t:'Deployment options',k:'diagram',o:'tom',st:'c',v:3,when:'5 days ago'}
+ };
+ E=[['rev','scene'],['plat','scene'],['price','scene'],
+  ['open','key'],['logos','key'],['road','key'],
+  ['scene','s1'],['scene','s2'],['scene','s3'],['scene','key',4],['scene','s6'],['scene','s7'],['scene','s8'],['scene','s9'],['scene','h1'],['scene','h2'],['scene','s10'],
+  ['rev','cp'],['plat','cp'],['price','cp'],['cp','wk'],['conn','plat'],['depl','plat']
+ ].map(([p,u,hold])=>({p,u,hold:hold==null?null:hold}));
+ E.find(e=>e.p==='scene'&&e.u==='s8').stuck='removed the slide it shows';
+ // the hub: 205 uses you can see, of 31 owners, and 9 that are not yours to see
+ const T1=['Platform pitch','Security briefing','Architecture review','Onboarding deck','Partner enablement','Solution blueprint','Migration plan','Workshop deck','Quarterly review','Reference architecture','Tender answer','Demo script'],
+  T2=['Nordics','DACH','Benelux','Iberia','UK','France','Italy','Banking','Retail','Insurance','Public sector','Telecom','Energy','Healthcare','Logistics','Automotive','Media','Education'];
+ let c=0;const add=(o,n,first)=>{for(let j=0;j<n;j++){const id='u'+c;A[id]={t:(j===0&&first)||T1[c%12]+' · '+T2[Math.floor(c/12)],k:c%7===3?'doc':c%5===2?'page':'story',o,st:c%3?'c':'p'};E.push({p:'plat',u:id,hold:null});c++}};
+ add('anna',23);add('ben',21);add('joe',17,'Sales academy · module 1');add('mia',16,'Architecture deep dive');add('priya',14);add('sara',12);add('lena',8,'Price list appendix');
+ [8,7,7,5,5,5,4,4,4,4,4,3,3,3,3,3,3,3,3,3,2,2,2,2].forEach((n,i)=>add('x'+i,n));
+ const hubE=t=>E.find(e=>e.p==='plat'&&A[e.u].t===t);
+ hubE('Sales academy · module 1').hold=10;hubE('Architecture deep dive').hold=11;const le=hubE('Price list appendix');le.stuck=true;le.why='removed the region it shows';
+ if(after)Object.assign(A.scene,{v:5,draft:null,content:'new',pub:'2 hours ago',when:'2 hours ago',next:'in 12 weeks'});
+}
+const partsOf=id=>E.filter(e=>e.u===id);
+function usesOf(id){let u=E.filter(e=>e.p===id);if(id==='plat'&&S.stopped)u=u.slice(0,191);return u}
+const restOf=id=>A[id].rest||0;
+const thruOf=id=>partsOf(id).filter(x=>A[x.p].st==='r');
+const copiesOf=id=>Object.keys(A).filter(k=>A[k].copyOf===id);
+const mine=id=>A[id].o===S.me;
+const isStuck=e=>!!e.stuck&&(e.stuck===true||A[e.p].content==='new');
+const stat=e=>isStuck(e)?'s':e.hold!=null?'h':'f';
+const waits=e=>e.hold!=null&&A[e.p].v>e.hold;
+const shows=e=>isStuck(e)?A[e.p].good:e.hold!=null?e.hold:A[e.p].v;
+const why=e=>`v${A[e.p].v} ${e.why||e.stuck}`;
+const exc=e=>stat(e)!=='f'||A[e.u].st==='d'||A[e.u].st==='r';
+const view=()=>innerWidth<900?'list':S.view;
+function edge(key){const i=key.indexOf(':'),s=key.slice(0,i),id=key.slice(i+1);return s==='L'?E.find(e=>e.u===S.focus&&e.p===id):s==='R'?E.find(e=>e.p===S.focus&&e.u===id):null}
+
+/* Stamps: the .stamp of sheet 1, with one sentence that says what it means here */
+const STW={c:'Confirmed',p:'Published',d:'Draft',r:'Needs review'};
+function standTip(a){const o=`{${a.o}}`;return a.st==='c'?`Confirmed: ${o} checked it ${a.when}. Next review ${a.next||'in 12 weeks'}.`:a.st==='p'?`Published ${a.when||'earlier'} by ${a.by?'the assistant of ':''}${o}. Nobody has confirmed it since.`:a.st==='d'?`Draft: not published. Only people who can edit see it.`:`Needs review: ${o} last confirmed it ${a.when}. The review was due on ${a.due}. You can still use it.`}
+const stampH=(cls,col,txt,tip,more='')=>`<span class="stamp${cls?' '+cls:''}" style="color:var(--${col})" data-tip="${esc(tip)}"${more}>${txt}</span>`;
+const standStamp=(a,more)=>stampH({c:'',p:'',d:'dr',r:'nr'}[a.st],{c:'ink',p:'ink',d:'ink2',r:'warn'}[a.st],STW[a.st],standTip(a),more);
+const heldStamp=e=>stampH('hd','info',`Held · v${e.hold}`,`Held: ${A[e.u].t} stays on v${e.hold} of ${A[e.p].t} until ${A[e.u].o===S.me?'you follow':`{${A[e.u].o}} follows`} again.${waits(e)?` v${A[e.p].v} waits.`:''}`);
+const stuckStamp=e=>stampH('sk','bad','Cannot follow',`Cannot follow: ${why(e)}. It stays on v${shows(e)}.`);
+function facts(key){const i=key.indexOf(':'),s=key.slice(0,i),id=key.slice(i+1),a=A[id],e=edge(key),st=[];
+ if(e&&s==='L'&&e.hold!=null)st.push(heldStamp(e));
+ if(e&&s==='R'){const q=stat(e);if(q==='s')st.push(stuckStamp(e));else if(q==='h')st.push(heldStamp(e))}
+ if(a&&(a.st==='r'||a.st==='d')&&!(s==='R'&&st.length))st.push(standStamp(a));
+ return {s,id,a,e,st}}
+
+/* Small drawings of assets: one hand for the page, the centre card and the before and after */
+function art(k,o={}){let s='';const n=o.n||3;
+ if(k==='chart'){[38,56,30,70,48,62].forEach((h,i)=>s+=`<rect class="${i===3?'a3':'a0'}" x="${26+i*26}" y="${84-h}" width="16" height="${h}"/>`);s+='<path class="a2" d="M16 84.5H184"/>'}
+ else if(k==='diagram')s='<rect class="a2" x="20.5" y="36.5" width="42" height="26"/><rect class="a2" x="84.5" y="14.5" width="42" height="26"/><rect class="a2" x="84.5" y="60.5" width="42" height="26"/><rect class="a0" x="148" y="36" width="34" height="27"/><path class="a2" d="M62.5 49.5H74V27.5h10.5M74 49.5v24h10.5M126.5 27.5H138v22h10M126.5 73.5H138v-24"/>';
+ else if(k==='table'){s='<rect class="a1" x="20" y="16" width="160" height="10"/>';for(let r=0;r<4;r++)for(let c=0;c<3;c++)s+=`<rect class="a0" x="${20+c*56}" y="${36+r*14}" width="${c?40:48}" height="6"/>`}
+ else if(k==='scene'){s='<rect class="a1" x="20" y="14" width="90" height="8"/>';const w=(160-(n-1)*10)/n;for(let i=0;i<n;i++)s+=`<rect class="${o.hl&&i===n-1?'a3':'a0'}" x="${20+i*(w+10)}" y="34" width="${w}" height="52"/>`}
+ else if(k==='image'){for(let r=0;r<2;r++)for(let c=0;c<4;c++)s+=`<rect class="a0" x="${22+c*41}" y="${24+r*30}" width="31" height="20" rx="2"/>`}
+ else if(k==='story'){for(let i=0;i<3;i++)s+=`<rect class="a2" x="${18.5+i*58}" y="28.5" width="48" height="30"/><rect class="a0" x="${24+i*58}" y="35" width="24" height="5"/>`;s+='<path class="a2" d="M18 72.5H182"/>'}
+ else [160,140,150,96,120].forEach((w,i)=>s+=`<rect class="a0" x="20" y="${18+i*14}" width="${w}" height="6"/>`);
+ return `<svg class="art" viewBox="0 0 200 100" aria-hidden="true">${s}</svg>`}
+const sceneArt=(a,e)=>a.k==='scene'?art('scene',(a.content==='new'&&!(e&&(e.hold!=null&&e.hold<a.v)))?{n:4,hl:1}:{n:3}):art(a.k);
+function mini(id){const ps=partsOf(id);return ps.length?`<i class="mt"></i><i class="ml"></i><div class="mb">${ps.map(e=>`<span class="mp">${ic(A[e.p].k)}</span>`).join('')}</div>`:art(A[id].k)}
+
+/* ---------- the bar and its mark ---------- */
+let MARKRUN=null;
+const pubVisible=()=>mine(S.focus)&&!!A[S.focus].draft&&!PH;
+function markState(){const id=S.focus,ps=partsOf(id),us=usesOf(id),nU=us.length+restOf(id);
+ return {ps,us,nU,weak:ps.filter(e=>A[e.p].st==='r').length+ps.reduce((n,e)=>n+thruOf(e.p).length,0),heldL:ps.some(e=>e.hold!=null),waitL:ps.some(waits),heldR:us.some(e=>stat(e)==='h'),stuck:us.filter(isStuck).length,owners:new Set(us.map(e=>A[e.u].o)).size}}
+function markHtml(){const m=markState(),words=m.weak?`<span class="m w">${m.weak} ${m.weak===1?'needs':'need'} review</span><span class="m sep">·</span>`:'',bad=m.stuck&&MARKRUN==null?`<span class="m sep">·</span><span class="m b">${m.stuck} cannot follow</span>`:'';
+ const right=S.stopped&&S.focus==='plat'?'200+':MARKRUN!=null?`${MARKRUN} of ${m.nU}`:m.nU;
+ if(PH)return `${words}<span class="m">${m.ps.length||'–'} · ${right||'–'}</span>${bad}`;
+ const dl=`<svg class="dl" viewBox="0 0 96 12" width="96" height="12" aria-hidden="true"><path d="M.5 0v12M95.5 0v12"/><path class="${m.ps.length?(m.weak?'w':''):'z'}" d="M1 6H45"/><path class="${m.nU?(m.stuck&&MARKRUN==null?'b':''):'z'}" d="M51 6H95"/><rect class="sq" x="45" y="3" width="6" height="6"/>${m.heldL?`<path class="t" d="M25 0v12"/>${m.waitL?'<rect class="tk0" x="13.5" y="3.5" width="5" height="5"/>':''}`:''}${m.heldR?'<path class="t" d="M70 0v12"/>':''}${m.stuck&&MARKRUN==null?'<path class="x" d="M80 3l6 6M86 3l-6 6"/>':''}</svg>`;
+ return `${words}${m.ps.length?`<span class="m n">${m.ps.length}</span>`:''}${dl}${m.nU?`<span class="m n r">${right}</span>`:''}${bad}`}
+function markTip(){const m=markState(),f=A[S.focus],p=[];
+ if(!m.ps.length&&!m.nU)return 'Nothing is built on this yet. Lineage (L)';
+ p.push(m.ps.length?`Made of ${m.ps.length} ${m.ps.length===1?'part':'parts'}${m.weak?`, ${m.weak} ${m.weak===1?'needs':'need'} review`:''}.`:'Made from scratch.');
+ if(m.heldL)p.push(mine(S.focus)?`You hold ${m.ps.filter(e=>e.hold!=null).length} of them${m.waitL?'; a newer version waits':''}.`:`{${f.o}} holds ${m.ps.filter(e=>e.hold!=null).length} of them.`);
+ p.push(S.stopped&&S.focus==='plat'?'Used in at least 200 assets. Atlas stopped counting.':m.nU?`Used in ${m.nU} ${m.nU===1?'asset':'assets'}${m.owners?` of ${m.owners} ${m.owners===1?'person':'people'}`:''}.`:f.k==='story'?'':'Nothing uses it yet.');
+ if(m.heldR){const n=m.us.filter(e=>stat(e)==='h').length;p.push(`${n} ${n===1?'is held by its owner':'are held by their owners'}.`)}
+ if(m.stuck)p.push(`${m.stuck} cannot follow v${f.v}.`);
+ p.push('Lineage (L)');return p.filter(Boolean).join(' ')}
+function bar(){const f=A[S.focus],id=S.focus,b=$('#back'),prev=S.stack[S.stack.length-1];
+ b.hidden=!prev;if(prev){setH(b,ic('back'));const t=`Back to ${A[prev.focus].t}`;b.dataset.tip=t;b.setAttribute('aria-label',t)}
+ const k=$('#kind');setH(k,ic(f.k));k.setAttribute('aria-label',KIND[f.k]);k.dataset.tip=KIND[f.k];
+ $('#title').textContent=f.t;$('#lw').hidden=!S.open;
+ const tip=standTip(f);setH($('#stamp'),standStamp(f,` tabindex="0" role="note" aria-label="${esc(pl(tip))}"`));
+ setH($('#owner'),who(f.o,24,{bot:f.by,real:1}));const ow=$('#owner');ow.setAttribute('role','group');ow.setAttribute('aria-label',`Owner: ${P[f.o].n}`);if(f.by){ow.dataset.tip=`Made by an assistant for {${f.o}}, who stands behind it.`}else delete ow.dataset.tip;
+ const mk=$('#mark');mk.hidden=S.open;if(!S.open){setH(mk,markHtml());const t=markTip();mk.dataset.tip=t;mk.setAttribute('aria-label',pl(t))}
+ const ha=$('#holdall'),ps=partsOf(id);ha.hidden=!(S.open&&mine(id)&&ps.length&&!PH);
+ if(!ha.hidden){const all=ps.every(e=>e.hold!=null);ha.textContent=all?'Follow everything again':'Hold everything';ha.dataset.tip=all?'Every part shows its latest version again':'Keep every part as it is now, until you follow again';ha.dataset.act=all?'followall':'holdall'}
+ $('#vs').hidden=!(S.open&&innerWidth>=900);$('#vMap').setAttribute('aria-pressed',view()==='map');$('#vList').setAttribute('aria-pressed',view()==='list');
+ setH($('#vMap'),ic('graph'));setH($('#vList'),ic('list'));const cl=$('#close');cl.hidden=!S.open;setH(cl,ic('x'));
+ const pb=$('#pub');pb.hidden=!pubVisible();if(!pb.hidden){pb.textContent=`Publish v${f.draft}`;pb.classList.toggle('pri',!S.check);pb.setAttribute('aria-haspopup','dialog');pb.setAttribute('aria-expanded',!!S.check)}
+}
+
+/* ---------- the asset's own page ---------- */
+function pageR(){const f=A[S.focus],ps=partsOf(S.focus);
+ const blk=e=>{const a=A[e.p],F=facts('L:'+e.p);
+  return `<figure class="blk"><div class="ar">${sceneArt(a,e)}</div><figcaption class="src"><span class="s1">${ic(a.k)}<span class="m">${esc(a.t)}${e.hold!=null?'':` · v${a.v}`}</span></span><span class="s2">${who(a.o,20)}${F.st.join('')}</span></figcaption></figure>`};
+ setH($('#page'),`<article class="paper" id="paper"><h2>${esc(f.t)}</h2>${f.lead?`<p class="lead">${esc(f.lead)}</p>`:''}${ps.length?`<div class="blocks b${Math.min(ps.length,4)}">${ps.map(blk).join('')}</div>`:`<div class="own">${sceneArt(f)}</div>`}</article>`)}
+
+/* ---------- lineage: what is drawn ---------- */
+function model(){const id=S.focus,f=A[id],M={left:[],mid:[],right:[]},ps=partsOf(id);
+ ps.forEach(e=>{M.left.push({t:'L',e,id:e.p});thruOf(e.p).forEach(x=>M.left.push({t:'T',e:x,id:x.p,parent:e.p}))});
+ if(!ps.length&&mine(id)&&!PH)M.left.push({t:'slotL'});
+ if(f.copyOf)M.mid.push({t:'O',id:f.copyOf},{t:'cpl',k:'cplO',txt:`Copy of v${f.copyAt}`});
+ M.mid.push({t:'C'});
+ copiesOf(id).forEach(c=>M.mid.push({t:'cpl',k:'cpl'+c,txt:`Copy of v${A[c].copyAt}`},{t:'K',id:c}));
+ const us=usesOf(id),owners=[...new Set(us.map(e=>A[e.u].o))];owners.sort((a,b)=>(b===S.me)-(a===S.me));
+ let groups=owners.map(o=>({o,es:us.filter(e=>A[e.u].o===o)})),rest=null;
+ if(groups.length>8){const keep=groups.filter((g,i)=>i<6||g.es.some(exc)),other=groups.filter(g=>!keep.includes(g));groups=keep;rest={owners:other.map(g=>g.o),n:other.reduce((s,g)=>s+g.es.length,0)}}
+ groups.forEach(g=>{const fold=g.es.length>4,open=!!S.openG[g.o];let rows=g.es;
+  if(fold){const ex=g.es.filter(exc),fine=g.es.filter(e=>!exc(e));rows=open?[...ex,...fine].slice(0,Math.max(8,ex.length)):ex}
+  M.right.push({t:'G',o:g.o,es:g.es,rows,fold,open,more:fold&&open?g.es.length-rows.length:0})});
+ if(rest)M.right.push({t:'GO',...rest});
+ if(restOf(id))M.right.push({t:'X',n:restOf(id)});
+ if(id==='plat'&&S.stopped)M.right.push({t:'STOP'});
+ if(canUse(id))M.right.push({t:'slotR'});
+ M.empty=!ps.length&&!us.length&&!restOf(id);return M}
+const canUse=id=>!usesOf(id).length&&!restOf(id)&&mine(id)&&!PH&&A[id].k!=='story'&&!A[id].copyOf;
+const CORN='<i class="c tl"></i><i class="c tr"></i><i class="c bl"></i><i class="c br"></i>';
+const follows=n=>`follow${n===1?'s':''}`;
+function lab(key){const F=facts(key),a=F.a,e=F.e;let r=`${a.t}, ${KIND[a.k].toLowerCase()}. Owner ${P[a.o].n}.`;
+ if(F.s==='L')r+=e.hold!=null?` Held at v${e.hold}${waits(e)?`, v${a.v} waits`:''}.`:` Follows, v${a.v}.`;
+ if(F.s==='R')r+=stat(e)==='s'?` Cannot follow: ${why(e)}. Stays at v${shows(e)}.`:stat(e)==='h'?` Held at v${e.hold}.`:' Follows.';
+ if(F.s==='T')r+=' A part of a part.';if(F.s==='O')r+=' The original.';if(F.s==='K')r+=' A copy.';
+ if(a.st==='r')r+=' Needs review.';if(a.st==='d')r+=' Draft.';return r}
+function cardH(m){
+ if(m.t==='L'||m.t==='T'||m.t==='O'||m.t==='K'){const key=m.t+':'+m.id,F=facts(key),a=F.a,sel=S.sel===key;
+  return `<button class="nd${m.t==='T'?' thru':''}${sel?' sel':''}" data-key="${key}" data-id="${m.id}"${m.parent?` data-parent="${m.parent}"`:''} data-rv data-sel aria-pressed="${sel}" aria-label="${esc(lab(key))}">${CORN}<span class="t1">${ic(a.k)}<b>${esc(a.t)}</b></span><span class="t2">${who(a.o,20,{bot:a.by})}${F.st.join('')}</span></button>`}
+ if(m.t==='cpl')return `<div class="cpl" data-key="${m.k}"><span class="m">${m.txt}</span></div>`;
+ if(m.t==='C'){const f=A[S.focus];return `<div class="cx" data-key="C" data-id="${S.focus}" data-rv tabindex="-1" role="img" aria-label="${esc(`${f.t}, ${KIND[f.k].toLowerCase()}, the asset in the centre. v${f.v} is what readers see.`)}"><div class="mini${partsOf(S.focus).length?'':' solo'}" data-key="mini">${mini(S.focus)}</div><div class="vl m" data-key="vl" data-keep></div></div>`}
+ if(m.t==='G'){const o=m.o,n=m.es.length,fl=m.es.filter(e=>stat(e)==='f').length,cnt=`${fl} of ${n} ${follows(fl)}`,shown=m.rows.filter(e=>stat(e)==='f').length;
+  const head=`${face(o,24)}<span class="gn"><b>${esc(nm(o))}</b><span class="m gc">${cnt}</span></span>`;
+  const h=m.fold?`<button class="gh" data-key="H:${o}" data-rv data-tog="${o}" aria-expanded="${m.open}" aria-label="${esc(`${P[o].n}, ${n} assets, ${cnt}. ${m.open?'Show fewer':'Show them'}`)}" data-tip="${m.open?'Show fewer':'Show them'}">${head}${ic(m.open?'up':'down')}</button>`:`<div class="gh" data-key="H:${o}">${head}</div>`;
+  return `<div class="gp${m.fold&&!m.open?' fold':''}" data-key="G:${o}" data-of="${n}" data-hid="${fl-shown}" role="group" aria-label="${esc(P[o].n)}">${h}${m.rows.map(rowH).join('')}${m.more?`<button class="rw more" data-key="M:${o}" data-rv data-act="openlist"><span class="m">${m.more} more in the list</span></button>`:''}</div>`}
+ if(m.t==='GO'){const sel=S.sel==='GO';return `<button class="nd og${sel?' sel':''}" data-key="GO" data-of="${m.n}" data-hid="${m.n}" data-rv data-sel aria-pressed="${sel}" aria-label="${m.owners.length} more owners with ${m.n} uses. All follow.">${CORN}<span class="t1"><span class="fk">${m.owners.slice(0,4).map(o=>face(o,20,{flat:1})).join('')}</span><b>${m.owners.length} more owners</b></span><span class="t2"><span class="m gc">${m.n} of ${m.n} follow</span></span></button>`}
+ if(m.t==='X'){const sel=S.sel==='X';return `<button class="nd un hatch${sel?' sel':''}" data-key="X" data-rv data-sel aria-pressed="${sel}">${CORN}<span class="m">${m.n} more · not yours to see</span></button>`}
+ if(m.t==='STOP')return `<div class="stub" data-key="STOP"><span class="m" data-tip="Atlas stopped counting at 200. There are more.">Stopped at 200</span><span class="grow"></span><button class="btn sm" data-key="bS" data-rv data-act="countall">Count all</button></div>`;
+ if(m.t==='slotL')return `<div class="slot hatch" data-key="slotL"><button class="btn" data-key="bL" data-rv data-act="addpart" aria-haspopup="menu">Add a part…</button></div>`;
+ if(m.t==='slotR')return `<div class="slot hatch" data-key="slotR"><button class="btn pri" data-key="bR" data-rv data-act="usein" aria-haspopup="menu">Use it in…</button></div>`;
+ return ''}
+function rowH(e){const key='R:'+e.u,F=facts(key),a=F.a,sel=S.sel===key;
+ const wy=stat(e)==='s'?`<span class="ry">${esc(why(e))}</span>`:'';
+ return `<button class="rw${sel?' sel':''}${F.st.length?' ex':''}" data-key="${key}" data-id="${e.u}" data-rv data-sel aria-pressed="${sel}" aria-label="${esc(lab(key))}">${CORN}${ic(a.k)}<span class="rt">${esc(a.t)}</span>${F.st.join('')}${wy}</button>`}
+// keyed patch: a card that stays is never rebuilt, so focus and drawn lines stay where they are
+let QUIET=false;
+function patch(host,html){const t=document.createElement('template');t.innerHTML=html;patchKids(host,t.content)}
+function patchKids(oldP,newP){const old=new Map();for(const c of [...oldP.children]){if(c.dataset.key)old.set(c.dataset.key,c);else c.remove()}
+ let prev=null;for(const n of [...newP.children]){const k=n.dataset.key;let o=old.get(k);
+  if(o){old.delete(k);morph(o,n)}else{o=n;if(!QUIET)o.classList.add('in')}
+  const want=prev?prev.nextElementSibling:oldP.firstElementChild;if(o!==want)oldP.insertBefore(o,want);prev=o}
+ for(const o of old.values())o.remove()}
+function morph(o,n){for(const a of [...o.attributes])if(a.name!=='tabindex'&&!n.hasAttribute(a.name))o.removeAttribute(a.name);
+ for(const a of [...n.attributes])if(a.name!=='tabindex'&&o.getAttribute(a.name)!==a.value)o.setAttribute(a.name,a.value);
+ if(o.hasAttribute('data-keep'))return;const kids=[...n.children];
+ if(kids.length&&kids.every(c=>c.dataset.key))patchKids(o,n);else if(o.innerHTML!==n.innerHTML)o.innerHTML=n.innerHTML}
+// swap: the old word leaves, the new one arrives
+function swap(el,html,roll){if(el._h===html)return false;const old=el.lastElementChild;el._h=html;
+ const nw=document.createElement(el.dataset.sw||'span');nw.className='sw';nw.innerHTML=html;
+ if(!old||reduce){el.replaceChildren(nw);return true}
+ $$('.sw.out',el).forEach(x=>x.remove());old.className='sw out '+(roll?'rout':'fout');old.inert=true;old.setAttribute('aria-hidden','true');
+ const kill=()=>old.remove();old.addEventListener('animationend',kill,{once:true});setTimeout(kill,220);
+ nw.classList.add(roll?'rin':'fin');el.appendChild(nw);return true}
+function lanes(){const M=model(),f=A[S.focus];
+ patch($('#LL'),M.left.map(cardH).join(''));patch($('#LM'),M.mid.map(cardH).join(''));patch($('#LR'),M.right.map(cardH).join(''));
+ swap($('[data-key="vl"]'),`v${f.v} · ${f.pub||'not published'}`,true);
+ $('#note').hidden=!M.empty;
+ const ps=partsOf(S.focus),us=usesOf(S.focus),nU=us.length+restOf(S.focus),ow=new Set(us.map(e=>A[e.u].o)).size;
+ $('#rl').textContent=ps.length?`Made of ${ps.length}`:'Made of';$('#rc').textContent=KIND[f.k];
+ $('#rr').textContent=S.stopped&&S.focus==='plat'?'Used in at least 200':nU?`Used in ${nU} · ${ow} ${ow===1?'person':'people'}`:M.right.length?'Used in':'';
+ if(S.sel&&!$(`#map [data-key="${S.sel}"]`))S.sel=null}
+
+/* ---------- lineage: the reading line ---------- */
+function about(key,inList){const F=facts(key),a=F.a,e=F.e,f=A[S.focus],tools=[];let txt='',extra='',short='';
+ const rev=()=>a.st==='r'?`Last confirmed ${a.when}. The review was due on ${a.due}.${S.asked[F.id]?' Asked today.':''}`:a.st==='d'?'A draft.':'';
+ const accent=!pubVisible()&&!inList&&!$('#LR [data-key="slotR"]');
+ const T=(act,icon,tip)=>tools.push({act,icon,tip}),B=(act,label,pri,tip)=>tools.push({act,label,pri:pri&&accent,tip});
+ const nav=()=>{if(COMPLETE.has(F.id))T('walk','lin','Show the lineage of this')};
+ const std=()=>a.st==='r'?(S.asked[F.id]?`Asked today. Your comment waits for {${a.o}}. The review was due on ${a.due}.`:`{${a.o}} last confirmed it ${a.when}. The review was due on ${a.due}.`):a.st==='c'?`{${a.o}} confirmed it ${a.when}.`:a.st==='d'?`A draft by {${a.o}}. Only people who can edit see it.`:`{${a.o}} published it ${a.when||'earlier'}. Not confirmed since.`;
+ const ask=()=>{if(!S.asked[F.id]&&!PH&&a.o!==S.me)T('ask','ask',`Ask {${a.o}}`)};
+ if(key==='X'){txt=`${restOf(S.focus)} more assets use this and are not yours to see. Their owners are told of every version.`}
+ else if(key==='GO'){const g=model().right.find(m=>m.t==='GO');txt=`${g.owners.length} more owners with ${g.n} uses. All of them follow. The list shows every row.`;B('openlist','Open list')}
+ else if(F.s==='L'){const own=mine(S.focus);let rel;
+  if(e.hold!=null&&waits(e)){rel=own?`You hold it at v${e.hold}. {${a.o}} published v${a.v} ${a.pub||a.when}.`:`{${f.o}} holds it at v${e.hold} here. v${a.v} waits at the tick.`;
+   if(a.diff)extra=`<span class="ba"><figure><span class="m">v${e.hold} · ${own?'your story shows':'shown here'}</span><span class="bb">${art('scene',{n:3})}<span class="bt">${a.diff[0]}</span></span></figure><figure><span class="m">v${a.v} · waits</span><span class="bb">${art('scene',{n:4,hl:1})}<span class="bt">${a.diff[1]}</span></span></figure></span>`}
+  else if(e.hold!=null)rel=own?`You hold it at v${e.hold}. Newer versions will wait at the tick.`:`{${f.o}} holds it at v${e.hold} here. Newer versions will wait at the tick.`;
+  else rel=`It shows here as v${a.v}, the latest.`;
+  txt=a.st==='r'?`${std()} ${rel}`:(e.hold!=null&&waits(e))?rel:`${rel} ${std()}`;
+  short=[e.hold!=null?(waits(e)?`v${a.v} waits.`:'Newer versions will wait.'):'',rev()].filter(Boolean).join(' ');
+  nav();if(a.st==='r')ask();
+  if(own&&!PH){if(e.hold!=null)B('follow','Follow again',true);else B('hold',`Hold at v${a.v}`)}}
+ else if(F.s==='T'){const par=partsOf(S.focus).map(x=>x.p).find(p=>E.some(x=>x.p===F.id&&x.u===p));txt=`Inside ${par?A[par].t:'a part'}. ${std()}`;short=rev();ask()}
+ else if(F.s==='R'){const q=stat(e),own=a.o===S.me;
+  if(q==='s'){txt=own?`Your ${KIND[a.k].toLowerCase()} stays at v${shows(e)} until you replace what is missing.`:`It stays at v${shows(e)} until {${a.o}} replaces what is missing. {${a.o}} is told.`.replace(/\. \{\w+\} is told\.$/,', who is told.')}
+  else if(q==='h'){txt=`${own?'You hold':`{${a.o}} holds`} it at v${e.hold}. ${waits(e)?`v${f.v} waits at the tick.`:'Newer versions will wait at the tick.'}`}
+  else txt=`It follows and shows v${f.v}, the latest.${a.st==='d'?` A draft by {${a.o}}.`:''}`;
+  short=q==='s'?`Stays at v${shows(e)}: ${why(e)}.${own?'':' The owner is told.'}`:q==='h'?(waits(e)?`v${f.v} waits.`:'Newer versions will wait.'):rev();
+  nav();if(q!=='f'&&!own)ask();if(own&&!PH){if(e.hold!=null)B('follow','Follow again',true);else if(q==='f')B('hold',`Hold at v${f.v}`)}}
+ else if(F.s==='O'){const n=usesOf(F.id).length+restOf(F.id),cp=A[S.focus],d=a.v-cp.copyAt;
+  txt=usesOf(S.focus).length?`The original. {${a.o}} keeps it current and ${n} assets use it. This copy was made from v${cp.copyAt}, is ${d} ${d===1?'version':'versions'} behind and still equals v${cp.copyAt}, so nothing of yours is lost.`:`The original. {${a.o}} keeps it current and ${n} assets use it. Nothing uses this copy any more.`;
+  short=`Kept current, and ${n} assets use it. This copy is ${d} ${d===1?'version':'versions'} behind and still equals v${cp.copyAt}.`;
+  nav();if(mine(S.focus)&&!PH&&usesOf(S.focus).length)B('useorg','Use the original',true)}
+ else if(F.s==='K'){const n=usesOf(F.id).length;txt=`A copy made from v${a.copyAt} by the assistant of {${a.o}}. It does not follow. ${n?`${n} ${n===1?'story uses':'assets use'} it.`:'Nothing uses it any more.'}`;short=`Made from v${a.copyAt} by an assistant. It does not follow. ${n?`${n} ${n===1?'story uses':'assets use'} it.`:'Nothing uses it any more.'}`;nav();if(n)ask()}
+ return {a,txt,short,extra,tools,st:F.st}}
+function toolsH(ts,key){return ts.map(t=>t.label?`<button class="btn${t.pri?' pri':''}" data-act="${t.act}" data-k="${key}"${t.tip?` data-tip="${esc(t.tip)}"`:''}>${t.label}</button>`:`<button class="ib" data-act="${t.act}" data-k="${key}" data-tip="${esc(t.tip)}" aria-label="${esc(pl(t.tip))}">${ic(t.icon)}</button>`).join('')}
+function sumParts(id,st){const f=A[id],us=usesOf(id),p=[`v${f.v}`];
+ if(id==='plat'&&S.stopped){p.push(f.pub,'count stopped at 200');return p}
+ const c=st||{f:us.filter(e=>stat(e)==='f').length,h:us.filter(e=>stat(e)==='h').length,s:us.filter(e=>stat(e)==='s').length,x:restOf(id)};
+ if(!us.length&&!restOf(id)){p.push(f.pub||'');return p.filter(Boolean)}
+ p.push(`${c.f} ${follows(c.f)}`);if(c.h)p.push(`${c.h} held`);if(c.s)p.push(`${c.s} cannot follow`);if(c.x)p.push(`${c.x} not yours to see`);return p}
+const sumText=(id,st)=>sumParts(id,st).join(' · ').toUpperCase();
+function sumSay(id){const p=sumParts(id);return `Version ${A[id].v}: ${p.slice(1).join(', ')}.`}
+const canReplay=()=>S.open&&view()==='map'&&A[S.focus].v>0&&usesOf(S.focus).length>0&&!(S.stopped&&S.focus==='plat')&&!S.check;
+function band(){const id=S.focus,f=A[id];let h;
+ if(S.sel){const ab=about(S.sel),a=ab.a;
+  h=`<div class="rd" role="group" aria-label="${esc(a?a.t:'Not yours to see')}"><span class="rn">${a?ic(a.k)+`<span>${esc(a.t)}</span>`:ic('unseen')+'<span>Not yours to see</span>'}</span><p class="rs">${tx(ab.txt)}</p>${ab.extra}<span class="rtools">${toolsH(ab.tools,S.sel)}</span></div>`}
+ else{const n=f.v||0,from=Math.max(1,n-5),vt=[];if(from>1)vt.push(`<span class="vt"><i></i><span class="m" data-tip="${from-1} earlier versions">├ ${from-1}</span></span>`);
+  for(let v=from;v<n;v++)vt.push(`<span class="vt"><i></i><span class="m">v${v}</span></span>`);
+  h=`<div class="pr">${canReplay()?`<button class="ib" data-act="replay" data-tip="Replay v${f.v} from the record (Space)" aria-label="Replay version ${f.v} from the record">${ic('play')}</button>`:''}<span class="vts" role="img" aria-label="${esc(sumSay(id))}">${vt.join('')}<span class="vt cur"><i></i><span class="m" id="sum">${sumText(id)}</span></span></span></div>`}
+ swap($('#band'),h)}
+
+/* ---------- lineage: the lines ---------- */
+const WEL=new Map();let FULL={},TRAVEL=[];
+const px=v=>Math.round(v)+.5;
+// layout boxes, so a lane that is still arriving does not bend the lines
+function rcOf(el,map){let x=0,y=0,n=el;while(n&&n!==map){x+=n.offsetLeft;y+=n.offsetTop;n=n.offsetParent}const w=el.offsetWidth,h=el.offsetHeight;return {l:x,t:y,r:x+w,b:y+h,cx:x+w/2,cy:y+h/2}}
+const arrow=(x,y,d)=>d==='u'?`M${x} ${y}l-3.5 6h7z`:d==='d'?`M${x} ${y}l-3.5 -6h7z`:`M${x} ${y}l-6 -3.5v7z`;
+function wiresClear(){for(const el of WEL.values())el.remove();WEL.clear();$('#gt').replaceChildren()}
+function wires(sp,quiet,base){const seen=new Set();
+ for(const s of sp){seen.add(s.k);let el=WEL.get(s.k);
+  if(!el||el.localName!==s.t){if(el)el.remove();el=document.createElementNS(NS,s.t);WEL.set(s.k,el);$(s.c.startsWith('ln')?(s.c.includes('sel')?'#gs':'#gl'):s.c==='rail'?'#gl':'#gm').appendChild(el);el._a='';
+   if(!quiet&&!reduce&&s.c!=='rail'){const draw=s.c.startsWith('ln')&&!s.c.includes('ds')&&!s.c.includes('sel');el._a=draw?'draw':s.c==='tick'?'press':'pop';if(draw)el.setAttribute('pathLength','1');
+    el.style.animationDelay=(base+(s.o||0)*45)+'ms';el.addEventListener('animationend',()=>{el.classList.remove(el._a);el._a='';el.removeAttribute('pathLength');el.style.animationDelay=''},{once:true})}}
+  const cls=s.c+(el._a?' '+el._a:'')+(el._on?' on':'');if(el.getAttribute('class')!==cls)el.setAttribute('class',cls);
+  for(const k in s.a){const v=String(s.a[k]);if(el.getAttribute(k)!==v)el.setAttribute(k,v)}}
+ for(const [k,el] of WEL)if(!seen.has(k)){el.remove();WEL.delete(k)}}
+function route(quiet,base=0){if(!S.open||view()!=='map')return;const map=$('#map'),C=$('[data-key="C"]',map);if(!C)return;
+ const rc=el=>rcOf(el,map),sp=[],c=rc(C),cy=px(c.cy);FULL={};TRAVEL=[];
+ const L=(k,d,o=0,x='')=>sp.push({k,t:'path',c:'ln'+x,a:{d},o}),AH=(k,x,y,d,o=4)=>sp.push({k,t:'path',c:'ah',a:{d:arrow(x,y,d)},o}),
+  DOT=(k,x,y)=>sp.push({k,t:'circle',c:'od',a:{cx:x,cy:y,r:2.5},o:0}),TICK=(k,x,y)=>sp.push({k,t:'path',c:'tick',a:{d:`M${x} ${y-7}V${y+7}`},o:4}),
+  TOK=(k,x,y,bad,rr)=>sp.push(bad?{k,t:'path',c:'pk bad'+(rr?' rr':''),a:{d:`M${x-3.5} ${y-3.5}h7v7h-7zM${x-3.5} ${y+3.5}l7 -7`},o:5}:{k,t:'rect',c:'pk'+(rr?' rr':''),a:{x:x-3.5,y:y-3.5,width:7,height:7},o:5});
+ const H=map.offsetHeight;sp.push({k:'rail1',t:'path',c:'rail',a:{d:`M${px(c.l-16)} 0V${H}`}},{k:'rail2',t:'path',c:'rail',a:{d:`M${px(c.r+15)} 0V${H}`}});
+ // made of: every part has its own spur; a hold is a tick across it, then a gap
+ const lc=$$('#LL > .nd[data-key^="L:"]');
+ if(lc.length){const laneR=rc($('#LL')).r,gap=c.l-laneR,bus=px(laneR+Math.max(40,Math.min(gap*.52,124))),ys=[cy];
+  lc.forEach(n=>{const r=rc(n),y=px(r.cy),key=n.dataset.key,e=edge(key),x0=Math.round(r.r)+6;ys.push(y);DOT('d'+key,Math.round(r.r)+3.5,y);
+   if(e.hold!=null){const tx=bus-14;L('l'+key,`M${x0} ${y}H${tx}`,1);TICK('t'+key,tx,y);if(waits(e))TOK('p'+key,tx-11,y);FULL[key]={d:`M${x0} ${y}H${tx}`,park:[tx-11,y],rest:`M${tx-11} ${y}H${bus}V${cy}H${Math.round(c.l)-1}`}}
+   else{L('l'+key,`M${x0} ${y}H${bus}`,1);FULL[key]={d:`M${x0} ${y}H${bus}V${cy}H${Math.round(c.l)-5}`,ah:[Math.round(c.l),cy,'r']}}});
+  L('busL',`M${bus} ${Math.min(...ys)}V${Math.max(...ys)}`,2);L('trunkL',`M${bus} ${cy}H${Math.round(c.l)-5}`,3);AH('ahL',Math.round(c.l),cy,'r')}
+ $$('#LL > .thru').forEach(n=>{const key=n.dataset.key,p=$(`#LL [data-key="L:${n.dataset.parent}"]`);if(!p)return;const r=rc(n),q=rc(p),x=px(q.l+9),y=px(r.cy),d=`M${Math.round(r.l)} ${y}H${x}V${Math.round(q.b)+6}`;
+  L('l'+key,d,1);AH('a'+key,x,Math.round(q.b)+1,'u');const pf=FULL[p.dataset.key];FULL[key]={d:d+(pf?' '+pf.d:''),ah:pf&&pf.ah}});
+ // the original above, copies below: the vertical axis is time
+ const og=$('#LM [data-key^="O:"]');if(og){const r=rc(og),x=px(c.cx),d=`M${x} ${Math.round(r.b)+1}V${Math.round(c.t)-1}`;L('lO',d,0,' ds');if(A[og.dataset.id].v>A[S.focus].copyAt)TOK('pO',x,px((r.b+c.t)/2));FULL[og.dataset.key]={d,dash:1}}
+ $$('#LM [data-key^="K:"]').forEach(n=>{const r=rc(n),x=px(c.cx),key=n.dataset.key,d=`M${x} ${Math.round(c.b)+1}V${Math.round(r.t)-1}`;L('l'+key,d,0,' ds');if(A[S.focus].v>A[n.dataset.id].copyAt)TOK('p'+key,x,px((c.b+r.t)/2));FULL[key]={d,dash:1}});
+ // used in: one trunk, a spur per owner, short spurs to cards
+ const items=$$('#LR > *').filter(n=>!n.classList.contains('slot'));
+ if(items.length){const laneL=Math.round(rc($('#LR')).l),gap=laneL-c.r,x0=Math.round(c.r)+6,bus=px(c.r+Math.max(14,Math.min(gap*.36,88))),rail=Math.max(bus+10,px(laneL-31)),ys=[cy],start=`M${x0} ${cy}H${bus}`;DOT('dR',Math.round(c.r)+3.5,cy);
+  items.forEach(n=>{const key=n.dataset.key;
+   if(n.classList.contains('gp')){const o=key.slice(2),h=rc($('.gh',n)),hy=px(h.cy),rows=$$('.rw:not(.more)',n),fold=n.classList.contains('fold'),hid=+n.dataset.hid,of=+n.dataset.of;ys.push(hy);
+    if(fold){L('s'+key,`M${bus} ${hy}H${laneL-5}`,2);AH('a'+key,laneL,hy,'r');TRAVEL.push({key,d:`${start}V${hy}H${laneL-1}`,end:'land',grp:o,of,n:hid})}
+    else L('s'+key,`M${bus} ${hy}H${rail}`,2);
+    if(rows.length){const ly=px(rc(rows[rows.length-1]).t+12);L('r'+key,`M${rail} ${hy}V${ly}`,3);
+     rows.forEach((rw,i)=>{const rk=rw.dataset.key,e=edge(rk),y=px(rc(rw).t+12),q=stat(e),pre=`${start}V${hy}H${rail}V${y}`,last=!fold&&hid&&i===rows.length-1;
+      if(q==='h'){const tx=px(laneL-10);L('l'+rk,`M${rail} ${y}H${tx}`,4);TICK('t'+rk,tx,y);if(waits(e))TOK('p'+rk,tx-11,y,0,1);FULL[rk]={d:`${pre}H${tx}`};TRAVEL.push({key:rk,d:`${pre}H${tx-11}`,end:waits(e)?'hold':'none',grp:o,of})}
+      else if(q==='s'){const ex=px(laneL-9);L('l'+rk,`M${rail} ${y}H${ex-6}`,4);TOK('p'+rk,ex,y,true,1);FULL[rk]={d:`${pre}H${ex-6}`};TRAVEL.push({key:rk,d:`${pre}H${ex}`,end:'stuck',grp:o,of,row:rw})}
+      else{L('l'+rk,`M${rail} ${y}H${laneL-5}`,4);AH('a'+rk,laneL,y,'r');FULL[rk]={d:`${pre}H${laneL-5}`,ah:[laneL,y,'r']};TRAVEL.push({key:rk,d:`${pre}H${laneL-1}`,end:'land',grp:o,of,n:last?1+hid:1})}})}}
+   else if(key==='GO'||key==='X'){const r=rc(n),y=px(r.cy);ys.push(y);L('s'+key,`M${bus} ${y}H${laneL-5}`,2);AH('a'+key,laneL,y,'r');FULL[key]={d:`${start}V${y}H${laneL-5}`,ah:[laneL,y,'r']};if(key==='GO')TRAVEL.push({key,d:`${start}V${y}H${laneL-1}`,end:'land',grp:'GO',of:+n.dataset.of,n:+n.dataset.hid,el:$('.gc',n)})}
+   else if(key==='STOP'){const y=px(rc(n).cy);ys.push(y);L('sSTOP',`M${bus} ${y}H${laneL-8}`,2,' ds')}});
+  L('trunkR',start,0);L('busR',`M${bus} ${Math.min(...ys)}V${Math.max(...ys)}`,1)}
+ const F=S.sel&&FULL[S.sel];if(F){sp.push({k:'sel',t:'path',c:'ln sel'+(F.dash?' ds':''),a:{d:F.d}});if(F.ah)sp.push({k:'selah',t:'path',c:'ah sel',a:{d:arrow(...F.ah)}})}
+ wires(sp,quiet,base)}
+
+/* ---------- lineage: the replay of the record ---------- */
+function bez(x1,y1,x2,y2){const cx=3*x1,bx=3*(x2-x1)-cx,ax=1-cx-bx,cy=3*y1,by=3*(y2-y1)-cy,ay=1-cy-by,fx=t=>((ax*t+bx)*t+cx)*t,fy=t=>((ay*t+by)*t+cy)*t,dx=t=>(3*ax*t+2*bx)*t+cx;
+ return x=>{let t=x;for(let i=0;i<8;i++){const e=fx(t)-x;if(Math.abs(e)<1e-5)break;const d=dx(t);if(Math.abs(d)<1e-6)break;t-=e/d}return fy(t)}}
+const cssv=n=>getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const EASE=bez(...(cssv('--o').match(/-?[\d.]+/g)||[.16,1,.3,1]).map(Number)),OUT=cssv('--o')||'ease-out',TT=parseFloat(cssv('--tt'))||480;
+let RP=null;
+function token(d){const p=document.createElementNS(NS,'path');p.setAttribute('d',d);$('#gx').appendChild(p);const r=document.createElementNS(NS,'rect');r.setAttribute('class','tv');r.setAttribute('width',7);r.setAttribute('height',7);r.style.opacity=0;$('#gt').appendChild(r);return {p,r,len:p.getTotalLength()}}
+function replay(){cancelReplay();if(!canReplay())return;const id=S.focus;
+ if(reduce){say(sumSay(id));return}
+ const st={f:0,h:usesOf(id).filter(e=>e.hold!=null&&!waits(e)).length,s:0,x:0},cnt={},sum=$('#band>.sw:not(.out) #sum'),my=RP={toks:[],timers:[]};
+ TRAVEL.forEach(j=>{if(!cnt[j.grp])cnt[j.grp]={el:j.el||$(`[data-key="H:${j.grp}"] .gc`),n:0,of:j.of}});
+ const show=c=>{if(c.el)c.el.textContent=`${c.n} of ${c.of} ${follows(c.n)}`},write=()=>{if(sum&&sum.isConnected)sum.textContent=sumText(id,st)};
+ for(const k in cnt)show(cnt[k]);$('#wires').classList.add('rp');TRAVEL.forEach(j=>{if(j.row)j.row.classList.add('rpw')});write();
+ const stag=Math.min(60,(2400-TT-260)/Math.max(1,TRAVEL.length)),t0=performance.now()+140;
+ TRAVEL.forEach((j,i)=>{const t=token(j.d);t.j=j;t.start=t0+i*stag;my.toks.push(t)});
+ const arrive=t=>{const j=t.j,c=cnt[j.grp];
+  if(j.end==='land'){t.r.classList.add('landed');const n=j.n||0,steps=Math.min(n,6);
+   if(steps<=1){st.f+=n;if(c){c.n+=n;show(c)}write()}
+   else for(let s=1;s<=steps;s++)my.timers.push(setTimeout(()=>{if(RP!==my)return;const d=Math.round(n*s/steps)-Math.round(n*(s-1)/steps);st.f+=d;c.n+=d;show(c);write()},s*90))}
+  else if(j.end==='hold'){t.r.classList.add('hollow');st.h++;write()}
+  else if(j.end==='stuck'){t.r.remove();const pk=WEL.get('p'+j.key);if(pk){pk._on=true;pk.classList.add('on')}if(j.row){j.row.classList.remove('rpw');const sp=$('.stamp',j.row);if(sp)sp.classList.add('stamped')}st.s++;write()}
+  else t.r.classList.add('gone')};
+ (function step(now){if(RP!==my)return;let busy=false;
+  for(const t of my.toks){if(t.done)continue;const q=(now-t.start)/TT;if(q<0){busy=true;continue}
+   const pt=t.p.getPointAtLength(t.len*EASE(Math.min(1,q)));t.r.style.opacity=1;t.r.setAttribute('x',pt.x-3.5);t.r.setAttribute('y',pt.y-3.5);
+   if(q>=1){t.done=true;arrive(t)}else busy=true}
+  if(busy)requestAnimationFrame(step);else{my.timers.push(setTimeout(()=>{if(RP===my){st.x=restOf(id);write()}},420));my.timers.push(setTimeout(()=>{if(RP===my)endReplay(true)},820))}})(performance.now())}
+function endReplay(tell){const my=RP;if(!my)return;RP=null;MARKRUN=null;my.timers.forEach(clearTimeout);$('#gt').replaceChildren();$('#gx').replaceChildren();$('#wires').classList.remove('rp');
+ for(const el of WEL.values()){if(el._on){el._on=false;el.classList.remove('on')}}
+ const sm=$('#band>.sw:not(.out) #sum');if(sm)sm.textContent=sumText(S.focus);render({quiet:true});if(tell)say(sumSay(S.focus))}
+const cancelReplay=()=>endReplay(false);
+// on the asset's own page the mark counts instead
+function markRun(){cancelReplay();if(reduce)return;const fl=usesOf(S.focus).filter(e=>stat(e)==='f').length,my=RP={toks:[],timers:[]};let i=0;
+ (function step(){if(RP!==my)return;MARKRUN=i;bar();if(i<fl){i++;my.timers.push(setTimeout(step,80))}else my.timers.push(setTimeout(()=>{if(RP===my)endReplay(false)},700))})()}
+// one token runs the stretch a hold kept it from, and lands
+function release(d){if(reduce||!S.open||view()!=='map'||!d)return;const t=token(d),t0=performance.now(),dur=Math.max(200,Math.min(TT,t.len*2.4));t.r.style.opacity=1;
+ (function step(now){if(!t.r.isConnected)return;const q=Math.min(1,(now-t0)/dur),pt=t.p.getPointAtLength(t.len*EASE(q));t.r.setAttribute('x',pt.x-3.5);t.r.setAttribute('y',pt.y-3.5);
+  if(q<1)requestAnimationFrame(step);else{t.r.classList.add('landed');t.p.remove();setTimeout(()=>t.r.remove(),360)}})(t0)}
+
+/* ---------- lineage: the list ---------- */
+function listR(){const id=S.focus,f=A[id],M=model();let h='';
+ const head='<div class="lh" role="row"><span class="m" role="columnheader">Asset</span><span class="m" role="columnheader">Owner</span><span class="m" role="columnheader">State</span><span class="sr" role="columnheader">Tools</span></div>';
+ const row=(key,o={})=>{const ab=about(key,true),a=ab.a,sub=[];if(o.sub)sub.push(esc(o.sub));if(ab.short)sub.push(esc(ab.short));
+  return `<div class="lr${ab.st.length?' ex':''}${o.ind?' ind':''}" role="row" data-key="V${key}"><span class="la" role="cell">${ic(a.k)}<span class="lt"><b>${esc(a.t)}</b>${sub.map(s=>`<span class="lsub">${s}</span>`).join('')}</span></span><span class="lo" role="cell">${o.same?`<span class="sr">${esc(P[a.o].n)}</span>`:who(a.o,20,{bot:a.by})}</span><span class="ls" role="cell">${ab.st.join('')||`<span class="m">${o.fine||'Follows'}</span>`}</span><span class="lx" role="cell">${toolsH(ab.tools.map(t=>({...t,pri:false})),key)}</span></div>`};
+ const sec=(cap,rows)=>`<div class="lsec"><div class="lcap"><span class="m">${cap}</span></div><div role="table" aria-label="${esc(cap)}">${head}${rows}</div></div>`;
+ const ps=partsOf(id),us=usesOf(id),nU=us.length+restOf(id),ow=new Set(us.map(e=>A[e.u].o)).size;
+ let r=M.left.filter(m=>m.t==='L'||m.t==='T').map(m=>m.t==='T'?row('T:'+m.id,{ind:1,sub:`Inside ${A[m.parent].t}`,fine:'',why:1}):row('L:'+m.id)).join('');
+ if(!ps.length)r=`<div class="lr" role="row"><span class="la" role="cell"><span class="lsub">No parts yet.</span></span><span class="lo" role="cell"></span><span class="ls" role="cell"></span><span class="lx" role="cell">${mine(id)&&!PH?'<button class="btn sm" data-act="addpart" aria-haspopup="menu">Add a part…</button>':''}</span></div>`;
+ h+=sec(ps.length?`Made of ${ps.length}`:'Made of',r);
+ const sorted=[...us].sort((a,b)=>exc(b)-exc(a));let prevO=null;
+ r=sorted.map(e=>{const o=A[e.u].o,same=o===prevO&&!exc(e);prevO=exc(e)?null:o;return row('R:'+e.u,{same})}).join('');
+ if(restOf(id))r+=`<div class="lr un hatch" role="row"><span class="la" role="cell"><span class="m">${restOf(id)} more · not yours to see</span></span></div>`;
+ if(id==='plat'&&S.stopped)r+=`<div class="lr" role="row"><span class="la" role="cell"><span class="m" style="color:var(--ink)">Stopped counting at 200</span></span><span class="lo" role="cell"></span><span class="ls" role="cell"></span><span class="lx" role="cell"><button class="btn sm" data-act="countall">Count all</button></span></div>`;
+ if(!nU)r=`<div class="lr" role="row"><span class="la" role="cell"><span class="lsub">Nothing is built on this yet.</span></span><span class="lo" role="cell"></span><span class="ls" role="cell"></span><span class="lx" role="cell">${canUse(id)?'<button class="btn sm" data-act="usein" aria-haspopup="menu">Use it in…</button>':''}</span></div>`;
+ if(nU||f.k!=='story')h+=sec(S.stopped&&id==='plat'?'Used in at least 200':nU?`Used in ${nU} · ${ow} ${ow===1?'person':'people'}`:'Used in',r);
+ if(f.copyOf)h+=sec('The original',row('O:'+f.copyOf,{fine:`v${A[f.copyOf].v}`,why:1}));
+ const cps=copiesOf(id);if(cps.length)h+=sec(`Copies ${cps.length}`,cps.map(c=>row('K:'+c,{fine:`Copy of v${A[c].copyAt}`,why:1})).join(''));
+ h+=`<div class="lfoot"><span class="m">${sumText(id)}</span></div>`;
+ setH($('#list'),h)}
+
+/* ---------- render ---------- */
+const app=$('#app');let GHOST=false;
+function render(o={}){PH=innerWidth<640;const v=view();
+ app.classList.toggle('mapv',S.open&&v==='map');bar();
+ $('#page').hidden=S.open&&!GHOST;$('#lin').hidden=!S.open;
+ if(!S.open||GHOST)pageR();
+ if(S.open){$('#draw').hidden=$('#band').hidden=v!=='map';$('#list').hidden=v!=='list';
+  if(v==='map'){QUIET=!!o.quiet;lanes();band();route(!!o.quiet&&!o.draw,o.base||0);rove();QUIET=false}else listR()}
+ $$('.pc button[data-scene]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.scene===S.scene))}
+const say=t=>{$('#say').textContent=pl(t)};
+
+/* ---------- open and close: the sheet becomes the centre card ---------- */
+function openLin(){if(S.open)return;hideTip();cancelReplay();const paper=$('#paper'),r0=paper&&paper.getBoundingClientRect();
+ S.open=true;if(S.pend){S.sel=S.pend;S.rv=S.pend;S.pend=null}wiresClear();GHOST=!reduce&&!!r0;render({quiet:true,draw:true,base:220});
+ const f=A[S.focus],m=markState();say(`Lineage of ${f.t}.${m.ps.length?` Made of ${m.ps.length} ${m.ps.length===1?'part':'parts'}${m.weak?`, ${m.weak} ${m.weak===1?'needs':'need'} review`:''}.`:''}${m.nU?` Used in ${S.stopped&&S.focus==='plat'?'at least 200':m.nU} ${m.nU===1?'asset':'assets'}.`:''}`);
+ const first=()=>{const t=view()==='map'?($(`#map [data-key="${S.sel||'C'}"]`)||$('#map [data-rv]')):$('#close');if(t)t.focus({preventScroll:true})};
+ if(!GHOST){first();return}
+ const pg=$('#page'),mn=view()==='map'&&$('#lin .mini'),O={duration:200,easing:OUT};pg.classList.add('ghost');
+ let a;if(mn){const r1=mn.getBoundingClientRect();a=paper.animate([{transform:'none',opacity:1},{opacity:1,offset:.5},{transform:`translate(${r1.left-r0.left}px,${r1.top-r0.top}px) scale(${r1.width/r0.width},${r1.height/r0.height})`,opacity:0}],O)}
+ else a=paper.animate([{opacity:1},{opacity:0}],{duration:120});
+ $('#lin').animate([{opacity:0},{opacity:1}],{duration:160,delay:40,fill:'backwards'});
+ if(mn){$('#LL').animate([{transform:'translateX(-14px)',opacity:0},{transform:'none',opacity:1}],{duration:160,delay:90,easing:OUT,fill:'backwards'});$('#LR').animate([{transform:'translateX(14px)',opacity:0},{transform:'none',opacity:1}],{duration:160,delay:90,easing:OUT,fill:'backwards'})}
+ const done=()=>{GHOST=false;pg.classList.remove('ghost');pg.hidden=S.open};a.onfinish=done;a.oncancel=done;first()}
+function closeLin(){if(!S.open)return;hideTip();cancelReplay();closeChooser();if(GHOST){GHOST=false;$('#page').classList.remove('ghost');$$('#page *').forEach(x=>x.getAnimations().forEach(a=>a.cancel()))}const mn=view()==='map'&&$('#lin .mini'),r1=mn&&mn.getBoundingClientRect();
+ S.open=false;S.sel=null;render();const paper=$('#paper');
+ if(!reduce&&r1&&paper){const r0=paper.getBoundingClientRect();paper.animate([{transform:`translate(${r1.left-r0.left}px,${r1.top-r0.top}px) scale(${r1.width/r0.width},${r1.height/r0.height})`,opacity:.4},{transform:'none',opacity:1}],{duration:120,easing:OUT})}
+ $('#mark').focus({preventScroll:true})}
+
+/* ---------- walking ---------- */
+function rects(){const m=new Map();if(S.open&&view()==='map')$$('#map [data-id]').forEach(el=>{if(!m.has(el.dataset.id))m.set(el.dataset.id,el.getBoundingClientRect())});return m}
+function goto(id,sel,openG){const before=rects(),from=S.focus;cancelReplay();closeChooser();S.focus=id;S.sel=sel||null;S.openG=openG||{};S.check=false;S.rv=sel||'C';wiresClear();
+ render({quiet:true,draw:true,base:220});
+ if(before.size&&!reduce&&S.open&&view()==='map'){const moved=new Set();
+  [id,from].forEach(k=>{const el=$(`#map [data-id="${k}"]`),r0=before.get(k);if(!el||!r0)return;const r1=el.getBoundingClientRect();moved.add(el);
+   el.animate([{transformOrigin:'0 0',transform:`translate(${r0.left-r1.left}px,${r0.top-r1.top}px) scale(${r0.width/r1.width},${r0.height/r1.height})`},{transformOrigin:'0 0',transform:'none'}],{duration:200,easing:OUT})});
+  $$('#map .lane > *').forEach(el=>{if(!moved.has(el)&&![...moved].some(m=>el.contains(m)))el.animate([{opacity:0},{opacity:1}],{duration:160,delay:120,fill:'backwards'})})}
+ const t=S.open&&view()==='map'?$(`#map [data-key="${S.sel||'C'}"]`):S.open?$('#close'):$('#mark');if(t)t.focus({preventScroll:true});
+ say(`${S.open?'Lineage of ':''}${A[id].t}.`)}
+function walk(id){killToast();S.stack.push({focus:S.focus,sel:S.sel,openG:S.openG});goto(id)}
+function back(){killToast();const p=S.stack.pop();if(p)goto(p.focus,p.sel,p.openG)}
+
+/* ---------- the publish check ---------- */
+function checkOpen(){if(S.check||!pubVisible())return;cancelReplay();closeChooser();hideTip();S.check=true;S.sel=null;render({quiet:true});
+ const id=S.focus,f=A[id],us=usesOf(id),held=us.filter(e=>e.hold!=null),st=us.filter(e=>e.stuck),fol=us.length-held.length-st.length,owners=[...new Set(us.filter(e=>e.hold==null&&!e.stuck).map(e=>A[e.u].o))],weak=partsOf(id).filter(e=>A[e.p].st==='r');let n=0;
+ const R=(icon,cls,main,sub)=>`<div class="cr" style="--n:${n++}"><span class="ci ${cls}">${ic(icon)}</span><span class="cm"><span>${tx(main)}</span>${sub||''}</span></div>`;
+ let rows=R('check','',f.change||`Publishes v${f.draft}.`);
+ if(us.length)rows+=R('follow','',`${fol} follow and show v${f.draft} from now on.`,`<span class="fk">${owners.map(o=>face(o,20,{alone:1,flat:1})).join('')}</span>`);else rows+=R('follow','','Nobody uses this yet.');
+ held.forEach(e=>rows+=R('hold','inf',`${A[e.u].t} stays at v${e.hold}: {${A[e.u].o}} holds it.`));
+ st.forEach(e=>rows+=R('stuck','bad',`${A[e.u].t} cannot follow: v${f.draft} ${e.stuck}. {${A[e.u].o}} is told.`));
+ if(restOf(id))rows+=R('unseen','',`${restOf(id)} more are not yours to see. Their owners are told.`);
+ weak.forEach(e=>rows+=R('warn','wrn',`${A[e.p].t} inside it needs review by {${A[e.p].o}}.`,'<span class="m">You can publish anyway</span>'));
+ rows+=R('check','','Publishing confirms it is still true.','<span class="m">Next review in 12 weeks</span>');
+ $('#over').insertAdjacentHTML('beforeend',`<div class="scrim" data-act="cancel"></div><div class="dlg float" role="dialog" aria-modal="true" aria-labelledby="dt"><div class="dh"><b id="dt">Publish ${esc(f.t)}</b><span class="m">v${f.draft}</span></div>${rows}<div class="df"><span class="cap">You can take this back.</span><span class="grow"></span><button class="btn" data-act="cancel">Cancel</button><button class="btn pri" data-act="publish">Publish</button></div></div>`);
+ $('.dlg [data-act="cancel"]').focus()}
+function checkClose(refocus){if(!S.check)return;S.check=false;$$('#over .scrim,#over .dlg').forEach(el=>{el.classList.add('out');el.inert=true;setTimeout(()=>el.remove(),reduce?0:120)});render({quiet:true});if(refocus){const p=$('#pub');if(!p.hidden)p.focus()}}
+function publish(){const id=S.focus,f=A[id],kbd=document.activeElement&&document.activeElement.closest('.dlg');checkClose(false);
+ f.good=f.v;f.v=f.draft;f.draft=null;f.content='new';f.pub='just now';f.when='just now';f.next='in 12 weeks';f.st='c';
+ render({quiet:true});const us=usesOf(id),c=sumParts(id),held=us.filter(e=>stat(e)==='h'),stk=us.filter(isStuck);
+ const who1=es=>[...new Set(es.map(e=>A[e.u].o))].map(o=>`{${o}}`).join(', ');
+ toast(`v${f.v} is published. ${c[1]}${held.length?`, ${who1(held)} holds ${held.length}`:''}${stk.length?`, ${stk.length} of ${who1(stk)} cannot follow`:''}.`,{back:['Take back',takeBack]});
+ say(`Version ${f.v} is published. ${c.slice(1).join(', ')}.`);
+ if(S.open&&view()==='map')replay();else if(!S.open)markRun();
+ if(kbd){const t=S.open?(view()==='map'?$('#map [tabindex="0"]'):$('#close')):$('#mark');if(t)t.focus({preventScroll:true})}}
+function takeBack(){cancelReplay();const f=A.scene,was=f.good;f.v+=1;f.content='old';f.draft=f.v+1;f.pub='just now';render({quiet:true});
+ toast(`Taken back. v${f.v} brings back what v${was} showed.`);say(`Taken back. Version ${f.v} brings back what version ${was} showed.`)}
+
+/* ---------- chooser: a floating surface from its anchor ---------- */
+let CH=null;
+function chooser(anchor,title,ids,pick){closeChooser();const m=document.createElement('div');m.className='float menu';m.setAttribute('role','menu');m.setAttribute('aria-label',title);
+ m.innerHTML=`<span class="m mh">${title}</span>`+ids.map((id,i)=>{const a=A[id],st=a.st==='r'||a.st==='d'?standStamp(a):'';return `<button class="mi" role="menuitem" data-pick="${id}" style="--n:${i}">${ic(a.k)}<span class="mx"><b>${esc(a.t)}</b>${a.o===S.me&&!st?'':`<span class="t2">${a.o===S.me?'':who(a.o,20)}${st}</span>`}</span></button>`}).join('');
+ $('#over').appendChild(m);const ar=anchor.getBoundingClientRect(),pr=app.getBoundingClientRect();m.style.left=Math.max(8,Math.min(ar.left-pr.left,pr.width-308))+'px';m.style.top=(ar.bottom-pr.top+6)+'px';
+ CH={m,anchor,pick};$('.mi',m).focus()}
+function closeChooser(refocus){if(!CH)return;const c=CH;CH=null;c.m.classList.add('out');c.m.inert=true;setTimeout(()=>c.m.remove(),reduce?0:110);if(refocus&&c.anchor.isConnected)c.anchor.focus()}
+
+/* ---------- toast with the way back ---------- */
+let TOAST=null;
+function toast(msg,o={}){killToast(true);const el=document.createElement('div');el.className='toast';el.setAttribute('role','status');
+ el.innerHTML=`<span class="tm">${tx(msg)}</span>`+(o.back?`<button class="tb" data-act="toastback">${o.back[0]}</button><span class="sr"> Press F6 to reach ${o.back[0]}.</span><i class="th"></i>`:'');
+ $('#toasts').appendChild(el);const T={el,left:o.back?10000:4500,run:false,back:o.back&&o.back[1]};
+ if(o.back&&!reduce)T.anim=$('.th',el).animate([{transform:'scaleX(1)'},{transform:'scaleX(0)'}],{duration:T.left,fill:'forwards'});
+ const go=()=>{if(T.run||TOAST!==T)return;T.run=true;T.t0=performance.now();T.timer=setTimeout(()=>{if(TOAST===T)killToast()},T.left);if(T.anim)T.anim.play()},
+  stop=()=>{if(!T.run)return;T.run=false;clearTimeout(T.timer);T.left=Math.max(600,T.left-(performance.now()-T.t0));if(T.anim)T.anim.pause()};
+ el.addEventListener('pointerenter',stop);el.addEventListener('pointerleave',()=>{if(!el.contains(document.activeElement))go()});
+ el.addEventListener('focusin',stop);el.addEventListener('focusout',()=>{if(!el.matches(':hover'))go()});TOAST=T;go()}
+function killToast(now){const T=TOAST;if(!T)return;TOAST=null;clearTimeout(T.timer);if(T.anim)T.anim.cancel();if(now||reduce){T.el.remove();return}
+ if(T.el.contains(document.activeElement)){const t=S.open&&view()==='map'?$('#map [tabindex="0"]'):S.open?$('#close'):$('#mark');if(t)t.focus({preventScroll:true})}
+ T.el.classList.add('out');T.el.inert=true;setTimeout(()=>T.el.remove(),120)}
+
+/* ---------- tooltips in the Atlas style: on hover and on keyboard focus ---------- */
+const tipEl=$('#tip');let tipFor=null,tipT=0;
+function showTip(el){if(!el.isConnected||!el.dataset.tip)return;tipFor=el;tipEl.innerHTML=tx(el.dataset.tip,16);tipEl.hidden=false;
+ const r=el.getBoundingClientRect(),w=tipEl.offsetWidth,h=tipEl.offsetHeight;let x=r.left+r.width/2-w/2,y=r.bottom+8;
+ x=Math.max(8,Math.min(x,innerWidth-w-8));if(y+h>innerHeight-8)y=r.top-h-8;tipEl.style.left=x+'px';tipEl.style.top=y+'px'}
+function hideTip(){clearTimeout(tipT);tipFor=null;tipEl.hidden=true}
+document.addEventListener('mouseover',ev=>{const el=ev.target.closest&&ev.target.closest('[data-tip]');if(el===tipFor)return;hideTip();if(el)tipT=setTimeout(()=>showTip(el),320)});
+document.addEventListener('mouseout',ev=>{if(!ev.relatedTarget)hideTip()});
+document.addEventListener('focusin',ev=>{const el=ev.target;if(el.dataset&&el.dataset.tip&&el.matches(':focus-visible')){clearTimeout(tipT);showTip(el)}});
+document.addEventListener('focusout',hideTip);document.addEventListener('mousedown',hideTip);addEventListener('scroll',hideTip,true);
+
+/* ---------- one Tab stop, arrow keys inside ---------- */
+function rove(){const all=$$('#map [data-rv]');const cur=all.find(n=>n.dataset.key===S.rv)||all.find(n=>n.dataset.key==='C')||all[0];all.forEach(n=>{n.tabIndex=n===cur?0:-1})}
+$('#map').addEventListener('focusin',ev=>{const n=ev.target.closest('[data-rv]');if(n&&S.rv!==n.dataset.key){S.rv=n.dataset.key;rove()}});
+$('#map').addEventListener('keydown',ev=>{const n=ev.target.closest('[data-rv]');if(!n)return;const k=ev.key;let t=null;
+ if(k==='ArrowUp'||k==='ArrowDown'){const l=$$('[data-rv]',n.closest('.lane')),i=l.indexOf(n);t=l[i+(k==='ArrowDown'?1:-1)]}
+ else if(k==='ArrowLeft'||k==='ArrowRight'){const ls=[$('#LL'),$('#LM'),$('#LR')],d=k==='ArrowRight'?1:-1,y=n.getBoundingClientRect();
+  for(let j=ls.indexOf(n.closest('.lane'))+d;j>=0&&j<3&&!t;j+=d){const c=$$('[data-rv]',ls[j]);if(j===1)t=c.find(x=>x.dataset.key==='C');else if(c.length)t=c.reduce((a,b)=>{const ra=a.getBoundingClientRect(),rb=b.getBoundingClientRect();return Math.abs(rb.top+rb.height/2-y.top-y.height/2)<Math.abs(ra.top+ra.height/2-y.top-y.height/2)?b:a})}}
+ else if(k==='Home')t=$('#map [data-key="C"]');else return;
+ ev.preventDefault();if(t)t.focus()});
+$('#map').addEventListener('keyup',ev=>{if(ev.key===' '&&SPACED){ev.preventDefault();setTimeout(()=>{SPACED=false},0)}});
+let SPACED=false;
+
+/* ---------- acting ---------- */
+// focus never falls out of the product
+function home(){const a=document.activeElement;if(a&&a!==document.body&&a.isConnected&&a.offsetParent!==null)return;const t=S.open?(view()==='map'?$('#map [tabindex="0"]'):$('#close')):$('#mark');if(t)t.focus({preventScroll:true})}
+const tool=()=>$('#band>.sw:not(.out) .rtools [data-act]');
+function refocus(key){const t=(view()==='map'?tool():$(`.lr[data-key="V${key}"] [data-act]`))||$(`#map [data-key="${key}"]`)||$('#map [tabindex="0"]')||$('#close');if(t)t.focus({preventScroll:true})}
+function select(key,kbd){S.sel=S.sel===key&&!kbd?null:key;S.rv=key;render({quiet:true});if(kbd&&S.sel){const t=tool();if(t)t.focus()}}
+function doAct(act,t,kbd){const key=t.dataset.k||S.sel,id=S.focus,f=A[id];
+ if(act==='walk'){walk(key.slice(key.indexOf(':')+1));return}
+ if(act==='openlist'){if(innerWidth>=900){S.view='list';S.sel=null;render();$('#vList').focus()}return}
+ if(act==='countall'){S.stopped=false;render();const ow=new Set(usesOf(id).map(e=>A[e.u].o)).size;say(`Counted all. Used in ${usesOf(id).length+restOf(id)} assets of ${ow} people.`);if(kbd){const x=$('#map [data-key="X"]');if(x&&view()==='map')x.focus()}return}
+ if(act==='ask'){const o=A[key.slice(key.indexOf(':')+1)].o,aid=key.slice(key.indexOf(':')+1);S.asked[aid]=1;render({quiet:true});toast(`Asked {${o}} with a comment on ${A[aid].t}.`,{back:['Undo',()=>{delete S.asked[aid];render({quiet:true})}]});if(kbd)refocus(key);return}
+ if(act==='hold'||act==='follow'){const e=edge(key),part=A[e.p],use=A[e.u];
+  if(act==='hold'){e.hold=part.v;render();toast(`Holding ${part.t} at v${e.hold} in ${use.t}.`,{back:['Undo',()=>{e.hold=null;render()}]})}
+  else{const was=e.hold,F=FULL[key],go=was<part.v&&F&&F.rest;e.hold=null;render();if(go)release(go);toast(`${use.t} follows ${part.t} again. Now at v${part.v}.`,{back:['Undo',()=>{e.hold=was;render()}]})}
+  if(kbd)refocus(key);return}
+ if(act==='holdall'||act==='followall'){const ps=partsOf(id),prev=ps.map(e=>e.hold),undo=()=>{ps.forEach((e,i)=>e.hold=prev[i]);render()};
+  if(act==='holdall'){ps.forEach(e=>{if(e.hold==null)e.hold=A[e.p].v});render();toast(`Holding all ${ps.length} parts of ${f.t} as they are now.`,{back:['Undo',undo]})}
+  else{const runs=ps.filter(waits).map(e=>FULL['L:'+e.p]&&FULL['L:'+e.p].rest),ch=ps.filter(waits);ps.forEach(e=>e.hold=null);render();runs.forEach(release);toast(`${f.t} follows all ${ps.length} parts again.${ch.length?` ${A[ch[0].p].t} now shows v${A[ch[0].p].v}.`:''}`,{back:['Undo',undo]})}
+  if(kbd)$('#holdall').focus();return}
+ if(act==='useorg'){const cp=id,org=f.copyOf,es=E.filter(e=>e.p===cp),u=es[0].u;es.forEach(e=>{e.p=org;e.hold=null});
+  S.stack.push({focus:cp,sel:'O:'+org,openG:{}});goto(org,'R:'+u);
+  toast(`${A[u].t} now uses the original by {${A[org].o}} and follows it. The copy is kept, unused.`,{back:['Undo',()=>{es.forEach(e=>e.p=cp);S.stack.pop();goto(cp,'O:'+org)}]});return}
+ if(act==='usein'||act==='addpart'){const isUse=act==='usein';
+  chooser(t,isUse?`Use ${f.t} in`:'Add a part',isUse?['launch','board']:['base','price'],pid=>{const e=isUse?{p:id,u:pid,hold:null}:{p:pid,u:id,hold:null};E.push(e);S.rv=(isUse?'R:':'L:')+pid;render();
+   const tg=$(`#map [data-key="${S.rv}"]`)||$(`.lr[data-key="V${S.rv}"] [data-act]`)||$('#close');if(tg)tg.focus({preventScroll:true});
+   toast(isUse?`${f.t} is now used in ${A[pid].t}. It follows your versions.`:`Added ${A[pid].t} by {${A[pid].o}}. ${f.t} follows it.`,{back:['Undo',()=>{E.splice(E.indexOf(e),1);if(S.sel&&S.sel.endsWith(':'+pid))S.sel=null;render()}]})});return}
+}
+document.addEventListener('click',ev=>{const t=ev.target.closest('button,[data-act]'),kbd=ev.detail===0;
+ if(CH&&!(t&&t.closest('.menu'))){const a=CH.anchor;closeChooser();if(t===a)return}
+ if(!t){if(S.open&&S.sel&&ev.target.closest('#map')&&!ev.target.closest('[data-rv]')){S.sel=null;render({quiet:true})}return}
+ if(t.dataset.scene){scene(t.dataset.scene);return}
+ if('themeSet' in t.dataset){const v=t.dataset.themeSet;if(v)document.documentElement.dataset.theme=v;else delete document.documentElement.dataset.theme;$$('[data-theme-set]').forEach(b=>b.setAttribute('aria-pressed',b===t));return}
+ if(t.id==='rmSet'){RMSW=!RMSW;setReduce();return}
+ if(t.dataset.pick){const c=CH;closeChooser();if(c)c.pick(t.dataset.pick);return}
+ const act=t.dataset.act;
+ if(act==='toastback'){const T=TOAST;if(T&&T.back){killToast();T.back();home()}return}
+ if(act==='cancel'){checkClose(true);return}
+ if(act==='publish'){publish();return}
+ if(S.check){if(t.id==='pub')checkClose(true);return}
+ if(RP&&act!=='replay')cancelReplay();
+ if(t.id==='mark'){openLin();return}
+ if(t.id==='close'){closeLin();return}
+ if(t.id==='back'){back();return}
+ if(t.id==='pub'){checkOpen();return}
+ if(t.id==='vMap'||t.id==='vList'){S.view=t.id==='vList'?'list':'map';S.sel=null;wiresClear();render({quiet:true,draw:true});return}
+ if(act==='replay'){replay();return}
+ if(t.dataset.tog){const o=t.dataset.tog;S.openG[o]=!S.openG[o];render();return}
+ if(t.hasAttribute('data-sel')){if(SPACED){SPACED=false;return}select(t.dataset.key,kbd);return}
+ if(act)doAct(act,t,kbd)});
+document.addEventListener('keydown',ev=>{const k=ev.key,t=ev.target;
+ if(k==='Escape'){if(tipFor)hideTip();
+  if(CH){closeChooser(true);return}if(S.check){checkClose(true);return}if(RP){cancelReplay();return}
+  if(t.closest&&t.closest('.rtools')&&S.sel){const c=$(`#map [data-key="${S.sel}"]`);if(c){c.focus();return}}
+  if(t.closest&&t.closest('.toast')){const c=S.open&&view()==='map'?$('#map [tabindex="0"]'):S.open?$('#close'):$('#mark');if(c)c.focus();return}
+  if(S.open&&S.sel){S.sel=null;render({quiet:true});return}
+  if(S.open){closeLin()}return}
+ if((ev.ctrlKey||ev.metaKey)&&(k==='z'||k==='Z')&&TOAST&&TOAST.back){ev.preventDefault();const T=TOAST;killToast();T.back();home();return}
+ if(ev.altKey||ev.ctrlKey||ev.metaKey)return;
+ if(k==='F6'){const b=$('.toast .tb');if(b){ev.preventDefault();b.focus()}return}
+ if(CH){const its=$$('.mi',CH.m),i=its.indexOf(document.activeElement);
+  if(k==='ArrowDown'||k==='ArrowUp'){ev.preventDefault();its[(i+(k==='ArrowDown'?1:its.length-1))%its.length].focus()}else if(k==='Tab'){ev.preventDefault();closeChooser(true)}return}
+ if(S.check){if(k==='Tab'){const f=$$('.dlg button'),i=f.indexOf(document.activeElement);ev.preventDefault();f[(i+(ev.shiftKey?f.length-1:1))%f.length].focus()}return}
+ if(k==='l'||k==='L'){ev.preventDefault();if(S.open)closeLin();else openLin();return}
+ if(k===' '){if(t.closest&&t.closest('.btn,.ib,.mk,.pc,.tb,.gh,.stub,.slot,.more,.list'))return;if(canReplay()){ev.preventDefault();SPACED=!!(t.closest&&t.closest('[data-sel]'));replay()}}});
+
+/* ---------- scenes: prototype controls ---------- */
+const HINT={anna:'{anna} owns a scene that 14 assets use. Press the mark in the bar, or L. Then press Publish v5 and read what it reaches. Space replays the record. Select any card.',
+ mia:'{mia} holds one part of her keynote at v4, and v5 exists. Open Lineage: the held part is selected. Try Follow again, then Hold everything.',
+ copy:'{joe} looks at a copy his assistant made for a workshop. Open Lineage and press Use the original.',
+ empty:'A published chart that nothing uses yet. Open Lineage, press Use it in…, and pick a story.',
+ hub:'{tom} owns a diagram used in at least 200 assets. Open Lineage, open a group, press Count all, then switch to the list.'};
+function scene(n){cancelReplay();killToast(true);CH=null;$('#over').replaceChildren();hideTip();wiresClear();seed(n!=='anna');
+ const who={anna:['anna','scene'],mia:['mia','key'],copy:['joe','cp'],empty:['anna','churn'],hub:['tom','plat']}[n];
+ S={scene:n,me:who[0],focus:who[1],open:false,view:'map',sel:null,pend:n==='mia'?'L:scene':n==='copy'?'O:scene':null,check:false,stack:[],openG:{},asked:{},stopped:n==='hub',rv:'C'};
+ GHOST=false;$('#page').classList.remove('ghost');
+ ['#LL','#LM','#LR'].forEach(s=>$(s).replaceChildren());$('#band')._h=null;$('#band').replaceChildren();$('#list')._h=null;
+ HERE=new Set();$('#hint').innerHTML=tx(HINT[n],16);$$('.pc [data-p]').forEach(b=>{if(!b._f){b._f=1;b.insertAdjacentHTML('afterbegin',face(b.dataset.p,16))}});HERE=new Set({anna:['anna','mia'],mia:['mia','anna'],copy:['joe'],empty:['anna'],hub:['tom','priya']}[n]);render()}
+let RMSW=false;const mq=matchMedia('(prefers-reduced-motion: reduce)');
+function setReduce(){reduce=RMSW||mq.matches;document.documentElement.toggleAttribute('data-rm',reduce);const b=$('#rmSet');b.setAttribute('aria-pressed',reduce);b.textContent=mq.matches?'Reduce motion · set by the system':'Reduce motion';if(reduce)cancelReplay()}
+mq.addEventListener('change',setReduce);
+let lastW=innerWidth;
+addEventListener('resize',()=>{hideTip();if(RP)cancelReplay();closeChooser();const a=lastW,b=innerWidth;lastW=b;if((a<900)!==(b<900)||(a<640)!==(b<640)){wiresClear();render({quiet:true})}else route(true)});
+new ResizeObserver(()=>{if(S.open&&view()==='map'&&!RP)route(true)}).observe($('#map'));
+if(document.fonts)document.fonts.ready.then(()=>{if(S.open)route(true)});
+setReduce();scene('anna');
+</script>
+</body>
+</html>

@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Current roadmap"
 description: "Current delivery order and direction of Atlas."
 tags: ["roadmap", "plan"]
-timestamp: "2026-12-31T17:02:57Z"
+timestamp: "2027-01-01T16:00:00Z"
 status: "active"
 ---
 
@@ -216,6 +216,10 @@ There are 22 required V1 items (DG-100 added on 2026-10-05), thirteen V2 items (
 ## External authoring package and focused skills (2026-11-01)
 
 [DG-302–DG-307 delivery plan](2026-11-01-external-authoring-skills-plan.md): canonical distribution and capabilities first, focused skills and shared toolkit next, then hosted illustration builds and cross-client evaluation. This is planned authoring work and does not alter existing platform priority or release holds. Story authoring and illustration playback remain with their existing items.
+
+## Governed reuse and Lineage (2027-01-01)
+
+[DG-684 to DG-692 delivery plan](2027-01-01-governed-reuse-plan.md): reuse of assets in other assets as a governed capability (owner request of 2027-01-01, research RS-53): two measurements and a design study first, then Lineage as a large modal, look-alikes on create, standing and Confirm, what changed since a person last presented, reach and the weekly note, the reuse rate, and the hold, which waits for DG-632. Not placed in the ordered delivery above: an item starts when the owner names it. Nothing is shipped.
 
 ## People in the interface (2026-12-31)
 

@@ -407,6 +407,10 @@ function DecisionForm<D extends string>({
   const waiting = chosen?.waiting ?? null;
   const held = chosen?.held ?? null;
   const shownHint = held ?? hint;
+  const describedBy =
+    [waiting ? `${id}-waiting` : "", shownHint ? `${id}-hint` : ""]
+      .filter(Boolean)
+      .join(" ") || undefined;
   // A choice that can wait has a place for why, present before the reason so it is announced.
   const gated = choices.some((choice) => "waiting" in choice);
   return (
@@ -475,6 +479,7 @@ function DecisionForm<D extends string>({
       ) : null}
       {gated ? (
         <Text
+          id={`${id}-waiting`}
           variant="meta"
           tone="muted"
           aria-live="polite"
@@ -505,7 +510,7 @@ function DecisionForm<D extends string>({
         disabled={
           !chosen || chosen.disabled || waiting !== null || held !== null
         }
-        aria-describedby={shownHint ? `${id}-hint` : undefined}
+        aria-describedby={describedBy}
         onClick={() => chosen && onDecide(chosen.value)}
       >
         {chosen?.action ?? REVIEW_LABELS.approve}
@@ -611,6 +616,16 @@ const textRefused = (caught: unknown) =>
     !whiteboardReusedIdRefusal(caught) &&
     !explainedConflict(caught));
 
+/** DG-610: an approval that was refused over the text it named. */
+export interface TextRefusal {
+  /** The digest the approval named. */
+  digest: string;
+  /** The server cannot merge that text, or what it merges into is not valid. */
+  clashed: boolean;
+  /** The approval named charts as well, and the refusal may be about them. */
+  lookAgain: boolean;
+}
+
 /** A proposal's Decision block. Renders nothing when the person has nothing to decide. */
 export function ProposalDecisionBlock({
   review,
@@ -648,11 +663,8 @@ export function ProposalDecisionBlock({
   draft?: { note: string; setNote: (note: string) => void };
   /** DG-610: the read of what would publish; null for a proposal without a redraw. */
   merge?: MergeRead | null;
-  /**
-   * DG-610: the approved text was refused: what would publish has to be read again. With
-   * `lookAgain` the approval named charts as well and the refusal may be about them.
-   */
-  onTextRefused?: (lookAgain: boolean) => void;
+  /** DG-610: the approved text was refused: what would publish has to be read again. */
+  onTextRefused?: (refusal: TextRefusal) => void;
 }) {
   const { proposal } = review;
   const isPackage = proposal.kind === "design-package";
@@ -664,8 +676,10 @@ export function ProposalDecisionBlock({
     proposalId: string;
     digest: string;
     clashed: boolean;
-    /** The refused approval named charts, and the answer does not say what had changed. */
-    charts: boolean;
+    /** The charts the refused approval named; the answer does not say what had changed. */
+    charts: string | null;
+    /** How often this same approval, of this text and these charts, was refused in a row. */
+    times: number;
   } | null>(null);
   // A text the server could not merge stays unapprovable, whatever the merge read says of it.
   const clashed = refused?.proposalId === proposal.id && refused.clashed;
@@ -707,19 +721,34 @@ export function ProposalDecisionBlock({
       : null;
   const shown =
     refusedRead?.status === "ready" ? publishedText(refusedRead.merge) : null;
+  // Charts that cannot be read now cannot be looked at again.
+  const chartsAgain = refused?.charts != null && charts?.status !== "failed";
+  // The same approval again only while it would name the charts that were refused, and those were
+  // looked at once more: after a stop the last fingerprint is kept until the new answer is shown.
+  const sameAgain =
+    refused !== null &&
+    refused.times > 1 &&
+    (charts?.digest ?? null) === refused.charts &&
+    (refused.charts === null || !charts?.stopped);
+  const orDecideOtherwise = (said: string) =>
+    choices.some((choice) => choice.value === "request-changes")
+      ? `${said} ${REDRAW_LABELS.otherDecisions}`
+      : said;
   const notice = !refusedRead
     ? null
     : shown && digest !== refused?.digest
-      ? refused?.charts
+      ? chartsAgain
         ? REDRAW_LABELS.changedWithCharts
         : REDRAW_LABELS.changed
-      : shown && !clashed
-        ? refused?.charts
-          ? REDRAW_LABELS.checkChartsAgain
-          : REDRAW_LABELS.checkAgain
-        : choices.some((choice) => choice.value === "request-changes")
-          ? `${REDRAW_LABELS.notRecorded} ${REDRAW_LABELS.otherDecisions}`
-          : REDRAW_LABELS.notRecorded;
+      : shown && refused && !clashed
+        ? refused.times > 1 && charts?.status === "loading"
+          ? REDRAW_LABELS.notRecorded
+          : sameAgain
+            ? orDecideOtherwise(REDRAW_LABELS.refusedAgain)
+            : chartsAgain
+              ? REDRAW_LABELS.checkChartsAgain
+              : REDRAW_LABELS.checkAgain
+        : orDecideOtherwise(REDRAW_LABELS.notRecorded);
   // The dialog gives focus back to Approve, which waits while the text is read again.
   const keepFocus = useRef(false);
   const landing = useRef<HTMLParagraphElement>(null);
@@ -834,17 +863,24 @@ export function ProposalDecisionBlock({
               // One bare 409 answers a changed text, changed charts and both: all is read again.
               const lookAgain = seenCharts !== null && !clashed;
               // The note stays; the person reads the new text and approves it themselves.
-              setRefused({
+              const named = clashed ? null : seenCharts;
+              setRefused((last) => ({
                 proposalId: proposal.id,
                 digest,
                 clashed,
-                charts: lookAgain,
-              });
+                charts: named,
+                times:
+                  last?.proposalId === proposal.id &&
+                  last.digest === digest &&
+                  last.charts === named
+                    ? last.times + 1
+                    : 1,
+              }));
               setDeciding(null);
               setWayOnTaken(false);
               keepFocus.current = true;
               if (lookAgain) onStopped?.();
-              onTextRefused?.(lookAgain);
+              onTextRefused?.({ digest, clashed, lookAgain });
               return false;
             }
             if (proposal.targetFolderId !== null) {

@@ -17,6 +17,8 @@ import type { ReviewsFilter } from "./reviews-store";
 
 export const REVIEWS_MODAL_LABELS = {
   title: "Reviews",
+  comparison: "Comparison of this document",
+  comparisonFailed: "The comparison could not be loaded.",
   description:
     "Drafts submitted for publication. The owner or a folder owner approves them; a section's design owners approve its designs.",
   filters: "Show",
@@ -317,14 +319,16 @@ export const REDRAW_LABELS = {
   blocked:
     "This cannot be merged with the published version. The author has to update it.",
   changed:
-    "The published text has changed. Read the new result, then approve again.",
+    "The text that will be published has changed. Read the new result, then approve again.",
   notRecorded: "Your approval was not recorded.",
   otherDecisions: "You can still request changes or reject it.",
   checkAgain:
     "Your approval was not recorded. Check the proposal and try again.",
+  // The same approval refused twice: asking for a third try would go on for ever.
+  refusedAgain: "Your approval was refused again. It cannot go through.",
   // The approval named charts too, and the server does not say which of the two had changed.
   changedWithCharts:
-    "The published text has changed. Read the new result and look at the charts again, then approve again.",
+    "The text that will be published has changed. Read the new result and look at the charts again, then approve again.",
   checkChartsAgain:
     "Your approval was not recorded. Something changed since you looked. Look at the charts again, then approve again.",
   changesRequested:
@@ -338,9 +342,9 @@ export const REDRAW_LABELS = {
   differsMergedEditor:
     "Current published version and the text that will be published",
   approveDescription:
-    "Readers will see the redrawn text shown here as the new published version.",
+    "Readers will see the redrawn text shown in this review as the new published version.",
   approveNewDescription: (path: string) =>
-    `Readers will see the redrawn text shown here as a new document in ${path}.`,
+    `Readers will see the redrawn text shown in this review as a new document in ${path}.`,
   mergedStaleBody:
     "Approving publishes these changes merged with the current version, as shown below.",
 } as const;

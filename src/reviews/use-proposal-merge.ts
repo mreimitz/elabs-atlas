@@ -4,9 +4,9 @@
  * another, not even for the one render before the next read starts.
  */
 import { useEffect, useState } from "react";
-import { isAbort, managedErrorMessage } from "../managed/client";
 import type { ProposalMerge } from "../managed/guards";
 import { managedClient } from "../managed/store";
+import { loaderErrorMessage, withDeadline } from "../managed/timed-loader";
 
 export type MergeRead =
   | { status: "loading" }
@@ -28,20 +28,20 @@ export function useProposalMerge(
     const answer = (read: MergeRead) => {
       if (!controller.signal.aborted) setState({ key, read });
     };
-    managedClient()
-      .getProposalMerge(proposalId, controller.signal)
-      .then(
-        (merge) =>
-          answer(
-            merge.proposalId === proposalId
-              ? { status: "ready", merge }
-              : { status: "failed", message: "" },
-          ),
-        (error: unknown) => {
-          if (!isAbort(error))
-            answer({ status: "failed", message: managedErrorMessage(error) });
-        },
-      );
+    // Without an answer in time it has failed, so that no read holds Approve for good.
+    withDeadline(
+      (signal) => managedClient().getProposalMerge(proposalId, signal),
+      { signal: controller.signal },
+    ).then(
+      (merge) =>
+        answer(
+          merge.proposalId === proposalId
+            ? { status: "ready", merge }
+            : { status: "failed", message: "" },
+        ),
+      (error: unknown) =>
+        answer({ status: "failed", message: loaderErrorMessage(error) }),
+    );
     return () => controller.abort();
   }, [proposalId, key]);
   if (key === null) return null;

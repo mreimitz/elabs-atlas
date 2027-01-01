@@ -17,10 +17,16 @@
  *   once; the text copy a client also receives is the same bytes again and
  *   is not counted). scripts/tests/managed-mcp-guide-size.test.mjs enforces
  *   it, with each named exception's own ceiling.
+ * - `downloadPlanBytes` (DG-591): one download plan, the structured result of
+ *   verb `download-plan` of the `table` and `workbook` tools, counted as
+ *   guideSectionBytes is. A longer plan leaves out every table's column names
+ *   (`cut: true`; `columnCount` and what stays out are always told); one that
+ *   is too long even so is refused with `request-too-large`.
  */
 export const MCP_BUDGETS = Object.freeze({
   defaultToolsListBytes: 60 * 1024,
   instructionsChars: 8000,
   coldStartRoundTrips: 3,
   guideSectionBytes: 20 * 1024,
+  downloadPlanBytes: 64 * 1024,
 });

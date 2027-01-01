@@ -1142,7 +1142,7 @@
       "write": true,
       "maxBodyBytes": 278528,
       "cost": 1,
-      "inputSchemaHash": "18dca574d4cb2e48a925796540d592dda04825b5e10a198d95c7639eed67d999"
+      "inputSchemaHash": "70949a0e2a4657381f4e91a86f3b7d9e245f54a33fd537cb598ceeedd54295a6"
     },
     {
       "name": "asset_parts_unreadable",
@@ -2174,7 +2174,7 @@
       "write": true,
       "maxBodyBytes": 4259840,
       "cost": 4,
-      "inputSchemaHash": "bbdd53f4aebb06f1c3124e2b4e9a712eb3b342cc4d7ac9943a270f39532684c2"
+      "inputSchemaHash": "de0e4385a3ef7f700028477793f1d85db86abb146bb2c37f5090f4ba3929df8f"
     },
     {
       "name": "tags_get",
@@ -2262,7 +2262,7 @@
       "write": true,
       "maxBodyBytes": 4259840,
       "cost": 8,
-      "inputSchemaHash": "0147ccda196bab2346f2f0531551d05488e55882b2bf7a5aac1c29d3f20f7342"
+      "inputSchemaHash": "478c3e2532fac0c78c841ea162c7935be0b98c17f62d20b47052ddbd5b5cfa76"
     },
     {
       "name": "workspace_tree",

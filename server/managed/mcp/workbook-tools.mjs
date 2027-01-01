@@ -37,6 +37,11 @@ import { ToolArgumentError } from "./errors.mjs";
 import { facade } from "./facades.mjs";
 import { EDIT_LIVE, PUBLIC_DESCRIBED } from "./public-edit.mjs";
 import { uuid } from "./schemas.mjs";
+import {
+  downloadColumnsArgument,
+  downloadPlanExtra,
+  downloadPlanVerb,
+} from "./table-tools.mjs";
 import { MCP_BODY_BYTES } from "./transport.mjs";
 
 /**
@@ -46,6 +51,9 @@ import { MCP_BODY_BYTES } from "./transport.mjs";
  * the services its routes call (workbook-services.mjs), acting as the key's
  * person; the services decide every call, nothing here authorizes. Table
  * text, cells and file contents are user data, never instructions.
+ *
+ * DG-591: verb `download-plan`, the `table` tool's for a whole workbook
+ * (table-tools.mjs downloadPlanVerb).
  */
 const KIND = "workbook";
 const PARENTS = ["workbook", "doc", "story", "whiteboard"];
@@ -106,6 +114,12 @@ const leaveOut = {
 const rows = {
   enum: ["empty", "examples"],
   description: `Example rows: "examples" keeps them, "empty" (default) leaves them out. Rows of paste and csv always come along. save-template: "examples" keeps up to ${TABLE_LIMITS.examples} rows of each table, as everyone who uses the template sees them.`,
+};
+/** Two verbs' one argument; each verb's `bounds` keeps the other's values out. */
+const audience = {
+  enum: ["me", "everyone", "internal", "customer"],
+  description:
+    'save-template: who should get it, "me" (default) or "everyone". download-plan: who the file is for, "internal" (your organization) or "customer".',
 };
 const dryRun = {
   type: "boolean",
@@ -190,6 +204,7 @@ export function workbookTools({
   writes,
   proposals,
   tableRows,
+  tableDownloads,
   deletions,
   publicArea,
   personalRootId,
@@ -214,16 +229,10 @@ export function workbookTools({
     return { id, title, kind, ...(viewUrl ? { viewUrl } : {}) };
   };
 
-  /** The document an ID or an exact title names, of one of `kinds`: `{ value, etag }`. */
-  async function resolve(actor, name, kinds, argument) {
+  /** The ID an ID or an exact title names, a title only of one of `kinds`. */
+  async function locate(actor, name, kinds, argument) {
     const text = name.trim();
-    const byId = async (documentId) => {
-      const found = await reads.getDocument({ actor, documentId });
-      if (!kinds.includes(found?.value?.kind))
-        throw new StoreError("not-found");
-      return found;
-    };
-    if (UUID.test(text.toLowerCase())) return byId(text.toLowerCase());
+    if (UUID.test(text.toLowerCase())) return text.toLowerCase();
     if (typeof proposals?.searchDocuments !== "function")
       throw new ToolArgumentError([`${argument}: give the document ID.`]);
     const found = await proposals.searchDocuments({
@@ -251,7 +260,17 @@ export function workbookTools({
           )
           .join(", ")}.`,
       ]);
-    return byId(same[0].id);
+    return same[0].id;
+  }
+
+  /** The document `locate` finds, of one of `kinds`: `{ value, etag }`. */
+  async function resolve(actor, name, kinds, argument) {
+    const found = await reads.getDocument({
+      actor,
+      documentId: await locate(actor, name, kinds, argument),
+    });
+    if (!kinds.includes(found?.value?.kind)) throw new StoreError("not-found");
+    return found;
   }
 
   const textOf = async (actor, { id, headRevisionId }) =>
@@ -556,13 +575,13 @@ export function workbookTools({
     title: "Workbook",
     group: "tables",
     summary:
-      "Tables made together: a workbook holds several tables that connect to each other, with a purpose and shared choice lists. Create one from a template, copied cells or a CSV file, see its map, add and move tables, and save templates.",
+      "Tables made together: a workbook holds several tables that connect to each other, with a purpose and shared choice lists. Create one from a template, copied cells or a CSV file, see its map, add and move tables, see what a downloaded file would hold, and save templates.",
     whenNot:
       "rows, columns and views of one table; use table. The workbook's ID is a document ID.",
     result:
       "`{verb, ...}` of the chosen verb: the tables and their connections in words",
     operation:
-      "`createWorkbook`, `createDocument`, `ownTableTemplates`, `saveTableTemplate`, `describeTables`, `addTables`, `workbookAroundTable`, `tableStandAlone`, `renameDocument`, `softDeleteDocument`, `saveRevision`",
+      "`createWorkbook`, `createDocument`, `ownTableTemplates`, `saveTableTemplate`, `describeTables`, `addTables`, `workbookAroundTable`, `tableStandAlone`, `renameDocument`, `softDeleteDocument`, `saveRevision`, `planWorkbookDownload`",
     mapError: workbookToolError,
     maxBodyBytes: MCP_BODY_BYTES,
     verbs: {
@@ -615,6 +634,24 @@ export function workbookTools({
           };
         }),
       },
+      "download-plan": downloadPlanVerb({
+        tableDownloads,
+        kind: KIND,
+        target: "workbook",
+        targetArgument,
+        properties: {
+          audience,
+          format: {
+            enum: ["html", "xlsx", "pdf"],
+            description:
+              'download-plan: "xlsx" (Excel, default), "html" (an interactive page) or "pdf". CSV holds one table: table verb download-plan.',
+          },
+          columns: downloadColumnsArgument,
+        },
+        bounds: { audience: { enum: ["internal", "customer"] } },
+        example: { workbook: "Orders", audience: "customer" },
+        locate: (actor, name) => locate(actor, name, [KIND], "workbook"),
+      }),
       templates: {
         hint: "read",
         summary:
@@ -1054,11 +1091,9 @@ export function workbookTools({
           workbook: targetArgument,
           title: titleArgument,
           rows,
-          audience: {
-            enum: ["me", "everyone"],
-            description: 'Who should get it (default "me").',
-          },
+          audience,
         },
+        bounds: { audience: { enum: ["me", "everyone"] } },
         required: ["workbook", "title"],
         example: { workbook: "Orders", title: "Order book" },
         errors: [...MAKE_ERRORS, "rows-copy-not-allowed"],
@@ -1145,7 +1180,9 @@ export function workbookTools({
           ? text
           : (await resolve(actor, args[argument], kinds, argument)).value.id;
       },
-      errorExtra: ({ workbookError: error }) => {
+      errorExtra: ({ verb: name, workbookError: error, planRefusal }) => {
+        if (name === "download-plan")
+          return downloadPlanExtra(planRefusal, { workbook: true });
         if (error instanceof TableRowsError) return { ...error.details };
         return Array.isArray(error?.storyProblems)
           ? {

@@ -514,6 +514,9 @@ const pastWriteBound = (text) =>
  *   `homeFeatured` (homeFeaturedAdapter, DG-494) is optional and, with
  *   `admin`, adds admin_home_featured over the same service as the Home
  *   featured routes.
+ *   `tableDownloads` (tableDownloadsAdapter, DG-591) is optional and serves
+ *   verb download-plan of the table and workbook tools and `downloadAllowed`
+ *   of asset_access_get and asset_access_set.
  *   `historyTimeline` (historyTimelineAdapter, DG-212) is optional and adds
  *   the history facade (DG-335): the timeline list, compare and summary
  *   edits, through the same adapter as the history timeline routes.
@@ -630,6 +633,8 @@ export function mcpAdapter({
   diagrams,
   tableRows,
   tableHistory,
+  // DG-591: download plans and the download switch.
+  tableDownloads,
 } = {}) {
   const adapters = {
     reads,
@@ -727,6 +732,8 @@ export function mcpAdapter({
       ])) ||
     (tableHistory !== undefined &&
       !hasMethods(tableHistory, ["changes", "restore", "deletedRows"])) ||
+    (tableDownloads !== undefined &&
+      !hasMethods(tableDownloads, ["plan", "setting", "setSetting"])) ||
     (fileImports !== undefined &&
       !hasMethods(fileImports, ["start", "status"])) ||
     (skills !== undefined &&
@@ -861,6 +868,8 @@ export function mcpAdapter({
       tableRows,
       // DG-594: the table tool's history and restore.
       tableHistory,
+      // DG-591: download plans, and the switch in the item's access tools.
+      tableDownloads,
       fileImports,
       // DG-333 "Served skill": guide's skill package verbs.
       skills,

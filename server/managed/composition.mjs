@@ -2963,6 +2963,9 @@ function composeWith({
           tableHistory: dependencies.tableHistory,
           // DG-589: the table tool's changes, and who is in a table.
           tableLive: dependencies.tableLive,
+          // DG-591: download plans and the owner's download switch (the
+          // download routes' own services).
+          tableDownloads: dependencies.tableDownloads,
           // DG-334: the tool groups remembered on the request's API key
           // (tools/list reads them, tools_enable writes them).
           toolGroups: createApiKeyToolGroups(serviceConfig),

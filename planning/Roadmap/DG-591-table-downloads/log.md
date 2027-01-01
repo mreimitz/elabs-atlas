@@ -25,6 +25,11 @@
 * **Fault from 591-A, fixed**: On main since 591-A, the answer for a customer view that filters by an internal column left out which column it was: the download routes and the export record dropped the error's details. They now send `key`, `table` and `column`. A column of a table the person cannot open is still not named.
 * **Unproven (591-D2)**: No browser or walk ran. Window, buttons, previews, print, phone width, dark colours and the switch were never seen. A real Excel stays an open check. A walk step for the download and for the refused copy with rows (591-A2) is still to be written.
 * **Walk step written, not run**: `tablesDownloadWalk` (helpers/tables-download-walk.mjs) covers the download, its record, the owner's switch and the refused copy with rows; it has not run yet.
+* **Plan and switch for assistants (MCP)**: `table` and `workbook` verb `download-plan` answer the plan the page shows, through the same service: no rows, no file, no export record. `asset_access_get` answers `downloadAllowed`, and `asset_access_set` takes either `grants` or `downloadAllowed` under the same etag, through the service of the page's own save.
+* **Decision, answer limit (supervisor, 2026-12-31)**: A plan answers at most 64 KiB (`downloadPlanBytes`). A longer one leaves out the column names of every table and says `cut: true`; `columnCount` and everything that stays out are always told. One that is too long even so is refused with `request-too-large`.
+* **Rows not offered**: `listTableDownloadRows` serves the file writer only and is recorded in the contract as not offered (`table-download-rows`); `table` verb `read` gives an assistant the rows its person may see.
+* **Known limit (MCP switch)**: `asset_access_get` refuses some people who may set the switch, and they change it in Atlas: a private copy's author and the owners of an item in Public or the Catalog (`conflict`), and an item's owner who neither owns its folder nor is a Co-owner (`not-found`).
+* **Unproven (MCP)**: No database suite and no browser ran for the MCP part. The case "an assistant reads the plan and sets the switch" in `managed-table-downloads` is written and has not run. It builds the tools from the composed services; it does not go through the endpoint.
 
 ## 2026-12-18
 

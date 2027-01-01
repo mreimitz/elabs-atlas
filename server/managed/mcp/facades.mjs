@@ -106,6 +106,10 @@ export const TOOL_ERROR_CODES = Object.freeze([
   // DG-591: document_copy and workbook verb save-template with the rows of a
   // table whose downloads are switched off for this person.
   "rows-copy-not-allowed",
+  // DG-591: table and workbook verb download-plan, as the download routes
+  // answer them (routes/table-downloads.mjs downloadRefusal).
+  "download-not-allowed",
+  "view-uses-internal",
   // DG-588: table verb write naming another row of a private table in Public.
   "needs-confirmation",
   // DG-615 (slice S5): table verb erase while the operator has not switched

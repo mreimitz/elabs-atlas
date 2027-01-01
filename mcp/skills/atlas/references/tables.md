@@ -234,12 +234,42 @@ shared choice lists. The tool is in the `tables` group, like `table`.
    first), `set {purpose}`.
 4. Shared choices: `set-list` takes the whole new `options`. To rename one, name it in
    `rename: [{from, to}]`; without that it is a removed choice and a new one.
-5. Reuse: `save-template {title, rows}` keeps a copy in the Personal area. With
+5. Download: `download-plan {workbook, audience}` tells what a file would hold ([below](#downloads)).
+6. Reuse: `save-template {title, rows}` keeps a copy in the Personal area. With
    `audience: "everyone"` call `proposal_submit` with the answered `next`, if the person agrees.
    `rows: "examples"` needs the right to download every table in it, else `rows-copy-not-allowed`
    and nothing is made; `rows: "empty"` (the default) stays allowed.
 
 Columns, views and links between the tables are changed table by table with `table` verb `define`.
+
+## Downloads
+
+The person downloads a file in Atlas, with Download on the page of the table or workbook. No tool
+makes the file. `download-plan` tells beforehand what it would hold and what stays out:
+
+```json
+{ "verb": "download-plan", "table": "Work", "audience": "customer" }
+```
+
+- Ask who the file is for: `audience` is `internal` or `customer`. A customer file leaves out
+  internal columns and everything worked out from them.
+- `format` is `xlsx` (default), `html`, `pdf` or, for one table, `csv`. `columns: "view"` with a
+  `view` keeps the columns of that view; a workbook takes no `view`.
+- Tell the person what `omitted` (with the reason), `hidden` and `privateAnswers` name. That is for
+  them, not for the customer.
+- `cut: true` means the column names were left out because the plan is long. `columnCount` counts
+  them; for a workbook, plan one table at a time to see them.
+- `view-uses-internal`: the view filters by a column a customer must not get. Take another view.
+- `download-not-allowed`: the owner does not allow it. Ask the person; do not take the rows out
+  another way.
+
+An owner sets the switch with `asset_access_set {documentId, etag, downloadAllowed}`, without
+`grants` in the same call; `asset_access_get` answers it. Off stops downloads, copies with rows, and
+templates with example rows. It does not keep people from reusing what they can read, also through
+links or an assistant. A table in a workbook has no switch of its own: the workbook's counts.
+`asset_access_get` refuses some who may set the switch, and they change it in Atlas: a private copy's
+author, the owners of an item in Public or the Catalog, and an item's owner who neither owns its
+folder nor is a Co-owner.
 
 ## Trash and links
 

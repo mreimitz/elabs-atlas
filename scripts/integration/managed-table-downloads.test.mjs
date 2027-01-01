@@ -400,6 +400,7 @@ function assistant(w) {
       proposals: deps.proposals,
       admin: deps.admin,
       tableRows: deps.tableRows,
+      tableDownloads: deps.tableDownloads,
     }),
   });
   return async (who, name, args) => {
@@ -623,6 +624,55 @@ test("DG-591 the switch goes along into and out of a workbook", async (t) => {
     );
     assert.equal(rows[0].parent_document_id, null);
     assert.equal(await c.allowed(id), false);
+  });
+
+  await t.test("an assistant reads the plan and sets the switch", async () => {
+    const mcp = assistant(w);
+    const ask = async (who, name, args) => {
+      const answer = await mcp(who, name, args);
+      assert.equal(answer.isError, false, answer.text);
+      return JSON.parse(answer.text);
+    };
+    const id = await c.table("Planned", plainText("Planned"), brand.id);
+    const book = c.ok(await c.command(id, "workbook", next)).document.id;
+    await c.share(book, eva, "reader");
+
+    const plan = await ask(w.owner, "workbook", {
+      verb: "download-plan",
+      workbook: book,
+      audience: "customer",
+    });
+    assert.deepEqual(plan.tables.map(({ title }) => title).sort(), [
+      "Next",
+      "Planned",
+    ]);
+
+    // The etag of the people list is the one the switch is set under.
+    const before = await ask(w.owner, "asset_access_get", { documentId: book });
+    assert.equal(before.downloadAllowed, true);
+    assert.equal(before.grants.length, 1);
+    const set = await ask(w.owner, "asset_access_set", {
+      documentId: book,
+      etag: before.etag,
+      downloadAllowed: false,
+    });
+    assert.equal(set.downloadAllowed, false);
+    const after = await ask(w.owner, "asset_access_get", { documentId: book });
+    assert.equal(after.downloadAllowed, false);
+    assert.equal(after.etag, set.etag);
+    assert.notEqual(after.etag, before.etag);
+    assert.deepEqual(after.grants, before.grants);
+    assert.equal(await c.allowed(book), false);
+
+    // Its author owns the workbook, not the folder: the access tool refuses
+    // them, and they set the switch in Atlas.
+    const refused = await mcp(w.author, "asset_access_get", {
+      documentId: book,
+    });
+    assert.equal(refused.isError, true);
+    assert.equal(JSON.parse(refused.text).code, "not-found");
+    await c.turn(book, true);
+    assert.equal(await c.allowed(book), true);
   });
 
   await t.test("a Co-owner always downloads and sets the switch", async () => {

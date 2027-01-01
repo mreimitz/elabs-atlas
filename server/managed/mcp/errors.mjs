@@ -365,6 +365,11 @@ export const ERROR_HINTS = Object.freeze({
   // does not allow downloads.
   "rows-copy-not-allowed":
     "The owner does not allow this table's rows to be taken out; nothing was made. Ask your person whether to go on without the rows (document_copy rows empty, workbook save-template rows empty), or to ask the owner to allow downloads. Do not copy the rows another way.",
+  // DG-591: a download plan the owner's switch or a customer file forbids.
+  "download-not-allowed":
+    "The owner does not let people download this. Ask your person whether to ask the owner to allow it (an owner sets it in the item's sharing settings in Atlas, or with asset_access_set downloadAllowed). Do not take the rows out another way.",
+  "view-uses-internal":
+    "The view filters by a column that must not reach a customer (key, table, column). Plan another view of the table (view, from describe), or an internal file. In a workbook each table's first view counts.",
   // DG-615 (slice S5): table erase while switched off.
   "erasure-off":
     "Erasing rows is switched off on this server; nothing was erased. Retrying does not help until the operator switches it on: delete the rows instead, or ask the operator.",

@@ -4383,6 +4383,9 @@ test("hosted MCP coverage: every implemented operation has a tool, an owner excl
       // DG-609 (contract 1.137.0, placeholder): only a person confirms an imported design
       // system's "check this" marks, on its page (owner decision 2026-12-05).
       "design-checks-confirm": "2026-12-05",
+      // DG-591: the rows of a downloaded table serve the file writer in the browser; an
+      // assistant reads rows with table verb read (supervisor decision 2026-12-31).
+      "table-download-rows": "2026-12-31",
       // DG-610: only an administrator, in Atlas, changes the brand
       // settings; an assistant reads them (owner decision 2026-12-20, DG-610 question 2).
       "brand-settings": "2026-12-20",

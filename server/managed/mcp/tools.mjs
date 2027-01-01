@@ -46,6 +46,8 @@ import { validateAdministrationModel } from "../admin-services.mjs";
 import { EVERYONE_SIGNED_IN } from "../policy.mjs";
 import { LAYOUT_REPORT_LIMITS } from "../content-query-services.mjs";
 import { catalogError } from "../routes/catalog.mjs";
+import { tableDownloadError } from "../routes/table-downloads.mjs";
+import { TransportError } from "../routes/transport.mjs";
 import { designBrief } from "../design-catalog.mjs";
 import { DIAGRAM_KINDS } from "../../catalog-core.mjs";
 import {
@@ -834,6 +836,8 @@ export function createManagedTools({
   tableHistory,
   // DG-589: the live table services (table-live-services.mjs).
   tableLive,
+  // DG-591: the download services (table-downloads.mjs): plans and the switch.
+  tableDownloads,
   // DG-542: the whiteboard's verbs render and export.
   whiteboardExports,
   fileImports,
@@ -890,6 +894,26 @@ export function createManagedTools({
   const addressesReturned = appOrigin
     ? " Also returns viewUrl (the document in the Atlas web app) and canvasUrl (its read-only drawing: open it in a browser to see the saved picture)."
     : "";
+
+  /**
+   * DG-591: `{downloadAllowed}` of an item's own download switch, `{}` where
+   * it has none: a kind without one (not-found), or an item that belongs to
+   * another, whose switch counts (no etag). `sharingEtag` is the grants' tag,
+   * the same version: another one means a change between the two reads.
+   */
+  async function ownDownloadSwitch(actor, documentId, sharingEtag) {
+    if (typeof tableDownloads?.setting !== "function") return {};
+    let read;
+    try {
+      read = await tableDownloads.setting({ actor, documentId });
+    } catch (error) {
+      if (error?.name === "StoreError" && error.code === "not-found") return {};
+      throw tableDownloadError(error);
+    }
+    if (!read.etag) return {};
+    if (read.etag !== sharingEtag) throw conflict();
+    return { downloadAllowed: read.value.downloadAllowed };
+  }
 
   /**
    * After a service refused YAML as invalid (`invalid-content`): the
@@ -2581,13 +2605,13 @@ export function createManagedTools({
     tool({
       name: "asset_access_get",
       whenNot: "a folder's grants; use folder_access_get.",
-      errors: ["invalid-request", "not-found", "forbidden"],
-      result: "`{grants, etag, inherited, generalAccess}`",
-      operation: "`getDocumentAccess`",
+      errors: ["invalid-request", "not-found", "forbidden", "conflict"],
+      result: "`{grants, etag, inherited, generalAccess, downloadAllowed?}`",
+      operation: "`getDocumentAccess`, `getDownloadSetting`",
       example: { documentId: "00000000-0000-4000-8000-000000000001" },
       title: "Item access",
       description:
-        'Who has access to one diagram, chart, whiteboard, table or document on its own (DG-301): its own grants, which add to what its folder gives and stay with it when it moves, the etag asset_access_set needs, inherited (the grants of its folder and those above, as folder_access_get) and generalAccess ("everyone" when its grants hold Everyone signed in, else "parent"). Roles: "reader" opens and comments, "contributor" also edits and saves versions (on a table: reader reads rows, contributor adds and changes rows as its rows setting allows), "folder-owner" means Co-owner of this one item (also renames, restores and shares it on). Who may: an owner of its folder (in a Personal folder, its owner) or a Co-owner of the item; anyone else gets not-found. A private copy carries no grants, and neither does an item in Public or the Catalog: they cannot be shared on its own (conflict, with the reason).',
+        'Who has access to one diagram, chart, whiteboard, table or document on its own (DG-301): its own grants, which add to what its folder gives and stay with it when it moves, the etag asset_access_set needs, inherited (the grants of its folder and those above, as folder_access_get) and generalAccess ("everyone" when its grants hold Everyone signed in, else "parent"). downloadAllowed: whether people let in may download a copy of its tables; left out where the item has no switch of its own (other kinds, and an item that belongs to another, whose switch counts). Roles: "reader" opens and comments, "contributor" also edits and saves versions (on a table: reader reads rows, contributor adds and changes rows as its rows setting allows), "folder-owner" means Co-owner of this one item (also renames, restores and shares it on). Who may: an owner of its folder (in a Personal folder, its owner) or a Co-owner of the item; anyone else gets not-found. A private copy carries no grants, and neither does an item in Public or the Catalog: they cannot be shared on its own (conflict, with the reason).',
       mapError: writeError,
       properties: { documentId: ids.document },
       required: ["documentId"],
@@ -2603,6 +2627,7 @@ export function createManagedTools({
           ...(value.generalAccess === undefined
             ? {}
             : { generalAccess: value.generalAccess }),
+          ...(await ownDownloadSwitch(actor, args.documentId, tag)),
         };
       },
     }),
@@ -2618,8 +2643,8 @@ export function createManagedTools({
         "validation-failed",
         "session-read-only",
       ],
-      result: "`{grants, etag}`",
-      operation: "`setDocumentAccess`",
+      result: "`{grants, etag}`, or `{downloadAllowed, etag}`",
+      operation: "`setDocumentAccess`, `setDownloadSetting`",
       example: {
         documentId: "00000000-0000-4000-8000-000000000001",
         etag: '"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"',
@@ -2627,7 +2652,7 @@ export function createManagedTools({
       },
       title: "Share one item",
       description:
-        'Replace the own complete grant list of one diagram, chart, whiteboard, table or document (at most 100) under its etag from asset_access_get: people and groups by directory objectId and tenantId, as "reader", "contributor" or "folder-owner" (Co-owner of this item only), and Everyone signed in (objectId equals tenantId) as "reader" only. The colleague gets this item and nothing else in its folder. An omitted grant removes that access: confirm with the person first. Who may: as asset_access_get. Before sharing a diagram, asset_parts_unreadable lists parts the colleague cannot see; without them those parts show as "Not available to you".',
+        'Change the sharing of one diagram, chart, whiteboard, table or document under its etag from asset_access_get: exactly one of grants or downloadAllowed a call. grants replaces its own complete grant list (at most 100): people and groups by directory objectId and tenantId, as "reader", "contributor" or "folder-owner" (Co-owner of this item only), and Everyone signed in (objectId equals tenantId) as "reader" only. The colleague gets this item and nothing else in its folder. An omitted grant removes that access: confirm with the person first. downloadAllowed, on a table, workbook or an item that holds tables, sets whether people let in may download a copy; the grants stay. Off stops downloads, copies with rows, and templates with example rows. It does not keep people from reusing what they can read, also through links or an assistant. Who may: as asset_access_get. Before sharing a diagram, asset_parts_unreadable lists parts the colleague cannot see; without them those parts show as "Not available to you".',
       kind: "destructive",
       maxBodyBytes: withEnvelope(FOLDER_BODY_BYTES),
       properties: {
@@ -2639,9 +2664,43 @@ export function createManagedTools({
           maxItems: 100,
           description: "The complete list of the item's own grants.",
         },
+        downloadAllowed: {
+          type: "boolean",
+          description:
+            "Whether people let in may download a copy, instead of grants.",
+        },
       },
-      required: ["documentId", "etag", "grants"],
+      required: ["documentId", "etag"],
       run: async ({ actor, args, requestId }) => {
+        if (
+          (args.grants === undefined) ===
+          (args.downloadAllowed === undefined)
+        )
+          throw new ToolArgumentError([
+            "Give exactly one of grants or downloadAllowed.",
+          ]);
+        // DG-591: the page's own PUT .../download-setting: the service decides
+        // who may, checks the etag and writes the audit row.
+        if (args.downloadAllowed !== undefined) {
+          if (typeof tableDownloads?.setSetting !== "function")
+            throw new TransportError(
+              503,
+              "service-unavailable",
+              "Managed services are unavailable.",
+            );
+          try {
+            const { value, etag: tag } = await tableDownloads.setSetting({
+              actor,
+              documentId: args.documentId,
+              input: { downloadAllowed: args.downloadAllowed },
+              ifMatch: args.etag,
+              requestId,
+            });
+            return { downloadAllowed: value.downloadAllowed, etag: tag };
+          } catch (error) {
+            throw tableDownloadError(error);
+          }
+        }
         const { value, etag: tag } = await writes.setAssetGrants({
           actor,
           documentId: args.documentId,
@@ -4703,6 +4762,7 @@ export function createManagedTools({
       tableRows,
       tableHistory,
       tableLive,
+      tableDownloads,
       addresses,
     }),
     // DG-587: tables made together, and their templates.
@@ -4711,6 +4771,7 @@ export function createManagedTools({
       writes,
       proposals,
       tableRows,
+      tableDownloads,
       deletions,
       publicArea,
       personalRootId,

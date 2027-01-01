@@ -9782,6 +9782,65 @@ test("a read call authenticates and reads in the request's one read transaction"
   );
 });
 
+test("DG-591: the endpoint passes its download services to the table, workbook and access tools", async (t) => {
+  const asked = [];
+  const tableDownloads = {
+    plan: async (input) => {
+      asked.push(["plan", input]);
+      return {
+        kind: input.kind,
+        id: input.documentId,
+        title: "Suppliers",
+        ...input.input,
+        asOf: "2026-12-31T10:00:00.000Z",
+        fileName: "Suppliers.xlsx",
+        tables: [],
+      };
+    },
+    setting: async () => ({ value: { downloadAllowed: false }, etag: ETAG }),
+    setSetting: async (input) => {
+      asked.push(["setSetting", input]);
+      return { value: input.input, etag: ETAG2 };
+    },
+  };
+  const { mcp, calls } = build({ tableDownloads });
+  const port = await serve(t, { mcp });
+  for (const [name, id] of [
+    ["table", ID(84)],
+    ["workbook", ID(83)],
+  ]) {
+    const planned = await tool(port, name, {
+      verb: "download-plan",
+      [name]: id,
+      audience: "internal",
+    });
+    assert.equal(planned.isError, false, JSON.stringify(planned.value));
+    assert.equal(planned.value.cut, false);
+    const [, { actor, ...sent }] = asked.at(-1);
+    assert.equal(actor.id, ID(100));
+    assert.deepEqual(sent, {
+      kind: name,
+      documentId: id,
+      input: { format: "xlsx", columns: "all", audience: "internal" },
+    });
+  }
+  const got = await tool(port, "asset_access_get", { documentId: ID(2) });
+  assert.equal(got.value.downloadAllowed, false);
+  const set = await tool(port, "asset_access_set", {
+    documentId: ID(2),
+    etag: ETAG,
+    downloadAllowed: true,
+  });
+  assert.deepEqual(set.value, { downloadAllowed: true, etag: ETAG2 });
+  assert.equal(asked.at(-1)[1].ifMatch, ETAG);
+  assert.equal(calls.filter(([n]) => n === "setAssetGrants").length, 0);
+  for (const name of Object.keys(tableDownloads))
+    assert.throws(
+      () => build({ tableDownloads: { ...tableDownloads, [name]: undefined } }),
+      /Invalid managed MCP/,
+    );
+});
+
 test("DG-506: the access tools list inherited rows and General access; folder_access_set takes one of accessMode and generalAccess", async (t) => {
   const inherited = [
     {

@@ -349,9 +349,30 @@ test("S2: an empty story design is published on its own and a story uses it", as
   assert.equal(draft.packageDraftId ?? null, null);
   const submitted = await d.proposeNew(paula, draft.documentId);
   assert.equal(submitted.status, 201, submitted.body);
-  d.published(await w.approve(erin, submitted.json));
+  const pitch = d.published(await w.approve(erin, submitted.json));
   const story = await d.story("A pitch", { template: "pitch" });
   assert.deepEqual((await d.versions(story)).slice(0, 2), [null, "1.0.0"]);
+
+  // DG-552: an owner of Story designs chooses what the published design is tried out on, from
+  // the draft of its next version; the choice belongs to the published design.
+  const next = await d.draftOf(paula, { sourcePublicationId: pitch.id });
+  await w.grant(w.brand, paula, "reader");
+  assert.equal(
+    (await d.draftPreview(paula, next.documentId)).maySetSamples,
+    true,
+  );
+  const set = await d.putSamples(paula, next.documentId, [story]);
+  assert.equal(set.status, 200, set.body);
+  assert.deepEqual(await d.sampleSets(), { [pitch.documentId]: [story] });
+
+  // Paula owns Story designs no more: she still reads the design, the set is not hers to change.
+  await d.setOwners("design-stories", [erin]);
+  assert.equal(
+    (await d.draftPreview(paula, next.documentId)).maySetSamples,
+    false,
+  );
+  refused(await d.putSamples(paula, next.documentId, []), 403, "forbidden");
+  assert.deepEqual(await d.sampleSets(), { [pitch.documentId]: [story] });
 });
 
 test("DG-629: a copy as a new design records its source; a copy of that copy keeps the first", async (t) => {

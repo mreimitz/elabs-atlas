@@ -1,5 +1,10 @@
 # Preview real content against a draft design Update Log
 
+## 2027-01-01
+
+* **Finding, samples of a single design**: the owner of a section could not choose the samples of a design published there on its own; the answer was always no. The check read the design without naming a revision, which the policy refuses for everybody, and the refusal was taken as "may not". Packages were not affected, as the sections of their designs decide.
+* **Choice**: A, take the folder from the design's row and ask only for the right to change that section, skips the check that this person can read a live publication of the design. B, read the design through its current publication and then ask for that right, refuses a design that is unpublished, in the Trash or unreadable; it was built. Nobody without the right to change the section's designs gains anything. Proof: `scripts/tests/design-samples-policy.test.mjs` decides with the real policy. Without the fix, every case where somebody may choose the samples of a single design fails (the section's owner, a later version, a moved design, an administrator), and so does the policy outage, which was read as "no"; the refusals and the package case pass either way. A database case in `managed-design-starts` is written and not yet run.
+
 ## 2026-12-18
 
 * **Decision, V4**: owner 2026-12-18, "Yes, with checks": a personal API key may open its own design draft's preview pictures and PDF, its rights checked on every request as in the browser, nothing kept past the five-minute picture cache. The switch is on; `design` verb `preview` lists the addresses. API contract 1.90.0, MCP contract 4.69.0. V4 is met.

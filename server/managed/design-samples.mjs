@@ -66,24 +66,36 @@ export async function sampleAllowed(tx, { documentId, mayRead }) {
 export async function maySetSamples(tx, { actor, state, ownerId, authorized }) {
   // A section's owner may not read the package itself (it lives outside their sections), so a
   // package is decided by its designs' sections whether or not its own document is readable.
-  let document = null;
-  try {
-    document = (
-      await authorized("document.read", { kind: "document", id: ownerId })
-    ).documents[ownerId];
-  } catch (error) {
-    if (!isRefusal(error)) throw error;
-  }
-  const members =
-    !document || document.kind === "design-package"
-      ? await tx.designRecords.packageMemberDocuments(ownerId)
-      : [];
-  if (!document && !members.length) return false;
-  for (const folderId of new Set([
-    ...(document ? [document.folderId] : []),
-    ...members.map((m) => m.folderId),
-  ]))
-    if (await mayChangeDesigns(authorized, { actor, state, folderId }))
+  const members = await tx.designRecords.packageMemberDocuments(ownerId);
+  const folderIds = members.length
+    ? members.map((m) => m.folderId)
+    : [await publishedSection(tx, { ownerId, authorized })];
+  for (const folderId of new Set(folderIds))
+    if (
+      folderId !== null &&
+      (await mayChangeDesigns(authorized, { actor, state, folderId }))
+    )
       return true;
   return false;
+}
+
+/**
+ * The section of single design `ownerId`, or null when it has no live published version this
+ * person may read. It is read through its publication: the policy refuses a document named
+ * without a revision, whoever asks.
+ */
+async function publishedSection(tx, { ownerId, authorized }) {
+  const row = await tx.presentationTemplates.document(ownerId);
+  if (!row?.publicationId || row.deleted || row.kind === "design-package")
+    return null;
+  try {
+    const facts = await authorized("publication.read", {
+      kind: "publication",
+      id: row.publicationId,
+    });
+    return facts.documents[ownerId].folderId;
+  } catch (error) {
+    if (isRefusal(error)) return null;
+    throw error;
+  }
 }

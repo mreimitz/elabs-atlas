@@ -2739,6 +2739,7 @@ function withReviews(w) {
         revision_id: id(721),
         expected_publication_id: null,
         resealed_revision_id: null,
+        redraw_design: "corporate",
         author_id: bob,
         created_at: new Date("2026-11-02T08:00:00.000Z"),
         document_kind: "diagram",
@@ -2758,6 +2759,7 @@ function withReviews(w) {
         revision_id: id(106),
         expected_publication_id: null,
         resealed_revision_id: null,
+        redraw_design: null,
         author_id: ada,
         created_at: new Date("2026-11-03T08:00:00.000Z"),
         document_kind: "component",
@@ -2921,6 +2923,7 @@ test("current publications, open proposals and open folder publication requests 
     targetFolderId: null,
     expectedPublicationId: null,
     resealedRevisionId: null,
+    redrawDesign: "corporate",
     author: { id: id(2), displayName: "Bob" },
     createdAt: "2026-11-02T08:00:00.000Z",
     title: "Ingest, revised",
@@ -3947,6 +3950,7 @@ function withHistory(w) {
     submitted_revision_id: null,
     expected_publication_id: null,
     resealed_revision_id: null,
+    redraw_design: null,
     approved_revision_id: null,
     author_id: bob,
     status: "submitted",
@@ -4051,6 +4055,7 @@ function withHistory(w) {
         decision_comment: "Not now",
       }),
       proposal(844, {
+        redraw_design: "corporate",
         submitted_revision_id: id(814),
         expected_publication_id: id(822),
       }),
@@ -4438,6 +4443,11 @@ test("every publication, proposal and folder request exports with its people, de
       createdAt: "2026-11-04T10:00:00.000Z",
     },
   ]);
+  // DG-610: the design a proposal's Public copy is redrawn with, if any.
+  assert.deepEqual(
+    record.proposals.map((p) => p.redrawDesign),
+    [null, null, null, "corporate"],
+  );
   assert.equal(record.proposals[3].decision, null);
   assert.equal(record.proposals[3].approvalReceipt, null);
   // Every text a record names is there by its hash, with the pictures and

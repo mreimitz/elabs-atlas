@@ -1727,7 +1727,7 @@ async function readReviews(tx, { documents, liveFolderIds, tenantId }) {
   // Every open proposal on a live document or a live folder.
   const proposals = [];
   await pages(
-    "SELECT q.id, q.target_document_id, q.target_folder_id, q.submitted_document_id, q.submitted_revision_id AS revision_id, q.expected_publication_id, q.resealed_revision_id, q.author_id, q.created_at, sd.kind AS document_kind, r.content_hash, octet_length(r.source_bytes)::bigint AS byte_length, m.tenant_id, m.status AS display_status, m.submitted_title, m.submitted_kind, m.submission_summary FROM proposals q JOIN documents sd ON sd.id=q.submitted_document_id JOIN revisions r ON r.id=q.submitted_revision_id AND r.document_id=q.submitted_document_id LEFT JOIN documents td ON td.id=q.target_document_id LEFT JOIN folders tf ON tf.id=q.target_folder_id LEFT JOIN proposal_display_metadata m ON m.proposal_id=q.id WHERE q.status='submitted' AND ((td.id IS NOT NULL AND td.deleted_at IS NULL) OR (tf.id IS NOT NULL AND tf.deleted_at IS NULL)) AND ($1::uuid IS NULL OR q.id>$1) ORDER BY q.id LIMIT $2",
+    "SELECT q.id, q.target_document_id, q.target_folder_id, q.submitted_document_id, q.submitted_revision_id AS revision_id, q.expected_publication_id, q.resealed_revision_id, q.redraw_design, q.author_id, q.created_at, sd.kind AS document_kind, r.content_hash, octet_length(r.source_bytes)::bigint AS byte_length, m.tenant_id, m.status AS display_status, m.submitted_title, m.submitted_kind, m.submission_summary FROM proposals q JOIN documents sd ON sd.id=q.submitted_document_id JOIN revisions r ON r.id=q.submitted_revision_id AND r.document_id=q.submitted_document_id LEFT JOIN documents td ON td.id=q.target_document_id LEFT JOIN folders tf ON tf.id=q.target_folder_id LEFT JOIN proposal_display_metadata m ON m.proposal_id=q.id WHERE q.status='submitted' AND ((td.id IS NOT NULL AND td.deleted_at IS NULL) OR (tf.id IS NOT NULL AND tf.deleted_at IS NULL)) AND ($1::uuid IS NULL OR q.id>$1) ORDER BY q.id LIMIT $2",
     (r) => [r?.id ?? null],
     (r) => {
       const targetDocumentId = asIdOrNull(r.target_document_id);
@@ -1748,6 +1748,7 @@ async function readReviews(tx, { documents, liveFolderIds, tenantId }) {
         targetFolderId,
         expectedPublicationId: asIdOrNull(r.expected_publication_id),
         resealedRevisionId: asIdOrNull(r.resealed_revision_id),
+        redrawDesign: textOrNull(r.redraw_design),
         authorId: asId(r.author_id),
         createdAt: iso(r.created_at),
         documentKind: r.document_kind,
@@ -1954,6 +1955,7 @@ export function planReviews({ tenantId, reviews, subjects, items }) {
         targetFolderId: q.targetFolderId,
         expectedPublicationId: q.expectedPublicationId,
         resealedRevisionId: q.resealedRevisionId,
+        redrawDesign: q.redrawDesign,
         author: person(q.authorId),
         createdAt: q.createdAt,
         title: q.title,

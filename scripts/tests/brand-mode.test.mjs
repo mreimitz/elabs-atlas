@@ -261,11 +261,11 @@ for (const [name, text, expected] of [
   ["names in tags that never end", filled("<a style=red "), []],
   ["styles that never end", filled('<b style="/*'), []],
   ["attributes without a value", filled("<a b c d e"), []],
-  ["comments that never end", `<b style="${filled("/*")}">`, []],
+  ["comments that never end", `<b style="${filled("/* ")}">`, []],
   ["addresses that never end", `<b style="${filled("url( ")}">`, []],
   [
     "names between values",
-    `<b style="color:${filled("#fff red ")}">`,
+    `<b style="color:${filled("#fff red ").repeat(3)}">`,
     ["#fff", "red"],
   ],
   [

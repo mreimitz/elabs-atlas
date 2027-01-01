@@ -337,6 +337,7 @@ export function reviewProposalModel(p, facts, folderReadable) {
     decisionAt: p.decisionAt,
     decisionComment: p.decisionComment,
     displayMetadata: { ...p.displayMetadata },
+    ...(p.redrawDesign ? { redrawDesign: p.redrawDesign } : {}),
   };
 }
 function folderNames(facts, folder) {
@@ -379,6 +380,7 @@ export function projectReviewProposal(model) {
     decisionAt: model.decisionAt,
     decisionComment: model.decisionComment,
     displayMetadataStatus: metadata.displayMetadataStatus,
+    ...(model.redrawDesign ? { redrawDesign: model.redrawDesign } : {}),
   });
 }
 function exactInventory(expected, actual, name) {

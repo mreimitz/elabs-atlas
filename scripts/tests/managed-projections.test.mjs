@@ -429,6 +429,28 @@ test("review summary, decision comment and immutable author have independent sem
 });
 test("DG-145: a review proposal names the submitted kind from its frozen metadata, also with no target document", () => {
   assert.equal(p.projectReviewProposal(proposal()).kind, "diagram");
+  // DG-610: the design an approval redraws the Public copy with, only when one is stored.
+  for (const row of [proposal(), proposal(unavailable)]) {
+    const model = (redrawDesign) =>
+      p.reviewProposalModel(
+        { ...row, redrawDesign },
+        {
+          documents: {
+            [row.targetDocumentId]: {
+              publicationId: row.expectedPublicationId,
+            },
+          },
+        },
+        true,
+      );
+    assert.equal(
+      p.projectReviewProposal(model("corporate")).redrawDesign,
+      "corporate",
+    );
+    assert.ok(
+      !Object.hasOwn(p.projectReviewProposal(model(null)), "redrawDesign"),
+    );
+  }
   // A proposal into a Public folder has no target document to ask; its kind is the frozen one.
   const folderProposal = proposal({ ...frozen, kind: "image" });
   folderProposal.targetDocumentId = null;

@@ -251,7 +251,7 @@ export async function readReviewHistory(
   const proposals = new Map();
   await readPages(
     tx,
-    "SELECT h.id, h.target_document_id, h.target_folder_id, h.created_document_id, h.created_revision_id, h.publication_document_id, h.publication_revision_document_id, h.publication_revision_id, h.submitted_document_id, h.submitted_revision_id, h.expected_publication_id, h.resealed_revision_id, h.approved_revision_id, h.author_id, h.status, h.version, h.created_at, h.decision_actor_id, h.decision_at, h.decision_comment, h.comment, m.tenant_id, m.status AS display_status, m.submitted_title, m.submitted_kind, m.submission_summary, a.proposal_version, a.approver_id, o.source_document_id, o.source_publication_id, o.source_revision_id FROM proposals h LEFT JOIN documents pd ON pd.id=h.publication_document_id LEFT JOIN folders tf ON tf.id=h.target_folder_id LEFT JOIN proposal_display_metadata m ON m.proposal_id=h.id LEFT JOIN review_approval_receipts a ON a.proposal_id=h.id LEFT JOIN copy_origins o ON o.document_id=h.submitted_document_id WHERE ((pd.id IS NOT NULL AND pd.deleted_at IS NULL) OR (pd.id IS NULL AND tf.id IS NOT NULL AND tf.deleted_at IS NULL)) AND ($1::uuid IS NULL OR h.id>$1) ORDER BY h.id LIMIT $2",
+    "SELECT h.id, h.target_document_id, h.target_folder_id, h.created_document_id, h.created_revision_id, h.publication_document_id, h.publication_revision_document_id, h.publication_revision_id, h.submitted_document_id, h.submitted_revision_id, h.expected_publication_id, h.resealed_revision_id, h.redraw_design, h.approved_revision_id, h.author_id, h.status, h.version, h.created_at, h.decision_actor_id, h.decision_at, h.decision_comment, h.comment, m.tenant_id, m.status AS display_status, m.submitted_title, m.submitted_kind, m.submission_summary, a.proposal_version, a.approver_id, o.source_document_id, o.source_publication_id, o.source_revision_id FROM proposals h LEFT JOIN documents pd ON pd.id=h.publication_document_id LEFT JOIN folders tf ON tf.id=h.target_folder_id LEFT JOIN proposal_display_metadata m ON m.proposal_id=h.id LEFT JOIN review_approval_receipts a ON a.proposal_id=h.id LEFT JOIN copy_origins o ON o.document_id=h.submitted_document_id WHERE ((pd.id IS NOT NULL AND pd.deleted_at IS NULL) OR (pd.id IS NULL AND tf.id IS NOT NULL AND tf.deleted_at IS NULL)) AND ($1::uuid IS NULL OR h.id>$1) ORDER BY h.id LIMIT $2",
     (r) => [r?.id ?? null],
     (r) => {
       ofTenant(r.tenant_id);
@@ -283,6 +283,7 @@ export async function readReviewHistory(
               },
         expectedPublicationId: asIdOrNull(r.expected_publication_id),
         resealedRevisionId: asIdOrNull(r.resealed_revision_id),
+        redrawDesign: textOrNull(r.redraw_design),
         approvedRevisionId: asIdOrNull(r.approved_revision_id),
         createdDocumentId: asIdOrNull(r.created_document_id),
         createdRevisionId: asIdOrNull(r.created_revision_id),

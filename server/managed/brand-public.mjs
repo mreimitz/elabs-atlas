@@ -11,11 +11,21 @@ import {
   RULE_SETTING,
   brandFacts,
 } from "./brand-mode.mjs";
+import { redrawText } from "./brand-redraw.mjs";
 import { brandSettingsIn } from "./brand-settings-services.mjs";
+import { loadDesignEntries } from "./design-resolution.mjs";
 import { evaluatePolicy } from "./policy.mjs";
 import { shownTitle } from "./shown-title.mjs";
+import { isUnfinishedFinding } from "./story-save-problems.mjs";
+import { publicationReader, resolveTemplate } from "./story-templates.mjs";
 import { MAX_FOLDER_DESIGN_BATCH } from "./repositories/folder-design-systems.mjs";
 
+/** The design kind whose workspace default an asset of each brand kind is redrawn with. */
+const DEFAULT_KIND = Object.freeze({
+  story: "story-template",
+  doc: "document-design",
+  diagram: "theme",
+});
 /** The texts one statement of `requireMoveIntoPublic` reads. */
 const MOVE_TEXTS = 50;
 /** The refused assets `requireMoveIntoPublic` asks for one the mover may read. */
@@ -84,8 +94,10 @@ export function withoutText(refusal, documentId) {
  * - `designSystem` names that package only to an `actor` who may read it; to anyone else the
  *   refusal stands and names none.
  * - `colourValues`: the literal colour values in the text (brand-mode.mjs `brandFacts`), and
- *   `redraw` whether "Redraw with Corporate" could make the asset acceptable: only without any
- *   (conservative until slice B).
+ *   `redraw` whether "Redraw with Corporate" could make the asset acceptable: only without any.
+ *   A submission and an approval then answer `redraw` only when the redraw succeeds
+ *   (`officialRedraw`, `requireBrand` in review-services.mjs); a folder publication and a move
+ *   take no redraw themselves, so theirs says only that no colour value stands in the way.
  *
  * Reads only; writes nothing. The caller has authorized the submission or publication already.
  */
@@ -209,6 +221,60 @@ function publicBrandRules(tx, c, actor, state) {
     return null;
   }
   return { check, systemOf, mayRead, settings: brandSettings };
+}
+
+/**
+ * DG-610: `text` (a `kind` of BRAND_KINDS) drawn with the workspace's official default design
+ * system, for its Public copy: `redrawText`'s answer (brand-redraw.mjs), with `design`, the name
+ * of that default, when it succeeds.
+ *
+ * The default is the design the administrators chose for the kind (design-resolution.mjs
+ * `loadDesignEntries`), by its current publication, and `actor` must be allowed to read it:
+ * without one, or for anyone else, the answer is `no-default-system`. Only its name is used, so
+ * a newer version of the same default is the same design.
+ *
+ * A story whose design changes is checked against the new one, as a template's own migration is:
+ * one that would not be valid, or not finished, is not redrawn (`invalid-content`). Documents and
+ * diagrams compile against no design. `inspect` is the content engine's `inspectContent`.
+ *
+ * Reads only. Asked after a refusal without colour values, or for a proposal that stores its
+ * redraw, so an ordinary submission or approval reads none of this.
+ */
+export async function officialRedraw(
+  tx,
+  c,
+  actor,
+  state,
+  { kind, text, inspect },
+) {
+  const none = { ok: false, reason: "no-default-system", colourValues: [] };
+  if (!BRAND_KINDS.includes(kind) || !tx.designRecords) return none;
+  const designKind = DEFAULT_KIND[kind],
+    { current, chosen } = await loadDesignEntries(tx, c.settings.tenantId),
+    entry = current.get(chosen[designKind]),
+    readable = publicationReader(c, tx, actor, state);
+  if (
+    entry?.kind !== designKind ||
+    !(await readable({ publicationId: entry.publicationId }))
+  )
+    return none;
+  const redrawn = redrawText({ kind, text, design: entry.name });
+  if (!redrawn.ok) return redrawn;
+  if (kind === "story" && redrawn.changed) {
+    const template = await resolveTemplate(tx, { name: entry.name, readable });
+    if (!template) return none;
+    const inspection = await inspect({
+      kind,
+      yamlText: redrawn.text,
+      presentationTemplate: { manifest: template.manifest },
+    });
+    if (
+      inspection.canPublish !== true ||
+      (inspection.issues ?? []).some(isUnfinishedFinding)
+    )
+      return { ok: false, reason: "invalid-content", colourValues: [] };
+  }
+  return { ...redrawn, design: entry.name };
 }
 
 const ruleRefusal = (rule) =>

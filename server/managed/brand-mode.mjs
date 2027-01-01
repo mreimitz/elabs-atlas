@@ -207,6 +207,7 @@ function* coloursOf({ value: place, names }) {
       const end = match.index + match[0].length;
       while (next < names.length && names[next].at < end) next += 1;
     }
+  // Only a guard, should the detector ever know a form that COLOUR_VALUES does not.
   if (first !== null && literals === 0) yield listed(first);
   for (; next < names.length; next += 1) yield listed(names[next].value);
 }

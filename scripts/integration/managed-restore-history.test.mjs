@@ -472,7 +472,32 @@ test("releases, approvals and proposals come back as they were, and nobody reads
     refused = await share("Refused");
   ok(await w.approve(ada, shared.proposal));
   await decide(ada, refused.proposal, "reject");
-  await share("Asked for");
+  // DG-610: an open proposal whose stored redraw comes back with it. The service stores a redraw
+  // only for a text a brand rule refuses, so a trigger of this test sets it on a plain one;
+  // `stored` compares every column of a proposal, before and after.
+  let redrawn;
+  try {
+    await w.db
+      .query(`CREATE FUNCTION zz_fixture_redraw() RETURNS trigger LANGUAGE plpgsql AS
+      $$ BEGIN NEW.redraw_design:='corporate'; RETURN NEW; END $$`);
+    await w.db.query(
+      "CREATE TRIGGER zz_fixture_redraw BEFORE INSERT ON proposals FOR EACH ROW EXECUTE FUNCTION zz_fixture_redraw()",
+    );
+    redrawn = await share("Asked for");
+  } finally {
+    // With its trigger.
+    await w.db.query("DROP FUNCTION IF EXISTS zz_fixture_redraw() CASCADE");
+  }
+  const redraws = async () =>
+    (
+      await w.db.query(
+        "SELECT id,redraw_design FROM proposals WHERE redraw_design IS NOT NULL",
+      )
+    ).rows;
+  const redrawsBefore = [
+    { id: redrawn.proposal.id, redraw_design: "corporate" },
+  ];
+  assert.deepEqual(await redraws(), redrawsBefore);
 
   const people = { owner, author, stranger, ada, reader };
   const { preview, applied, backup, cli, lose } = await roundTrip(w, t, {
@@ -490,6 +515,7 @@ test("releases, approvals and proposals come back as they were, and nobody reads
   assert.equal(historyOf(applied, still).keepsNewestVersion, true);
   // The thread made while reviewing the proposal comes back with it, as it was.
   assert.deepEqual(await threads(), threadsBefore);
+  assert.deepEqual(await redraws(), redrawsBefore);
   const detailsOf = (report, id) =>
     report.items.find((i) => i.sourceDocumentId === id).details;
   assert.equal(detailsOf(applied, flow).comments, 2);

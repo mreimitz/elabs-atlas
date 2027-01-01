@@ -3021,7 +3021,7 @@ export function createManagedTools({
         "`{proposal, documentId, etag?, revisionId, idempotencyKey}`; with dryRun `{dryRun, documentId, plan}`",
       operation: "`submitProposal`; dryRun: `readTablePublishPlan`",
       arguments:
-        "`targetDocumentId` or `targetFolderId`, **`submittedRevisionId`**, **`expectedPublicationId`**, `submittedDocumentId`, `summary`, `rows`, `sourceAnswers`, `dryRun`, `idempotencyKey`",
+        "`targetDocumentId` or `targetFolderId`, **`submittedRevisionId`**, **`expectedPublicationId`**, `submittedDocumentId`, `summary`, `redraw`, `rows`, `sourceAnswers`, `dryRun`, `idempotencyKey`",
       example: {
         targetDocumentId: "00000000-0000-4000-8000-000000000002",
         submittedRevisionId: "00000000-0000-4000-8000-000000000003",
@@ -3066,6 +3066,11 @@ export function createManagedTools({
         ),
         summary: contractField("CreateProposal", "summary", {
           description: "What it changes.",
+        }),
+        // DG-610: the answer to a brand refusal with redraw true.
+        redraw: contractField("CreateProposal", "redraw", {
+          description:
+            "After a brand refusal with redraw true: redraw the Public copy with the official design; yours stays.",
         }),
         // DG-588: a table on its way to Public.
         rows: contractField("CreateProposal", "rows", {
@@ -3120,6 +3125,7 @@ export function createManagedTools({
           submittedRevisionId: args.submittedRevisionId,
           expectedPublicationId: args.expectedPublicationId,
           summary: args.summary ?? "",
+          ...(args.redraw === undefined ? {} : { redraw: args.redraw }),
           ...(args.rows === undefined ? {} : { rows: args.rows }),
           ...(args.sourceAnswers === undefined
             ? {}
@@ -3363,7 +3369,7 @@ export function createManagedTools({
       },
       title: "Approve and publish",
       description:
-        "Approve a proposal and publish it (the document's owner or a folder owner may, including for their own proposal; for a proposal into a Public folder, an administrator or a co-owner of that folder); everyone with access to the folder then sees it, so confirm with the person first. A proposal into a folder (targetFolderId) creates the new document there with its first publication, owned by the person who submitted the proposal: the result's publication.documentId is that document. Approving a Personal draft into the Public area also moves the author's references to the approved copy: up to 50 documents the author may write that include the draft by a ws/ id get one new revision naming the copy instead; documents in the Public area, locked ones and ones past the bound stay as they are, and the result names none of them. Needs the proposal etag, its submittedRevisionId and expectedPublicationId. idempotencyKey (a UUID) makes retries safe; when omitted one is generated and returned, also with errors: retry with that key. A proposal of a document of kind \"doc\" (Markdown) or of a design (a theme, story design, document design or theme package) is refused: a person approves it in Atlas.",
+        "Approve a proposal and publish it (the document's owner or a folder owner may, including for their own proposal; for a proposal into a Public folder, an administrator or a co-owner of that folder); everyone with access to the folder then sees it, so confirm with the person first. A proposal into a folder (targetFolderId) creates the new document there with its first publication, owned by the person who submitted the proposal: the result's publication.documentId is that document. Approving a Personal draft into the Public area also moves the author's references to the approved copy: up to 50 documents the author may write that include the draft by a ws/ id get one new revision naming the copy instead; documents in the Public area, locked ones and ones past the bound stay as they are, and the result names none of them. Needs the proposal etag, its submittedRevisionId and expectedPublicationId. A proposal with redrawDesign also needs publishedTextDigest: read proposal verb merge first, show the person the text it would publish (merge.yaml when merge.status is merged, else merge.redraw.yaml) and send merge.publishedTextDigest; send it for a stale proposal too. conflict then means the text is another one by now: read and show it again. idempotencyKey (a UUID) makes retries safe; when omitted one is generated and returned, also with errors: retry with that key. A proposal of a document of kind \"doc\" (Markdown) or of a design (a theme, story design, document design or theme package) is refused: a person approves it in Atlas.",
       kind: "write",
       maxBodyBytes: withEnvelope(PROPOSAL_BODY_BYTES),
       properties: {
@@ -3385,6 +3391,14 @@ export function createManagedTools({
         comment: contractField("ApproveRequest", "comment", {
           description: "Approval note (default empty).",
         }),
+        publishedTextDigest: contractField(
+          "ApproveRequest",
+          "publishedTextDigest",
+          {
+            description:
+              "merge.publishedTextDigest from proposal verb merge, of the text the person was shown; required with a redrawDesign.",
+          },
+        ),
         idempotencyKey: uuid(
           "Retry key; reuse it to repeat the same approval safely.",
         ),
@@ -3408,6 +3422,10 @@ export function createManagedTools({
             expectedPublicationId: args.expectedPublicationId,
             submittedRevisionId: args.submittedRevisionId,
             comment: args.comment ?? "",
+            // DG-610: absent stays absent, so an older approval's retry keeps its fingerprint.
+            ...(args.publishedTextDigest === undefined
+              ? {}
+              : { publishedTextDigest: args.publishedTextDigest }),
           },
           ifMatch: args.etag,
           idempotencyKey,

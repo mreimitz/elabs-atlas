@@ -1,8 +1,13 @@
 import { createHash, randomUUID } from "node:crypto";
 import { StoreError, storeError } from "./store-errors.mjs";
 import { TITLE_TOO_LONG_RULE, titleTooLong } from "./shown-title.mjs";
-import { publicBrandCheck, withoutText } from "./brand-public.mjs";
+import {
+  officialRedraw,
+  publicBrandCheck,
+  withoutText,
+} from "./brand-public.mjs";
 import { BRAND_KINDS, brandFacts } from "./brand-mode.mjs";
+import { diagnosticsRedrawn } from "./brand-redraw.mjs";
 import { historySchema } from "./repositories/common.mjs";
 import {
   closedInput,
@@ -385,6 +390,28 @@ function reviewDto(p, f, actor, now) {
     reviewProposalModel(p, f, folderReadable(p, f, actor, now)),
   );
 }
+/**
+ * DG-610: SHA-256 (hex) of the exact UTF-8 text an approval publishes, before heading ids and
+ * the Public ids of parts are written into it. `mergePreview` gives it to the approver and
+ * `requireShownText` compares it, so both must take it from here.
+ */
+const publishedTextDigest = (text) =>
+  createHash("sha256").update(text, "utf8").digest("hex");
+/**
+ * DG-610: refuses (`conflict`) an approval of proposal `p` whose approver was not shown `text`,
+ * the text this approval publishes for a document of `kind`. ApproveRequest.publishedTextDigest
+ * (`shown`) is required for a proposal with a redraw and optional for any other; a sent one is
+ * always compared. A proposal the merge read never answers a digest for (no redraw, and a kind
+ * Atlas does not merge: a package, a table) refuses a sent one.
+ */
+function requireShownText(p, kind, shown, text) {
+  if (shown === undefined && !p.redrawDesign) return;
+  if (
+    (!p.redrawDesign && proposalMergeMode(kind) === null) ||
+    shown !== publishedTextDigest(text)
+  )
+    throw new StoreError("conflict");
+}
 function authorDto(p) {
   return validateManagedModel(
     "Proposal",
@@ -402,6 +429,7 @@ function authorDto(p) {
         "decisionActorId",
         "decisionAt",
         "createdDocumentId",
+        ...(p.redrawDesign ? ["redrawDesign"] : []),
       ].map((k) => [k, p[k]]),
     ),
   );
@@ -499,14 +527,29 @@ export function createReviewServices(config) {
    * over the text they publish, so no publication written here goes around it. What is published
    * already and then moved into Public is checked by the move (move-services.mjs). The caller
    * has decided the actor's permission before.
+   *
+   * `offer`: the text is another document's, proposed for a Public copy, so a refusal says
+   * whether that copy can be redrawn with the official default design system
+   * (`brandRefusal.redraw`, true only when `officialRedraw` succeeds now). A document proposed
+   * onto itself has no copy to redraw. With `redraw` (the author asked for it) such a refusal is
+   * not thrown: the answer is the name of the design the approval redraws the copy with. Else
+   * the answer is null.
    */
   async function requireBrand(
     tx,
     actor,
     state,
-    { documentId, kind, text, folderId, root = null },
+    {
+      documentId,
+      kind,
+      text,
+      folderId,
+      root = null,
+      offer = false,
+      redraw = false,
+    },
   ) {
-    if (!BRAND_KINDS.includes(kind)) return;
+    if (!BRAND_KINDS.includes(kind)) return null;
     // Never published unchecked: a text that was not loaded is a fault, not an answer.
     if (typeof text !== "string") throw new StoreError("unavailable");
     let check = brandChecks.get(state);
@@ -517,11 +560,56 @@ export function createReviewServices(config) {
       facts: brandFacts(kind, text),
       folderId,
     });
-    if (!refusal) return;
+    if (!refusal) return null;
     // A part of someone else's Personal area, taken along by an approval: the refusal names
     // `root` instead (the document being approved, or the Public document the part updates),
     // tells nothing of the part's text and offers no redraw.
-    throw root === null ? refusal : withoutText(refusal, root);
+    if (root !== null) throw withoutText(refusal, root);
+    const redrawn =
+      offer && refusal.brandRefusal.redraw
+        ? await redrawnText(tx, actor, state, { kind, text })
+        : null;
+    if (redraw === true && redrawn) return redrawn.design;
+    refusal.brandRefusal = Object.freeze({
+      ...refusal.brandRefusal,
+      redraw: redrawn !== null,
+    });
+    throw refusal;
+  }
+  /**
+   * DG-610: `{ text, design }`, `text` drawn with the official default design system
+   * (brand-public.mjs `officialRedraw`), or null when it cannot be; with `design` given, null
+   * too when the default is another one by now.
+   */
+  async function redrawnText(tx, actor, state, { kind, text, design = null }) {
+    const redrawn = await officialRedraw(tx, c, actor, state, {
+      kind,
+      text,
+      inspect: (input) => overrideContent().inspectContent(input),
+    });
+    return redrawn.ok && (design === null || redrawn.design === design)
+      ? { text: redrawn.text, design: redrawn.design }
+      : null;
+  }
+  /**
+   * DG-610: revision facts `r` with the text its approval publishes for proposal `p`, whose
+   * author asked for the redraw; `conflict` when the official default is another design than the
+   * one the author was shown, or the approver may not read it, or the text cannot be redrawn any
+   * more. `contentHash` stays that of the stored revision, which is never changed.
+   */
+  async function redrawnRevision(tx, actor, state, p, kind, r) {
+    const redrawn = await redrawnText(tx, actor, state, {
+      kind,
+      text: r.yaml,
+      design: p.redrawDesign,
+    });
+    if (redrawn === null) throw new StoreError("conflict");
+    return {
+      ...r,
+      yaml: redrawn.text,
+      sourceBytes: new Uint8Array(Buffer.from(redrawn.text, "utf8")),
+      diagnostics: diagnosticsRedrawn(r.diagnostics, r.yaml, redrawn.text),
+    };
   }
   async function structuralProposal(tx, actor, state, id, action) {
     return c.load(tx, actor, state, action, { kind: "proposal", id });
@@ -1273,12 +1361,16 @@ export function createReviewServices(config) {
       });
     // DG-610: an off-brand asset, or one drawn with a folder's design system, goes to Public
     // only when the workspace's brand settings allow it (rules `off-brand-public`,
-    // `folder-design-system-public`, 400); approval decides again (brand-public.mjs).
-    await requireBrand(tx, actor, state, {
+    // `folder-design-system-public`, 400); approval decides again (brand-public.mjs). With
+    // `redraw` the proposal stores the design its Public copy is redrawn with instead; a text
+    // the settings let through is never redrawn.
+    const redrawDesign = await requireBrand(tx, actor, state, {
       documentId: input.targetDocumentId ?? input.submittedDocumentId,
       kind: current.d.kind,
       text: current.f.revisions[input.submittedRevisionId]?.yaml,
       folderId: input.targetFolderId ?? current.target?.folderId ?? null,
+      offer: input.submittedDocumentId !== input.targetDocumentId,
+      redraw: input.redraw === true,
     });
     // DG-574: with the last saved state of the document's own charts. The
     // proposal then names the revision appended here.
@@ -1299,6 +1391,7 @@ export function createReviewServices(config) {
       submittedTitle,
       submittedKind: current.d.kind,
       submissionSummary: input.summary,
+      ...(redrawDesign === null ? {} : { redrawDesign }),
       audit: commandAudit(actor, "proposal.submit", requestId),
     });
     // Before the decision below: who may review it follows from its members.
@@ -1844,6 +1937,7 @@ export function createReviewServices(config) {
       text: Buffer.from(published.sourceBytes).toString("utf8"),
       folderId: p.targetFolderId,
       root: replay.brandRoot ?? null,
+      offer: true,
     });
     // DG-315 (migration 072): its text differs from the submitted one only
     // by the Public documents its parts were published as (DG-434, migration
@@ -4317,6 +4411,8 @@ export function createReviewServices(config) {
       base =
         switched ??
         (merged !== null ||
+        // DG-610: a redrawn text is never the submitted revision itself.
+        p.redrawDesign ||
         (switchCopies &&
           server === null &&
           p.submittedDocumentId !== target.id &&
@@ -4369,7 +4465,7 @@ export function createReviewServices(config) {
       // DG-574: outside Public the approved text goes into the document only
       // for what its references become; a draft there stays the head.
       draft =
-        base === null &&
+        (base === null || p.redrawDesign) &&
         plan !== null &&
         target.headRevisionId !== p.submittedRevisionId &&
         (await catalogPlace(tx, c, state, target.folderId)) !== "public"
@@ -4460,6 +4556,7 @@ export function createReviewServices(config) {
       text: publishedText,
       folderId: target.folderId,
       root: brandRoot,
+      offer: p.submittedDocumentId !== target.id,
     });
     preparation.assertRetainedCompatible(f, p.id, profile);
     // DG-222-D: a brand template's version rules against its current publication
@@ -5418,6 +5515,8 @@ export function createReviewServices(config) {
    * merged; anything else, and a publication `actor` may not read, is
    * `{ outcome: "unavailable" }`. Otherwise `{ outcome: "merged", text }` or
    * `{ outcome: "conflicts", conflicts, truncated }` (proposal-merge.mjs).
+   * DG-610: the merge of a proposal whose author asked for a redraw is redrawn once more, since
+   * the suggestion's own text names its old design; `unavailable` when it cannot be.
    * Every result names `currentPublicationId`, `headRevisionId` and
    * `version`: the target state the merge was made against.
    */
@@ -5488,7 +5587,16 @@ export function createReviewServices(config) {
       current: await sourceText(current.revisionId),
       submitted: await sourceText(p.submittedRevisionId),
     });
-    return { ...result, ...against };
+    if (result.outcome !== "merged" || !p.redrawDesign)
+      return { ...result, ...against };
+    const redrawn = await redrawnText(tx, actor, state, {
+      kind: target.kind,
+      text: result.text,
+      design: p.redrawDesign,
+    });
+    return redrawn === null
+      ? unavailable
+      : { ...result, text: redrawn.text, ...against };
   }
   /**
    * DG-584: refuses (`invalid-content`, 422 with each problem at its column) a table approval
@@ -5648,6 +5756,9 @@ export function createReviewServices(config) {
    * `actor` may not read); `unavailable` for a decided or withdrawn
    * proposal. Advisory: an approval recomputes the merge and may still find
    * that the merged text is not valid content (`merge-conflict`).
+   * DG-610: `publishedTextDigest` names the text an approval by `actor` would publish now, for a
+   * stale proposal that merges and for a redraw that is ready; null otherwise. The approver sends
+   * it back (`requireShownText`).
    */
   async function mergePreview(args) {
     closedInput(args, ["actor", "proposalId"]);
@@ -5684,8 +5795,10 @@ export function createReviewServices(config) {
           exactYamlDiff: null,
           conflicts: [],
           conflictsTruncated: false,
+          publishedTextDigest: null,
         };
         if (merge?.outcome === "merged") {
+          value.publishedTextDigest = publishedTextDigest(merge.text);
           const current = await tx.revisions.get(merge.headRevisionId);
           value.yaml = merge.text;
           value.exactYamlDiff = compareExactTexts({
@@ -5696,6 +5809,32 @@ export function createReviewServices(config) {
         } else if (merge?.outcome === "conflicts") {
           value.conflicts = merge.conflicts;
           value.conflictsTruncated = merge.truncated;
+        }
+        if (open && p.redrawDesign) {
+          // DG-610: what the author asked for, as an approval by this reader would make it now.
+          const kind = (target ?? f.documents[p.submittedDocumentId]).kind,
+            before = Buffer.from(
+              (await tx.revisions.get(p.submittedRevisionId)).sourceBytes,
+            ).toString("utf8"),
+            redrawn = await redrawnText(tx, actor, state, {
+              kind,
+              text: before,
+              design: p.redrawDesign,
+            });
+          value.redraw = {
+            design: p.redrawDesign,
+            status: redrawn === null ? "unavailable" : "ready",
+            yaml: redrawn?.text ?? null,
+            exactYamlDiff:
+              redrawn === null
+                ? null
+                : compareExactTexts({ before, after: redrawn.text, kind })
+                    .exactYamlDiff,
+          };
+          // A stale proposal publishes its merge (above), which is redrawn already.
+          if (redrawn === null) value.publishedTextDigest = null;
+          else if (merge === null)
+            value.publishedTextDigest = publishedTextDigest(redrawn.text);
         }
         return { value: validateManagedModel("ProposalMerge", value) };
       } catch (e) {
@@ -6258,15 +6397,47 @@ export function createReviewServices(config) {
       (target ?? f.documents[p.submittedDocumentId]).kind,
       f.revisions[p.submittedRevisionId].yaml,
     );
+    // DG-610: the author asked for a redraw. It is made again here, never taken from the
+    // submission, and every check and write below reads the redrawn text.
+    if (p.redrawDesign)
+      f.revisions[p.submittedRevisionId] = await redrawnRevision(
+        tx,
+        actor,
+        state,
+        p,
+        (target ?? f.documents[p.submittedDocumentId]).kind,
+        f.revisions[p.submittedRevisionId],
+      );
     // DG-610: the Public brand check again, authoritative: the settings at approval decide.
     await requireBrand(tx, actor, state, {
       documentId: p.targetDocumentId ?? p.submittedDocumentId,
       kind: (target ?? f.documents[p.submittedDocumentId]).kind,
       text: f.revisions[p.submittedRevisionId].yaml,
       folderId: target?.folderId ?? p.targetFolderId ?? null,
+      offer: p.submittedDocumentId !== p.targetDocumentId,
     });
-    let folderPlan = null,
-      folderRun = null;
+    // DG-315: the text published is the merge when the proposal is stale (and the target still as
+    // it was merged against), else the submission.
+    const merging =
+      target !== null && target.publicationId !== p.expectedPublicationId;
+    if (merging) {
+      const against =
+        merge !== null &&
+        merge.targetDocumentId === target.id &&
+        merge.currentPublicationId === target.publicationId &&
+        merge.headRevisionId === target.headRevisionId &&
+        merge.version === String(target.version);
+      if (!against) throw new StoreError("conflict");
+      if (merge.outcome === "conflicts") throw new StoreError("merge-conflict");
+    }
+    const text = merging ? merge.text : f.revisions[p.submittedRevisionId].yaml;
+    // DG-610: before the first write of every path below.
+    requireShownText(
+      p,
+      (target ?? f.documents[p.submittedDocumentId]).kind,
+      input.publishedTextDigest,
+      text,
+    );
     if (target === null) {
       // A stale folder target (DG-128): the folder no longer fits the
       // submitted kind (DG-129), or the submitted document changed hands
@@ -6294,14 +6465,14 @@ export function createReviewServices(config) {
       // DG-315: the parts the document pins as drafts are published
       // with it, the author's own Personal ones copied into the folder
       // (migration 072: its text then names those copies only).
-      folderRun = togetherRun({
+      const folderRun = togetherRun({
         requestId,
         changes,
         profile,
         notify,
         active: [d.id],
       });
-      folderPlan = await draftPlan(tx, actor, state, folderRun, {
+      const folderPlan = await draftPlan(tx, actor, state, folderRun, {
         revision: f.revisions[p.submittedRevisionId],
         kind: d.kind,
         selfIds: [d.id],
@@ -6318,17 +6489,6 @@ export function createReviewServices(config) {
         ),
         folderId: p.targetFolderId,
       });
-    } else if (target.publicationId !== p.expectedPublicationId) {
-      const against =
-        merge !== null &&
-        merge.targetDocumentId === target.id &&
-        merge.currentPublicationId === target.publicationId &&
-        merge.headRevisionId === target.headRevisionId &&
-        merge.version === String(target.version);
-      if (!against) throw new StoreError("conflict");
-      if (merge.outcome === "conflicts") throw new StoreError("merge-conflict");
-    }
-    if (target === null) {
       await approvalPolicy(
         tx,
         actor,
@@ -6364,10 +6524,6 @@ export function createReviewServices(config) {
           })
         : publish();
     }
-    // DG-315: the text published is the merge when the proposal was
-    // stale (checked above to be still current), else the submission.
-    const merging = target.publicationId !== p.expectedPublicationId,
-      text = merging ? merge.text : f.revisions[p.submittedRevisionId].yaml;
     // DG-260: a published project's new slug must be free in Public.
     await freeProjectSlug(tx, {
       kind: target.kind,

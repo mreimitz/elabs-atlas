@@ -1,5 +1,9 @@
 # Brand restrictions per design system Update Log
 
+## 2027-01-01
+
+* **Open finding (found while building DG-652, not fixed)**: a PDF or thumbnail of a story that pins an older version of its theme package (`package-version:`) may miss a changed logo or font. `server/managed/story-exports.mjs` (the `presentationContracts.contract` call near line 506) asks for the contract with the template's name and version only, while the browser also sends `packageVersion` (`src/story-player/page/scene-sources.ts`, `src/managed/story-contract-client.ts`). `story-contract-services.mjs` resolves the pinned package's theme only when it gets that value, so the export allows the pictures and fonts of the template's current theme. Found by reading the code; no export has shown it. No fix in this run unless a check shows it in practice.
+
 ## 2026-12-31
 
 * **Settings access, as built**: a non-administrator gets 404 from the brand settings routes, as the administration convention says. The 403 in the 2026-12-20 plan is superseded.
@@ -11,7 +15,18 @@
 * **Built (slice C, first part)**: Settings → Administration → Public. Administrators turn on or off whether off-brand assets, and folders with a design system of their own, may be in Public. A save made over a newer one is refused and shows the stored values; other people have no such tab. The walk step `brandSettingsWalk` is written and has not run yet.
 * **Known limits of the colour check, for slice B to settle**: a colour in a Markdown code example (`<b style="color:red">` inside a code span or fence) counts although it draws nothing, so such a document counts as holding colour values. A colour name as a YAML value (`fill: red`) does not count; a hex value or a colour function there does.
 * **Colour check in linear time**: the check read one very long style value in quadratic time (comments or `url(` that never end, many names between many values). It now reads each once.
-* **Progress (a single refusal's reason)**: a refused proposal, approval or move answers `brandRefusal` over HTTP and MCP: the asset, its design system, the setting and the colour values in the text. The redraw option is not built yet; `redraw` tells only whether the text could be redrawn.
+* **Progress (a single refusal's reason)**: a refused proposal, approval or move answers `brandRefusal` over HTTP and MCP: the asset, its design system, the setting and the colour values in the text. `redraw` tells only whether the text could be redrawn.
+* **Progress (redraw for Public, server and MCP)**: a proposal may ask that its Public copy be redrawn with the workspace's official default design (`redraw`, stored as `redrawDesign`, migration 178). The approval makes the redraw again, checks the redrawn text and publishes it; the author's own version never changes. Colours only, no fonts, and never while colour values remain. Written, not run on a database yet.
+* **Decision (coordinator, 2026-12-31)**: a document proposed onto itself cannot be redrawn, because it has no separate Public copy. A new version of the same default between proposal and approval is accepted; another default is a conflict and the author sends the proposal again.
+* **Decision (coordinator, 2026-12-31)**: the approver confirms the text that was shown. `getProposalMerge` answers `publishedTextDigest` for a stale proposal that merges and for a redraw that is ready; an approval of a redraw must send it, any other may, and a sent one is always compared in the approval's transaction. Another text is a conflict and nothing is written.
+* **Fixed while writing the database cases**: a version pin in quotes with a comment or blanks behind it (`design-version: "1.0.0" # reviewed`) made the redraw unavailable although the text can be redrawn. Nothing wrong was stored.
+* **Known until the browser slice**: the browser does not send `publishedTextDigest` yet, so it cannot approve a redraw: the approval is refused as a conflict. This is intended. A story or diagram redraw can be approved over MCP; a document is approved by a person in Atlas only, so its redraw waits for the browser slice.
+* **For the browser slice (not built)**:
+  * the approval sends `publishedTextDigest` whenever the merge read gave one; after the 409 the screen says that the published text has changed, loads the new result and lets the approver read it again;
+  * the refusal dialog offers "Redraw with <official design>" only when `brandRefusal.redraw` is true, and sends `redraw: true`;
+  * the approver's screen must say "The Public copy is redrawn with <design>. The author's own version stays unchanged.", show the redrawn text (or its preview) and the difference from the submitted one (`getProposalMerge`, `redraw`), and never present the submitted text as what will be published;
+  * when `redraw.status` is `unavailable` the screen says that the official design has changed since and that the author must send it again, and does not offer Approve;
+  * the author's own list of proposals names the design (`redrawDesign`).
 
 ## 2026-12-20 (slice A, stopped at wind-down)
 

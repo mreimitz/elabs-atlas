@@ -24,7 +24,10 @@ import { parseTemplate } from "../../server/managed/story-template.mjs";
 import { parseDesignMd } from "../../server/managed/design-md.mjs";
 import { SLIDE_STEPS } from "../../server/managed/design-system-colours-type.mjs";
 import { packageChecks } from "../../server/managed/design-packages.mjs";
-import { packageWorld } from "./design-packages-fixture.mjs";
+import { createDesignDefaultServices } from "../../server/managed/design-default-services.mjs";
+import { CONTENT_RENDERER } from "../../server/managed/source-selection.mjs";
+import { CHART_STARTERS } from "../../src/spec/chart-starters.mjs";
+import { NOTES, packageWorld } from "./design-packages-fixture.mjs";
 import { call } from "./template-versions-fixture.mjs";
 import { mcpFacade } from "./mcp-facade-fixture.mjs";
 import { deck } from "../tests/helpers/presentation-deck.mjs";
@@ -2588,6 +2591,246 @@ test("DG-611 folder design systems on PostgreSQL", async (t) => {
         (await w.get(w.author, path)).headers.etag,
         plain.headers.etag,
       );
+    },
+  );
+  // DG-610: what an approval with a redraw stores, for the kinds and rules that need published
+  // story designs and a folder's design system. The defaults set here stay: these cases are the
+  // last of this test.
+  const officialDefault = (kind, name) =>
+    createDesignDefaultServices({
+      store: w.store,
+      tenantId,
+      clock: Date.now,
+      administratorEvidence: w.administratorEvidence,
+    }).setDefault({
+      actor: d.erin.actor,
+      input: { kind, name },
+      requestId: randomUUID(),
+    });
+  const authorArea = (
+    await d.folders.ensurePersonalArea({
+      actor: w.author.actor,
+      requestId: randomUUID(),
+    })
+  ).value.id;
+  /** The author's head of `id` sent to Public with a redraw to `design`. */
+  const sendRedraw = async (id, target, design) => {
+    const input = {
+      ...target,
+      submittedDocumentId: id,
+      submittedRevisionId: (await w.record(id)).headRevisionId,
+      summary: "Share it.",
+      redraw: true,
+    };
+    const sent = await w.post(w.author, "/api/v1/proposals", input);
+    assert.equal(sent.status, 201, sent.body);
+    const { rows } = await w.db.query(
+      "SELECT redraw_design FROM proposals WHERE id=$1",
+      [sent.json.id],
+    );
+    assert.deepEqual(rows, [{ redraw_design: design }]);
+    return sent.json;
+  };
+  /** Erin's approval of the text the merge read shows her, which is `expected`. */
+  const approveShown = async (proposal, expected) => {
+    const path = `/api/v1/proposals/${proposal.id}`;
+    const read = await w.get(d.erin, path);
+    assert.equal(read.status, 200, read.body);
+    const merge = await w.get(d.erin, `${path}/merge`);
+    assert.equal(merge.status, 200, merge.body);
+    assert.equal(merge.json.redraw.yaml, expected);
+    assert.equal(
+      merge.json.publishedTextDigest,
+      createHash("sha256").update(expected, "utf8").digest("hex"),
+    );
+    const approved = await call(w.port, `${path}/approve`, {
+      method: "POST",
+      headers: w.headers(d.erin, {
+        "Content-Type": "application/json",
+        "If-Match": read.headers.etag,
+        "Idempotency-Key": randomUUID(),
+      }),
+      body: JSON.stringify({
+        expectedPublicationId: proposal.expectedPublicationId,
+        submittedRevisionId: proposal.submittedRevisionId,
+        comment: "Approved.",
+        publishedTextDigest: merge.json.publishedTextDigest,
+      }),
+    });
+    const { documentId } = d.published(approved);
+    const now = await w.record(documentId);
+    assert.equal(now.publicationId, approved.json.id);
+    assert.equal(approved.json.revisionId, now.headRevisionId);
+    return documentId;
+  };
+  const intoAssets = {
+    targetFolderId: publicAssets,
+    expectedPublicationId: null,
+  };
+  const offBrandStory = async (title) =>
+    d.storyText(title, {
+      pin: `template-version: ${await d.currentVersion(d.ids.house)}\npackage-version: ${await d.currentVersion(packageId)}\nbrand: off # for the pitch\n`,
+    });
+  // The other design: its choice, no pins of the first one, the comment kept.
+  const redrawnStory = (title) =>
+    d.storyText(title, { template: NOTES, pin: "# for the pitch\n" });
+
+  await t.test(
+    "DG-610: a story is redrawn into Public and updated from its Personal original, without the version pins of the design it leaves",
+    async () => {
+      await officialDefault("story-template", NOTES);
+      const off = await offBrandStory("Redrawn pitch");
+      const own = await w.presentation(
+        w.author,
+        authorArea,
+        "Redrawn pitch",
+        off,
+      );
+      const first = await sendRedraw(own.id, intoAssets, NOTES);
+      const created = await approveShown(first, redrawnStory("Redrawn pitch"));
+      assert.notEqual(created, own.id);
+      assert.equal(await headText(created), redrawnStory("Redrawn pitch"));
+      assert.equal(await headText(own.id), off);
+
+      const next = await offBrandStory("Redrawn pitch two");
+      await w.save(w.author, own.id, next);
+      const update = await sendRedraw(
+        own.id,
+        {
+          targetDocumentId: created,
+          expectedPublicationId: (await w.record(created)).publicationId,
+        },
+        NOTES,
+      );
+      assert.equal(
+        await approveShown(update, redrawnStory("Redrawn pitch two")),
+        created,
+      );
+      assert.equal(await headText(created), redrawnStory("Redrawn pitch two"));
+      assert.equal(await headText(own.id), next);
+    },
+  );
+
+  await t.test(
+    "DG-610: a redrawn story takes its Personal part and its own chart along, named by their Public ids",
+    async () => {
+      const part = (
+        await w.content.create({
+          actor: w.author.actor,
+          input: {
+            folderId: authorArea,
+            title: "Redrawn part",
+            kind: "diagram",
+            yaml: 'diagram: "1"\ntitle: Redrawn part\nkind: architecture\nnodes:\n  - id: a\n',
+            schemaVersion: "1",
+            dependencySelections: [],
+          },
+          requestId: randomUUID(),
+        })
+      ).value;
+      const front = await offBrandStory("Redrawn parts");
+      const own = await w.presentation(
+        w.author,
+        authorArea,
+        "Redrawn parts",
+        front,
+      );
+      const parent = await w.record(own.id);
+      const chart = await w.store.transaction((tx) =>
+        tx.documents.createWithRevision({
+          folderId: parent.folderId,
+          ownerId: parent.ownerId,
+          title: "Redrawn chart",
+          kind: "chart",
+          visibility: parent.visibility,
+          parentDocumentId: own.id,
+          revision: {
+            sourceBytes: Buffer.from(CHART_STARTERS["chart-only"]),
+            actorId: w.author.actor.id,
+            valid: true,
+            schemaVersion: "1",
+            rendererVersion: CONTENT_RENDERER,
+          },
+          audit: {
+            actorId: w.author.actor.id,
+            action: "folder-design-systems.fixture",
+            requestId: randomUUID(),
+          },
+        }),
+      );
+      const slides = (partId, chartId) =>
+        `\n--- {#s-part layout=title-content}\n# The part\n\n::diagram{ref=ws/${partId}}\n\n--- {#s-chart layout=title-content}\n# The chart\n\n::chart-asset{ref=ws/${chartId}}\n`;
+      const off = front + slides(part.id, chart.id);
+      await w.save(w.author, own.id, off);
+      const proposal = await sendRedraw(own.id, intoAssets, NOTES);
+      const created = await approveShown(
+        proposal,
+        redrawnStory("Redrawn parts") + slides(part.id, chart.id),
+      );
+      const copies = [];
+      for (const { id } of [part, chart]) {
+        const { publishedAs } = await w.record(id);
+        assert.ok(publishedAs && publishedAs !== id, id);
+        assert.ok((await w.record(publishedAs)).publicationId, id);
+        copies.push(publishedAs);
+      }
+      assert.equal(
+        await headText(created),
+        redrawnStory("Redrawn parts") + slides(...copies),
+      );
+      assert.equal(await headText(own.id), off);
+    },
+  );
+
+  await t.test(
+    "DG-610: a document without front matter gets it around the design, its other bytes unchanged",
+    async (t) => {
+      t.after(() => clear(d.erin, publicAssets));
+      await officialDefault("document-design", "whitepaper");
+      // It follows the folder's own design system, which Public does not allow: the one rule
+      // that refuses a document that cannot say `brand: off`.
+      await allowSystems(false);
+      await w.store.transaction((tx) =>
+        tx.folderDesignSystems.set({
+          folderId: publicAssets,
+          packageId: system.documentId,
+          audit: {
+            actorId: d.erin.actor.id,
+            action: "folder-design-systems.fixture",
+            requestId: randomUUID(),
+          },
+        }),
+      );
+      const body = "# Bare {#bare}\n\nNo front matter.\n";
+      const crlf = body.replaceAll("\n", "\r\n");
+      for (const [title, text, expected] of [
+        ["Bare LF", body, `---\ndesign: whitepaper\n---\n${body}`],
+        [
+          "Bare CRLF with a mark",
+          `\uFEFF${crlf}`,
+          `\uFEFF---\r\ndesign: whitepaper\r\n---\r\n${crlf}`,
+        ],
+      ]) {
+        const own = (
+          await w.content.create({
+            actor: w.author.actor,
+            input: {
+              folderId: authorArea,
+              title,
+              kind: "doc",
+              yaml: text,
+              schemaVersion: "1",
+              dependencySelections: [],
+            },
+            requestId: randomUUID(),
+          })
+        ).value;
+        assert.equal(await headText(own.id), text, title);
+        const proposal = await sendRedraw(own.id, intoAssets, "whitepaper");
+        const created = await approveShown(proposal, expected);
+        assert.equal(await headText(created), expected, title);
+        assert.equal(await headText(own.id), text, title);
+      }
     },
   );
 });

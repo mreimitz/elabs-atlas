@@ -70,6 +70,7 @@ const proposal = (n, over = {}) => ({
   submittedCopyOf: null,
   expectedPublicationId: null,
   resealedRevisionId: null,
+  redrawDesign: null,
   approvedRevisionId: null,
   createdDocumentId: null,
   createdRevisionId: null,
@@ -252,6 +253,26 @@ test("the record is read strictly: shapes, repeats and files that are not listed
     await assert.rejects(readRestoreHistory(section([broken])), {
       code: "backup-manifest-invalid",
     });
+});
+
+test("a proposal keeps the design its Public copy is redrawn with; an older backup asks for none", async () => {
+  const { redrawDesign: _none, ...older } = proposal(6);
+  const { proposals } = await readRestoreHistory(
+    section([
+      record({
+        proposals: [proposal(5, { redrawDesign: "corporate" }), older],
+      }),
+    ]),
+  );
+  assert.equal(proposals.get(id(5)).redrawDesign, "corporate");
+  assert.equal(proposals.get(id(6)).redrawDesign, null);
+  for (const redrawDesign of ["Not a name", "follow", 7])
+    await assert.rejects(
+      readRestoreHistory(
+        section([record({ proposals: [proposal(5, { redrawDesign })] })]),
+      ),
+      { code: "backup-manifest-invalid" },
+    );
 });
 
 test("a version's catalog parts come back with who supplied them", async () => {

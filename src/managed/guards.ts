@@ -4132,6 +4132,11 @@ export interface ReviewProposal {
    * readable by the caller); only on its single read, so their review comments stay reachable.
    */
   earlierProposalIds?: string[];
+  /**
+   * DG-610: the design of the official default system the Public copy is redrawn with; only when
+   * the author asked for it. The author's own version is not changed.
+   */
+  redrawDesign?: string;
 }
 
 /** DG-547 `PackageProposalMember`: one design a theme package proposal changes. */
@@ -4385,7 +4390,7 @@ export function parseReviewProposal(
       "decisionComment",
       "displayMetadataStatus",
     ],
-    ["packageMembers", "earlierProposalIds"],
+    ["packageMembers", "earlierProposalIds", "redrawDesign"],
   );
   const out: ReviewProposal = {
     id: shortUuid(v.id, `${where}.id`),
@@ -4476,8 +4481,17 @@ export function parseReviewProposal(
     if (out.earlierProposalIds.length === 0)
       fail(`${where}.earlierProposalIds`);
   }
+  if (v.redrawDesign !== undefined)
+    out.redrawDesign = string(v.redrawDesign, `${where}.redrawDesign`, {
+      min: 1,
+      max: 64,
+      pattern: REDRAW_DESIGN,
+    });
   return out;
 }
+
+/** DG-610: `redrawDesign`, a design's name. */
+const REDRAW_DESIGN = /^[a-z][a-z0-9-]{0,63}$/;
 
 /** `Proposal`: what POST /api/v1/proposals answers. */
 export interface Proposal {
@@ -4495,23 +4509,30 @@ export interface Proposal {
   decisionAt: string | null;
   /** The document an approved folder proposal created, else null. */
   createdDocumentId: string | null;
+  /** DG-610: the design the Public copy is redrawn with; only when the author asked for it. */
+  redrawDesign?: string;
 }
 
 export function parseProposal(value: unknown, where = "Proposal"): Proposal {
-  const v = shape(value, where, [
-    "id",
-    "targetDocumentId",
-    "submittedDocumentId",
-    "authorId",
-    "submittedRevisionId",
-    "expectedPublicationId",
-    "status",
-    "createdAt",
-    "decisionActorId",
-    "decisionAt",
-    "targetFolderId",
-    "createdDocumentId",
-  ]);
+  const v = shape(
+    value,
+    where,
+    [
+      "id",
+      "targetDocumentId",
+      "submittedDocumentId",
+      "authorId",
+      "submittedRevisionId",
+      "expectedPublicationId",
+      "status",
+      "createdAt",
+      "decisionActorId",
+      "decisionAt",
+      "targetFolderId",
+      "createdDocumentId",
+    ],
+    ["redrawDesign"],
+  );
   const out: Proposal = {
     id: uuid(v.id, `${where}.id`),
     targetDocumentId: nullable(
@@ -4550,6 +4571,12 @@ export function parseProposal(value: unknown, where = "Proposal"): Proposal {
   };
   if ((out.targetDocumentId === null) === (out.targetFolderId === null))
     fail(`${where}.targetFolderId`);
+  if (v.redrawDesign !== undefined)
+    out.redrawDesign = string(v.redrawDesign, `${where}.redrawDesign`, {
+      min: 1,
+      max: 64,
+      pattern: REDRAW_DESIGN,
+    });
   return out;
 }
 

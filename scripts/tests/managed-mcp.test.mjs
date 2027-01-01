@@ -2974,6 +2974,13 @@ test("tools call the route adapters with the route's arguments", async (t) => {
     summary: "",
   });
 
+  // The redraw with the official design (DG-610) goes along only when it was given.
+  await tool(port, "proposal_submit", {
+    ...VALID.proposal_submit,
+    redraw: true,
+  });
+  assert.equal(last("submitProposal").input.redraw, true);
+
   // proposal_approve: a generated idempotency key is returned; a given one
   // is passed through unchanged.
   result = await tool(port, "proposal_approve", VALID.proposal_approve);
@@ -2991,6 +2998,15 @@ test("tools call the route adapters with the route's arguments", async (t) => {
     idempotencyKey: ID(60),
   });
   assert.equal(last("approveProposal").idempotencyKey, ID(60));
+  // The digest of the text the person was shown (DG-610) goes along only when it was given.
+  await tool(port, "proposal_approve", {
+    ...VALID.proposal_approve,
+    publishedTextDigest: "a".repeat(64),
+  });
+  assert.equal(
+    last("approveProposal").input.publishedTextDigest,
+    "a".repeat(64),
+  );
 
   // history_list drops YAML and diagnostics.
   result = await tool(port, "history_list", { documentId: ID(2) });

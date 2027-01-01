@@ -293,7 +293,7 @@ const contentBytes = (id) => `(
       (SELECT COALESCE(sum(octet_length(to_jsonb(l)::text)),0) FROM revision_assets l WHERE revision_id=${id})+
       (SELECT COALESCE(sum(octet_length(to_jsonb(a)::text)+${IMAGE_LINK_BYTES}),0) FROM revision_assets l JOIN asset_objects a ON a.id=l.asset_id WHERE l.revision_id=${id}))::bigint`;
 // The columns a proposal read selects. The DG-128 columns (and DG-181's
-// approved revision, migration 037) are read through the row's JSON, so a
+// approved revision, migration 037, and DG-610's redraw, 178) are read through the row's JSON, so a
 // proposal reads the same on schemas before migration 021 (absent there,
 // hence NULL), where the upgrade suites seed legacy proposals.
 //
@@ -301,7 +301,7 @@ const contentBytes = (id) => `(
 // the proposal was made against, so that a decided proposal's load needs no
 // earlier publication (facts.mjs `proposal`).
 const PROPOSAL_SELECT =
-  "id,target_document_id,(to_jsonb(p)->>'target_folder_id')::uuid AS target_folder_id,submitted_document_id,submitted_revision_id,expected_publication_id,author_id,status,version,created_at,creation_xid,decision_actor_id,decision_at,decision_comment,(to_jsonb(p)->>'created_document_id')::uuid AS created_document_id,(to_jsonb(p)->>'created_revision_id')::uuid AS created_revision_id,(to_jsonb(p)->>'approved_revision_id')::uuid AS approved_revision_id,(SELECT e.document_id FROM publications e WHERE e.id=p.expected_publication_id) AS expected_publication_document_id";
+  "id,target_document_id,(to_jsonb(p)->>'target_folder_id')::uuid AS target_folder_id,submitted_document_id,submitted_revision_id,expected_publication_id,author_id,status,version,created_at,creation_xid,decision_actor_id,decision_at,decision_comment,(to_jsonb(p)->>'created_document_id')::uuid AS created_document_id,(to_jsonb(p)->>'created_revision_id')::uuid AS created_revision_id,(to_jsonb(p)->>'approved_revision_id')::uuid AS approved_revision_id,(to_jsonb(p)->>'redraw_design')::text AS redraw_design,(SELECT e.document_id FROM publications e WHERE e.id=p.expected_publication_id) AS expected_publication_document_id";
 /** DG-547: the most folders the changed members of one theme package proposal may lie in. */
 const MAX_PACKAGE_FOLDERS = 20;
 // DG-573 (`publications.sourceRun`): from publication $1 of document $2

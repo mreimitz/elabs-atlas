@@ -7,7 +7,7 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -25,9 +25,11 @@ import { aggregateEtag } from "../../server/managed/preconditions.mjs";
 import { CONTENT_RENDERER } from "../../server/managed/source-selection.mjs";
 import { StoreError } from "../../server/managed/store-errors.mjs";
 import { FACTS_READ_BUDGET } from "../../server/managed/facts.mjs";
+import { PLAIN_DOCUMENT_DESIGN } from "../../src/themes/corporate/document-designs.mjs";
 import { NOW } from "./managed-policy-fixtures.mjs";
 import {
   TENANT,
+  Unfaked,
   brandWorld,
   bytes,
   idOf,
@@ -52,6 +54,32 @@ const PROFILE = {
 const state = () => ({
   now: NOW,
   readBudget: { ...FACTS_READ_BUDGET, metadataBytes: "16000000" },
+});
+
+/** The official designs of a world: the design documents of its facts, `defaults` as chosen. */
+const officialRecords = (facts, { defaults = {} }) => ({
+  packageProposal: async () => null,
+  packagePublications: async () => [],
+  designPublications: async () =>
+    Object.values(facts().documents)
+      .filter((d) => d.kind === "document-design")
+      .map((d) => ({
+        publicationId: d.publicationId,
+        number: 1,
+        documentId: d.id,
+        kind: d.kind,
+        revisionId: d.headRevisionId,
+        createdAt: new Date(NOW).toISOString(),
+        current: true,
+      })),
+  revisionTexts: async (ids) =>
+    new Map(ids.map((id) => [id, facts().revisions[id].yaml])),
+  approvedRecords: async () => new Map(),
+  defaults: async () => ({
+    theme: null,
+    "story-template": null,
+    "document-design": defaults.document?.id ?? null,
+  }),
 });
 
 /**
@@ -154,6 +182,14 @@ function rowsWorld(fill, options = {}) {
           d.headRevisionId = id;
           return { ...d };
         },
+        ...(options.created
+          ? {
+              createWithRevision: async (row) => {
+                options.created(row);
+                throw new Unfaked("documents.createWithRevision");
+              },
+            }
+          : {}),
         unpublishedPublic: async () => options.pending?.(facts) ?? [],
       },
       revisions: { get: getter("revisions") },
@@ -165,9 +201,11 @@ function rowsWorld(fill, options = {}) {
           personalOwnerId: id === PERSONAL ? "alice" : null,
         }),
         copiesOf: async () => [],
+        revisionProposed: async () => false,
       },
       proposals: {
         insert: async (row) => {
+          options.inserted?.(row);
           const id = randomUUID();
           facts.proposals[id] = {
             targetDocumentId: null,
@@ -184,6 +222,7 @@ function rowsWorld(fill, options = {}) {
         },
         lastReceived: async () => randomUUID(),
       },
+      designRecords: officialRecords(() => facts, options),
       ...options.members,
     },
   });
@@ -193,7 +232,8 @@ const refusalOf = (documentId, over = {}) => ({
   documentId,
   designSystem: null,
   setting: "offBrandPublic",
-  redraw: true,
+  // Only an asset with a Public copy of its own, and an official default to draw it with.
+  redraw: false,
   colourValues: [],
   ...over,
 });
@@ -557,4 +597,583 @@ test("over HTTP and over MCP the refusal carries its five fields", async (t) => 
   assert.equal(mcp.code, "invalid-request");
   assert.equal(mcp.rule, "off-brand-public");
   assert.deepEqual(mcp.brandRefusal, expected);
+});
+
+/** The document design `name`, published in Public (or in `folderId`). */
+function publishedDesign({ facts, document, proposal }, name, over = {}) {
+  const d = document({
+    ownerId: "alice",
+    folderId: PUBLIC,
+    kind: "document-design",
+    text: JSON.stringify({ ...PLAIN_DOCUMENT_DESIGN, design: name }),
+    ...over,
+  });
+  return publishHead({ facts, proposal }, d);
+}
+/** Publishes the head of `d`, on top of its current publication. */
+function publishHead({ facts, proposal }, d) {
+  const expectedPublicationId = d.publicationId;
+  facts.revisions[d.headRevisionId].reviewBasePublicationId =
+    expectedPublicationId;
+  d.publicationId = randomUUID();
+  const approved = proposal({
+    targetDocumentId: d.id,
+    submittedDocumentId: d.id,
+    submittedRevisionId: d.headRevisionId,
+    authorId: d.ownerId,
+    expectedPublicationId,
+    status: "approved",
+  });
+  facts.publications[d.publicationId] = {
+    ...Object.values(facts.publications)[0],
+    id: d.publicationId,
+    proposalId: approved.id,
+    documentId: d.id,
+    revisionDocumentId: d.id,
+    revisionId: d.headRevisionId,
+    authorId: d.ownerId,
+  };
+  return d;
+}
+
+/**
+ * Alice's Personal document `text` and the official default `plain`; `who` acts. With
+ * `redrawDesign` it is proposed into a Public folder already. `created` is what an approval
+ * creates in Public, `inserted` the proposals a submission stores.
+ */
+function redrawWorld(
+  text,
+  {
+    who = "alice",
+    redrawDesign,
+    design,
+    settings,
+    official = "plain",
+    kind = "doc",
+    members,
+    proposed = {},
+  } = {},
+) {
+  let whole, proposal;
+  const created = [],
+    inserted = [],
+    defaults = {};
+  const w = rowsWorld(
+    (rows) => {
+      if (official !== null)
+        defaults.document = publishedDesign(rows, official, design);
+      whole = rows.document({
+        ownerId: "alice",
+        folderId: PERSONAL,
+        kind,
+        text,
+      });
+      if (redrawDesign !== undefined)
+        proposal = rows.proposal({
+          targetFolderId: PUBLIC,
+          submittedDocumentId: whole.id,
+          submittedRevisionId: whole.headRevisionId,
+          authorId: "alice",
+          ...(redrawDesign === null ? {} : { redrawDesign }),
+          ...proposed,
+        });
+    },
+    {
+      who,
+      settings,
+      defaults,
+      created: (row) => created.push(row),
+      inserted: (row) => inserted.push(row),
+      members,
+    },
+  );
+  return {
+    ...w,
+    whole,
+    proposal,
+    defaults,
+    created,
+    inserted,
+    submit: (redraw, over = {}) =>
+      outcome(() =>
+        w.review.submit({
+          actor: w.actor,
+          requestId: randomUUID(),
+          input: {
+            targetFolderId: PUBLIC,
+            submittedDocumentId: whole.id,
+            submittedRevisionId: whole.headRevisionId,
+            expectedPublicationId: null,
+            summary: "",
+            ...(redraw === undefined ? {} : { redraw }),
+          },
+          ...over,
+        }),
+      ),
+    approve: (publishedTextDigest) =>
+      outcome(() =>
+        w.review.approve({
+          actor: w.actor,
+          proposalId: proposal.id,
+          input: {
+            submittedRevisionId: whole.headRevisionId,
+            expectedPublicationId: null,
+            comment: "",
+            ...(publishedTextDigest === undefined
+              ? {}
+              : { publishedTextDigest }),
+          },
+          ifMatch: aggregateEtag({
+            tenantId: TENANT,
+            kind: "proposal",
+            id: proposal.id,
+            version: "1",
+          }),
+          idempotencyKey: randomUUID(),
+          requestId: randomUUID(),
+        }),
+      ),
+    merge: () =>
+      outcome(() =>
+        w.review.mergePreview({ actor: w.actor, proposalId: proposal.id }),
+      ),
+  };
+}
+const OFF_DOC = "---\ntitle: A\nbrand: off # for now\n---\n# A\n\nSome text.\n",
+  REDRAWN_DOC =
+    "---\ntitle: A\ndesign: plain\n# for now\n---\n# A\n\nSome text.\n";
+/** SHA-256 of `text`, as the contract defines ProposalMerge.publishedTextDigest. */
+const digestOf = (text) =>
+  createHash("sha256").update(Buffer.from(text, "utf8")).digest("hex");
+/** Every stored revision as text, its bytes too. */
+const storedRevisions = (facts) => JSON.stringify(facts.revisions);
+/** `text` without the heading ids a publication gives its Markdown. */
+const withoutHeadingIds = (text) => text.replace(/ \{#s-[a-z0-9]{3,8}\}/g, "");
+
+test("a refused submission says whether the Public copy can be redrawn", async () => {
+  const offered = redrawWorld(OFF_DOC),
+    refused = await offered.submit();
+  assertRefused(
+    offered,
+    refused.error,
+    refusalOf(offered.whole.id, { redraw: true }),
+  );
+  assert.equal(offered.inserted.length, 0);
+  // No default, a default Alice may not read, a front matter that cannot be changed in place.
+  for (const w of [
+    redrawWorld(OFF_DOC, { official: null }),
+    redrawWorld(OFF_DOC, {
+      design: { ownerId: "dana", folderId: idOf("restricted") },
+    }),
+    redrawWorld('---\n"br\\x61nd": off\n---\n# A\n'),
+  ]) {
+    const { error } = await w.submit();
+    assertRefused(w, error, refusalOf(w.whole.id));
+    // Asked for all the same, it is the same refusal and nothing is stored.
+    const asked = await w.submit(true);
+    assertRefused(w, asked.error, refusalOf(w.whole.id));
+    assert.equal(w.inserted.length, 0);
+  }
+});
+
+test("a submission that asks for the redraw stores the official design, and only then", async () => {
+  const w = redrawWorld(OFF_DOC),
+    before = storedRevisions(w.facts);
+  const { error } = await w.submit(true);
+  assert.equal(error?.brandRefusal, undefined, error?.stack);
+  assert.equal(w.inserted.length, 1, error?.stack);
+  assert.equal(w.inserted[0].redrawDesign, "plain");
+  // What is proposed is the author's own revision, as it was.
+  assert.equal(w.inserted[0].submittedRevisionId, w.whole.headRevisionId);
+  assert.equal(storedRevisions(w.facts), before);
+
+  const no = await redrawWorld(OFF_DOC).submit(false);
+  assert.equal(no.error.rule, "off-brand-public");
+  // What the settings let through is proposed as it is.
+  for (const [text, settings] of [
+    [ON, {}],
+    [OFF_DOC, { offBrandPublic: true }],
+  ]) {
+    const plain = redrawWorld(text, { settings });
+    const { error } = await plain.submit(true);
+    assert.equal(plain.inserted.length, 1, error?.stack);
+    assert.ok(!Object.hasOwn(plain.inserted[0], "redrawDesign"));
+  }
+});
+
+test("colour values refuse the redraw although it was asked for", async () => {
+  const w = redrawWorld(OFF_COLOURED),
+    { error } = await w.submit(true);
+  assertRefused(w, error, refusalOf(w.whole.id, { colourValues: ["#ff0000"] }));
+});
+
+test("the approval publishes the redrawn text; the author's version stays", async () => {
+  const w = redrawWorld(OFF_DOC, { who: "dana", redrawDesign: "plain" }),
+    before = storedRevisions(w.facts),
+    shown = (await w.merge()).value.value.publishedTextDigest;
+  assert.equal(shown, digestOf(REDRAWN_DOC));
+  const { error } = await w.approve(shown);
+  assert.equal(error?.brandRefusal, undefined, error?.stack);
+  assert.equal(w.created.length, 1, `${error?.stack}\n${w.calls.join(", ")}`);
+  assert.equal(
+    withoutHeadingIds(
+      Buffer.from(w.created[0].revision.sourceBytes).toString("utf8"),
+    ),
+    REDRAWN_DOC,
+  );
+  assert.equal(storedRevisions(w.facts), before);
+  // The same proposal without the redraw is refused, and says that there could be one.
+  const without = redrawWorld(OFF_DOC, { who: "dana", redrawDesign: null }),
+    refused = await without.approve();
+  assertRefused(
+    without,
+    refused.error,
+    refusalOf(without.whole.id, { redraw: true }),
+  );
+});
+
+test("a redraw the approver cannot be given is a conflict that writes nothing", async () => {
+  for (const [name, options] of [
+    ["another default", { official: "whitepaper" }],
+    ["no default", { official: null }],
+    [
+      "one the approver may not read",
+      { design: { folderId: PERSONAL, visibility: "private" } },
+    ],
+  ]) {
+    const w = redrawWorld(OFF_DOC, {
+      who: "dana",
+      redrawDesign: "plain",
+      ...options,
+    });
+    // The digest is the right one, so that only the redraw itself can be the refusal.
+    const { error } = await w.approve(digestOf(REDRAWN_DOC));
+    assert.ok(error instanceof StoreError, `${name}: ${error?.stack}`);
+    assert.equal(error.code, "conflict", `${name}: ${error.stack}`);
+    assert.equal(w.created.length, 0, name);
+    assert.ok(!w.calls.includes("proposals.decide"), name);
+    const { value, error: preview } = await w.merge();
+    assert.equal(preview, undefined, `${name}: ${preview?.stack}`);
+    assert.deepEqual(
+      value.value.redraw,
+      {
+        design: "plain",
+        status: "unavailable",
+        yaml: null,
+        exactYamlDiff: null,
+      },
+      name,
+    );
+    assert.equal(value.value.publishedTextDigest, null, name);
+  }
+});
+
+test("the approver reads what the approval publishes, and how it differs", async () => {
+  const w = redrawWorld(OFF_DOC, { who: "dana", redrawDesign: "plain" }),
+    { value, error } = await w.merge();
+  assert.equal(error, undefined, error?.stack);
+  const { redraw } = value.value;
+  assert.equal(redraw.design, "plain");
+  assert.equal(redraw.status, "ready");
+  assert.equal(redraw.yaml, REDRAWN_DOC);
+  assert.match(redraw.exactYamlDiff, /^-brand: off # for now$/m);
+  assert.match(redraw.exactYamlDiff, /^\+design: plain$/m);
+  // A proposal that asked for none names none.
+  const plain = await redrawWorld(OFF_DOC, {
+    who: "dana",
+    redrawDesign: null,
+  }).merge();
+  assert.ok(!Object.hasOwn(plain.value.value, "redraw"));
+  assert.equal(plain.value.value.publishedTextDigest, null);
+});
+
+test("a document proposed onto itself is never redrawn", async () => {
+  // Published at once: the document that is refused is the one that would be redrawn.
+  const defaults = {};
+  let head;
+  const w = rowsWorld(
+    (rows) => {
+      defaults.document = publishedDesign(rows, "plain");
+      head = rows.document({
+        ownerId: "dana",
+        folderId: PUBLIC,
+        text: OFF_DOC,
+      });
+    },
+    { defaults },
+  );
+  const { error } = await outcome(() =>
+    w.review.publishPublicHead({
+      actor: w.actor,
+      documentId: head.id,
+      requestId: randomUUID(),
+    }),
+  );
+  assertRefused(w, error, refusalOf(head.id));
+});
+
+/** `error` is the approval's `conflict`, and `w` wrote nothing. */
+function assertConflict(w, error, name) {
+  assert.ok(error instanceof StoreError, `${name}: ${error?.stack}`);
+  assert.equal(error.code, "conflict", `${name}: ${error.stack}`);
+  for (const write of [
+    "proposals.decide",
+    "proposals.insert",
+    "publications.nextNumber",
+    "documents.createWithRevision",
+    "documents.append",
+  ])
+    assert.ok(!w.calls.includes(write), `${name}: ${w.calls.join(", ")}`);
+}
+
+test("a redraw is approved only with the digest of the redrawn text", async () => {
+  for (const [name, sent] of [
+    ["none", undefined],
+    ["another text", digestOf("another")],
+    ["the submitted text", digestOf(OFF_DOC)],
+  ]) {
+    const w = redrawWorld(OFF_DOC, { who: "dana", redrawDesign: "plain" });
+    const { error } = await w.approve(sent);
+    assertConflict(w, error, name);
+    assert.equal(w.created.length, 0, name);
+  }
+});
+
+test("without a redraw the digest is optional, and compared with the submitted text when sent", async () => {
+  for (const sent of [undefined, digestOf(ON)]) {
+    const w = redrawWorld(ON, { who: "dana", redrawDesign: null });
+    const { error } = await w.approve(sent);
+    assertWent(w, error, "documents.createWithRevision");
+  }
+  const w = redrawWorld(ON, { who: "dana", redrawDesign: null });
+  const { error } = await w.approve(digestOf(OFF));
+  assertConflict(w, error, "another text");
+});
+
+test("a kind whose text is never answered a digest refuses one, a package included", async () => {
+  const text = "title: A\n",
+    lockedPackage = {
+      designRecords: {
+        packageProposal: async () => true,
+        lockPackages: async () => {},
+        proposalMembers: async () => [],
+      },
+    };
+  for (const [kind, over] of [
+    ["table", {}],
+    ["whiteboard", {}],
+    ["document-design", {}],
+    [
+      "design-package",
+      {
+        members: lockedPackage,
+        proposed: { targetFolderId: idOf("team"), memberFolderIds: [] },
+      },
+    ],
+  ]) {
+    const world = () =>
+      redrawWorld(text, { who: "dana", redrawDesign: null, kind, ...over });
+    const w = world(),
+      { error } = await w.approve(digestOf(text));
+    assertConflict(w, error, kind);
+    // Without one the approval is not a conflict: it goes on to what it asks of this kind.
+    const without = await world().approve();
+    assert.ok(without.error, `${kind}: the double publishes nothing`);
+    for (const code of ["conflict", "not-found", "forbidden"])
+      assert.notEqual(without.error.code, code, `${kind}: without`);
+  }
+});
+
+const DOC = (head, three) =>
+  `---\ntitle: A\n${head}---\n# A\n\nOne.\n\nTwo.\n\nThree${three}.\n`;
+/**
+ * Alice's suggestion `text` for the Public document that was `base` then and has been
+ * published again since (`publish`). `saved` is each merged text an approval came to save: the
+ * content services' prepared save is a double, which stops the run there.
+ */
+function staleWorld(text, { redrawDesign, base = DOC("", "") } = {}) {
+  let target, proposal, rows;
+  const defaults = {},
+    saved = [];
+  const w = rowsWorld(
+    (given) => {
+      rows = given;
+      defaults.document = publishedDesign(rows, "plain");
+      target = publishHead(
+        rows,
+        rows.document({
+          ownerId: "dana",
+          folderId: PUBLIC,
+          visibility: "shared",
+          text: base,
+        }),
+      );
+      // Her private copy, made from the publication she saw.
+      const lineage = {
+          sourceDocumentId: target.id,
+          sourcePublicationId: target.publicationId,
+          sourceRevisionId: target.headRevisionId,
+        },
+        own = rows.document({
+          ownerId: "alice",
+          folderId: PERSONAL,
+          visibility: "private",
+          lineage,
+          text,
+        });
+      Object.assign(rows.facts.revisions[own.headRevisionId], {
+        lineage,
+        reviewTargetId: target.id,
+        reviewBasePublicationId: target.publicationId,
+      });
+      proposal = rows.proposal({
+        targetDocumentId: target.id,
+        submittedDocumentId: own.id,
+        submittedRevisionId: own.headRevisionId,
+        expectedPublicationId: target.publicationId,
+        authorId: "alice",
+        ...(redrawDesign ? { redrawDesign } : {}),
+      });
+    },
+    { defaults },
+  );
+  w.config.contentServices = {
+    preparedCommands: {
+      prepareSave: async ({ input }) => ({ text: input.yaml }),
+      requiresPolicyMutation: () => false,
+      execute: async (tx, { prepared }) => {
+        saved.push(prepared.text);
+        throw new Unfaked("prepared save");
+      },
+    },
+  };
+  return {
+    ...w,
+    saved,
+    /** Publishes `next` as the target's current text. */
+    publish(next) {
+      const id = randomUUID();
+      w.facts.revisions[id] = {
+        ...w.facts.revisions[target.headRevisionId],
+        id,
+        yaml: next,
+        sourceBytes: bytes(next),
+      };
+      target.headRevisionId = id;
+      target.version = String(Number(target.version) + 1);
+      publishHead(rows, target);
+    },
+    merge: async () =>
+      (
+        await w.review.mergePreview({
+          actor: w.actor,
+          proposalId: proposal.id,
+        })
+      ).value,
+    approve: (publishedTextDigest) =>
+      outcome(() =>
+        w.review.approve({
+          actor: w.actor,
+          proposalId: proposal.id,
+          input: {
+            submittedRevisionId: proposal.submittedRevisionId,
+            expectedPublicationId: proposal.expectedPublicationId,
+            comment: "",
+            ...(publishedTextDigest === undefined
+              ? {}
+              : { publishedTextDigest }),
+          },
+          ifMatch: aggregateEtag({
+            tenantId: TENANT,
+            kind: "proposal",
+            id: proposal.id,
+            version: "1",
+          }),
+          idempotencyKey: randomUUID(),
+          requestId: randomUUID(),
+        }),
+      ),
+  };
+}
+
+test("a publication between the read and the approval of a stale suggestion is a conflict", async () => {
+  for (const [name, text, options, head] of [
+    [
+      "redrawn",
+      DOC("brand: off\n", "").replace("One", "One, changed"),
+      { redrawDesign: "plain" },
+      "design: plain\n",
+    ],
+    ["as submitted", DOC("", "").replace("One", "One, changed"), {}, ""],
+  ]) {
+    const w = staleWorld(text, options),
+      merged = (three) => DOC(head, three).replace("One", "One, changed");
+    w.publish(DOC("", ", second"));
+    const shown = await w.merge();
+    assert.equal(shown.status, "merged", name);
+    assert.equal(shown.yaml, merged(", second"), name);
+    assert.equal(shown.publishedTextDigest, digestOf(merged(", second")), name);
+    w.publish(DOC("", ", third"));
+    w.calls.length = 0;
+    const { error } = await w.approve(shown.publishedTextDigest);
+    assertConflict(w, error, name);
+    assert.deepEqual(w.saved, [], name);
+    // Read again, it goes on to save the very text that was shown.
+    const again = await w.merge();
+    const { error: went } = await w.approve(again.publishedTextDigest);
+    assert.ok(went instanceof Unfaked, `${name}: ${went?.stack}`);
+    assert.deepEqual(w.saved, [merged(", third")], name);
+    assert.equal(digestOf(w.saved[0]), again.publishedTextDigest, name);
+  }
+});
+
+test("a stale suggestion without a digest is approved as before, a stale redraw is not", async () => {
+  const plain = staleWorld(DOC("", "").replace("One", "One, changed"));
+  plain.publish(DOC("", ", second"));
+  const { error } = await plain.approve();
+  assert.ok(error instanceof Unfaked, error?.stack);
+  assert.equal(plain.saved.length, 1);
+  const redrawn = staleWorld(DOC("brand: off\n", ""), {
+    redrawDesign: "plain",
+  });
+  redrawn.publish(DOC("", ", second"));
+  const refused = await redrawn.approve();
+  assertConflict(redrawn, refused.error, "redrawn");
+  assert.deepEqual(redrawn.saved, []);
+});
+
+test("a stale suggestion that cannot be merged is answered no digest, ready redraw or not", async () => {
+  for (const [name, text, options] of [
+    ["redrawn", DOC("brand: off\n", ", mine"), { redrawDesign: "plain" }],
+    ["as submitted", DOC("", ", mine"), {}],
+  ]) {
+    const w = staleWorld(text, options);
+    w.publish(DOC("", ", second"));
+    const shown = await w.merge();
+    assert.equal(shown.status, "conflicts", name);
+    assert.equal(shown.publishedTextDigest, null, name);
+    if (options.redrawDesign) assert.equal(shown.redraw.status, "ready");
+  }
+});
+
+test("a merge whose submitted text itself can no longer be redrawn is answered no digest", async () => {
+  // The colour is gone from the published text, so the merge is on brand; the approval redraws
+  // the submission as well, and that still has it.
+  const coloured = (head, one, three) =>
+      DOC(head, three)
+        .replace("One", one)
+        .replace("Two", '<b style="color:#ff0000">Two</b>'),
+    w = staleWorld(coloured("brand: off\n", "One, changed", ""), {
+      redrawDesign: "plain",
+      base: coloured("", "One", ""),
+    });
+  w.publish(DOC("", ""));
+  const shown = await w.merge();
+  assert.equal(shown.status, "merged");
+  assert.ok(!shown.yaml.includes("#ff0000"));
+  assert.equal(shown.redraw.status, "unavailable");
+  assert.equal(shown.publishedTextDigest, null);
+  const { error } = await w.approve(digestOf(shown.yaml));
+  assertConflict(w, error, "approval");
+  assert.deepEqual(w.saved, []);
 });

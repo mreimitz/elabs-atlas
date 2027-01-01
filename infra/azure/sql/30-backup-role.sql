@@ -210,7 +210,7 @@ GRANT SELECT (publication_id) ON public.documents TO atlas_backup;
 GRANT SELECT (id, document_id, number, revision_document_id, revision_id, proposal_id, author_id, approver_id, renderer_version, created_at) ON public.publications TO atlas_backup;
 GRANT SELECT (publication_id, reference, kind, document_id, revision_id, content_hash, hash_meaning, source_publication_id, source_target_document_id) ON public.publication_dependencies TO atlas_backup;
 GRANT SELECT (publication_id, tenant_id, status, title, kind) ON public.publication_display_metadata TO atlas_backup;
-GRANT SELECT (id, target_document_id, target_folder_id, submitted_document_id, submitted_revision_id, expected_publication_id, resealed_revision_id, author_id, status, created_at, decision_comment, decision_at) ON public.proposals TO atlas_backup;
+GRANT SELECT (id, target_document_id, target_folder_id, submitted_document_id, submitted_revision_id, expected_publication_id, resealed_revision_id, redraw_design, author_id, status, created_at, decision_comment, decision_at) ON public.proposals TO atlas_backup;
 GRANT SELECT (proposal_id, tenant_id, status, submitted_title, submitted_kind, submission_summary) ON public.proposal_display_metadata TO atlas_backup;
 GRANT SELECT (id, tenant_id, mode, status, requester_id, source_folder_id, destination_folder_id, public_folder_id, summary, created_at) ON public.folder_publications TO atlas_backup;
 GRANT SELECT (folder_publication_id, source_folder_id, public_folder_id, public_parent_id, action, name, depth) ON public.folder_publication_folders TO atlas_backup;

@@ -5,7 +5,7 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import pg from "pg";
 import "../register-css-test-loader.mjs";
 import { createPostgresStore } from "../../server/managed/postgres.mjs";
@@ -23,6 +23,12 @@ import { createReviewServices } from "../../server/managed/review-services.mjs";
 import { createGroupAdministratorEvidence } from "../../server/managed/facts.mjs";
 import { aggregateEtag } from "../../server/managed/preconditions.mjs";
 import { IdentityError } from "../../server/managed/identity-errors.mjs";
+import { createDesignDefaultServices } from "../../server/managed/design-default-services.mjs";
+import {
+  readStarterDesigns,
+  seedStarterDesigns,
+} from "../../server/managed/starter-seed.mjs";
+import { stageStarterContent } from "../build-managed.mjs";
 import { migrateManaged } from "../migrate-managed.mjs";
 import { FRESH_MIGRATION } from "./migration-expectations.mjs";
 import { buildManagedEngine } from "../build-managed-engine.mjs";
@@ -379,7 +385,24 @@ test("Public suggestions merge on PostgreSQL: an approval keeps the owner's late
     assert.equal(response.status, 200, response.body);
     return response.headers.etag;
   };
-  const approve = async (who, proposal) =>
+  const redrawOf = async (proposalId) =>
+    (
+      await db.query("SELECT redraw_design FROM proposals WHERE id=$1", [
+        proposalId,
+      ])
+    ).rows[0].redraw_design;
+  /**
+   * DG-610: what an approver of `proposal` sends of the text they were shown: with a redraw the
+   * digest its merge read answers now; otherwise nothing, as the browser does.
+   */
+  const shownNow = async (who, proposal) =>
+    (await redrawOf(proposal.id)) === null
+      ? {}
+      : {
+          publishedTextDigest:
+            (await mergeOf(who, proposal.id)).publishedTextDigest ?? undefined,
+        };
+  const approve = async (who, proposal, shown = null) =>
     postJson(
       who,
       `/api/v1/proposals/${proposal.id}/approve`,
@@ -387,6 +410,7 @@ test("Public suggestions merge on PostgreSQL: an approval keeps the owner's late
         expectedPublicationId: proposal.expectedPublicationId,
         submittedRevisionId: proposal.submittedRevisionId,
         comment: "Approved.",
+        ...(shown ?? (await shownNow(who, proposal))),
       },
       {
         "If-Match": await proposalEtag(who, proposal.id),
@@ -758,6 +782,102 @@ test("Public suggestions merge on PostgreSQL: an approval keeps the owner's late
     },
   );
 
+  const bindTo = (target, key) => {
+    const value = target[key];
+    return typeof value === "function" ? value.bind(target) : value;
+  };
+  const changedBytes = (revision, change) => ({
+    ...revision,
+    sourceBytes: new Uint8Array(
+      Buffer.from(
+        change(Buffer.from(revision.sourceBytes).toString("utf8")),
+        "utf8",
+      ),
+    ),
+  });
+  /**
+   * The composed review services, but the bytes of the revision they write as Bob's are
+   * `change`d on the way to the database: the one appended to `documentId`, or, with null, the
+   * first one of a document an approval creates.
+   */
+  const appendingAsBob = (documentId, change) => {
+    const altered = (documents, m) => {
+      if (m === "append" && documentId !== null)
+        return (input, ...rest) =>
+          documents.append(
+            input.documentId !== documentId ||
+              input.revision.actorId !== bob.actor.id
+              ? input
+              : { ...input, revision: changedBytes(input.revision, change) },
+            ...rest,
+          );
+      if (m === "createWithRevision" && documentId === null)
+        return (input, ...rest) =>
+          documents.createWithRevision(
+            { ...input, revision: changedBytes(input.revision, change) },
+            ...rest,
+          );
+      return bindTo(documents, m);
+    };
+    return createReviewServices({
+      ...reviewConfig,
+      store: new Proxy(reviewConfig.store, {
+        get(target, key) {
+          if (key !== "transaction") return bindTo(target, key);
+          return (fn, options) =>
+            target.transaction(
+              (tx) =>
+                fn(
+                  new Proxy(tx, {
+                    get: (tt, k) =>
+                      k === "documents"
+                        ? new Proxy(tt.documents, { get: altered })
+                        : bindTo(tt, k),
+                  }),
+                ),
+              options,
+            );
+        },
+      }),
+    });
+  };
+  const approveAs = async (services, proposal) =>
+    services.approve({
+      actor: erin.actor,
+      proposalId: proposal.id,
+      input: {
+        expectedPublicationId: proposal.expectedPublicationId,
+        submittedRevisionId: proposal.submittedRevisionId,
+        comment: "Approved.",
+        ...(await shownNow(erin, proposal)),
+      },
+      ifMatch: (
+        await services.proposal({
+          actor: erin.actor,
+          proposalId: proposal.id,
+        })
+      ).etag,
+      idempotencyKey: randomUUID(),
+      requestId: randomUUID(),
+    });
+  /** The database's approval check (`check_review_publication`) refused it, nothing before it. */
+  const refusedByDatabase = (error) => {
+    assert.equal(error.code, "invalid-input");
+    let cause = error.cause;
+    while (
+      cause &&
+      !(
+        cause.code === "23514" &&
+        /exact approved publication required in transaction/.test(
+          cause.message ?? "",
+        )
+      )
+    )
+      cause = cause.cause;
+    assert.ok(cause, "the database's approval check refused it");
+    return true;
+  };
+
   await t.test(
     "DG-437: the database takes a merged approval only as the approver's merged save",
     async () => {
@@ -767,78 +887,7 @@ test("Public suggestions merge on PostgreSQL: an approval keeps the owner's late
       // the published bytes to the merged save alone, never to the
       // submission it was merged from; the service's own check runs before
       // the write, so the bytes are changed as the repository appends Bob's
-      // revision, past it.
-      const bindTo = (target, key) => {
-        const value = target[key];
-        return typeof value === "function" ? value.bind(target) : value;
-      };
-      const appendingAsBob = (documentId, change) =>
-        createReviewServices({
-          ...reviewConfig,
-          store: new Proxy(reviewConfig.store, {
-            get(target, key) {
-              if (key !== "transaction") return bindTo(target, key);
-              return (fn, options) =>
-                target.transaction(
-                  (tx) =>
-                    fn(
-                      new Proxy(tx, {
-                        get(tt, k) {
-                          if (k !== "documents") return bindTo(tt, k);
-                          return new Proxy(tt.documents, {
-                            get(d, m) {
-                              if (m !== "append") return bindTo(d, m);
-                              return (input, ...rest) =>
-                                d.append(
-                                  input.documentId !== documentId ||
-                                    input.revision.actorId !== bob.actor.id
-                                    ? input
-                                    : {
-                                        ...input,
-                                        revision: {
-                                          ...input.revision,
-                                          sourceBytes: new Uint8Array(
-                                            Buffer.from(
-                                              change(
-                                                Buffer.from(
-                                                  input.revision.sourceBytes,
-                                                ).toString("utf8"),
-                                              ),
-                                              "utf8",
-                                            ),
-                                          ),
-                                        },
-                                      },
-                                  ...rest,
-                                );
-                            },
-                          });
-                        },
-                      }),
-                    ),
-                  options,
-                );
-            },
-          }),
-        });
-      const approveAs = async (services, proposal) =>
-        services.approve({
-          actor: erin.actor,
-          proposalId: proposal.id,
-          input: {
-            expectedPublicationId: proposal.expectedPublicationId,
-            submittedRevisionId: proposal.submittedRevisionId,
-            comment: "Approved.",
-          },
-          ifMatch: (
-            await services.proposal({
-              actor: erin.actor,
-              proposalId: proposal.id,
-            })
-          ).etag,
-          idempotencyKey: randomUUID(),
-          requestId: randomUUID(),
-        });
+      // revision, past it (`appendingAsBob` above).
       const doc = await createHttp(
         erin,
         pub["public-assets"],
@@ -884,22 +933,7 @@ test("Public suggestions merge on PostgreSQL: an approval keeps the owner's late
       for (const change of changes) {
         await assert.rejects(
           approveAs(appendingAsBob(doc.id, change), proposal),
-          (error) => {
-            assert.equal(error.code, "invalid-input");
-            let cause = error.cause;
-            while (
-              cause &&
-              !(
-                cause.code === "23514" &&
-                /exact approved publication required in transaction/.test(
-                  cause.message ?? "",
-                )
-              )
-            )
-              cause = cause.cause;
-            assert.ok(cause, "the database's approval check refused it");
-            return true;
-          },
+          refusedByDatabase,
         );
         assert.deepEqual(
           { row: await row(doc.id), counts: await counts(doc.id) },
@@ -976,6 +1010,774 @@ test("Public suggestions merge on PostgreSQL: an approval keeps the owner's late
       );
       assert.match(merged, /brand: off/);
       assert.match(merged, /Fraud and refunds\./);
+    },
+  );
+
+  // DG-610: the shipped designs, as the starter run seeds them; `plain` is the workspace's
+  // default document design and `corporate` its default theme.
+  const starter = join(engineDir, "starter-content");
+  await stageStarterContent({
+    from: fileURLToPath(new URL("../../", import.meta.url)),
+    outDir: starter,
+  });
+  await seedStarterDesigns({
+    store,
+    tenantId,
+    directory,
+    administratorEvidence,
+    actor: erin.actor,
+    designs: await readStarterDesigns(starter),
+  });
+  const defaults = createDesignDefaultServices({
+    store,
+    tenantId,
+    clock: Date.now,
+    administratorEvidence,
+  });
+  const defaultDocumentDesign = (design) =>
+    defaults.setDefault({
+      actor: erin.actor,
+      input: { kind: "document-design", name: design },
+      requestId: randomUUID(),
+    });
+  const LOOK = `---\ntitle: Look notes\n---\n\n${DOC}`;
+  const OFF = edit(
+    LOOK,
+    "title: Look notes\n",
+    "title: Look notes\nbrand: off # draft look\n",
+  );
+  const REDRAWN = edit(
+    LOOK,
+    "title: Look notes\n",
+    "title: Look notes\ndesign: plain\n# draft look\n",
+  );
+  const submit = async (who, from, target, extra = {}, headers = {}) =>
+    postJson(
+      who,
+      "/api/v1/proposals",
+      {
+        submittedDocumentId: from,
+        submittedRevisionId: (await row(from)).head_revision_id,
+        summary: "Suggested change",
+        ...target,
+        ...extra,
+      },
+      headers,
+    );
+  /** A Public document of Erin's and Bob's off-brand copy of it, suggested with the redraw. */
+  const offBrandSuggestion = async (title) => {
+    const doc = await createHttp(
+      erin,
+      pub["public-assets"],
+      title,
+      "doc",
+      LOOK,
+    );
+    const first = (await row(doc.id)).publication_id;
+    const copy = await copyOf(bob, first);
+    await save(bob, copy, OFF);
+    const target = { targetDocumentId: doc.id, expectedPublicationId: first };
+    const refused = await submit(bob, copy, target);
+    assertError(refused, 400, "invalid-request");
+    assert.equal(refused.json.rule, "off-brand-public", refused.body);
+    assert.equal(refused.json.brandRefusal.redraw, true, refused.body);
+    const key = { "Idempotency-Key": randomUUID() };
+    const sent = await submit(bob, copy, target, { redraw: true }, key);
+    assert.equal(sent.status, 201, sent.body);
+    assert.equal(await redrawOf(sent.json.id), "plain");
+    // A retry answers the same proposal; the same key without the redraw is another request.
+    const again = await submit(bob, copy, target, { redraw: true }, key);
+    assert.equal(again.json.id, sent.json.id, again.body);
+    assertError(await submit(bob, copy, target, {}, key), 409, "conflict");
+    return { doc, copy, proposal: sent.json };
+  };
+
+  await t.test(
+    "DG-610: an approval publishes the redrawn text, and the database takes no other change",
+    async () => {
+      const { doc, copy, proposal } = await offBrandSuggestion("Redraw notes");
+      const copyBefore = await row(copy);
+      const before = { row: await row(doc.id), counts: await counts(doc.id) };
+      const changes = {
+        "another byte of the body": (text) => edit(text, "Fraud.", "Fraud!"),
+        "another front-matter line": (text) =>
+          edit(text, "title: Look notes", "title: Look note"),
+        "a line more": (text) => `${text}\n`,
+        "the comment dropped": (text) => edit(text, "# draft look\n", ""),
+        "brand: off left in": (text) =>
+          edit(text, "# draft look\n", "brand: off # draft look\n"),
+        "another design": (text) =>
+          edit(text, "design: plain", "design: whitepaper"),
+        "the design twice": (text) =>
+          edit(text, "design: plain\n", "design: plain\ndesign: plain\n"),
+        "no design": (text) => edit(text, "design: plain\n", ""),
+        "a version pin added": (text) =>
+          edit(
+            text,
+            "design: plain\n",
+            'design: plain\ndesign-version: "1.0.0"\n',
+          ),
+        "the submitted text itself": () => OFF,
+      };
+      for (const [what, change] of Object.entries(changes)) {
+        await assert.rejects(
+          approveAs(appendingAsBob(doc.id, change), proposal),
+          refusedByDatabase,
+          what,
+        );
+        assert.deepEqual(
+          { row: await row(doc.id), counts: await counts(doc.id) },
+          before,
+          what,
+        );
+      }
+      // The control, untampered: the redrawn text is Public, and Bob's own copy is as it was.
+      const approved = await approve(erin, proposal);
+      assert.equal(approved.status, 201, approved.body);
+      const after = await assertHeadPublished(doc.id);
+      assert.equal(await textOf(after.head_revision_id), REDRAWN);
+      assert.equal(await published(carol, doc.id), REDRAWN);
+      assert.deepEqual(await row(copy), copyBefore);
+      assert.equal(await textOf(copyBefore.head_revision_id), OFF);
+    },
+  );
+
+  await t.test(
+    "DG-610: a stale suggestion with a redraw publishes the merge, redrawn",
+    async () => {
+      const { doc, proposal } = await offBrandSuggestion("Redraw merge");
+      await ownerSave(doc.id, edit(LOOK, "Fraud.", "Fraud and refunds."));
+      const expected = edit(REDRAWN, "Fraud.", "Fraud and refunds.");
+      const preview = await mergeOf(erin, proposal.id);
+      assert.equal(preview.status, "merged", JSON.stringify(preview));
+      assert.equal(preview.yaml, expected);
+      const before = { row: await row(doc.id), counts: await counts(doc.id) };
+      // Bob's submission redrawn, without the owner's later edit, is not the merge.
+      await assert.rejects(
+        approveAs(
+          appendingAsBob(doc.id, () => REDRAWN),
+          proposal,
+        ),
+        refusedByDatabase,
+      );
+      assert.deepEqual(
+        { row: await row(doc.id), counts: await counts(doc.id) },
+        before,
+      );
+      const approved = await approve(erin, proposal);
+      assert.equal(approved.status, 201, approved.body);
+      assert.equal(
+        await textOf((await assertHeadPublished(doc.id)).head_revision_id),
+        expected,
+      );
+    },
+  );
+
+  await t.test(
+    "DG-610: a first publication with a redraw creates the Public copy redrawn, byte for byte",
+    async () => {
+      for (const { title, kind, off, redrawn, other } of [
+        {
+          title: "Redraw first",
+          kind: "doc",
+          off: OFF,
+          redrawn: REDRAWN,
+          other: (text) => edit(text, "Fraud.", "Fraud!"),
+        },
+        {
+          title: "Redraw flow",
+          kind: "diagram",
+          off: `${DIAGRAM}brand: off\n`,
+          other: (text) => edit(text, "title: Flow", "title: Flows"),
+        },
+      ]) {
+        const own = await createHttp(bob, bobPersonal, title, kind, off);
+        const sent = await submit(
+          bob,
+          own.id,
+          { targetFolderId: pub["public-assets"], expectedPublicationId: null },
+          { redraw: true },
+        );
+        assert.equal(sent.status, 201, sent.body);
+        await assert.rejects(
+          approveAs(appendingAsBob(null, other), sent.json),
+          refusedByDatabase,
+          title,
+        );
+        const approved = await approve(erin, sent.json);
+        assert.equal(approved.status, 201, approved.body);
+        const created = approved.json.documentId;
+        assert.notEqual(created, own.id);
+        const text = await textOf(
+          (await assertHeadPublished(created)).head_revision_id,
+        );
+        if (kind === "doc") assert.equal(text, redrawn);
+        else {
+          assert.doesNotMatch(text, /^brand:/m);
+          assert.equal(text.match(/^theme: corporate$/gm)?.length, 1, text);
+          assert.equal(text.replace("theme: corporate\n", ""), DIAGRAM);
+        }
+        assert.equal(await textOf((await row(own.id)).head_revision_id), off);
+      }
+    },
+  );
+
+  await t.test(
+    "DG-610: another default design since the submission is a conflict and writes nothing",
+    async () => {
+      const { doc, proposal } = await offBrandSuggestion("Redraw default");
+      const before = { row: await row(doc.id), counts: await counts(doc.id) };
+      // The text shown before the change; since then there is none to show.
+      const shown = await shownNow(erin, proposal);
+      assert.equal(shown.publishedTextDigest, sha(REDRAWN));
+      await defaultDocumentDesign("whitepaper");
+      const now = await mergeOf(erin, proposal.id);
+      assert.equal(now.redraw.status, "unavailable");
+      assert.equal(now.publishedTextDigest, null);
+      const refused = await approve(erin, proposal, shown);
+      assertError(refused, 409, "conflict");
+      assert.deepEqual(
+        { row: await row(doc.id), counts: await counts(doc.id) },
+        before,
+      );
+      // The database holds the text to the stored name too: neither can be changed afterwards.
+      await assert.rejects(
+        db.query(
+          "UPDATE proposals SET redraw_design='whitepaper' WHERE id=$1",
+          [proposal.id],
+        ),
+        { code: "23514" },
+      );
+      await defaultDocumentDesign("plain");
+      const approved = await approve(erin, proposal);
+      assert.equal(approved.status, 201, approved.body);
+      assert.equal(
+        await textOf((await assertHeadPublished(doc.id)).head_revision_id),
+        REDRAWN,
+      );
+    },
+  );
+
+  // DG-610: what an approver was shown and what the approval stores, and what the database takes.
+  const proposalStatus = async (proposalId) =>
+    (await db.query("SELECT status FROM proposals WHERE id=$1", [proposalId]))
+      .rows[0].status;
+  const stateOf = async (documentId, proposalId) => ({
+    row: await row(documentId),
+    counts: await counts(documentId),
+    status: await proposalStatus(proposalId),
+  });
+  const documentCount = async () =>
+    (await db.query("SELECT count(*)::int AS n FROM documents")).rows[0].n;
+  /** A person's first publication of `own` into Public › Assets, with the redraw. */
+  const sendFirst = async (own) => {
+    const sent = await submit(
+      bob,
+      own.id,
+      { targetFolderId: pub["public-assets"], expectedPublicationId: null },
+      { redraw: true },
+    );
+    assert.equal(sent.status, 201, sent.body);
+    assert.equal(await redrawOf(sent.json.id), "plain");
+    return sent.json;
+  };
+  const createdText = async (approved) => {
+    assert.equal(approved.status, 201, approved.body);
+    return textOf(
+      (await assertHeadPublished(approved.json.documentId)).head_revision_id,
+    );
+  };
+
+  await t.test(
+    "DG-610: a redraw is approved only as the text the approver was shown",
+    async () => {
+      const { doc, proposal } = await offBrandSuggestion("Shown redraw");
+      const before = await stateOf(doc.id, proposal.id);
+      assert.equal(before.status, "submitted");
+      // No digest: the approver was not shown the redrawn text.
+      assertError(await approve(erin, proposal, {}), 409, "conflict");
+      assert.deepEqual(await stateOf(doc.id, proposal.id), before);
+      const read = await mergeOf(erin, proposal.id);
+      assert.equal(read.redraw.yaml, REDRAWN);
+      assert.equal(read.publishedTextDigest, sha(REDRAWN));
+
+      // Another version is published between the read and the approval.
+      await ownerSave(doc.id, edit(LOOK, "Fraud.", "Fraud and refunds."));
+      const since = await stateOf(doc.id, proposal.id);
+      assert.notEqual(since.row.publication_id, before.row.publication_id);
+      assertError(
+        await approve(erin, proposal, {
+          publishedTextDigest: read.publishedTextDigest,
+        }),
+        409,
+        "conflict",
+      );
+      assert.deepEqual(await stateOf(doc.id, proposal.id), since);
+
+      // Read again, the merge is what is approved and stored.
+      const expected = edit(REDRAWN, "Fraud.", "Fraud and refunds.");
+      const fresh = await mergeOf(erin, proposal.id);
+      assert.equal(fresh.status, "merged", JSON.stringify(fresh));
+      assert.equal(fresh.yaml, expected);
+      assert.equal(fresh.publishedTextDigest, sha(expected));
+      const approved = await approve(erin, proposal, {
+        publishedTextDigest: fresh.publishedTextDigest,
+      });
+      assert.equal(approved.status, 201, approved.body);
+      assert.equal(
+        await textOf((await assertHeadPublished(doc.id)).head_revision_id),
+        expected,
+      );
+    },
+  );
+
+  await t.test(
+    "DG-610: a stale suggestion without a redraw: a digest that was sent is compared, one that was not is not asked for",
+    async () => {
+      const stale = async (title) => {
+        const doc = await createHttp(
+          erin,
+          pub["public-assets"],
+          title,
+          "doc",
+          DOC,
+        );
+        const first = (await row(doc.id)).publication_id;
+        const copy = await copyOf(bob, first);
+        await save(bob, copy, edit(DOC, "Fraud.", "Fraud and refunds."));
+        await ownerSave(doc.id, edit(DOC, "Intro paragraph.", "Intro, one."));
+        const proposal = await suggest(bob, doc.id, copy, first);
+        assert.equal(await redrawOf(proposal.id), null);
+        return { doc, proposal };
+      };
+      const merged = (intro) =>
+        edit(
+          edit(DOC, "Intro paragraph.", intro),
+          "Fraud.",
+          "Fraud and refunds.",
+        );
+
+      const { doc, proposal } = await stale("Shown merge");
+      const read = await mergeOf(erin, proposal.id);
+      assert.equal(read.status, "merged", JSON.stringify(read));
+      assert.equal(read.publishedTextDigest, sha(merged("Intro, one.")));
+      await ownerSave(doc.id, edit(DOC, "Intro paragraph.", "Intro, two."));
+      const since = await stateOf(doc.id, proposal.id);
+      assertError(
+        await approve(erin, proposal, {
+          publishedTextDigest: read.publishedTextDigest,
+        }),
+        409,
+        "conflict",
+      );
+      assert.deepEqual(await stateOf(doc.id, proposal.id), since);
+      const fresh = await mergeOf(erin, proposal.id);
+      assert.equal(fresh.publishedTextDigest, sha(merged("Intro, two.")));
+      const approved = await approve(erin, proposal, {
+        publishedTextDigest: fresh.publishedTextDigest,
+      });
+      assert.equal(approved.status, 201, approved.body);
+      assert.equal(
+        await textOf((await assertHeadPublished(doc.id)).head_revision_id),
+        merged("Intro, two."),
+      );
+
+      // As the browser approves today: nothing is sent.
+      const other = await stale("Merge not shown");
+      const silent = await approve(erin, other.proposal, {});
+      assert.equal(silent.status, 201, silent.body);
+      assert.equal(
+        await textOf(
+          (await assertHeadPublished(other.doc.id)).head_revision_id,
+        ),
+        merged("Intro, one."),
+      );
+    },
+  );
+
+  await t.test(
+    "DG-610: the digest is of the stored text but for the ids Atlas adds: a new document's headings and its parts'",
+    async () => {
+      const part = await createHttp(
+        bob,
+        bobPersonal,
+        "Redraw part",
+        "diagram",
+        DIAGRAM,
+      );
+      const own = await createHttp(
+        bob,
+        bobPersonal,
+        "Redraw ids",
+        "doc",
+        `---\ntitle: Ids\nbrand: off\n---\n\n# Ids {#ids}\n\n::diagram{ref=ws/${part.id}}\n`,
+      );
+      // Stored as before DG-317: a heading without an id.
+      const submitted = `---\ntitle: Ids\nbrand: off\n---\n\n# Ids {#ids}\n\n::diagram{ref=ws/${part.id}}\n\n## Notes\n\nKeep receipts.\n`;
+      const handle = await content.preparedCommands.prepareSave({
+        actor: bob.actor,
+        documentId: own.id,
+        input: {
+          expectedRevisionId: (await row(own.id)).head_revision_id,
+          yaml: submitted,
+          schemaVersion: "1",
+          summary: "Before ids",
+        },
+        ifMatch: await documentEtag(own.id),
+        requestId: randomUUID(),
+      });
+      await store.transaction(
+        (tx) =>
+          content.preparedCommands.execute(tx, {
+            actor: bob.actor,
+            prepared: handle,
+          }),
+        {
+          policyMutation:
+            content.preparedCommands.requiresPolicyMutation(handle),
+        },
+      );
+      assert.equal(
+        await textOf((await row(own.id)).head_revision_id),
+        submitted,
+      );
+      const redrawn = edit(submitted, "brand: off\n", "design: plain\n");
+      const proposal = await sendFirst(own);
+      const read = await mergeOf(erin, proposal.id);
+      assert.equal(read.redraw.yaml, redrawn);
+      assert.equal(read.publishedTextDigest, sha(redrawn));
+      const text = await createdText(
+        await approve(erin, proposal, {
+          publishedTextDigest: read.publishedTextDigest,
+        }),
+      );
+      const ids = [...text.matchAll(/^## Notes \{#(s-[a-z0-9]{3,8})\}$/gm)];
+      assert.equal(ids.length, 1, text);
+      const partCopy = (
+        await db.query("SELECT published_as FROM documents WHERE id=$1", [
+          part.id,
+        ])
+      ).rows[0].published_as;
+      assert.ok(partCopy, "the part is published along");
+      assert.ok(text.includes(`ref=ws/${partCopy}`), text);
+      const without = text
+        .replace(` {#${ids[0][1]}}`, "")
+        .replace(`ws/${partCopy}`, `ws/${part.id}`);
+      assert.equal(without, redrawn);
+      assert.equal(sha(without), read.publishedTextDigest);
+    },
+  );
+
+  await t.test(
+    "DG-610: a redraw of CRLF front matter whose design was the default already keeps its version pins",
+    async () => {
+      const designVersion = (
+        await db.query(
+          "SELECT convert_from(r.source_bytes,'UTF8') AS text FROM documents d JOIN publications p ON p.id=d.publication_id JOIN revisions r ON r.id=p.revision_id WHERE d.kind='document-design'",
+        )
+      ).rows
+        .map((r) => r.text)
+        .find((text) => /^design: plain$/m.test(text))
+        ?.match(/^version: "?([0-9.]+)"?$/m)?.[1];
+      assert.ok(designVersion, "the version of the default document design");
+      const crlf = (text) => text.replaceAll("\n", "\r\n");
+      const pins = `design: plain # ours\ndesign-version: "${designVersion}" # reviewed\npackage-version: "1.0.0" # with its theme\n`;
+      const off = crlf(
+        `---\ntitle: Pins\n${pins}brand: off # draft look\n---\n\n${DOC}`,
+      );
+      const redrawn = crlf(
+        `---\ntitle: Pins\n${pins}# draft look\n---\n\n${DOC}`,
+      );
+      const own = await createHttp(bob, bobPersonal, "Redraw pins", "doc", off);
+      assert.equal(await textOf((await row(own.id)).head_revision_id), off);
+      const proposal = await sendFirst(own);
+      const before = await documentCount();
+      const changes = {
+        "a pin removed": (text) =>
+          edit(text, `design-version: "${designVersion}" # reviewed\r\n`, ""),
+        "a pin removed, its comment kept": (text) =>
+          edit(
+            text,
+            `design-version: "${designVersion}" # reviewed`,
+            "# reviewed",
+          ),
+        "the package pin removed, its comment kept": (text) =>
+          edit(
+            text,
+            'package-version: "1.0.0" # with its theme',
+            "# with its theme",
+          ),
+      };
+      for (const [what, change] of Object.entries(changes)) {
+        await assert.rejects(
+          approveAs(appendingAsBob(null, change), proposal),
+          refusedByDatabase,
+          what,
+        );
+        assert.equal(await documentCount(), before, what);
+      }
+      assert.equal(await createdText(await approve(erin, proposal)), redrawn);
+    },
+  );
+
+  await t.test(
+    "DG-610: a redrawn first publication keeps its byte order mark and line ends",
+    async () => {
+      const off = `\uFEFF${OFF.replaceAll("\n", "\r\n")}`;
+      const redrawn = `\uFEFF${REDRAWN.replaceAll("\n", "\r\n")}`;
+      const own = await createHttp(
+        bob,
+        bobPersonal,
+        "Redraw line ends",
+        "doc",
+        off,
+      );
+      assert.equal(await textOf((await row(own.id)).head_revision_id), off);
+      const proposal = await sendFirst(own);
+      const before = await documentCount();
+      const changes = {
+        "the byte order mark dropped": (text) => {
+          assert.equal(text, redrawn);
+          return text.slice(1);
+        },
+        "every line end changed": (text) => text.replaceAll("\r\n", "\n"),
+        "the first line's end changed": (text) =>
+          edit(text, "---\r\n", "---\n"),
+        // The design line itself may differ as a whole, its line end included; its neighbours not.
+        "the closing line's end changed": (text) =>
+          edit(text, "---\r\n\r\n", "---\n\r\n"),
+        "a body line's end changed": (text) =>
+          edit(text, "\r\n\r\n# Payments", "\r\n\n# Payments"),
+      };
+      for (const [what, change] of Object.entries(changes)) {
+        await assert.rejects(
+          approveAs(appendingAsBob(null, change), proposal),
+          refusedByDatabase,
+          what,
+        );
+        assert.equal(await documentCount(), before, what);
+      }
+      assert.equal(await createdText(await approve(erin, proposal)), redrawn);
+    },
+  );
+
+  await t.test(
+    "DG-610: a # without a blank before it belongs to a design's name, not to a comment",
+    async () => {
+      // The service redraws no text with such a name (scripts/tests/brand-redraw.test.mjs), and
+      // a document naming one is not valid, so the database's reading is shown past the service.
+      // The comment `#x` of `brand:` must stay; `design: plain#x` names the design `plain#x` and
+      // holds no comment.
+      const own = await createHttp(
+        bob,
+        bobPersonal,
+        "Hash comment",
+        "doc",
+        edit(OFF, "brand: off # draft look\n", "brand: off #x\n"),
+      );
+      const proposal = await sendFirst(own);
+      const before = await documentCount();
+      await assert.rejects(
+        approveAs(
+          appendingAsBob(null, (text) =>
+            edit(text, "design: plain\n#x\n", "design: plain#x\n"),
+          ),
+          proposal,
+        ),
+        refusedByDatabase,
+      );
+      assert.equal(await documentCount(), before);
+      assert.equal(
+        await createdText(await approve(erin, proposal)),
+        edit(REDRAWN, "# draft look\n", "#x\n"),
+      );
+    },
+  );
+
+  await t.test(
+    "DG-610: an update from the author's own Personal original is redrawn, and the original stays",
+    async () => {
+      const own = await createHttp(
+        bob,
+        bobPersonal,
+        "Redraw original",
+        "doc",
+        LOOK,
+      );
+      const placed = await submit(bob, own.id, {
+        targetFolderId: pub["public-assets"],
+        expectedPublicationId: null,
+      });
+      assert.equal(placed.status, 201, placed.body);
+      const first = await approve(erin, placed.json);
+      assert.equal(await createdText(first), LOOK);
+      const target = first.json.documentId;
+      assert.notEqual(target, own.id);
+
+      const off = edit(OFF, "Fraud.", "Fraud and refunds.");
+      await save(bob, own.id, off);
+      const mine = await row(own.id);
+      const sent = await submit(
+        bob,
+        own.id,
+        { targetDocumentId: target, expectedPublicationId: first.json.id },
+        { redraw: true },
+      );
+      assert.equal(sent.status, 201, sent.body);
+      assert.equal(await redrawOf(sent.json.id), "plain");
+      const approved = await approve(erin, sent.json);
+      assert.equal(approved.status, 201, approved.body);
+      assert.equal(approved.json.documentId, target);
+      assert.equal(
+        await textOf((await assertHeadPublished(target)).head_revision_id),
+        edit(REDRAWN, "Fraud.", "Fraud and refunds."),
+      );
+      assert.equal((await row(own.id)).head_revision_id, mine.head_revision_id);
+      assert.equal(await textOf(mine.head_revision_id), off);
+    },
+  );
+
+  // DG-610: what no service writes. `redraw_design` cannot change once a proposal is stored
+  // (`proposal_reseal_snapshot`), so for these cases a trigger of this suite's own, which runs
+  // after that one, sets it on the approval's own update of one proposal. Everything else about
+  // the approval is the service's, and the control approves the same proposal without the trigger.
+  const redrawnInSql = async (proposalId, design, work) => {
+    try {
+      await db.query(
+        `CREATE FUNCTION public.zz_fixture_redraw() RETURNS trigger LANGUAGE plpgsql AS $f$ BEGIN
+           IF NEW.id='${proposalId}'::uuid AND NEW.status='approved' THEN NEW.redraw_design:='${design}'; END IF;
+           RETURN NEW;
+         END $f$`,
+      );
+      await db.query(
+        "CREATE TRIGGER zz_fixture_redraw BEFORE UPDATE ON public.proposals FOR EACH ROW EXECUTE FUNCTION public.zz_fixture_redraw()",
+      );
+      await work();
+    } finally {
+      await db.query(
+        "DROP FUNCTION IF EXISTS public.zz_fixture_redraw() CASCADE",
+      );
+    }
+  };
+  const plainServices = createReviewServices(reviewConfig);
+  // A team folder outside Public, whose drafts Bob writes and Erin publishes.
+  const lab = await store.transaction(
+    async (tx) => {
+      const f = await tx.folders.create({
+        name: "Lab",
+        ownerIds: [bob.actor.id],
+        accessMode: "restricted",
+        audit: {
+          actorId: bob.actor.id,
+          action: "public-merge.fixture",
+          requestId: randomUUID(),
+        },
+      });
+      for (const who of [bob, erin])
+        await tx.grants.add({
+          folderId: f.id,
+          tenantId,
+          principalType: "user",
+          objectId: who.actor.objectId,
+          role: "folder-owner",
+        });
+      return f;
+    },
+    { policyMutation: true },
+  );
+  const ON_BRAND = edit(REDRAWN, "# draft look\n", "");
+
+  await t.test(
+    "DG-610: the database takes no redraw of a document published onto itself",
+    async () => {
+      // The document takes a draft part along, so its approval stores a revision of its own
+      // (`approved_revision_id`), which names the design: only that it is its own target is wrong.
+      const part = await createHttp(
+        bob,
+        lab.id,
+        "Self part",
+        "diagram",
+        DIAGRAM,
+      );
+      const text = `${ON_BRAND}\n::diagram{ref=ws/${part.id}}\n`;
+      const doc = await createHttp(bob, lab.id, "Self redraw", "doc", text);
+      const sent = await submit(bob, doc.id, {
+        targetDocumentId: doc.id,
+        expectedPublicationId: null,
+      });
+      assert.equal(sent.status, 201, sent.body);
+      assert.equal(await redrawOf(sent.json.id), null);
+      const before = await stateOf(doc.id, sent.json.id);
+      await redrawnInSql(sent.json.id, "plain", () =>
+        assert.rejects(approveAs(plainServices, sent.json), refusedByDatabase),
+      );
+      assert.deepEqual(await stateOf(doc.id, sent.json.id), before);
+      const approved = await approve(erin, sent.json);
+      assert.equal(approved.status, 201, approved.body);
+      const { approved_revision_id: stored } = (
+        await db.query(
+          "SELECT approved_revision_id FROM proposals WHERE id=$1",
+          [sent.json.id],
+        )
+      ).rows[0];
+      assert.ok(stored, "the approval stored a revision of its own");
+      assert.equal(await textOf(stored), text);
+    },
+  );
+
+  await t.test(
+    "DG-610: the database takes no redraw of a kind without a brand mode",
+    async () => {
+      // Between its document marks the component reads as front matter that names the theme once,
+      // so nothing but its kind is wrong.
+      const own = await createHttp(
+        bob,
+        bobPersonal,
+        "Redraw gear",
+        "component",
+        '---\ntheme: corporate\ndiagram: "1"\ntitle: Redraw gear\nnodes:\n  - id: gear\n...\n',
+      );
+      const sent = await submit(bob, own.id, {
+        targetFolderId: pub["public-assets"],
+        expectedPublicationId: null,
+      });
+      assert.equal(sent.status, 201, sent.body);
+      assert.equal(await redrawOf(sent.json.id), null);
+      const before = await documentCount();
+      await redrawnInSql(sent.json.id, "corporate", () =>
+        assert.rejects(approveAs(plainServices, sent.json), refusedByDatabase),
+      );
+      assert.equal(await documentCount(), before);
+      assert.equal(await proposalStatus(sent.json.id), "submitted");
+      await createdText(await approve(erin, sent.json));
+    },
+  );
+
+  await t.test(
+    "DG-610: the database takes no redraw when the submitted revision itself is published",
+    async () => {
+      const doc = await createHttp(bob, lab.id, "Lab look", "doc", ON_BRAND);
+      const own = await submit(bob, doc.id, {
+        targetDocumentId: doc.id,
+        expectedPublicationId: null,
+      });
+      assert.equal(own.status, 201, own.body);
+      const first = await approve(erin, own.json);
+      assert.equal(first.status, 201, first.body);
+      const copy = await copyOf(bob, first.json.id);
+      await save(bob, copy, edit(ON_BRAND, "Fraud.", "Fraud and refunds."));
+      const proposal = await suggest(bob, doc.id, copy, first.json.id);
+      const before = await stateOf(doc.id, proposal.id);
+      await redrawnInSql(proposal.id, "plain", () =>
+        assert.rejects(approveAs(plainServices, proposal), refusedByDatabase),
+      );
+      assert.deepEqual(await stateOf(doc.id, proposal.id), before);
+      const approved = await approve(erin, proposal);
+      assert.equal(approved.status, 201, approved.body);
+      assert.equal(
+        (await row(doc.id)).published_revision_id,
+        proposal.submittedRevisionId,
+      );
     },
   );
 

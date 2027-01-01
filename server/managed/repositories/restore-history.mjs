@@ -399,7 +399,7 @@ export function restoreHistoryRepositories(tx) {
           tenantId,
         ]);
         await tx.query(
-          "INSERT INTO proposals(id,target_document_id,target_folder_id,submitted_document_id,submitted_revision_id,expected_publication_id,author_id,status,comment,resealed_revision_id,created_at) VALUES($1,$2,$3,$4,$5,$6,$7,'submitted',$8,$9,$10)",
+          "INSERT INTO proposals(id,target_document_id,target_folder_id,submitted_document_id,submitted_revision_id,expected_publication_id,author_id,status,comment,resealed_revision_id,redraw_design,created_at) VALUES($1,$2,$3,$4,$5,$6,$7,'submitted',$8,$9,$10,$11)",
           [
             p.proposalId,
             p.targetDocumentId,
@@ -410,6 +410,7 @@ export function restoreHistoryRepositories(tx) {
             p.authorId,
             p.comment,
             p.resealedRevisionId,
+            p.redrawDesign,
             at(p.createdAt),
           ],
         );

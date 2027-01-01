@@ -140,7 +140,8 @@ import { inputObject } from "./schemas.mjs";
 // 5.64.0 (API contract 1.160.0): DG-652 (design verb import: a PowerPoint also brings its slide layouts; the report counts them as brought.layouts).
 // 5.65.0 (API contract 1.161.0): DG-557 (story verb create takes templateDocumentId; a document made from a template gets its own copies of the template's charts).
 // 5.66.0 (API contract 1.162.0): DG-593 (diagram_move preview carries opensDrafts when a move opens the mover's own unpublished drafts to others).
-export const MCP_CONTRACT_VERSION = "5.66.0";
+// 5.67.0 (API contract 1.163.0): DG-610 (proposal_submit takes redraw; proposal_get, proposal_review and proposal_merge answer the design the Public copy is redrawn with; proposal_merge answers publishedTextDigest and proposal_approve takes it).
+export const MCP_CONTRACT_VERSION = "5.67.0";
 export const AUTHORING_CAPABILITIES_VERSION = "1.0.0";
 const categories = ["tool", "kind", "schema", "recipe", "profile", "playback"];
 const identifier = { type: "string", minLength: 1, maxLength: 128 };

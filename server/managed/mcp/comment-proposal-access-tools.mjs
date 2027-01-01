@@ -339,7 +339,7 @@ export function proposalFacade({ proposals, maxBodyBytes }) {
       merge: {
         hint: "read",
         summary:
-          "Returns whether a proposal made against an older publication still merges cleanly with the current one: the merged text and its diff, or the clashes ({proposalId, merge, etag}; etag is the proposal's, for proposal_decide or reconcile). Nothing changes.",
+          "Returns whether a proposal made against an older publication still merges cleanly with the current one: the merged text and its diff, or the clashes ({proposalId, merge, etag}; etag is the proposal's, for proposal_decide or reconcile). merge.redraw is the submitted text redrawn for Public; a stale proposal publishes merge.yaml instead. merge.publishedTextDigest names the text an approval would publish, for proposal_approve; null when there is none to confirm. Nothing changes.",
         properties: { proposalId: PROPOSAL },
         required: ["proposalId"],
         example: { proposalId: SAMPLE_PROPOSAL },

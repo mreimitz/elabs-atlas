@@ -286,6 +286,31 @@ test("fingerprints preserve exact comment and bind path/actor but exclude precon
   ])
     assert.notEqual(a, approvalFingerprint({ ...x, ...change }));
 });
+test("an approval without publishedTextDigest keeps the fingerprint of an older server; one with it does not", () => {
+  const id = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`,
+    fingerprint = (more) =>
+      approvalFingerprint({
+        tenantId: id(1),
+        actorId: id(2),
+        proposalId: id(3),
+        input: {
+          expectedPublicationId: null,
+          submittedRevisionId: id(4),
+          comment: "\n ",
+          ...more,
+        },
+      });
+  // Taken before API contract 1.163.0. A retry of an approval stored by then must still replay,
+  // so this value never changes.
+  assert.equal(
+    fingerprint(),
+    "sha256:b8ae52db8c35765d2ebe1b43bb9c07cb905f133d62125826af618ee702b64f03",
+  );
+  assert.notEqual(
+    fingerprint({ publishedTextDigest: "a".repeat(64) }),
+    fingerprint(),
+  );
+});
 test("durable success is a closed bounded exact proposal tag binding", () => {
   const tenantId = randomUUID(),
     proposalId = randomUUID(),

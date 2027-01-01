@@ -317,8 +317,9 @@ test("B4 actual PostgreSQL review decisions and atomic publication", async (t) =
         // Every value is unchanged; the only additions are migration 021's
         // columns (DG-128), empty for a document proposal, its generated
         // publication key, which names the target and submitted revision,
-        // migration 037's approved revision (DG-181) and migration 098's
-        // resealed revision (DG-437), empty.
+        // migration 037's approved revision (DG-181), migration 098's
+        // resealed revision (DG-437) and migration 178's redraw (DG-610),
+        // empty.
         const legacy = beforeUpgrade.proposal;
         assert.deepEqual(
           (
@@ -335,11 +336,68 @@ test("B4 actual PostgreSQL review decisions and atomic publication", async (t) =
               created_revision_id: null,
               approved_revision_id: null,
               resealed_revision_id: null,
+              redraw_design: null,
               publication_document_id: legacy.target_document_id,
               publication_revision_document_id: legacy.submitted_document_id,
               publication_revision_id: legacy.submitted_revision_id,
             },
           },
+        );
+        // Migration 178 (DG-610): the redraw is a design's name, and it stands
+        // beside no reseal (the CHECK); it never changes after the proposal
+        // was sent (the trigger). Each case is rolled back.
+        const rolledBack = async (work) => {
+          await client.query("BEGIN");
+          try {
+            await work();
+          } finally {
+            await client.query("ROLLBACK");
+          }
+        };
+        // Another proposal of the legacy document's first revision, on itself.
+        const insertProposal = (redrawDesign, resealedRevisionId = null) =>
+          client.query(
+            "INSERT INTO proposals(id,target_document_id,submitted_document_id,submitted_revision_id,author_id,status,comment,redraw_design,resealed_revision_id) VALUES($1,$2,$2,$3,$4,'submitted','',$5,$6)",
+            [
+              randomUUID(),
+              legacyD.id,
+              legacyD.headRevisionId,
+              alice.id,
+              redrawDesign,
+              resealedRevisionId,
+            ],
+          );
+        // The controls: a design's name alone is stored; a reseal alone passes
+        // every CHECK and is refused only because no such revision exists.
+        await rolledBack(async () =>
+          assert.equal((await insertProposal("corporate")).rowCount, 1),
+        );
+        await rolledBack(() =>
+          assert.rejects(insertProposal(null, randomUUID()), {
+            code: "23503",
+            constraint: "proposal_resealed_revision",
+          }),
+        );
+        for (const [redrawDesign, resealedRevisionId] of [
+          ["follow", null],
+          ["Not a name", null],
+          ["corporate", randomUUID()],
+        ])
+          await rolledBack(() =>
+            assert.rejects(
+              insertProposal(redrawDesign, resealedRevisionId),
+              { code: "23514", constraint: "proposal_redraw_shape" },
+              `${redrawDesign} ${resealedRevisionId}`,
+            ),
+          );
+        await rolledBack(() =>
+          assert.rejects(
+            client.query(
+              "UPDATE proposals SET redraw_design='corporate' WHERE id=$1",
+              [legacyP.id],
+            ),
+            { code: "23514", message: "proposal snapshot immutable" },
+          ),
         );
         const before = await snapshot();
         await assert.rejects(

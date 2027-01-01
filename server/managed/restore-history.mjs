@@ -1,3 +1,4 @@
+import { DESIGN_NAME, FOLLOW_KEYWORD } from "./design-names.mjs";
 import { StoreError } from "./store-errors.mjs";
 
 /**
@@ -39,6 +40,9 @@ const text = is((v) => typeof v === "string");
 const flag = is((v) => typeof v === "boolean");
 const count = is((v) => Number.isSafeInteger(v) && v >= 0);
 const hash = is((v) => typeof v === "string" && SHA256.test(v));
+const designName = is(
+  (v) => typeof v === "string" && DESIGN_NAME.test(v) && v !== FOLLOW_KEYWORD,
+);
 const time = is((v) => typeof v === "string" && Number.isFinite(Date.parse(v)));
 const any = (v) => v;
 const maybe = (check) => (value) => (value === null ? null : check(value));
@@ -105,6 +109,8 @@ const proposalRecord = shape({
   ),
   expectedPublicationId: maybe(uuid),
   resealedRevisionId: maybe(uuid),
+  // DG-610 (schema 178): a backup made before it has no such field, so no redraw.
+  redrawDesign: (value) => maybe(designName)(value ?? null),
   approvedRevisionId: maybe(uuid),
   createdDocumentId: maybe(uuid),
   createdRevisionId: maybe(uuid),

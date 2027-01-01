@@ -203,8 +203,11 @@ test("an assistant's hint says what can be done", () => {
     const { hint } = toolBody(refusal(rule, details()));
     assert.equal(hint, RULE_HINTS[rule]);
     assert.match(hint, /replace each colour value/);
-    // No tool redraws an asset yet, so no hint offers it.
-    assert.doesNotMatch(hint, /redraw/i);
+    // The redraw only where it was offered, and by the person's choice.
+    assert.match(
+      hint,
+      /When brandRefusal\.redraw is true, proposal_submit with redraw: true .*ask the person first/,
+    );
     assert.match(hint, /share it with people instead/);
   }
 });

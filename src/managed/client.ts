@@ -2332,6 +2332,8 @@ export interface ApproveInput {
   expectedPublicationId: string | null;
   submittedRevisionId: string;
   comment: string;
+  /** DG-610: `ProposalMerge.publishedTextDigest` of the text shown; required with a `redrawDesign`. */
+  publishedTextDigest?: string;
 }
 
 const V1 = "/api/v1";

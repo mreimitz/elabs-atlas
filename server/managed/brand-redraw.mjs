@@ -53,32 +53,32 @@ function yamlRegion(kind, text) {
   return { from, to: from + front.yaml.length };
 }
 
-/** The whole lines of `pair` in `yaml`, or null when it shares one with other YAML. */
-function pairLines(yaml, pair) {
-  const { key, value } = pair;
-  if (value !== null && value !== undefined) {
-    // An anchor may be used elsewhere, and a block scalar's range ends past its lines.
-    if (!isScalar(value) || value.anchor || value.tag) return null;
-    if (value.type === "BLOCK_LITERAL" || value.type === "BLOCK_FOLDED")
-      return null;
-  }
-  const from = yaml.lastIndexOf("\n", key.range[0] - 1) + 1;
-  const indent = yaml.slice(from, key.range[0]);
-  const last = Math.max(key.range[1], value?.range?.[1] ?? 0);
-  const rest = /^([ \t]*:)?[ \t]*(#[^\r\n]*)?(\r?\n|$)/.exec(yaml.slice(last));
-  if (!/^ *$/.test(indent) || !rest) return null;
-  return {
-    from,
-    to: last + rest[0].length,
-    indent,
-    comment: rest[2] ?? "",
-    eol: rest[3],
-  };
+/**
+ * One entry on one line at the left edge, as the database reads it (migration
+ * 178-proposal-redraw.sql, `check_review_publication`): the key plain or in quotes, a value
+ * without an escape or a `#`, and a comment behind it. What is written another way is not
+ * redrawn, so an approval never stores a text the database would refuse.
+ */
+const ENTRY =
+  /^(?:[a-z-]+|"[a-z-]+"|'[a-z-]+')[ \t]*:(?:[ \t]+(?:(?:'[^'#\\\r\n]*'|"[^"#\\\r\n]*")[ \t]*|[^\s'"#\\&!*|>[{][^#\\\r\n]*)?)?((?<=[ \t])#[^\r\n]*)?(\r?\n|$)/;
+
+/** The one line of `pair` (`{ from, to, comment, eol }`), or null when it is no `ENTRY`. */
+function entryLine(yaml, { key, value }) {
+  const from = key.range[0];
+  if (from !== 0 && yaml[from - 1] !== "\n") return null;
+  if (value !== null && value !== undefined && !isScalar(value)) return null;
+  const line = ENTRY.exec(yaml.slice(from));
+  if (!line) return null;
+  const to = from + line[0].length;
+  // A value that starts or goes on below.
+  if (value?.source && value.range[1] > to) return null;
+  return { from, to, comment: line[1] ?? "", eol: line[2] };
 }
 
-/** Whether a comment stands between the key of `pair` and its value, where no line keeps it. */
-const commentInside = (yaml, { key, value }) =>
-  value?.range ? yaml.slice(key.range[1], value.range[0]).includes("#") : false;
+/** How many lines at the left edge of `yaml` look like an entry of `key`, inside a value too. */
+const linesOf = (yaml, key) =>
+  yaml.match(new RegExp(`^(?:${key}|"${key}"|'${key}')[ \\t]*:(?=\\s|$)`, "gm"))
+    ?.length ?? 0;
 
 /** `yaml` (a block mapping, or empty) with `key: name` and without `drop`, or null. */
 function rewritten(yaml, key, name, dropWhenChanged, eol) {
@@ -88,8 +88,8 @@ function rewritten(yaml, key, name, dropWhenChanged, eol) {
   const root = doc.contents;
   if (root === null || (isScalar(root) && root.value === null)) {
     // Nothing but comments, if anything: the key goes last.
-    const gap = yaml === "" || yaml.endsWith("\n") ? "" : eol;
-    return `${yaml}${gap}${key}: ${written}${eol}`;
+    if (yaml !== "" && !yaml.endsWith("\n")) return null;
+    return `${yaml}${key}: ${written}${eol}`;
   }
   if (!isMap(root) || root.flow || root.items.length === 0) return null;
   const pairs = new Map();
@@ -97,12 +97,20 @@ function rewritten(yaml, key, name, dropWhenChanged, eol) {
     if (!isScalar(pair.key) || !pair.key.range) return null;
     pairs.set(pair.key.value, pair);
   }
+  const first = root.items[0].key.range[0];
+  if (first !== 0 && yaml[first - 1] !== "\n") return null;
+  // The entries this looks at: each on its own line, and seen nowhere else.
+  const lines = new Map();
+  for (const own of [key, BRAND_KEY, ...dropWhenChanged]) {
+    const pair = pairs.get(own);
+    if (linesOf(yaml, own) !== (pair ? 1 : 0)) return null;
+    if (pair) lines.set(own, entryLine(yaml, pair));
+    if (lines.get(own) === null) return null;
+  }
   const edits = [];
   const choice = pairs.get(key);
   const changed = !choice || choice.value?.value !== name;
   if (choice && changed) {
-    const lines = pairLines(yaml, choice);
-    if (!lines) return null;
     const source = choice.value?.range
       ? yaml.slice(choice.value.range[0], choice.value.range[1])
       : "";
@@ -116,32 +124,55 @@ function rewritten(yaml, key, name, dropWhenChanged, eol) {
   }
   let line = choice ? null : `${key}: ${written}`;
   for (const gone of [BRAND_KEY, ...(changed ? dropWhenChanged : [])]) {
-    const pair = pairs.get(gone);
-    if (!pair) continue;
-    const lines = commentInside(yaml, pair) ? null : pairLines(yaml, pair);
-    if (!lines) return null;
+    const entry = lines.get(gone);
+    if (!entry) continue;
     // A comment beside a line that goes stays, on a line of its own; the choice of an asset
     // that named none takes the place of its `brand:`.
-    const kept = [line, lines.comment].filter(Boolean);
+    const kept = [line, entry.comment].filter(Boolean);
     line = null;
     edits.push([
-      lines.from,
-      lines.to,
-      kept.map((l) => `${lines.indent}${l}`).join(eol) +
-        (kept.length ? lines.eol : ""),
+      entry.from,
+      entry.to,
+      kept.join(eol) + (kept.length ? entry.eol : ""),
     ]);
   }
-  if (line !== null) {
-    const first = root.items[0].key.range[0];
-    const from = yaml.lastIndexOf("\n", first - 1) + 1;
-    const indent = yaml.slice(from, first);
-    if (!/^ *$/.test(indent)) return null;
-    edits.push([from, from, `${indent}${line}${eol}`]);
-  }
+  if (line !== null) edits.push([first, first, `${line}${eol}`]);
   let next = yaml;
   for (const [from, to, by] of edits.sort((a, b) => b[0] - a[0]))
     next = next.slice(0, from) + by + next.slice(to);
   return next;
+}
+
+/**
+ * Stored `diagnostics` of `before` (`range` a pair of string offsets) for `after`, its
+ * `redrawText`: one behind the changed lines moves with its text, one that touches them covers
+ * them as they are now, and one before them, or without a `range`, stays.
+ */
+export function diagnosticsRedrawn(diagnostics, before, after) {
+  if (!Array.isArray(diagnostics) || before === after) return diagnostics;
+  const short = Math.min(before.length, after.length);
+  let head = 0,
+    tail = 0;
+  while (head < short && before[head] === after[head]) head++;
+  while (
+    tail < short - head &&
+    before[before.length - 1 - tail] === after[after.length - 1 - tail]
+  )
+    tail++;
+  const behind = before.length - tail,
+    moved = after.length - before.length;
+  return diagnostics.map((d) => {
+    if (!Array.isArray(d?.range)) return d;
+    const [start, end] = d.range;
+    if (end <= head) return d;
+    return {
+      ...d,
+      range:
+        start >= behind
+          ? [start + moved, end + moved]
+          : [Math.min(start, head), Math.max(end, behind) + moved],
+    };
+  });
 }
 
 export function redrawText({ kind, text, design }) {

@@ -125,6 +125,16 @@ test("new guards accept schema-valid bodies unchanged", () => {
   );
   const p = proposalBody();
   assert.deepEqual(valid("Proposal", p, guards.parseProposal), p);
+  // DG-610: the design the Public copy is redrawn with, and nothing that is no design's name.
+  for (const [name, body, parse] of [
+    ["Proposal", p, guards.parseProposal],
+    ["ReviewProposal", rp, guards.parseReviewProposal],
+  ]) {
+    const redrawn = { ...body, redrawDesign: "corporate" };
+    assert.deepEqual(valid(name, redrawn, parse), redrawn);
+    for (const redrawDesign of ["", "Not a name", null, 7, "a".repeat(65)])
+      assert.throws(() => parse({ ...body, redrawDesign }));
+  }
   const pub = publication({ number: 3 });
   assert.deepEqual(
     valid("PublicPublication", pub, guards.parsePublication),

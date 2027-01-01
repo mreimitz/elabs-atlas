@@ -15,6 +15,9 @@ import {
   selectBackupItems,
 } from "../server/managed/restore-services.mjs";
 import { RESTORE_DETAIL_PARTS } from "../server/managed/restore-details.mjs";
+import { createTableRowServices } from "../server/managed/table-row-services.mjs";
+import { configureTableGraph } from "../server/managed/table-graph.mjs";
+import { tableLimits } from "../server/managed/table-rows.mjs";
 import { createEntraIdentity } from "../server/managed/identity.mjs";
 import { validateIdentityConfig } from "../server/managed/identity-config.mjs";
 import {
@@ -254,8 +257,15 @@ export function loadRestoreEnvironment(env) {
       "identity-required",
       "Identity configuration is unreadable.",
     );
+  let limits;
+  try {
+    limits = tableLimits(env);
+  } catch (error) {
+    throw new RestoreCliError("table-limits-invalid", error.message);
+  }
   return Object.freeze({
     connectionString,
+    tableLimits: limits,
     caPath: env.ATLAS_RESTORE_DATABASE_CA || null,
     tls,
     identityConfigPath,
@@ -1155,12 +1165,22 @@ async function withOperator({ args, config, cwd, deps, now }, work) {
         "session-too-old",
         `A restore needs a session signed in within the last ${RESTORE_SESSION_MAX_AGE_MS / 60000} minutes. Sign out, sign in again and pass the new session.`,
       );
-    const restores = (deps.createRestoreServices ?? createRestoreServices)({
+    const settings = {
       store,
       tenantId: identityConfig.tenantId,
       ...(deps.administratorEvidence
         ? { administratorEvidence: deps.administratorEvidence }
         : {}),
+    };
+    // DG-593: a table's cells follow the older text, as in the server (composition.mjs).
+    configureTableGraph(config.tableLimits);
+    const { applyDefinition } = createTableRowServices({
+      ...settings,
+      tableLimits: config.tableLimits,
+    });
+    const restores = (deps.createRestoreServices ?? createRestoreServices)({
+      ...settings,
+      applyTableDefinition: applyDefinition,
     });
     return await work(
       restores,

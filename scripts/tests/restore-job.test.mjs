@@ -236,6 +236,7 @@ test(
         ATLAS_RESTORE_SESSION_TOKEN: "t",
         ATLAS_BACKUP_GIT_SSH_KEY: KEY,
         ATLAS_DATABASE_URL: "postgres://runtime",
+        ATLAS_TABLE_ROWS_PER_TABLE: "500",
         PATH: process.env.PATH,
       };
       const calls = [];
@@ -270,12 +271,13 @@ test(
         A,
         "--all",
       ]);
-      // Only the restore's own variables reach it.
+      // Only the restore's own variables and the limits on tables reach it.
       assert.deepEqual(Object.keys(calls[0].input.env).sort(), [
         "ATLAS_RESTORE_CLIENT_SECRET",
         "ATLAS_RESTORE_DATABASE_URL",
         "ATLAS_RESTORE_IDENTITY_CONFIG_JSON",
         "ATLAS_RESTORE_SESSION_TOKEN",
+        "ATLAS_TABLE_ROWS_PER_TABLE",
       ]);
       // Nothing is left behind.
       assert.deepEqual(await readdir(work), []);

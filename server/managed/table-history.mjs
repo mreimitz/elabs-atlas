@@ -7,7 +7,20 @@ import { todaySerial } from "../../src/spec/formula/values.mjs";
 import { lru } from "./lru.mjs";
 import { createTableGraph, opener } from "./table-links.mjs";
 import { storeBehind } from "./table-published.mjs";
-import { repeatOnTypeChange, typeCheck } from "./table-type-check.mjs";
+import {
+  asDraft,
+  drawn,
+  isRetyped,
+  loggedInDraft,
+  refuseRetyped,
+  withPublicTypes,
+} from "./table-in-public.mjs";
+import {
+  personNames,
+  repeatOnTypeChange,
+  typeCheck,
+} from "./table-type-check.mjs";
+import { NOT_KNOWN, asColumnsNow } from "./table-person-history.mjs";
 import {
   PLAIN_COLUMN_TYPES,
   POSITION_KEY,
@@ -83,6 +96,15 @@ import {
  * 403) and never a whole table (403): a table restore touches anyone's rows.
  * A deleted row brought back by a row restore counts as theirs only when its
  * add in the log is theirs.
+ *
+ * Columns that changed to or from Person (DG-593). Every logged cell is read by
+ * the type its column had when it was logged (`asColumnsNow`), before anything
+ * is shown, compared or written: a person shows as their name where the column
+ * is text now. A value nobody can tell, or a person without a name, is
+ * `NOT_KNOWN`: a history shows an empty cell, an undelete leaves the cell
+ * empty, and a restore keeps the value the cell has now; restoring that one
+ * cell alone is refused (`value-not-known`). No answer says how many cells were
+ * kept.
  *
  * Limits, each an operator setting (`config.tableLimits`, table-rows.mjs
  * `TABLE_LIMIT_SETTINGS`): a restore reads at most `changesPerRestore`
@@ -176,11 +198,17 @@ const storedKeys = (table) =>
     .filter(({ type }) => type === "link" || PLAIN_COLUMN_TYPES.includes(type))
     .map(({ key }) => key);
 
-/** `cells` with only `keys`, empty values left out. */
+/** `cells` with only `keys`, empty and unknown values left out. */
 function only(cells, keys) {
   const out = {};
   for (const k of keys)
-    if (cells && cells[k] !== undefined && cells[k] !== null) out[k] = cells[k];
+    if (
+      cells &&
+      cells[k] !== undefined &&
+      cells[k] !== null &&
+      cells[k] !== NOT_KNOWN
+    )
+      out[k] = cells[k];
   return out;
 }
 
@@ -236,8 +264,8 @@ export function rowsThen(changes, current) {
  * `version` and `private`), `keys` the plain and link columns' keys of the head
  * definition, `position` whether positions are restored too. A private
  * answer (one now, one in `privateIds`, or one whose state then says so) is
- * never touched, listed or added back. Answers `{ list, change, remove, add
- * }`.
+ * never touched, listed or added back. A cell whose value then is `NOT_KNOWN`
+ * keeps the one it has. Answers `{ list, change, remove, add }`.
  */
 export function restorePlan({
   ids,
@@ -260,7 +288,7 @@ export function restorePlan({
       const cells = {};
       const shown = {};
       for (const k of keys)
-        if (!same(now.cells[k], was.cells[k])) {
+        if (was.cells[k] !== NOT_KNOWN && !same(now.cells[k], was.cells[k])) {
           cells[k] = was.cells[k] ?? null;
           shown[k] = { now: now.cells[k] ?? null, then: was.cells[k] ?? null };
         }
@@ -335,10 +363,12 @@ export function shownChange(row, keys) {
     };
   return out;
 }
-/** `cells` with only `keys` (null kept: an empty cell on that side). */
+/** `cells` with only `keys` (null kept: an empty cell on that side, or an unknown one). */
 function pick(cells, keys) {
   const out = {};
-  for (const k of keys) if (Object.hasOwn(cells, k)) out[k] = cells[k];
+  for (const k of keys)
+    if (Object.hasOwn(cells, k))
+      out[k] = cells[k] === NOT_KNOWN ? null : cells[k];
   return out;
 }
 
@@ -539,7 +569,11 @@ export function createTableHistoryServices(config) {
     if (draftAccess(access, d, actor.id) === null) throw notFound();
     const definition = await definitionOf(tx, d);
     if (!definition) throw new TableRowsError("table-unreadable");
-    return { f, d, ...definition, revisionId: d.headRevisionId };
+    return withPublicTypes(
+      tx,
+      { f, d, ...definition, revisionId: d.headRevisionId },
+      (headRevisionId, id) => definitionOf(tx, { headRevisionId, id }),
+    );
   }
 
   async function definitionOf(tx, d) {
@@ -580,7 +614,13 @@ export function createTableHistoryServices(config) {
    * table they cannot open, only the words someone typed), `closed` the link
    * columns into such a table. A table without a link opens no other table.
    */
-  async function cellsOf(tx, actor, state, { d, table, columns }, storeId) {
+  async function cellsOf(
+    tx,
+    actor,
+    state,
+    { d, table, columns, behind = null },
+    storeId,
+  ) {
     const keys = columns.map((column) => column.key);
     const links = table.columns.filter((column) => column.type === "link");
     if (!links.length)
@@ -594,10 +634,12 @@ export function createTableHistoryServices(config) {
         (documentId) => readable(tx, actor, state, documentId),
         async (_, other) => (await storeAt(tx, other))?.id ?? null,
       ),
+      peopleNames: namesIn(tx),
     });
     const node = graph.top({
       documentId: d.id,
       table,
+      behind,
       storeId,
       title: d.title,
     });
@@ -617,23 +659,45 @@ export function createTableHistoryServices(config) {
    */
   const visibleKeys = (columns) => columns.map((column) => column.key);
 
+  /** `changes` of the store with their cells as the table's columns are now. */
+  const readNow = (tx, { table }, storeId, changes) =>
+    asColumnsNow(
+      tx,
+      { tenantId, storeId, table, keys: storedKeys(table) },
+      changes,
+    );
+
+  /** People's display names by id, for what is read as names (table-in-public.mjs). */
+  const namesIn = (tx) => async (ids) =>
+    Object.fromEntries(await personNames(tx, { tenantId, ids }));
+
   /** A restore's list with its link cells as `shown` answers them. */
-  async function shownList(list, shown) {
-    const sides = await shown(
-      list.flatMap(({ cells }) =>
-        ["now", "then"].map((side) =>
-          Object.fromEntries(
-            Object.entries(cells).map(([key, pair]) => [key, pair[side]]),
+  async function shownList(tx, list, shown, behind) {
+    const sides = await drawn(
+      behind,
+      null,
+      await shown(
+        list.flatMap(({ cells }) =>
+          ["now", "then"].map((side) =>
+            Object.fromEntries(
+              Object.entries(cells).map(([key, pair]) => [key, pair[side]]),
+            ),
           ),
         ),
       ),
+      namesIn(tx),
     );
+    const side = (at, key) =>
+      isRetyped(behind, key) ? (sides[at][key] ?? null) : sides[at][key];
     return list.map((row, i) => ({
       ...row,
       cells: Object.fromEntries(
         Object.keys(row.cells).map((key) => [
           key,
-          { now: sides[2 * i][key], then: sides[2 * i + 1][key] },
+          {
+            now: side(2 * i, key),
+            then: side(2 * i + 1, key),
+          },
         ]),
       ),
     }));
@@ -783,7 +847,7 @@ export function createTableHistoryServices(config) {
       try {
         return await c.store.read(async (tx) => {
           const { actor, state } = await enter(tx, input.actor);
-          const found = await readable(tx, actor, state, documentId);
+          const found = asDraft(await readable(tx, actor, state, documentId));
           const at = await storeAt(tx, found.d);
           if (!at) throw notFound();
           const store = at.id;
@@ -800,7 +864,7 @@ export function createTableHistoryServices(config) {
             store,
           );
           const { rows } = await tx.query(
-            `SELECT seq, actor, via, before, after, at FROM table_row_changes
+            `SELECT seq, row_id, actor, via, before, after, at FROM table_row_changes
               WHERE store_id=$1::uuid AND row_id=$2::uuid
                 AND at >= now() - make_interval(days => $3)
                 AND seq > $7::bigint
@@ -809,10 +873,11 @@ export function createTableHistoryServices(config) {
               ORDER BY seq DESC LIMIT $6`,
             [store, rowId, HISTORY_DAYS, before, keys, limit + 1, at.from],
           );
-          const page = rows.slice(0, limit);
+          const page = await readNow(tx, found, store, rows.slice(0, limit));
           const changes = page.map((r) => shownChange(r, keys));
-          const sides = await shown(
-            changes.flatMap((r) => [r.before, r.after]),
+          const sides = loggedInDraft(
+            found.behind,
+            await shown(changes.flatMap((r) => [r.before, r.after])),
           );
           return {
             documentId,
@@ -854,7 +919,7 @@ export function createTableHistoryServices(config) {
       try {
         return await c.store.read(async (tx) => {
           const { actor, state } = await enter(tx, input.actor);
-          const found = await readable(tx, actor, state, documentId);
+          const found = asDraft(await readable(tx, actor, state, documentId));
           const empty = { documentId, rows: [], nextBefore: null };
           const at = await storeAt(tx, found.d);
           if (!at) return empty;
@@ -893,8 +958,16 @@ export function createTableHistoryServices(config) {
           const page = rows.slice(0, limit);
           const { keys, shown } = await cellsOf(tx, actor, state, found, store);
           // The query's mark check, again on what it read.
-          const open = page.filter((r) => r.before?.[PRIVATE_KEY] !== true);
-          const cells = await shown(open.map((r) => only(r.before, keys)));
+          const open = await readNow(
+            tx,
+            found,
+            store,
+            page.filter((r) => r.before?.[PRIVATE_KEY] !== true),
+          );
+          const cells = loggedInDraft(
+            found.behind,
+            await shown(open.map((r) => only(r.before, keys))),
+          );
           return {
             documentId,
             rows: open.map((r, i) => ({
@@ -988,6 +1061,7 @@ export function createTableHistoryServices(config) {
             // The plan below reads the cells by their columns' types.
             if (store)
               await typeCheck(tx, opened)(scope === "cell" ? [key] : keys);
+            if (scope === "cell") refuseRetyped(opened.behind, [key]);
             if (basedOn !== null && basedOn !== changeSeq)
               throw new TableRowsError("cell-changed", { rows: [] });
             if (!store) {
@@ -1055,12 +1129,13 @@ export function createTableHistoryServices(config) {
                 limit: "bytesPerRestore",
                 max: limits.bytesPerRestore,
               });
-            const { rows: log } = await tx.query(
+            const { rows: logged } = await tx.query(
               `SELECT row_id, before, after FROM table_row_changes
               WHERE store_id=$1::uuid AND seq > $2::bigint AND ($3::uuid IS NULL OR row_id=$3::uuid)
               ORDER BY seq DESC`,
               [store, seq, rowId],
             );
+            const log = await readNow(tx, opened, store, logged);
             const ids = [...new Set(log.map((r) => r.row_id))];
             if (!rowId) current = await rowsNow(tx, store, ids);
             const then = rowsThen(log, current);
@@ -1076,6 +1151,12 @@ export function createTableHistoryServices(config) {
                 throw notFound();
             } else if (rowId && !(then.get(rowId)?.exists ?? true))
               throw new TableRowsError("row-absent-then");
+            if (scope === "cell" && then.get(rowId)?.cells[key] === NOT_KNOWN)
+              throw new TableRowsError("value-not-known", {
+                label:
+                  opened.table.columns.find((column) => column.key === key)
+                    .label ?? key,
+              });
             const plan = restorePlan({
               ids: rowId ? [rowId] : ids,
               current,
@@ -1084,6 +1165,12 @@ export function createTableHistoryServices(config) {
               position: scope !== "cell",
               privateIds: privateRows(log),
             });
+            refuseRetyped(
+              opened.behind,
+              [...plan.change, ...plan.add].flatMap(({ cells }) =>
+                Object.keys(cells),
+              ),
+            );
             if (plan.list.length > limits.rowsPerRestore)
               throw new TableRowsError("capacity-exceeded", {
                 limit: "rowsPerRestore",
@@ -1128,6 +1215,7 @@ export function createTableHistoryServices(config) {
                     guard,
                     rows: part,
                     via,
+                    columns: opened.table.columns,
                     ownOnly,
                   })
                 ).seq,
@@ -1170,7 +1258,7 @@ export function createTableHistoryServices(config) {
               toSeq: seq,
               basedOn: changeSeq,
               changeSeq: last,
-              rows: await shownList(plan.list, shown),
+              rows: await shownList(tx, plan.list, shown, opened.behind),
             };
             if (dryRun) {
               await tx.checkDeferredConstraints?.();
@@ -1297,7 +1385,12 @@ export function createTableHistoryServices(config) {
               WHERE store_id=$1::uuid AND seq = ANY($2::bigint[])`,
               [store, ids.map((id) => last.get(id).seq)],
             );
-            const recorded = new Map(deletes.map((r) => [r.row_id, r.before]));
+            const recorded = new Map(
+              (await readNow(tx, opened, store, deletes)).map((r) => [
+                r.row_id,
+                r.before,
+              ]),
+            );
             const { keys, columns } = await cellsOf(
               tx,
               actor,
@@ -1314,6 +1407,10 @@ export function createTableHistoryServices(config) {
                 createdBy: creators.get(id) ?? null,
               };
             });
+            refuseRetyped(
+              opened.behind,
+              back.flatMap(({ cells }) => Object.keys(cells)),
+            );
             if (beforeWrite) await beforeWrite(tx, { actor, documentId });
             const guard = guardOf(tx, actor);
             const via = viaOf(actor);

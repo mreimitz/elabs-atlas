@@ -209,7 +209,8 @@ const SENT = { ...WRITES, "SELECT DISTINCT k.target_row_id": [] };
  * gone when they are held. `others` is how tables beside Jobs are read, `store` what Orders is
  * read from. `parts` makes it a workbook of tables with these columns: `{ columns, top }`, `top`
  * how the table itself is read; with `leaving` it is published as `BOOK`, and these tables leave
- * Public with it.
+ * Public with it. `texts` are the columns of Orders by revision id, where they differ. Rows
+ * in `says` may be a function of the statements so far.
  */
 function service(
   columns,
@@ -226,6 +227,7 @@ function service(
     store = { id: "orders", kind: "table", sourceId: "orders" },
     parts = null,
     leaving = null,
+    texts = {},
   } = {},
 ) {
   const log = [];
@@ -271,6 +273,12 @@ function service(
     [/^WITH RECURSIVE up/, () => [{ personal: false, shared: false }]],
     [/^SELECT count\(\*\)::int AS n FROM table_rows/, () => [{ n: 0 }]],
     [/^SELECT row_count::int AS n/, ([of]) => [{ n: COUNTS[of] }]],
+    [/^SELECT head_revision_id AS id/, () => [{ id: id(8) }]],
+    // A fixed copy was taken by the text Orders have now.
+    [
+      /^SELECT r\.id AS taken_id/,
+      () => [{ taken_id: id(8), taken_of: ORDERS }],
+    ],
     [
       /^SELECT DISTINCT k\.target_row_id/,
       ([, , , , copy]) =>
@@ -312,7 +320,8 @@ function service(
     async query(sql, values) {
       log.push([sql.trim(), values]);
       for (const [part, rows] of Object.entries(says))
-        if (sql.includes(part)) return { rows };
+        if (sql.includes(part))
+          return { rows: typeof rows === "function" ? rows(log) : rows };
       const found = answers.find(([pattern]) => pattern.test(sql.trim()));
       assert.ok(found, sql);
       return { rows: found[1](values, sql) };
@@ -322,13 +331,19 @@ function service(
     c: { settings: { tenantId: id(7), limits: { maxFolderDepth: 8 } } },
     tenantId: id(7),
     limits: TABLE_LIMIT_DEFAULTS,
-    definitionOf: async (_tx, _revision, documentId) => ({
-      table: {
-        title: "Orders",
-        columns: tables.get(documentId)?.columns ?? columns,
-      },
-    }),
+    definitionOf: async (_tx, revision, documentId) =>
+      texts[revision] === null
+        ? null
+        : {
+            table: {
+              title: "Orders",
+              columns:
+                texts[revision] ?? tables.get(documentId)?.columns ?? columns,
+            },
+          },
     storeOf: async () => store,
+    readAs: async (_tx, read) => read,
+    keepsCopy: async () => false,
     liveGraph: async (_tx, _actor, _state, of, _storeId, held) =>
       read(
         of.table.columns,
@@ -370,6 +385,7 @@ function service(
       : d,
     target: leaving && { id: BOOK, title: "Book", publicationId: AGAIN },
     state,
+    log,
     written,
     /** The documents held, and whether anything was written before the first of them. */
     heldFirst: () => {
@@ -1258,4 +1274,184 @@ test("a document's own fixed copy takes what is published now as of today, and s
   // Taken directly from that copy it has the day of the copy.
   const direct = await taken(JOBS, ["days"], COPY, open);
   assert.deepEqual([direct.asOf, direct.published], [DAY, {}]);
+});
+
+/** The newest version of Orders, an older one, and one saved while a request ran. */
+const [NOW, OLD, SINCE] = [8, 5, 6].map(id);
+const who = (type) => ({ key: "who", label: "Who", type });
+const person = [text("no"), who("person")];
+const words = [text("no"), who("text")];
+const HEAD = "SELECT head_revision_id AS id";
+/** Orders sent for the first time, as a fixed copy, by the text `revisionId`. */
+const sendAsCopy = ({ publishing, tx, d, state }, revisionId, sourceAnswers) =>
+  publishing.submitted(tx, actor, state, {
+    d,
+    target: null,
+    folderId: d.folderId,
+    revisionId,
+    proposalId: id(4),
+    rows: "copy",
+    sourceAnswers,
+  });
+/** The text is refused by its column Who, before anything is written. */
+async function notFitting(made, revisionId) {
+  await assert.rejects(sendAsCopy(made, revisionId), (error) => {
+    if (!error.storyProblems) throw error;
+    assert.equal(error.storyProblems.length, 1);
+    const [{ code, path, message }] = error.storyProblems;
+    assert.equal(code, "column-of-older-version");
+    assert.ok(`${path} ${message}`.includes("columns[1].type"));
+    assert.ok(message.includes("the column Who"), message);
+    assert.ok(message.includes("Send the newest version"), message);
+    return true;
+  });
+  const wrote = made.log.filter(
+    ([sql]) => sql.startsWith("INSERT") || sql.startsWith("UPDATE"),
+  );
+  assert.deepEqual(wrote, []);
+}
+const kindsOf = (made) => made.written().stores.map(({ kind }) => kind);
+
+test("an older text that reads people as words takes no fixed copy", async () => {
+  for (const [older, newest] of [
+    [words, person],
+    [person, words],
+  ]) {
+    const texts = { [OLD]: older, [NOW]: newest };
+    await notFitting(service([], {}, SENT, { texts }), OLD);
+    const made = service([], {}, SENT, { texts });
+    await sendAsCopy(made, NOW);
+    assert.deepEqual(kindsOf(made), ["copy"]);
+  }
+});
+
+test("nor one with a column that was removed since, while its cells are of people", async () => {
+  const bytes = (type) =>
+    Buffer.from(`table: 1
+title: Orders
+one: order
+columns:
+  - { key: no, label: No, type: text }
+  - { key: who, label: Who, type: ${type} }
+views:
+  - { id: all, name: All, kind: grid }
+`);
+  // What a column last was is kept in the process by the head's id.
+  const made = (head, last) =>
+    service(
+      [],
+      {},
+      {
+        ...SENT,
+        [HEAD]: [{ id: head }],
+        "SELECT r.id FROM revisions": [{ id: head }, { id: SINCE }],
+        "SELECT r.id, r.source_bytes": [
+          { id: SINCE, source_bytes: bytes(last) },
+        ],
+      },
+      { texts: { [OLD]: words, [head]: [text("no")] } },
+    );
+  const [first, second] = [1, 2].map(
+    (n) => `a${n}000000-0000-4000-8000-000000000000`,
+  );
+  await notFitting(made(first, "person"), OLD);
+  const fits = made(second, "text");
+  await sendAsCopy(fits, OLD);
+  assert.deepEqual(kindsOf(fits), ["copy"]);
+});
+
+test("an older text that differs in other columns is taken as before", async () => {
+  const texts = {
+    [OLD]: [text("no"), { ...who("person"), label: "Visitor" }],
+    [NOW]: [...person, number("days")],
+  };
+  const made = service([], {}, SENT, { texts });
+  await sendAsCopy(made, OLD);
+  assert.deepEqual(kindsOf(made), ["copy"]);
+});
+
+test("a type changed while the request waits for the rows counts", async () => {
+  const made = service(
+    [],
+    {},
+    {
+      ...SENT,
+      // The other save commits just before this request gets the rows.
+      [HEAD]: (log) => [
+        {
+          id: log.some(([sql]) => sql.includes("FOR NO KEY UPDATE"))
+            ? SINCE
+            : NOW,
+        },
+      ],
+    },
+    { texts: { [NOW]: words, [SINCE]: person } },
+  );
+  await notFitting(made, NOW);
+});
+
+test("a copy of a fixed copy reads it by the text that one was taken by", async () => {
+  const made = (taken) =>
+    service(
+      [],
+      {},
+      {
+        ...SENT,
+        "AS taken_id": [
+          {
+            taken_id: OLD,
+            taken_of: ORDERS,
+            revision_id: OLD,
+            revision_document_id: ORDERS,
+          },
+        ],
+        "JOIN table_stores s ON s.shown_in=c.shown_in": [],
+        "SELECT p.revision_id": [],
+      },
+      {
+        store: { id: "copy", kind: "copy", sourceId: "orders", asOf: DAY },
+        texts: { [NOW]: words, [OLD]: taken },
+      },
+    );
+  await notFitting(made(person), NOW);
+  const fits = made(words);
+  await sendAsCopy(fits, NOW);
+  assert.deepEqual(kindsOf(fits), ["copy"]);
+  // Nobody can say what it holds.
+  const unread = made(null);
+  await assert.rejects(
+    sendAsCopy(unread, NOW),
+    ({ code }) => code === "table-unreadable",
+  );
+  assert.deepEqual(kindsOf(unread), []);
+});
+
+test("a source that got a new version while it was copied is refused, to be sent again", async () => {
+  const QUESTION = "d.head_revision_id AS head";
+  const made = (head) =>
+    service(
+      through("days"),
+      { head: NOW },
+      { [QUESTION]: [{ id: JOBS, head, shown: null }], ...SENT },
+      {},
+    );
+  const shows = (one) => sendAsCopy(one, NOW, show(JOBS));
+  const document = (one) =>
+    one.publishing.takeFixedCopy(one.tx, actor, one.state, {
+      shownIn: id(6),
+      proposalId: id(4),
+      sourceDocumentId: JOBS,
+      columns: ["days"],
+    });
+  for (const take of [shows, document]) {
+    const same = made(NOW);
+    await take(same);
+    // Asked only after the rows were copied.
+    const at = (part) => same.log.findLastIndex(([sql]) => sql.includes(part));
+    assert.ok(at(QUESTION) > at("INSERT INTO table_stores"));
+    await assert.rejects(
+      take(made(SINCE)),
+      ({ code }) => code === "transaction-retry-required",
+    );
+  }
 });

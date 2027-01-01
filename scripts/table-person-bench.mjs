@@ -206,8 +206,8 @@ async function load(db, { store, people, actor }, rows, turned) {
        c AS (
          INSERT INTO table_row_changes (store_id, seq, row_id, actor, via, before, after)
          SELECT $1::uuid, st.change_seq + 1 + w.position::int - $2::int, w.id, $6::uuid, 'browser',
-                jsonb_build_object('lead', ($4::text[])[1 + w.position::int % cardinality($4::text[])], '@person', true),
-                jsonb_build_object('lead', w.cells->'lead')
+                jsonb_build_object('lead', ($4::text[])[1 + w.position::int % cardinality($4::text[])], '@person', jsonb_build_object('lead', true)),
+                jsonb_build_object('lead', w.cells->'lead', '@person', '{}'::jsonb)
            FROM w, st WHERE $7::boolean AND cardinality($5::text[]) > 0
          RETURNING 1)
        SELECT (SELECT count(*) FROM w)::int AS n, (SELECT count(*) FROM c)::int AS changes,

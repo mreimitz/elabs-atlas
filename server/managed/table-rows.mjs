@@ -151,13 +151,40 @@ export const CREATOR_KEY = "@by";
 const creatorMark = (alias) =>
   `CASE WHEN ${alias}.created_by IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('${CREATOR_KEY}', ${alias}.created_by::text) END`;
 /**
- * The key under which `before` of a change says that its value was written
- * while the column was a Person column (DG-593): the change of a column that
- * stopped being one wrote the person's name, and only this entry still knows
- * the person. `convertColumnCells` alone writes and reads it. Never a cell,
- * and never sent to anyone: every reader takes column keys only.
+ * The key under which each side of a change says which of its columns were
+ * Person columns when it was written (DG-593). A cell holds only a person's
+ * id, and a text may look like one, so nothing but this tells later whether a
+ * logged value is a person:
+ * - `{ who: true }`: `who` was a Person column, every column not named was
+ *   none; `{ who: null }`: nobody knows, the cell was left from a column the
+ *   definition no longer had;
+ * - `null` in place of the object: not known for any column;
+ * - no such key: a change written before the mark existed.
+ * "Not known" is never read as "no person" (table-person-history.mjs). Never
+ * a cell, and never sent to anyone: every reader takes column keys only.
  */
 export const PERSON_KEY = "@person";
+/** The keys of the Person columns among `columns`. */
+const personKeys = (columns) =>
+  columns.filter(({ type }) => type === "person").map((column) => column.key);
+/** SQL: the mark's entries for the columns `keys` (a text[]) for which `has` holds of `pk.k`. */
+const peopleIn = (keys, has) =>
+  `COALESCE((SELECT jsonb_object_agg(pk.k, true) FROM unnest(${keys}) AS pk(k) WHERE ${has}), '{}'::jsonb)`;
+const personMark = (entries) =>
+  `jsonb_build_object('${PERSON_KEY}', ${entries})`;
+/** SQL: the mark of a change nobody can tell the types of. */
+const NO_TYPES = personMark("NULL::jsonb");
+/**
+ * SQL: the mark of a whole row's `cells`, which may hold what a removed column
+ * left: known for the definition's `columns`, and for none without them.
+ */
+function rowMark(bind, columns, cells) {
+  if (columns == null) return NO_TYPES;
+  const known = `${bind(columns.map((column) => key(column?.key)))}::text[]`;
+  const people = `${bind(personKeys(columns))}::text[]`;
+  const left = `COALESCE((SELECT jsonb_object_agg(ck.k, NULL::text) FROM jsonb_object_keys(${cells}) AS ck(k) WHERE ck.k <> ALL(${known})), '{}'::jsonb)`;
+  return personMark(`${peopleIn(people, `${cells} ? pk.k`)} || ${left}`);
+}
 
 export class TableRowsError extends Error {
   constructor(code, details = {}) {
@@ -341,9 +368,11 @@ function validDate(text) {
  */
 export function fitCell(column, value, limits = TABLE_LIMIT_DEFAULTS) {
   if (column?.type === "link") return fitLink(column, value, limits);
+  let typed = false;
   if (value && typeof value === "object" && !Array.isArray(value)) {
     if (value.bad !== true || !("v" in value)) throw invalid("cell value");
     value = value.v;
+    typed = true;
   }
   if (value === null || value === undefined || value === "") return undefined;
   if (!["string", "number", "boolean"].includes(typeof value))
@@ -356,6 +385,8 @@ export function fitCell(column, value, limits = TABLE_LIMIT_DEFAULTS) {
       max: limits.charactersPerCell,
     });
   const bad = { v: value, bad: true };
+  // Kept as a text that fits no person: it stays one, whatever it looks like.
+  if (column.type === "person" && typed) return bad;
   switch (column.type) {
     case "text":
       return String(value);
@@ -526,6 +557,15 @@ const FILTER_OPS = {
   number: ["is", "is-not", "lt", "lte", "gt", "gte", "empty", "not-empty"],
   date: ["is", "is-not", "lt", "lte", "gt", "gte", "empty", "not-empty"],
 };
+/** Whether `filterSql` takes the condition `item` on a stored `column`; a link is filtered as text. */
+export function filterFits(item, column) {
+  const as =
+    column.type === "link" ? { key: column.key, type: "text" } : column;
+  if (!FILTER_OPS[as.type].includes(item.op)) return false;
+  if (item.op === "empty" || item.op === "not-empty") return true;
+  const stored = fitCell(as, item.value);
+  return stored !== undefined && typeof stored !== "object";
+}
 const COMPARE = { lt: "<", lte: "<=", gt: ">", gte: ">=" };
 
 /**
@@ -2050,6 +2090,8 @@ export async function addRows(
   const author = A
     ? `CASE WHEN ${A.hidden} THEN ${A.form} ELSE ${G.actor} END`
     : G.actor;
+  const keys = `${bind(personKeys([...map.values()]))}::text[]`;
+  const people = personMark(peopleIn(keys, "nw.cells ? pk.k"));
   const sql = `WITH ${[
     ...G.ctes,
     `inp AS (SELECT x.id, x.position, x.cells, x.ord FROM ROWS FROM (jsonb_to_recordset(${bind(JSON.stringify(input))}::jsonb) AS (id uuid, position numeric, cells jsonb)) WITH ORDINALITY AS x(id, position, cells, ord))`,
@@ -2064,7 +2106,7 @@ export async function addRows(
         ]
       : []),
     `w AS (INSERT INTO table_rows(store_id, id, position, cells, created_by, updated_by${A ? ", via_form, private_answer" : ""}) SELECT ${G.s}, nw.id, nw.position, nw.cells, ${author}, ${author}${A ? `, ${A.form}, ${A.private}` : ""} FROM nw, go RETURNING id, version, position)`,
-    `c AS (INSERT INTO table_row_changes(store_id, seq, row_id, actor, via, before, after) SELECT ${G.s}, go.change_seq + nw.ord, nw.id, ${author}, ${bind(viaOf(via))}, NULL, nw.cells || jsonb_build_object('${POSITION_KEY}', nw.position::text)${A ? ` || ${privateMark("nw")}` : ""} FROM nw, go RETURNING seq)`,
+    `c AS (INSERT INTO table_row_changes(store_id, seq, row_id, actor, via, before, after) SELECT ${G.s}, go.change_seq + nw.ord, nw.id, ${author}, ${bind(viaOf(via))}, NULL, nw.cells || jsonb_build_object('${POSITION_KEY}', nw.position::text) || ${people}${A ? ` || ${privateMark("nw")}` : ""} FROM nw, go RETURNING seq)`,
     ...(links?.writes ?? []),
     `n AS (UPDATE table_stores SET change_seq=go.change_seq + ${bind(n)}, row_count=go.row_count + ${bind(n)}, bytes=go.bytes_after, tail=go.tail FROM go WHERE table_stores.id=go.id RETURNING table_stores.change_seq)`,
   ].join(",\n")}
@@ -2166,8 +2208,12 @@ export async function setRows(
     : "NOT r.private_answer";
   const own = form !== null || ownOnly;
   const author = own ? "nw.author" : G.actor;
+  const keys = `${bind(personKeys([...map.values()]))}::text[]`;
+  const people = personMark(
+    peopleIn(keys, "nw.old->pk.k IS DISTINCT FROM nw.cells->pk.k"),
+  );
   const changed = (side) =>
-    `COALESCE((SELECT jsonb_object_agg(k, nw.${side}->k) FROM jsonb_object_keys(nw.old || nw.cells) k WHERE nw.old->k IS DISTINCT FROM nw.cells->k), '{}'::jsonb) || CASE WHEN nw.old_position IS DISTINCT FROM nw.position THEN jsonb_build_object('${POSITION_KEY}', nw.${side === "old" ? "old_position" : "position"}::text) ELSE '{}'::jsonb END${form ? ` || ${privateMark("nw")}` : ""}`;
+    `COALESCE((SELECT jsonb_object_agg(k, nw.${side}->k) FROM jsonb_object_keys(nw.old || nw.cells) k WHERE nw.old->k IS DISTINCT FROM nw.cells->k), '{}'::jsonb) || CASE WHEN nw.old_position IS DISTINCT FROM nw.position THEN jsonb_build_object('${POSITION_KEY}', nw.${side === "old" ? "old_position" : "position"}::text) ELSE '{}'::jsonb END || ${people}${form ? ` || ${privateMark("nw")}` : ""}`;
   const sql = `WITH ${[
     ...G.ctes,
     `inp AS (SELECT x.* FROM ROWS FROM (jsonb_to_recordset(${bind(JSON.stringify(input))}::jsonb) AS (id uuid, version integer, stay boolean, position numeric, cells jsonb, clear jsonb)) WITH ORDINALITY AS x(id, version, stay, position, cells, clear, ord))`,
@@ -2331,11 +2377,24 @@ export async function movePositions(db, { storeId, moves }) {
  * `before` side also names who added the row (`"@by"`, `CREATOR_KEY`,
  * DG-585), for an undelete: of an answer that hides who sent it, the form's
  * id, and with `ownOnly` the change itself names the form too (`ownAuthor`).
+ *
+ * DG-593: `columns` is the whole definition in force (computed columns too);
+ * the change then says which cells were people (`PERSON_KEY`). Its caller
+ * holds the store and has checked them (`typeCheck`). Without `columns` the
+ * change says that nobody knows.
  * Answers `{ seq, deleted }`.
  */
 export async function deleteRows(
   db,
-  { storeId, guard, rows, via, ownOnly = false, includePrivate = false },
+  {
+    storeId,
+    guard,
+    rows,
+    via,
+    columns = null,
+    ownOnly = false,
+    includePrivate = false,
+  },
 ) {
   const store = uuid(storeId, "store");
   const g = guardOf(guard);
@@ -2367,7 +2426,7 @@ export async function deleteRows(
     `cr AS (DELETE FROM table_rows r USING cs, nw WHERE r.store_id=cs.id AND r.id=nw.id RETURNING r.store_id, octet_length(r.cells::text) AS size)`,
     `ck AS (DELETE FROM table_links k USING cs, nw WHERE k.store_id=cs.id AND k.row_id=nw.id)`,
     `cn AS (UPDATE table_stores cp SET row_count=cp.row_count - x.n, bytes=cp.bytes - x.size FROM (SELECT store_id, count(*) AS n, sum(size) AS size FROM cr GROUP BY store_id) x WHERE cp.id=x.store_id)`,
-    `c AS (INSERT INTO table_row_changes(store_id, seq, row_id, actor, via, before, after) SELECT ${G.s}, go.change_seq + row_number() OVER (ORDER BY nw.ord), nw.id, ${ownOnly ? "nw.author" : G.actor}, ${bind(viaOf(via))}, nw.cells || jsonb_build_object('${POSITION_KEY}', nw.position::text) || ${privateMark("nw")} || ${creatorMark("nw")}, NULL FROM nw, go RETURNING seq)`,
+    `c AS (INSERT INTO table_row_changes(store_id, seq, row_id, actor, via, before, after) SELECT ${G.s}, go.change_seq + row_number() OVER (ORDER BY nw.ord), nw.id, ${ownOnly ? "nw.author" : G.actor}, ${bind(viaOf(via))}, nw.cells || jsonb_build_object('${POSITION_KEY}', nw.position::text) || ${privateMark("nw")} || ${creatorMark("nw")} || ${rowMark(bind, columns, "nw.cells")}, NULL FROM nw, go RETURNING seq)`,
     `n AS (UPDATE table_stores SET change_seq=go.change_seq + (SELECT count(*) FROM nw), row_count=go.row_count - (SELECT count(*) FROM nw), bytes=go.bytes - (SELECT COALESCE(sum(octet_length(cells::text)), 0) FROM nw) FROM go WHERE table_stores.id=go.id RETURNING table_stores.change_seq)`,
   ].join(",\n")}
 SELECT ${G.checks}, (SELECT row_to_json(chk) FROM chk) AS chk, (SELECT count(*) FROM go)::int AS applied, (SELECT max(seq) FROM c) AS seq, (SELECT count(*) FROM w)::int AS deleted, (SELECT jsonb_agg(jsonb_build_object('id', b.id, 'found', true, 'version', l.version, 'updatedBy', l.updated_by, 'updatedAt', l.updated_at)) FROM bad b JOIN l ON l.id=b.id) AS clashes`;
@@ -2695,7 +2754,7 @@ export async function removeColumnCells(
     `l AS (SELECT r.id, r.cells, r.position, r.private_answer AS private FROM table_rows r WHERE r.store_id=${G.s} AND r.cells ? ${k} AND EXISTS (SELECT 1 FROM s) ORDER BY r.id FOR UPDATE OF r)`,
     `nw AS (SELECT l.id, l.private, l.cells->${k} AS value, octet_length(l.cells::text) - octet_length((l.cells - ${k})::text) AS freed, row_number() OVER (ORDER BY l.position, l.id) AS ord FROM l)`,
     `w AS (UPDATE table_rows SET cells=table_rows.cells - ${k}, version=table_rows.version + 1, updated_by=${G.actor}, updated_at=clock_timestamp() FROM nw, s WHERE table_rows.store_id=${G.s} AND table_rows.id=nw.id RETURNING table_rows.id)`,
-    `c AS (INSERT INTO table_row_changes(store_id, seq, row_id, actor, via, before, after) SELECT ${G.s}, s.change_seq + nw.ord, nw.id, ${G.actor}, ${bind(viaOf(via))}, jsonb_build_object(${k}, nw.value) || ${privateMark("nw")}, jsonb_build_object(${k}, NULL) || ${privateMark("nw")} FROM nw, s RETURNING seq)`,
+    `c AS (INSERT INTO table_row_changes(store_id, seq, row_id, actor, via, before, after) SELECT ${G.s}, s.change_seq + nw.ord, nw.id, ${G.actor}, ${bind(viaOf(via))}, jsonb_build_object(${k}, nw.value) || ${privateMark("nw")} || ${NO_TYPES}, jsonb_build_object(${k}, NULL) || ${privateMark("nw")} || ${NO_TYPES} FROM nw, s RETURNING seq)`,
     `lk AS (DELETE FROM table_links t USING s WHERE t.store_id=${G.s} AND t.column_key=${k})`,
     `n AS (UPDATE table_stores SET change_seq=s.change_seq + (SELECT count(*) FROM nw), bytes=s.bytes - (SELECT COALESCE(sum(freed), 0) FROM nw) FROM s WHERE table_stores.id=s.id RETURNING table_stores.change_seq)`,
   ].join(",\n")}
@@ -2953,8 +3012,10 @@ const personId = (c) =>
  * other), `{ storeId, many, names }` for a link: a text naming exactly one row
  * links to it, any other stays as text; with `many` a text of several names is
  * split at ";" (never a person's name). `{ people: true, back }` is a Person
- * column: a text stays, marked as not fitting. With `back` a cell whose last
- * change is the one that took its person away (`"@person"`) gets that person
+ * column: a text stays, marked as not fitting, also one that looks like a
+ * person's id: what stands in a column of another type was typed, and the way
+ * back gives the same text. With `back` a cell whose last
+ * change is the one that took its person away (`PERSON_KEY`) gets that person
  * again, or stays empty when they are gone; every row of the table then reads
  * its own newest changes, through the index by row.
  *
@@ -3000,7 +3061,7 @@ export async function convertColumnCells(
     made = `SELECT l.id, CASE WHEN bk.id IS NOT NULL THEN bk.cell ${
       from
         ? "WHEN j.t IS NOT NULL THEN jsonb_build_object('v', j.t, 'bad', true) END"
-        : `WHEN jsonb_typeof(${cell})='string' AND NOT ${holdsPerson(cell)} THEN jsonb_build_object('v', ${cell}, 'bad', true) ELSE ${cell} END`
+        : `WHEN jsonb_typeof(${cell})='string' THEN jsonb_build_object('v', ${cell}, 'bad', true) ELSE ${cell} END`
     } AS cell FROM l LEFT JOIN bk ON bk.id=l.id${from ? ` LEFT JOIN (SELECT pc.id, ${joined} AS t FROM pc GROUP BY pc.id) j ON j.id=l.id` : ""}`;
   else if (to)
     made =
@@ -3009,11 +3070,11 @@ export async function convertColumnCells(
     made = `SELECT pc.id, to_jsonb(${joined}) AS cell FROM pc GROUP BY pc.id`;
   // The person each cell lost in its last change, when that change was a conversion.
   const lost = to?.back
-    ? `SELECT l.id, CASE WHEN ${holdsPerson("x.was")} AND NOT ${isPerson(personId("x.was"))} THEN NULL ELSE x.was END AS cell FROM l CROSS JOIN LATERAL (SELECT c.before->${k} AS was, c.before ? '${PERSON_KEY}' AS person FROM table_row_changes c WHERE c.store_id=${G.s} AND c.row_id=l.id AND (c.before ? ${k} OR c.after ? ${k}) ORDER BY c.seq DESC LIMIT 1) x WHERE x.person`
+    ? `SELECT l.id, CASE WHEN ${holdsPerson("x.was")} AND NOT ${isPerson(personId("x.was"))} THEN NULL ELSE x.was END AS cell FROM l CROSS JOIN LATERAL (SELECT c.before->${k} AS was, COALESCE(c.before->'${PERSON_KEY}'->${k} = 'true'::jsonb AND c.after IS NOT NULL AND (c.after->'${PERSON_KEY}'->${k}) IS DISTINCT FROM 'true'::jsonb, false) AS person FROM table_row_changes c WHERE c.store_id=${G.s} AND c.row_id=l.id AND (c.before ? ${k} OR c.after ? ${k}) ORDER BY c.seq DESC LIMIT 1) x WHERE x.person`
     : "SELECT NULL::uuid AS id, NULL::jsonb AS cell WHERE false";
-  const mark = from?.people
-    ? ` || jsonb_build_object('${PERSON_KEY}', true)`
-    : "";
+  // Which side was the Person column: the way back starts from it (`lost`).
+  const markOf = (side) =>
+    personMark(side?.people ? `jsonb_build_object(${k}, true)` : "'{}'::jsonb");
   const sql = `WITH ${[
     ...G.ctes,
     `l AS (SELECT r.id, r.cells, r.position, r.private_answer AS private, (r.via_form IS NOT NULL AND r.created_by=r.via_form) AS hidden FROM table_rows r WHERE r.store_id=${G.s}${to?.back ? "" : ` AND r.cells ? ${k}`} AND EXISTS (SELECT 1 FROM s) ORDER BY r.id FOR UPDATE OF r)`,
@@ -3029,7 +3090,7 @@ export async function convertColumnCells(
     `chk AS (SELECT s.id, s.change_seq, s.row_count, s.bytes, (SELECT COALESCE(max(octet_length(cells::text)), 0) FROM nw) AS widest, (SELECT COALESCE(max(length(now#>>'{}')), 0) FROM nw WHERE jsonb_typeof(now)='string') AS longest, (SELECT COALESCE(max(jsonb_array_length(now)), 0) FROM nw WHERE jsonb_typeof(now)='array') AS most, s.bytes + (SELECT COALESCE(sum(octet_length(cells::text) - bytes), 0) FROM nw) AS bytes_after FROM s)`,
     `go AS (SELECT * FROM chk WHERE widest <= ${bind(limits.bytesPerRow)} AND longest <= ${bind(limits.charactersPerCell)} AND most <= ${most} AND bytes_after <= ${bind(limits.bytesPerTable)})`,
     `w AS (UPDATE table_rows SET cells=nw.cells, version=table_rows.version + 1, updated_by=${G.actor}, updated_at=clock_timestamp() FROM nw, go WHERE table_rows.store_id=${G.s} AND table_rows.id=nw.id RETURNING table_rows.id)`,
-    `c AS (INSERT INTO table_row_changes(store_id, seq, row_id, actor, via, before, after) SELECT ${G.s}, go.change_seq + nw.ord, nw.id, ${G.actor}, ${bind(viaOf(via))}, jsonb_build_object(${k}, nw.was) || ${privateMark("nw")}${mark}, jsonb_build_object(${k}, nw.now) || ${privateMark("nw")} FROM nw, go RETURNING seq)`,
+    `c AS (INSERT INTO table_row_changes(store_id, seq, row_id, actor, via, before, after) SELECT ${G.s}, go.change_seq + nw.ord, nw.id, ${G.actor}, ${bind(viaOf(via))}, jsonb_build_object(${k}, nw.was) || ${privateMark("nw")} || ${markOf(from)}, jsonb_build_object(${k}, nw.now) || ${privateMark("nw")} || ${markOf(to)} FROM nw, go RETURNING seq)`,
     `ld AS (DELETE FROM table_links t USING go WHERE t.store_id=${G.s} AND t.column_key=${k} AND NOT EXISTS (SELECT 1 FROM fl WHERE fl.row_id=t.row_id AND fl.target=t.target_row_id))`,
     ...(to?.storeId
       ? [
@@ -3076,18 +3137,28 @@ SELECT ${G.checks}, (SELECT row_to_json(chk) FROM chk) AS chk, (SELECT count(*) 
  * person's answers; and nobody sent an answer to the new table. No entry in
  * `form_answers` is copied either, so no hidden name comes along. Runs inside
  * the copy's own store transaction (which holds the policy lock), so it
- * carries no guard. Refused with `capacity-exceeded` when the workspace would
+ * carries no guard. `columns` is the definition the copied cells were written
+ * by, as `deleteRows` takes it. Refused with `capacity-exceeded` when the workspace would
  * hold too many rows. Answers `{ rows }`.
  */
 export async function copyRows(
   db,
-  { fromStoreId, toStoreId, actorId, via, limits = TABLE_LIMIT_DEFAULTS },
+  {
+    fromStoreId,
+    toStoreId,
+    actorId,
+    via,
+    columns = null,
+    limits = TABLE_LIMIT_DEFAULTS,
+  },
 ) {
   const from = uuid(fromStoreId, "store");
   const to = uuid(toStoreId, "store");
   if (from === to) throw invalid("same store");
   const actor = uuid(actorId, "actor");
   checkLimits(limits);
+  const values = [from, to, actor, viaOf(via), limits.rowsPerWorkspace];
+  const mark = rowMark((v) => `$${values.push(v)}`, columns, "src.cells");
   const sql = `WITH t AS (SELECT st.id, st.tenant_id FROM table_stores st WHERE st.id=$2::uuid AND st.change_seq=0 AND st.row_count=0 FOR NO KEY UPDATE OF st),
 sk AS MATERIALIZED (SELECT DISTINCT k.column_key AS key FROM table_links k WHERE k.store_id=$1::uuid AND k.target_store_id=$1::uuid),
 ids AS MATERIALIZED (SELECT r.id AS old, gen_random_uuid() AS id FROM table_rows r WHERE r.store_id=$1::uuid AND NOT r.private_answer AND EXISTS (SELECT 1 FROM t)),
@@ -3098,18 +3169,10 @@ chk AS (SELECT t.id, (SELECT count(*) FROM src) AS n, (SELECT COALESCE(sum(octet
 go AS (SELECT * FROM chk WHERE workspace_rows + n <= $5),
 w AS (INSERT INTO table_rows(store_id, id, position, cells, created_by, updated_by) SELECT $2::uuid, src.id, src.position, src.cells, $3::uuid, $3::uuid FROM src, go RETURNING id),
 lk AS (INSERT INTO table_links(store_id, row_id, column_key, target_store_id, target_row_id) SELECT $2::uuid, src.id, k.column_key, CASE WHEN k.target_store_id=$1::uuid THEN $2::uuid ELSE k.target_store_id END, COALESCE(tr.id, k.target_row_id) FROM table_links k JOIN src ON src.old=k.row_id LEFT JOIN src tr ON k.target_store_id=$1::uuid AND tr.old=k.target_row_id CROSS JOIN go WHERE k.store_id=$1::uuid AND (k.target_store_id<>$1::uuid OR tr.id IS NOT NULL)),
-c AS (INSERT INTO table_row_changes(store_id, seq, row_id, actor, via, before, after) SELECT $2::uuid, src.ord, src.id, $3::uuid, $4, NULL, src.cells || jsonb_build_object('${POSITION_KEY}', src.position::text) FROM src, go RETURNING seq),
+c AS (INSERT INTO table_row_changes(store_id, seq, row_id, actor, via, before, after) SELECT $2::uuid, src.ord, src.id, $3::uuid, $4, NULL, src.cells || jsonb_build_object('${POSITION_KEY}', src.position::text) || ${mark} FROM src, go RETURNING seq),
 n AS (UPDATE table_stores SET change_seq=go.n, row_count=go.n, bytes=go.bytes, tail=GREATEST(table_stores.tail, (SELECT COALESCE(max(position), 0) FROM src)) FROM go WHERE table_stores.id=go.id RETURNING table_stores.id)
 SELECT (SELECT count(*) FROM t)::int AS empty_target, (SELECT row_to_json(chk) FROM chk) AS chk, (SELECT count(*) FROM go)::int AS applied, (SELECT count(*) FROM w)::int AS rows`;
-  const row = (
-    await runStatement(db, sql, [
-      from,
-      to,
-      actor,
-      viaOf(via),
-      limits.rowsPerWorkspace,
-    ])
-  ).rows[0];
+  const row = (await runStatement(db, sql, values)).rows[0];
   if (!row.empty_target) throw invalid("the copy's store is not new");
   if (!row.applied)
     throw new TableRowsError("capacity-exceeded", {
@@ -3175,6 +3238,8 @@ export async function restoreRows(
   const author = ownOnly
     ? `CASE WHEN inp.created_by=inp.form_id THEN inp.form_id ELSE ${G.actor} END`
     : G.actor;
+  const keys = `${bind(personKeys([...map.values()]))}::text[]`;
+  const people = personMark(peopleIn(keys, "inp.cells ? pk.k"));
   const sql = `WITH ${[
     ...G.ctes,
     `inp AS (SELECT x.id, x.position, x.cells, COALESCE(x.created_by, fe.form_id, ${G.actor}) AS created_by, fe.form_id, x.ord FROM ROWS FROM (jsonb_to_recordset(${bind(JSON.stringify(input))}::jsonb) AS (id uuid, position numeric, cells jsonb, created_by uuid)) WITH ORDINALITY AS x(id, position, cells, created_by, ord) LEFT JOIN form_answers fe ON fe.store_id=${G.s} AND fe.row_id=x.id AND fe.gone_at IS NOT NULL)`,
@@ -3183,7 +3248,7 @@ export async function restoreRows(
     `chk AS (SELECT s.id, s.change_seq, s.row_count, s.bytes, GREATEST(s.tail, (SELECT max(position) FROM inp)) AS tail, (SELECT count(*) FROM taken)::int AS clashes, (SELECT COALESCE(max(octet_length(cells::text)), 0) FROM inp) AS widest, s.bytes + (SELECT COALESCE(sum(octet_length(cells::text)), 0) FROM inp) AS bytes_after, (SELECT COALESCE(sum(row_count), 0) FROM table_stores w WHERE w.tenant_id=s.tenant_id) AS workspace_rows FROM s)`,
     `go AS (SELECT * FROM chk WHERE clashes=0 AND widest <= ${bind(limits.bytesPerRow)} AND row_count + ${bind(n)} <= ${bind(limits.rowsPerTable)} AND bytes_after <= ${bind(limits.bytesPerTable)} AND workspace_rows + ${bind(n)} <= ${bind(limits.rowsPerWorkspace)})`,
     `w AS (INSERT INTO table_rows(store_id, id, position, cells, created_by, updated_by, via_form) SELECT ${G.s}, inp.id, inp.position, inp.cells, inp.created_by, ${author}, inp.form_id FROM inp, go RETURNING id, version, position)`,
-    `c AS (INSERT INTO table_row_changes(store_id, seq, row_id, actor, via, before, after) SELECT ${G.s}, go.change_seq + inp.ord, inp.id, ${author}, ${bind(viaOf(via))}, NULL, inp.cells || jsonb_build_object('${POSITION_KEY}', inp.position::text) FROM inp, go RETURNING seq)`,
+    `c AS (INSERT INTO table_row_changes(store_id, seq, row_id, actor, via, before, after) SELECT ${G.s}, go.change_seq + inp.ord, inp.id, ${author}, ${bind(viaOf(via))}, NULL, inp.cells || jsonb_build_object('${POSITION_KEY}', inp.position::text) || ${people} FROM inp, go RETURNING seq)`,
     ...(links?.writes ?? []),
     `n AS (UPDATE table_stores SET change_seq=go.change_seq + ${bind(n)}, row_count=go.row_count + ${bind(n)}, bytes=go.bytes_after, tail=go.tail FROM go WHERE table_stores.id=go.id RETURNING table_stores.change_seq)`,
   ].join(",\n")}

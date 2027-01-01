@@ -1365,7 +1365,7 @@ export function tableTools({
    * the row services as this person reads it (its hiddenColumns), so a
    * formula reading a table they cannot open answers hidden-source.
    */
-  async function sampleOf(actor, documentId, edit, rowId, valid) {
+  async function sampleOf(actor, documentId, before, edit, rowId, valid) {
     let row = null;
     let hidden = [];
     let after;
@@ -1398,14 +1398,47 @@ export function tableTools({
       hidden,
       today: todaySerial(new Date()),
     });
+    // DG-593: a column that stops being a Person column has ids until the save
+    // writes the names, so no formula over it is worked out from the row.
+    const left = before
+      .filter(
+        ({ key, type }) =>
+          type === "person" &&
+          edit.columns.some((one) => one.key === key && one.type !== "person"),
+      )
+      .map(({ key }) => key);
+    const over = left.length
+      ? sampleValues({
+          columns: edit.columns,
+          keys: edit.changed,
+          row: { cells: {} },
+          hidden: left,
+          today: 0,
+        })
+      : {};
+    const notes = Object.fromEntries(
+      Object.keys(over)
+        .filter(
+          (key) =>
+            over[key]?.error === "hidden-source" &&
+            values[key]?.error !== "hidden-source",
+        )
+        .map((key) => [
+          key,
+          {
+            note: "Reads people whose names are written when it is saved. Save, then read the row.",
+          },
+        ]),
+    );
     return {
       rowId: row.id,
-      values: valid
-        ? {
-            ...values,
-            ...(await linkedSample(actor, documentId, edit, row.id, values)),
-          }
-        : values,
+      values: {
+        ...values,
+        ...(valid
+          ? await linkedSample(actor, documentId, edit, row.id, values)
+          : {}),
+        ...notes,
+      },
     };
   }
 
@@ -2205,6 +2238,7 @@ export function tableTools({
                       sample: await sampleOf(
                         actor,
                         document.id,
+                        loadTable(yaml)?.source?.columns ?? [],
                         edit,
                         args.sample,
                         valid && saved?.valid !== false,
@@ -2871,6 +2905,20 @@ export function tableTools({
           case "unknown-column":
             return {
               key: typeof details.key === "string" ? details.key : null,
+            };
+          // DG-593: the rows follow another version, where the column has another type.
+          case "column-changed-in-public":
+            return {
+              key: typeof details.key === "string" ? details.key : null,
+              hint: details.published
+                ? details.removed
+                  ? "This column is no longer in the table's newest version, which is not published yet; nothing was saved. Other columns can be written."
+                  : "This column has changed since this version of the table was published; nothing was saved. It can be written again once the newest version is published. Other columns can be written."
+                : details.unknown
+                  ? "The rows of this draft are in Public, which has too many versions to tell whether it had this column; nothing was saved. It can be written once this draft is published. Other columns can be written."
+                  : details.removed
+                    ? "The rows of this draft are in Public, where this column was removed while it had another type; nothing was saved. Add a new column with define and write these values there. Other columns can be written."
+                    : "The rows of this draft are in Public, and this column has another type there; nothing was saved. Describe the table in Public, give the column the same type here with define, then write again. Other columns can be written.",
             };
           // DG-583: the formula column a sort, filter, sum or group named.
           case "hidden-source":

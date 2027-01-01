@@ -536,8 +536,8 @@ test("DG-594 table history and restore over HTTP", async (t) => {
         kept.map((c) => [c.before, c.after]),
         [
           [
-            { days: 999, "@private": true },
-            { days: null, "@private": true },
+            { days: 999, "@private": true, "@person": null },
+            { days: null, "@private": true, "@person": null },
           ],
         ],
       );

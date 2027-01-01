@@ -2139,6 +2139,10 @@ export function createContentServices(config) {
           documentId,
           before: p.type === "save" ? p.initial.previousText : null,
           yaml: p.input.yaml,
+          // Only the review services say so (a merge they approve), never a route.
+          ...(args.approval === true
+            ? { approval: true, publishes: true }
+            : {}),
         });
         // DG-593: the page says that names of people are ordinary text from now on.
         if (p.type === "save" && applied?.namesWritten)

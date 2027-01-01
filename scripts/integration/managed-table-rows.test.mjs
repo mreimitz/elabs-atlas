@@ -149,6 +149,7 @@ test("the row store of tables", async (t) => {
           Name: "Row 1",
           Amount: 1,
           "@position": "1",
+          "@person": {},
         });
         assert.equal(log[0].before, null);
         assert.equal(log[0].actor, alice.id);
@@ -310,8 +311,8 @@ test("the row store of tables", async (t) => {
         assert.deepEqual(await raw(store), before);
         assert.deepEqual(await changes(store), log);
         // The change recorded only what changed.
-        assert.deepEqual(log.at(-1).before, { Amount: 1 });
-        assert.deepEqual(log.at(-1).after, { Amount: 2 });
+        assert.deepEqual(log.at(-1).before, { Amount: 1, "@person": {} });
+        assert.deepEqual(log.at(-1).after, { Amount: 2, "@person": {} });
         // A row moves with one write of its position; clearing a cell removes its key.
         const moved = await setRows(pool, {
           storeId: store,
@@ -329,6 +330,7 @@ test("the row store of tables", async (t) => {
         assert.deepEqual((await changes(store)).at(-1).after, {
           Name: null,
           "@position": "0.5",
+          "@person": {},
         });
       },
     );
@@ -801,8 +803,14 @@ test("the row store of tables", async (t) => {
         assert.deepEqual(
           log.slice(3).map((c) => [c.before, c.after]),
           [
-            [{ Stage: "Won" }, { Stage: null }],
-            [{ Stage: "Open" }, { Stage: null }],
+            [
+              { Stage: "Won", "@person": null },
+              { Stage: null, "@person": null },
+            ],
+            [
+              { Stage: "Open", "@person": null },
+              { Stage: null, "@person": null },
+            ],
           ],
         );
         // The copy, made before the delete, takes every row with new ids and its links.
@@ -872,6 +880,8 @@ test("the row store of tables", async (t) => {
           Name: "a",
           "@position": "1",
           "@by": alice.id,
+          // No definition was given: nobody knows which cells were people.
+          "@person": null,
         });
         assert.equal(last[0].after, null);
         assert.equal(

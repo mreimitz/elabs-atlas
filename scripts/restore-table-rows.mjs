@@ -109,8 +109,15 @@ const INSERT_ROWS = `INSERT INTO public.table_rows(store_id, id, position, cells
 const INSERT_LINKS = `INSERT INTO public.table_links(store_id, row_id, column_key, target_store_id, target_row_id)
   SELECT x.store_id, x.row_id, x.column_key, x.target_store_id, x.target_row_id
     FROM jsonb_to_recordset($1::jsonb) AS x(store_id uuid, row_id uuid, column_key text, target_store_id uuid, target_row_id uuid)`;
+/**
+ * DG-593: a change from before the mark of Person columns is otherwise read by
+ * all saved versions of its table. After a restore those may be fewer than the
+ * ones it was written with, so it comes back saying that nobody knows.
+ */
+const logSide = (side) =>
+  `CASE WHEN x.${side}::jsonb ? '@person' THEN x.${side}::jsonb ELSE x.${side}::jsonb || '{"@person": null}'::jsonb END`;
 const INSERT_CHANGES = `INSERT INTO public.table_row_changes(store_id, seq, row_id, actor, via, before, after, at)
-  SELECT x.store_id, x.seq, x.row_id, x.actor, x.via, x.before::jsonb, x.after::jsonb, x.at
+  SELECT x.store_id, x.seq, x.row_id, x.actor, x.via, ${logSide("before")}, ${logSide("after")}, x.at
     FROM jsonb_to_recordset($1::jsonb) AS x(store_id uuid, seq bigint, row_id uuid, actor uuid, via text, before text, after text, at timestamptz)`;
 const INSERT_ANSWERS = `INSERT INTO public.form_answers(store_id, row_id, form_id, respondent, once, at, gone_at)
   SELECT x.store_id, x.row_id, x.form_id, x.respondent, x.once, x.at, x.gone_at

@@ -2172,6 +2172,7 @@ export function createReviewServices(config) {
     // DG-588: a table's rows, or their fixed copy, go with it.
     if (submitted.kind === "table")
       await tablePublishing()?.attach(tx, {
+        actor,
         proposalId: p.id,
         draft: submitted,
         createdId: created.id,
@@ -3749,6 +3750,7 @@ export function createReviewServices(config) {
         revision: deliveredRevision(r, linked.publicationId),
         audit,
       });
+    await rowsFollow(tx, actor, linked, appended.headRevisionId);
     const pub = await publishOwnedIn(tx, actor, state, run, {
       chartId: linked.id,
       revisionId: appended.headRevisionId,
@@ -3812,6 +3814,7 @@ export function createReviewServices(config) {
         entry && !entry.carries
           ? (childId) =>
               publishing.handOver(tx, {
+                actor,
                 proposalId,
                 childId,
                 entry,
@@ -4135,6 +4138,41 @@ export function createReviewServices(config) {
       documentId,
       revisionId: headRevisionId,
       source: r,
+    });
+    // Not published, so nothing asks later.
+    await rowsFollow(tx, actor, d, headRevisionId, { publishes: false });
+  }
+  /**
+   * DG-593: the cells of table `d` follow the text an approval just wrote
+   * over its head: `d` is its document as it was before, `headRevisionId` the
+   * new head. Every place where an approval writes a table's text ends here,
+   * in the same transaction: with the cells left behind, a person's id would
+   * stand in a column that is text by then. The approval is the authority
+   * (`applyDefinition` in table-row-services.mjs, `approval`). `publishes`:
+   * this approval publishes that text next, and the table's fixed copy, which
+   * may be a new one, is asked about there (`published` in table-publishing.mjs).
+   */
+  async function rowsFollow(
+    tx,
+    actor,
+    d,
+    headRevisionId,
+    { publishes = true } = {},
+  ) {
+    if (
+      assetKind(d.kind)?.format !== "table" ||
+      typeof config.applyTableDefinition !== "function"
+    )
+      return;
+    const text = async (id) =>
+      Buffer.from((await tx.revisions.get(id)).sourceBytes).toString("utf8");
+    await config.applyTableDefinition(tx, {
+      actor,
+      documentId: d.id,
+      before: await text(d.headRevisionId),
+      yaml: await text(headRevisionId),
+      approval: true,
+      publishes,
     });
   }
   /**
@@ -4675,6 +4713,7 @@ export function createReviewServices(config) {
       source: r,
       sourceDocumentId: p.submittedDocumentId,
     });
+    await rowsFollow(tx, actor, target, head.headRevisionId);
     return head;
   }
   /**
@@ -7297,6 +7336,8 @@ export function createReviewServices(config) {
         await config.contentServices.preparedCommands.execute(tx, {
           actor,
           prepared: merge.handle,
+          // DG-593: what the rows follow here is the approval, not a save of the approver's own.
+          approval: true,
         });
       } catch (e) {
         if (e instanceof StoreError && e.code === "precondition-failed")
@@ -7377,20 +7418,8 @@ export function createReviewServices(config) {
         },
         audit: commandAudit(actor, "publication.approve", requestId),
       });
-      // DG-586: the target's rows follow its new definition, as after a save of it (a link
-      // column made, dropped or pointed elsewhere).
-      if (
-        assetKind(target.kind)?.format === "table" &&
-        typeof config.applyTableDefinition === "function"
-      )
-        await config.applyTableDefinition(tx, {
-          actor,
-          documentId: target.id,
-          before: Buffer.from(
-            (await tx.revisions.get(saved.headRevisionId)).sourceBytes,
-          ).toString("utf8"),
-          yaml: Buffer.from(published.sourceBytes).toString("utf8"),
-        });
+      // DG-586: the target's rows follow its new definition, as they did the save just above.
+      await rowsFollow(tx, actor, saved, d.headRevisionId);
       merged = {
         headRevisionId: d.headRevisionId,
         version: d.version,

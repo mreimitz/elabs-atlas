@@ -203,6 +203,19 @@ class DetailedError extends TransportError {
   }
 }
 
+/** DG-593: why a column cannot be written now, and what the person can do. */
+function changedColumnWords({ label, removed, unknown, published }) {
+  if (published)
+    return removed
+      ? `The column ${label} is no longer in the newest version of this table. Nothing was saved.`
+      : `The column ${label} has changed since this version of the table was published. Nothing was saved. You can change it here again once the newest version is published.`;
+  if (unknown)
+    return `The table in Public has too many versions to tell whether it ever had the column ${label}. Nothing was saved. Publish this draft first, then enter the values.`;
+  return removed
+    ? `The column ${label} was removed in Public. Nothing was saved. Add a new column here for these values.`
+    : `The column ${label} was changed in Public. Nothing was saved. Give it the same type here as in Public, then try again.`;
+}
+
 /** The rows failure mapping (see the module comment). */
 export function tableRowsError(error) {
   if (error instanceof TableRowsError)
@@ -308,6 +321,14 @@ export function tableRowsError(error) {
           409,
           "conflict",
           "The table's definition does not load. Fix it and try again.",
+        );
+      // DG-593: a draft of a table whose rows are in Public, or a table read as
+      // it was published (table-in-public.mjs).
+      case "column-changed-in-public":
+        return new TransportError(
+          409,
+          "conflict",
+          changedColumnWords(error.details),
         );
       case "idempotency-conflict":
         return idempotencyError({

@@ -4,6 +4,8 @@ import { requireUuid } from "./facts.mjs";
 import { holderName } from "./lock-services.mjs";
 import { HISTORY_DAYS, historyCause } from "./table-history.mjs";
 import { POSITION_KEY, PRIVATE_KEY, TableRowsError } from "./table-rows.mjs";
+import { isRetyped } from "./table-in-public.mjs";
+import { unsureValue } from "./table-person-history.mjs";
 
 /**
  * DG-589: what others changed in a table and who is in it, for the changes
@@ -107,8 +109,12 @@ const PRESENCE = `INSERT INTO asset_presence(document_id, subject_id, seen_at)
   VALUES ($1::uuid, $2::uuid, now())
   ON CONFLICT (document_id, subject_id) DO UPDATE SET seen_at = EXCLUDED.seen_at`;
 
-/** One change of a raw read as `reader` may see it, or null. */
-export function liveChange(row, { keys, linkKeys }) {
+/**
+ * One change of a raw read as `reader` may see it, or null. A cell logged while
+ * its column was, or may have been, of another type than now is named without
+ * its value, as a link is: it may be a person's id in a text column (DG-593).
+ */
+export function liveChange(row, { keys, linkKeys, personKeys = [] }) {
   if (row.private) return null;
   const out = {
     seq: row.seq,
@@ -126,7 +132,8 @@ export function liveChange(row, { keys, linkKeys }) {
   for (const key of keys)
     if (changed.has(key)) {
       out.keys.push(key);
-      values[key] = after[key] ?? null;
+      if (!unsureValue(after, key, personKeys.includes(key)))
+        values[key] = after[key] ?? null;
     }
   for (const key of linkKeys) if (changed.has(key)) out.keys.push(key);
   const position = after[POSITION_KEY];
@@ -189,7 +196,7 @@ export function createTableLiveServices(config) {
 
   /** What this person may see of the table now; `not-found` when nothing. */
   async function readerOf(tx, actor, state, documentId) {
-    const { f, d, table, columns } = await live.readable(
+    const { f, d, table, columns, behind } = await live.readable(
       tx,
       actor,
       state,
@@ -223,9 +230,14 @@ export function createTableLiveServices(config) {
     };
     return {
       revisionId: d.headRevisionId,
-      keys: live.visibleKeys(columns),
+      keys: live.visibleKeys(columns).filter((key) => !isRetyped(behind, key)),
+      // DG-593: a column that is of another type in Public is named without
+      // its value too; the page reads the row again.
       linkKeys: table.columns
-        .filter((column) => column.type === "link")
+        .filter(({ key, type }) => type === "link" || isRetyped(behind, key))
+        .map((column) => column.key),
+      personKeys: table.columns
+        .filter((column) => column.type === "person")
         .map((column) => column.key),
       editor,
       rowsRight,

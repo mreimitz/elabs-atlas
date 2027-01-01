@@ -208,7 +208,10 @@ export async function findOffers(
       const listed = offer.left.slice(0, OFFER_LIMITS.left);
       const column = offer.target.byKey.get(offer.name);
       const near =
-        listed.length && column.type === "text" && (await inTime())
+        listed.length &&
+        column.type === "text" &&
+        graph.namedInDb(offer.target, offer.name) &&
+        (await inTime())
           ? await similarNames(tx, {
               storeId: offer.target.storeId,
               column,
@@ -297,7 +300,7 @@ export async function findFit(tx, { node, graph, key, documentId }) {
 /** How `texts` (as compared) stand in `target`: `{ rows, distinct, once }`. */
 async function factsOf(tx, graph, target, name, texts) {
   const column = target.byKey.get(name);
-  if (target.plain.includes(column))
+  if (graph.namedInDb(target, name))
     return nameFacts(tx, { storeId: target.storeId, column, texts });
   const names = await graph.allNames(target);
   let rows = 0;

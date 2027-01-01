@@ -92,6 +92,8 @@ const internal = { ...BODY, audience: "internal" };
  * `tables(ids)` answers `{ [name]: { text, published?, folder?, parent?,
  * rows?, copies? } }`; `switches` is the download switch a document was given,
  * `copies` what its publication shows of other tables, `{ of, columns }` each.
+ * `inPublic` are the texts, newest first, of the document in Public that holds
+ * the rows of that table, a draft.
  */
 function world(
   tables,
@@ -110,6 +112,14 @@ function world(
     const id = ids[name];
     const head = randomUUID();
     docs[id] = { ...one, name, store: randomUUID(), head };
+    if (one.inPublic) {
+      docs[id].home = randomUUID();
+      docs[id].versions = one.inPublic.map((text) => {
+        const version = { id: randomUUID(), text };
+        texts.set(version.id, text);
+        return version;
+      });
+    }
     f.facts.documents[id] = {
       ...structuredClone(base),
       id,
@@ -117,6 +127,7 @@ function world(
       kind: one.kind ?? "table",
       headRevisionId: head,
       publicationId: null,
+      ...(one.inPublic ? { publishedAs: docs[id].home } : {}),
       folderId: one.folder ?? "team",
       ...(one.parent ? { parentDocumentId: ids[one.parent] } : {}),
       ...(one.folder === "restricted"
@@ -255,11 +266,31 @@ function world(
     ],
     ["INSERT INTO public.exports", () => []],
     [
+      "SELECT o.id, o.head_revision_id AS revision_id",
+      ([id]) => [{ id: docs[id].home, revision_id: docs[id].versions[0].id }],
+    ],
+    [
+      "SELECT r.id FROM revisions r",
+      ([home]) =>
+        Object.values(docs)
+          .find((one) => one.home === home)
+          .versions.map(({ id }) => ({ id })),
+    ],
+    [
+      "SELECT r.id, r.source_bytes FROM revisions r",
+      ([wanted]) =>
+        wanted.map((id) => ({ id, source_bytes: Buffer.from(texts.get(id)) })),
+    ],
+    [
       "FROM revisions",
       ([revision]) =>
         texts.has(revision)
           ? [{ source_bytes: Buffer.from(texts.get(revision)) }]
           : [],
+    ],
+    [
+      "FROM table_stores s WHERE s.document_id",
+      ([id]) => (docs[id]?.text ? [{ id: docs[id].store }] : []),
     ],
     [
       "FROM table_stores WHERE document_id",
@@ -504,6 +535,90 @@ test("an internal plan holds every column the person reads", async () => {
   const [table] = (await w.plan("bob", "work", internal)).tables;
   assert.equal(table.columns.length, 11);
   assert.deepEqual(table.omitted, []);
+});
+
+test("a draft's file follows a column that Public removed: a name, never an id", async () => {
+  const visits = (who) =>
+    tableText("Visits", [
+      "key: no, label: No, type: text",
+      ...(who ? [`key: who, label: Who, type: ${who}`] : []),
+    ]);
+  const person = randomUUID();
+  const w = world(() => ({
+    visits: {
+      text: visits("text"),
+      inPublic: [visits(null), visits("person")],
+      rows: [row(1, { no: "V-1", who: person })],
+    },
+  }));
+  const page = await w.rows("bob", "visits", internal);
+  assert.deepEqual(
+    page.rows.map(({ cells }) => cells),
+    [{ no: "V-1", who: "Eva Example" }],
+  );
+  assert.ok(!JSON.stringify(page).includes(person));
+});
+
+test("a reader's file of a publication follows the newest version: a name, never an id", async () => {
+  const visits = (who) =>
+    tableText("Visits", [
+      "key: no, label: No, type: text",
+      `key: who, label: Who, type: ${who}`,
+    ]);
+  const person = randomUUID();
+  const fileOf = async (published, text, who) => {
+    const w = world(() => ({
+      visits: { published, text, rows: [row(1, { no: "V-1", who })] },
+    }));
+    const plan = await w.plan("alice", "visits", internal);
+    const page = await w.rows("alice", "visits", internal);
+    return { said: JSON.stringify([plan, page]), cells: page.rows[0].cells };
+  };
+  const named = await fileOf(visits("text"), visits("person"), person);
+  assert.deepEqual(named.cells, { no: "V-1", who: "Eva Example" });
+  assert.ok(!named.said.includes(person));
+  const typed = await fileOf(visits("person"), visits("text"), "Eva");
+  assert.match(JSON.stringify(typed.cells.who), /Eva/);
+});
+
+test("a file of a publication has no column that was a link there and is something else by now", async () => {
+  const firm = "Northwind";
+  for (const [type, cell] of [
+    ["text", firm],
+    ["person", { v: firm, bad: true }],
+    ["link, table: ws/22222222-2222-4222-8222-222222222222", [{ t: firm }]],
+  ]) {
+    const visits = (sup, views) =>
+      tableText("Visits", [
+        "key: no, label: No, type: text",
+        `key: sup, label: Firm, type: ${sup}`,
+        'key: made, label: Made, type: formula, formula: "{sup}"',
+      ]).replace("kind: grid }", `kind: grid${views} }`);
+    const link = "link, table: ws/33333333-3333-4333-8333-333333333333";
+    const made = (views) =>
+      world(() => ({
+        visits: {
+          published: visits(link, views),
+          text: visits(type, views),
+          rows: [row(1, { no: "V-1", sup: cell })],
+        },
+      }));
+    const w = made("");
+    for (const body of [BODY, internal]) {
+      const plan = await w.plan("alice", "visits", body);
+      const page = await w.rows("alice", "visits", body);
+      assert.ok(!JSON.stringify([plan, page]).includes(firm), type);
+      assert.deepEqual(page.rows[0].cells, { no: "V-1" }, type);
+      assert.deepEqual(labels(plan.tables[0]), ["No"], type);
+    }
+    // A view that keeps rows by it gives no file: the rows would say what it holds.
+    const filtered = made(", filters: [{ key: sup, op: has, value: N }]");
+    assert.deepEqual(
+      await refusal(() => filtered.plan("alice", "visits", internal)),
+      [403, "hidden-source"],
+      type,
+    );
+  }
 });
 
 test("download-rows gives a customer no internal cell, whatever is asked", async () => {

@@ -10,6 +10,15 @@ import { todaySerial } from "../../src/spec/formula/values.mjs";
 import { lru } from "./lru.mjs";
 import { createTableGraph, opener, tableRef } from "./table-links.mjs";
 import {
+  drawn,
+  filterInPublic,
+  isRetyped,
+  revisionOf,
+  withOwnHead,
+  withPublicTypes,
+  withoutHidden,
+} from "./table-in-public.mjs";
+import {
   PAGE_MAX,
   PLAIN_COLUMN_TYPES,
   PRIVATE_KEY,
@@ -361,7 +370,13 @@ export function createTableDownloadServices(config) {
       read.revisionDocumentId,
     );
     if (!definition) throw new TableRowsError("table-unreadable");
-    return { ...read, ...definition };
+    // DG-593: the columns as the rows are stored, for a draft whose rows are in
+    // Public and for a publication that is not the table's newest version.
+    return (read.publicationId === null ? withPublicTypes : withOwnHead)(
+      tx,
+      { ...read, ...definition },
+      (revisionId, id) => definitionOf(tx, revisionId, id),
+    );
   }
 
   async function definitionOf(tx, revisionId, documentId) {
@@ -689,11 +704,13 @@ export function createTableDownloadServices(config) {
       limits,
       icuReady: () => icuReady(tx),
       open: opening(tx, actor, state),
+      peopleNames: namesFor(tx),
     });
     const node = graph.top({
       ...(await nodeRows(tx, d)),
       documentId: d.id,
       table,
+      behind: read.behind,
       title: d.title,
     });
     const access = await graph.access(node);
@@ -708,7 +725,7 @@ export function createTableDownloadServices(config) {
     const columns = [];
     const hidden = [];
     const omitted = [];
-    for (const column of table.columns) {
+    for (const column of (read.own ?? table).columns) {
       const { key, label } = column;
       const source = node.sources.get(key);
       const closed =
@@ -767,7 +784,11 @@ export function createTableDownloadServices(config) {
         .filter((key) => !read.columns.some((column) => column.key === key))
         .map((key) => ({ key, type: "person" })),
     ];
-    const filter = resolveFilterMe(conditions, people, actor.id);
+    const filter = filterInPublic(
+      resolveFilterMe(conditions, people, actor.id),
+      read.behind,
+      node,
+    );
     let sort = view.sort
       ? { key: view.sort.key, dir: view.sort.desc === true ? "desc" : "asc" }
       : null;
@@ -851,7 +872,9 @@ export function createTableDownloadServices(config) {
   /** How the cells of `column` read: `{ type, many, options?, tableId? }`. */
   async function showsOf(request, decision, column) {
     const { node, graph } = decision;
-    const source = node.sources.get(column.key);
+    // Drawn for the draft's own column: nothing of Public's type counts.
+    const retyped = isRetyped(decision.read.behind, column.key);
+    const source = retyped ? undefined : node.sources.get(column.key);
     if (column.type === "link") {
       const target = source?.target
         ? await request.inFile(source.target)
@@ -880,6 +903,9 @@ export function createTableDownloadServices(config) {
     const { node, colours } = decision;
     const out = [];
     for (const rule of colours) {
+      // A rule for a person on a column that holds text in Public fits no cell.
+      const retyped = decision.read.behind?.retyped.get(rule.key);
+      if (retyped?.own.type === "person") continue;
       const type = (node.sources.get(rule.key) ?? node.byKey.get(rule.key))
         .type;
       if (type !== "person" || typeof rule.value !== "string") {
@@ -1092,6 +1118,10 @@ export function createTableDownloadServices(config) {
     return names;
   }
 
+  /** The same by plain id, as a graph and `drawn` take names. */
+  const namesFor = (tx) => async (ids) =>
+    Object.fromEntries(await peopleOf(tx, ids));
+
   /** `rows` without the link entries that must not carry their row's name. */
   async function withoutPrivateNames(tx, { node, storeId }, rows) {
     const links = node.columns
@@ -1170,16 +1200,28 @@ export function createTableDownloadServices(config) {
   async function cellsOf(request, decision, found, noSql) {
     const { tx } = request;
     const { node, graph, columns } = decision;
-    const rows = await withoutPrivateNames(tx, decision, found);
-    const answered = await graph.answered(
-      {
-        node,
-        keys: columns
-          .filter((column) => !PLAIN_COLUMN_TYPES.includes(column.type))
-          .map((column) => column.key),
-      },
-      rows,
-      { noSql },
+    const rows = await withoutHidden(
+      tx,
+      decision.read.behind,
+      decision.storeId,
+      await withoutPrivateNames(tx, decision, found),
+    );
+    const answered = await drawn(
+      decision.read.behind,
+      node,
+      await graph.answered(
+        {
+          node,
+          keys: columns
+            .map((column) => column.key)
+            .filter(
+              (key) => !PLAIN_COLUMN_TYPES.includes(node.byKey.get(key).type),
+            ),
+        },
+        rows,
+        { noSql },
+      ),
+      namesFor(tx),
     );
     const shows = new Map();
     for (const column of columns)
@@ -1379,7 +1421,7 @@ export function createTableDownloadServices(config) {
           filters: {
             table: id,
             workbook: input.workbook,
-            revision: read.revisionId,
+            revision: revisionOf(read),
             format: input.format,
             columns: input.columns,
             audience: input.audience,

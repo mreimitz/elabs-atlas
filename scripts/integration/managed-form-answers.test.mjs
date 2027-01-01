@@ -470,7 +470,12 @@ test("the answers of a form", async (t) => {
             actor: form.published.formId,
             via: "form",
             before: null,
-            after: { ...row.cells, "@position": "1", "@private": true },
+            after: {
+              ...row.cells,
+              "@position": "1",
+              "@private": true,
+              "@person": {},
+            },
           },
         ]);
         assert.deepEqual(await entriesOf(form.storeId), [
@@ -634,8 +639,8 @@ test("the answers of a form", async (t) => {
           [last.via, last.before, last.after],
           [
             "form",
-            { wish: "a", size: "S", "@private": true },
-            { wish: "better", size: null, "@private": true },
+            { wish: "a", size: "S", "@private": true, "@person": {} },
+            { wish: "better", size: null, "@private": true, "@person": {} },
           ],
         );
         await countsHold(form.storeId);
@@ -1573,7 +1578,11 @@ test("the answers of a form", async (t) => {
     // private answers and the store's move. Before it, a request needs services
     // and people of its own (managed-table-publishing.test.mjs), so what the
     // author answered is written here as that module keeps it.
-    const publishing = createTablePublishing({ tenantId });
+    const publishing = createTablePublishing({
+      tenantId,
+      applyDefinition: async () => {},
+      definitionOf: async () => null,
+    });
     const approval = async (storeId) => {
       const draft = {
         id: await documentOf(storeId),
@@ -1697,6 +1706,7 @@ test("the answers of a form", async (t) => {
         assert.deepEqual((await logOf(form.storeId)).at(-1).after, {
           wish: "b",
           "@private": true,
+          "@person": {},
         });
         await countsHold(form.storeId);
       },

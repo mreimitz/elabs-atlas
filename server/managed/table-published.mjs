@@ -34,9 +34,11 @@ const valuesFrom = ({ shown_columns: shown, created_at: taken }) =>
 
 /**
  * The store a table without rows of its own shows: `{ id, kind, documentId,
- * asOf, sourceId }` or null. `documentId` is the document whose row rights
- * count, `asOf` the day the rows of a fixed copy are from and `sourceId` the
- * table they are from, both also when it was taken from another copy of them.
+ * ownerId, asOf, sourceId }` or null. `documentId` is the document whose row
+ * rights count, `ownerId` the one whose definition the cells follow, also
+ * while it is in the Trash (DG-593), `asOf` the day the rows of a fixed copy
+ * are from and `sourceId` the table they are from, both also when it was
+ * taken from another copy of them.
  */
 export async function storeBehind(tx, { documentId, tenantId }) {
   const { rows } = await tx.query(BEHIND, [documentId, tenantId]);
@@ -46,6 +48,7 @@ export async function storeBehind(tx, { documentId, tenantId }) {
     id: row.id,
     kind: row.kind,
     documentId: row.in_trash ? documentId : row.document_id,
+    ownerId: row.document_id,
     sourceId: row.kind === "copy" ? row.source_store_id : row.id,
     asOf: row.kind === "copy" ? valuesFrom(row) : null,
   };
@@ -137,6 +140,30 @@ export async function heldWith(tx, storeId) {
     ...copiesShown(rows),
     revisionId: at[0]?.revision_id ?? null,
     documentId: at[0]?.revision_document_id ?? null,
+  };
+}
+
+/**
+ * DG-593: the two texts of the published fixed copy `storeId` of a table, each
+ * `{ revisionId, documentId }`: `taken` the one that was sent with it, by which
+ * its rows were taken, and `published` the one its publication has. They name
+ * the same columns unless the approval merged in a change made in between.
+ */
+export async function textsOfCopy(tx, storeId) {
+  const { rows } = await tx.query(
+    `SELECT r.id AS taken_id, r.document_id AS taken_of, p.revision_id, p.revision_document_id
+       FROM table_stores c JOIN publications p ON p.document_id=c.shown_in AND p.proposal_id=c.proposal_id
+       LEFT JOIN proposals q ON q.id=c.proposal_id
+       LEFT JOIN revisions r ON r.id=q.submitted_revision_id AND r.document_id=q.submitted_document_id
+      WHERE c.id=$1::uuid AND c.kind='copy' ORDER BY p.number LIMIT 1`,
+    [storeId],
+  );
+  const [at] = rows;
+  const text = (revisionId, documentId) =>
+    revisionId ? { revisionId, documentId } : null;
+  return {
+    taken: text(at?.taken_id, at?.taken_of),
+    published: text(at?.revision_id, at?.revision_document_id),
   };
 }
 

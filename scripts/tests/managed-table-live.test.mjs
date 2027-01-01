@@ -455,6 +455,26 @@ test("a change shows the columns of now, a link without its value, a private ans
   );
 });
 
+test("a value logged while its column was of another type is named without the value", () => {
+  const person = "11111111-1111-4111-8111-111111111111";
+  const after = { a: person, b: person, c: person, d: "Ana", "@person": {} };
+  const row = { seq: 4, rowId: "r", was: [], after, private: false };
+  const reader = { keys: ["a", "b", "c", "d"], linkKeys: [] };
+  const of = (mark, personKeys) =>
+    liveChange(
+      { ...row, after: { ...after, ...mark } },
+      { ...reader, personKeys },
+    );
+  const seen = of({ "@person": { a: true, b: true } }, ["a"]);
+  assert.deepEqual(seen.keys, ["a", "b", "c", "d"]);
+  // `a` is a person now as then, `c` a text someone typed; `b` was a person and is text now.
+  assert.deepEqual(seen.values, { a: person, c: person, d: "Ana" });
+  const unknown = of({ "@person": null }, ["a"]);
+  assert.deepEqual(unknown.keys, ["a", "b", "c", "d"]);
+  assert.deepEqual(unknown.values, { d: "Ana" });
+  assert.ok(!JSON.stringify([seen, unknown]).includes("@person"));
+});
+
 test("the route: query, off switch and an expired number", async () => {
   assert.deepEqual(tableChangesQuery("/x?after=0&limit=500"), {
     after: 0,

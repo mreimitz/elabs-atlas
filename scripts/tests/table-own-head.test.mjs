@@ -1,0 +1,776 @@
+/**
+ * DG-593: a table read as it was published while an unpublished save has turned a Person column
+ * into text or back (server/managed/table-in-public.mjs `withOwnHead`): what its reader gets of
+ * its rows, groups, filters and pages, and what another table linked to it takes from it. Over a
+ * database double that answers what it is given and runs no SQL, on the policy fixture's real
+ * decisions: that the cells and the statements agree is proven in
+ * scripts/integration/managed-table-publishing.test.mjs.
+ *
+ * Run: node --import ./scripts/register-css-test-loader.mjs --test scripts/tests/table-own-head.test.mjs
+ */
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import test from "node:test";
+import { fixture, NOW } from "./managed-policy-fixtures.mjs";
+import { evaluatePolicy } from "../../server/managed/policy.mjs";
+import { StoreError } from "../../server/managed/store-errors.mjs";
+import {
+  drawn,
+  isClosed,
+  proposedInPublic,
+  withOwnHead,
+} from "../../server/managed/table-in-public.mjs";
+import { tablesLinkingTo } from "../../server/managed/table-linked-from.mjs";
+import { createTableGraph } from "../../server/managed/table-links.mjs";
+import { createTableRowServices } from "../../server/managed/table-row-services.mjs";
+
+const TENANT = "11111111-1111-4111-8111-111111111111";
+const ALICE = randomUUID();
+const ADA = randomUUID();
+const NOBODY = randomUUID();
+const column = (key, rest) => `{ key: ${key}, label: ${key}, ${rest} }`;
+const tableText = (title, columns) => `table: 1
+title: ${title}
+one: row
+columns:
+${columns.map((one) => `  - ${one}\n`).join("")}views:
+  - { id: all, name: All, kind: grid }
+`;
+/** Guests: who came, a formula that reads it, and how many came along. */
+const guests = (who, { first = [], more = [] } = {}) =>
+  tableText("Guests", [
+    ...first,
+    ...(who ? [column("who", `type: ${who}`)] : []),
+    column("no", "type: text"),
+    column("tag", "type: formula, formula: '{who} & \"!\"'"),
+    ...more,
+  ]);
+
+/**
+ * Guests in a folder Alice reads as published only, and her own Calls, whose `sup` links each
+ * call to the guest of the same number. `published` and `now` are its two texts (the same
+ * version without `now`), `cells` its rows, `hidden` the rows a form that hides names added,
+ * `copy` whether the publication shows a fixed copy, `calls` more columns of Calls, `between` the
+ * versions after the published one and before the newest, `answer` what more statements are
+ * answered, before all others. A text or `calls` may be a function of the two tables' ids.
+ */
+function world({
+  published,
+  now = null,
+  between = [],
+  cells,
+  hidden = [],
+  copy = false,
+  calls = [],
+  groups = [],
+  answer = () => [],
+}) {
+  const f = fixture();
+  const ids = { guests: randomUUID(), calls: randomUUID() };
+  const stores = { guests: randomUUID(), calls: randomUUID() };
+  const shown = randomUUID();
+  const head = now === null ? shown : randomUUID();
+  const publication = randomUUID();
+  const callsHead = randomUUID();
+  const textOf = (one) => (typeof one === "function" ? one(ids) : one);
+  const later = between.map((text) => [randomUUID(), textOf(text)]);
+  const texts = new Map([
+    [shown, textOf(published)],
+    ...later,
+    [
+      callsHead,
+      tableText("Calls", [
+        column("no", "type: text"),
+        column("sup", `type: link, table: ws/${ids.guests}`),
+        ...textOf(calls),
+      ]),
+    ],
+  ]);
+  if (now !== null) texts.set(head, textOf(now));
+  const alice = {
+    ...f.actors.alice,
+    id: ALICE,
+    sessionId: randomUUID(),
+  };
+  const made = (id, revision, more) => {
+    f.facts.documents[id] = {
+      ...structuredClone(f.facts.documents.shared),
+      id,
+      kind: "table",
+      headRevisionId: revision,
+      publicationId: null,
+      ...more,
+    };
+  };
+  made(ids.guests, head, { publicationId: publication });
+  made(ids.calls, callsHead, {
+    folderId: "alice-projects",
+    ownerId: "alice",
+    authorId: "alice",
+  });
+  for (const [revision, documentId] of [
+    [shown, ids.guests],
+    [head, ids.guests],
+    [callsHead, ids.calls],
+  ])
+    f.facts.revisions[revision] = {
+      ...structuredClone(f.facts.revisions.draft),
+      id: revision,
+      documentId,
+      reviewBasePublicationId: null,
+    };
+  f.facts.history[ids.guests] = [...new Set([head, shown])];
+  f.facts.history[ids.calls] = [callsHead];
+  f.facts.proposals[publication] = {
+    ...structuredClone(f.facts.proposals.q7),
+    id: publication,
+    targetDocumentId: ids.guests,
+    submittedDocumentId: ids.guests,
+    submittedRevisionId: shown,
+  };
+  f.facts.publications[publication] = {
+    ...structuredClone(f.facts.publications.p7),
+    id: publication,
+    documentId: ids.guests,
+    revisionDocumentId: ids.guests,
+    revisionId: shown,
+    proposalId: publication,
+  };
+  const rowsOf = (list) =>
+    list.map((one, i) => ({
+      id: randomUUID(),
+      position: String(i + 1),
+      cells: one,
+    }));
+  const rows = { guests: rowsOf(cells) };
+  rows.calls = rowsOf(
+    rows.guests.map((guest, i) => ({
+      no: `C-${i + 1}`,
+      sup: [{ id: guest.id, t: "typed" }],
+    })),
+  );
+  const byStore = (id) =>
+    rows[Object.keys(stores).find((name) => stores[name] === id)] ?? [];
+  const picked = (row, keys) =>
+    Object.fromEntries(
+      keys
+        .filter((key) => key in row.cells)
+        .map((key) => [key, row.cells[key]]),
+    );
+  const sent = [];
+  const answers = [
+    ...answer({ ids, rows, callsHead }),
+    [
+      "SELECT s.id FROM table_stores s WHERE s.document_id",
+      () => (copy ? [] : [{ id: stores.guests }]),
+    ],
+    [
+      "SELECT source_bytes FROM revisions",
+      ([id]) => [{ source_bytes: Buffer.from(texts.get(id)) }],
+    ],
+    [
+      "SELECT r.id FROM revisions r",
+      () =>
+        [head, ...later.map(([id]) => id).reverse(), shown].map((id) => ({
+          id,
+        })),
+    ],
+    [
+      "SELECT r.id, r.source_bytes FROM revisions r",
+      ([wanted]) =>
+        wanted.map((id) => ({ id, source_bytes: Buffer.from(texts.get(id)) })),
+    ],
+    [
+      "ORDER BY last.at DESC",
+      () => [
+        {
+          store_id: stores.guests,
+          document_id: ids.guests,
+          title: "Guests",
+        },
+      ],
+    ],
+    ["set_config('statement_timeout'", () => [{}]],
+    // What a search looks through: the rows with the words in one of `keys`.
+    [
+      "CROSS JOIN LATERAL",
+      ([store, keys, pattern]) =>
+        byStore(store).flatMap((row) =>
+          keys.flatMap((key) => {
+            const held = row.cells[key]?.v ?? row.cells[key];
+            return JSON.stringify(held ?? "").includes(pattern.slice(1, -1))
+              ? [{ row_id: row.id, key, txt: String(held) }]
+              : [];
+          }),
+        ),
+    ],
+    ["FROM table_publication_answers", () => [{ answers: { rows: "move" } }]],
+    ["JOIN table_publication_answers", () => [{ answers: { rows: "move" } }]],
+    [
+      "s.kind='copy'",
+      ([id]) =>
+        copy && id === ids.guests
+          ? [
+              {
+                id: stores.guests,
+                kind: "copy",
+                document_id: ids.guests,
+                in_trash: false,
+                source_store_id: randomUUID(),
+                created_at: NOW,
+              },
+            ]
+          : [],
+    ],
+    [
+      "FROM table_stores WHERE document_id",
+      ([id]) =>
+        id === ids.calls
+          ? [{ id: stores.calls }]
+          : copy
+            ? []
+            : [{ id: stores.guests }],
+    ],
+    ["s.shown_in=", () => []],
+    ["published_as", () => []],
+    [
+      "r.via_form IS NOT NULL",
+      ([store, wanted]) =>
+        hidden
+          .map((at) => byStore(store)[at]?.id)
+          .filter((id) => wanted.includes(id))
+          .map((id) => ({ id })),
+    ],
+    ["pg_collation", () => [{ icu: true }]],
+    ["set_config('enable_nestloop'", () => [{}]],
+    [
+      "jsonb_object_agg(k, r.cells->k)",
+      ([store, keys, third]) =>
+        byStore(store)
+          .filter((row) => !Array.isArray(third) || third.includes(row.id))
+          .map((row) => ({ id: row.id, cells: picked(row, keys) })),
+    ],
+    [
+      "x.change_seq",
+      ([store]) =>
+        byStore(store).map((row) => ({
+          change_seq: "7",
+          marked: 0,
+          settings_on: true,
+          version: 1,
+          updated_by: null,
+          updated_at: null,
+          ...row,
+        })),
+    ],
+    [
+      "GROUP BY 1",
+      () => groups.map(([value, kept]) => ({ value, kept, settings_on: true })),
+    ],
+    [
+      "count(*) FILTER (WHERE",
+      ([store]) => [{ n: byStore(store).length, marked: 0, settings_on: true }],
+    ],
+    [
+      "SELECT CASE WHEN (SELECT st.row_count",
+      ([store]) => [{ n: byStore(store).length }],
+    ],
+    ["FROM proposals", () => []],
+  ];
+  const tx = {
+    policyEpoch: 1,
+    comments: {
+      peopleNames: async ({ ids: wanted }) =>
+        wanted.includes(ADA) ? [{ id: ADA, displayName: "Ada" }] : [],
+    },
+    bounded: async (_ms, run) => ({ finished: true, value: await run() }),
+    async query(text, values = []) {
+      sent.push({ text, values });
+      for (const [part, answer] of answers)
+        if (text.includes(part)) return { rows: answer(values) };
+      throw new Error(`unexpected statement: ${text.slice(0, 120)}`);
+    },
+  };
+  // A write takes ids only, and the fixture calls her "alice".
+  const facts = JSON.parse(
+    JSON.stringify(f.facts).replaceAll('"alice"', `"${ALICE}"`),
+  );
+  const context = {
+    settings: { tenantId: TENANT },
+    store: { read: (fn) => fn(tx), transaction: (fn) => fn(tx) },
+    authenticate: async (_tx, actor) => ({ actor, now: NOW }),
+    load: async () => facts,
+    decide(facts, actor, at, action, resource, operation = {}) {
+      const decision = evaluatePolicy({
+        actor,
+        facts,
+        now: at,
+        action,
+        resource,
+        operation,
+      });
+      if (!decision.allowed) throw new StoreError("not-found");
+    },
+  };
+  const bound = [];
+  const services = createTableRowServices({
+    context,
+    cursorCodec: {
+      encode: (value) => (bound.push(value), "next"),
+      decode: (_text, binding) => (bound.push(binding), { position: null }),
+    },
+  });
+  return {
+    sent,
+    bound,
+    versions: { shown, head },
+    headReads: () =>
+      sent.filter(({ text }) =>
+        text.startsWith("SELECT s.id FROM table_stores s WHERE s.document_id"),
+      ).length,
+    list: (name, input = {}) =>
+      services.list({ actor: alice, documentId: ids[name], ...input }),
+    query: (input) =>
+      services.query({ actor: alice, documentId: ids.guests, ...input }),
+    find: (text) => services.findRows({ actor: alice, text }),
+    /** What links to the first of her calls, and its delete. */
+    linkedFrom: () =>
+      services.linkedFrom({
+        actor: alice,
+        documentId: ids.calls,
+        rowId: rows.calls[0].id,
+      }),
+    remove: () =>
+      services.remove({
+        actor: alice,
+        documentId: ids.calls,
+        rows: [{ rowId: rows.calls[0].id, version: 1 }],
+      }),
+    ids,
+  };
+}
+
+const cellsOf = (answer) => answer.rows.map(({ cells }) => cells);
+const noId = (answer) => {
+  const said = JSON.stringify(answer);
+  for (const id of [ADA, NOBODY]) assert.ok(!said.includes(id), said);
+};
+const PEOPLE = [
+  { who: ADA, no: "1" },
+  { who: NOBODY, no: "2" },
+  { who: { v: "Typed", bad: true }, no: "3" },
+  { who: ADA, no: "4" },
+];
+const late = (more = {}) =>
+  world({
+    published: guests("text"),
+    now: guests("person"),
+    cells: PEOPLE,
+    hidden: [3],
+    ...more,
+  });
+
+test("published as text, a Person column by now: the reader sees names, a hidden or unknown person is empty", async () => {
+  const w = late();
+  const answer = await w.list("guests");
+  noId(answer);
+  assert.deepEqual(
+    cellsOf(answer).map(({ no, who }) => [no, who]),
+    [
+      ["1", "Ada"],
+      ["2", undefined],
+      ["3", "Typed"],
+      ["4", undefined],
+    ],
+  );
+  // A formula over it would spell out the id: it is not shown.
+  assert.ok(cellsOf(answer).every((cells) => !("tag" in cells)));
+  assert.deepEqual(answer.people, {});
+});
+
+test("published as a Person column, text by now: the reader sees the text as it stands", async () => {
+  const w = world({
+    published: guests("person"),
+    now: guests("text"),
+    cells: [
+      { who: "Ada", no: "1" },
+      { who: NOBODY, no: "2" },
+    ],
+  });
+  const answer = await w.list("guests");
+  assert.deepEqual(
+    cellsOf(answer).map(({ who }) => who),
+    [
+      { v: "Ada", bad: true },
+      { v: NOBODY, bad: true },
+    ],
+  );
+  assert.deepEqual(answer.people, {});
+});
+
+test("groups, filters and pages follow the newest version too", async () => {
+  const w = late({
+    groups: [
+      [ADA, 2],
+      [NOBODY, 1],
+    ],
+  });
+  const answer = await w.query({ groupBy: "who" });
+  noId(answer);
+  assert.deepEqual(answer.groups, [
+    { value: "Ada", count: 2 },
+    { value: null, count: 1 },
+  ]);
+  // Words no Person cell can hold, and a formula nobody is shown: no row, and none is read.
+  for (const key of ["who", "tag"]) {
+    w.sent.length = 0;
+    const none = await w.list("guests", {
+      filter: [{ key, op: "contains", value: "a" }],
+    });
+    assert.deepEqual(none.rows, [], key);
+    assert.ok(!w.sent.some(({ text }) => text.includes("x.change_seq")), key);
+  }
+  // A page of the version before is no page of this one.
+  await w.list("guests", { after: "next" });
+  const both = JSON.stringify(w.bound.at(-1));
+  assert.ok(both.includes(w.versions.shown) && both.includes(w.versions.head));
+});
+
+test("a publication that is the newest version, and a fixed copy, are read as ever", async () => {
+  const same = world({ published: guests("text"), cells: [{ who: "Ada" }] });
+  assert.equal(cellsOf(await same.list("guests"))[0].who, "Ada");
+  assert.equal(same.headReads(), 0, "no query more");
+  // The copy was taken with the publication: what looks like an id was typed.
+  const copy = late({ copy: true, cells: [{ who: "Ada" }, { who: ADA }] });
+  assert.deepEqual(
+    cellsOf(await copy.list("guests")).map(({ who }) => who),
+    ["Ada", ADA],
+  );
+});
+
+test("another table takes the names, never an id: link, lookup, formula and total", async () => {
+  const w = late({
+    calls: [
+      column("far", "type: lookup, via: sup, column: who"),
+      column("made", "type: lookup, via: sup, column: tag"),
+      column("own", "type: formula, formula: '{far} & \"?\"'"),
+    ],
+  });
+  const answer = await w.list("calls");
+  noId(answer);
+  const said = cellsOf(answer).map(({ far, made, own }) =>
+    JSON.stringify([far, made, own]),
+  );
+  assert.match(said[0], /"Ada".*"Ada!".*"Ada\?"/);
+  for (const at of [1, 3]) assert.doesNotMatch(said[at], /Ada/);
+  assert.match(said[2], /"Typed"/);
+});
+
+test("a table named by a formula over such a column has names for names", async () => {
+  // Without a text column of its own, what names a guest is the formula.
+  const named = (who) =>
+    tableText("Guests", [
+      column("who", `type: ${who}`),
+      column("name", "type: formula, formula: '{who} & \" (guest)\"'"),
+    ]);
+  const w = late({ published: named("check"), now: named("person") });
+  const answer = await w.list("calls");
+  noId(answer);
+  const said = cellsOf(answer).map(({ sup }) => JSON.stringify(sup));
+  assert.match(said[0], /Ada \(guest\)/);
+  for (const at of [1, 3]) assert.doesNotMatch(said[at], /Ada/);
+});
+
+/** A table Alice cannot open, and its row's name as the change of type wrote it. */
+const FIRMS = randomUUID();
+const FIRM = "Northwind";
+const toTable = (id) => `type: link, table: ws/${id}`;
+/** What a link that was published is by now: the newest version's column, and a cell of it. */
+const TURNED = {
+  text: { now: () => "type: text", cell: FIRM },
+  "a Person column": {
+    now: () => "type: person",
+    cell: { v: FIRM, bad: true },
+  },
+  "a link to another table": {
+    now: (ids) => toTable(ids.guests),
+    cell: [{ t: FIRM }],
+  },
+  "gone, and text before that": {
+    between: [() => "type: text"],
+    now: () => null,
+    cell: FIRM,
+  },
+};
+const orders = (sup) => (ids) =>
+  tableText("Guests", [
+    ...(sup(ids) ? [column("sup", sup(ids))] : []),
+    column("no", "type: text"),
+    ...(sup(ids)
+      ? [column("tag", "type: formula, formula: '{sup} & \"!\"'")]
+      : []),
+  ]);
+const refused = (run) =>
+  assert.rejects(run, (error) => error.code === "hidden-source");
+
+for (const [name, { now, between = [], cell }] of Object.entries(TURNED))
+  for (const open of [false, true])
+    test(`published as a link to a table the reader can${open ? "" : "not"} open, ${name} by now: no value anywhere`, async () => {
+      const w = world({
+        published: orders((ids) => toTable(open ? ids.calls : FIRMS)),
+        between: between.map((one) => orders(one)),
+        now: orders(now),
+        cells: [
+          { sup: cell, no: "1" },
+          { sup: cell, no: "2" },
+        ],
+        groups: [[FIRM, 2]],
+        calls: (ids) => [
+          column("far", "type: lookup, via: sup, column: sup"),
+          column("made", "type: lookup, via: sup, column: tag"),
+          column(
+            "many",
+            `type: rollup, table: ws/${ids.guests}, link: sup, agg: count`,
+          ),
+        ],
+      });
+      const unsaid = (answer) => {
+        const said = JSON.stringify(answer);
+        assert.ok(!said.includes(FIRM), said);
+      };
+      const page = await w.list("guests");
+      unsaid(page);
+      assert.deepEqual(cellsOf(page), [{ no: "1" }, { no: "2" }]);
+      // As a link that a publication leaves out: the page shows no such column.
+      assert.deepEqual(page.closedLinks, ["sup"]);
+      assert.ok(page.leftOut.includes("sup"));
+      assert.equal(page.linkedColumns?.sup, undefined);
+
+      for (const key of ["sup", "tag"]) {
+        w.sent.length = 0;
+        for (const rest of [{ op: "contains", value: "N" }, { op: "empty" }]) {
+          const filter = [{ key, ...rest }];
+          await refused(() => w.list("guests", { filter }));
+          await refused(() => w.query({ filter }));
+        }
+        await refused(() => w.list("guests", { sort: { key, dir: "asc" } }));
+        await refused(() => w.query({ groupBy: key }));
+        await refused(() => w.query({ sum: key }));
+        for (const { text } of w.sent)
+          for (const part of ["x.change_seq", "GROUP BY"])
+            assert.ok(!text.includes(part), "no row is read");
+      }
+
+      // A search says neither the words nor that a row has them.
+      const found = await w.find(FIRM);
+      assert.deepEqual(found, { rows: [], truncated: false });
+
+      const calls = await w.list("calls");
+      unsaid(calls);
+      for (const cells of cellsOf(calls)) {
+        for (const key of ["far", "made"])
+          assert.equal(cells[key]?.error, "hidden-source", key);
+        // Nor how many rows link here.
+        if (open) assert.equal(cells.many?.error, "hidden-source");
+        assert.match(JSON.stringify(cells.sup), /"text":"[12]"/);
+      }
+    });
+
+test("a closed column has no value in a person's own answers, nor for a text not saved yet", async () => {
+  const columnsTo = (id) => [
+    { key: "sup", label: "sup", type: "link", table: `ws/${id}` },
+  ];
+  const head = randomUUID();
+  const read = await withOwnHead(
+    {
+      query: async (text) => ({
+        rows: text.includes("published_as") ? [] : [{ id: "store" }],
+      }),
+    },
+    {
+      d: { id: randomUUID(), headRevisionId: head },
+      table: { columns: columnsTo(FIRMS) },
+      columns: [],
+      revisionId: randomUUID(),
+    },
+    async () => ({
+      table: { columns: [{ key: "sup", label: "sup", type: "text" }] },
+    }),
+  );
+  assert.deepEqual(
+    await drawn(read.behind, null, [{ sup: FIRM }], async () => ({})),
+    [{}],
+  );
+  const tried = await proposedInPublic(
+    { query: async () => ({ rows: [] }) },
+    read.behind,
+    { columns: [{ key: "sup", label: "sup", type: "text" }] },
+  );
+  assert.equal(tried.table.columns[0].type, "link");
+  assert.equal(isClosed(tried.behind, "sup"), true);
+});
+
+/**
+ * Guests was published with two links to Calls, and `sup` is text by now: closed, beside `to`,
+ * which is still open. `keys` are the columns whose entries still name the deleted call.
+ */
+const twoLinks = (keys = ["sup", "to"]) => {
+  const both = (sup) => (ids) =>
+    tableText("Guests", [
+      column("sup", sup(ids)),
+      column("no", "type: text"),
+      column("to", toTable(ids.calls)),
+    ]);
+  return world({
+    published: both((ids) => toTable(ids.calls)),
+    now: both(() => "type: text"),
+    cells: [{ sup: FIRM, no: "1" }],
+    answer: ({ ids, rows, callsHead }) => [
+      ["position(convert_to($2, 'UTF8')", () => [{ id: ids.guests }]],
+      [
+        "SELECT DISTINCT x.id, x.position, x.cells",
+        () => [{ count: 1, id: rows.guests[0].id, cells: { no: "1" } }],
+      ],
+      [
+        "array_agg(DISTINCT l.column_key) AS keys",
+        () => [{ store: randomUUID(), document: ids.guests, keys, count: 1 }],
+      ],
+      [
+        "AS deleted",
+        () => [{ admitted: 1, chk: {}, applied: 1, seq: "8", deleted: 1 }],
+      ],
+      ["FOR NO KEY UPDATE", () => [{}]],
+      [
+        "SELECT d.head_revision_id AS id",
+        () => [{ id: callsHead, shown: null, home: null }],
+      ],
+    ],
+  });
+};
+
+test("a row's links from a table with a closed link beside an open one: only the open one", async () => {
+  const w = twoLinks();
+  const { links } = await w.linkedFrom();
+  assert.deepEqual(
+    links.map(({ table, key, count, rows }) => [
+      table.id,
+      key,
+      count,
+      rows.map(({ name }) => name),
+    ]),
+    [[w.ids.guests, "to", 1, ["1"]]],
+  );
+  const said = JSON.stringify(links);
+  for (const word of ["sup", FIRM]) assert.ok(!said.includes(word), said);
+});
+
+test("a row that such a table links to is deleted, and only the open link counts", async () => {
+  const both = await twoLinks().remove();
+  assert.deepEqual([both.deleted, both.linked], [1, 1]);
+  // Entries the closed column kept for its undo say nothing.
+  const closed = await twoLinks(["sup"]).remove();
+  assert.deepEqual([closed.deleted, closed.linked], [1, undefined]);
+});
+
+test("what publishing names as linking here: a table by its open link, never by a closed one", async () => {
+  const calls = randomUUID();
+  const one = (key, rest) => ({ key, label: key, ...rest });
+  const link = { type: "link", table: `ws/${calls}` };
+  const naming = async (...more) => {
+    const id = randomUUID();
+    const read = await withOwnHead(
+      {
+        query: async (text) => ({
+          rows: text.includes("published_as") ? [] : [{ id: "store" }],
+        }),
+      },
+      {
+        d: { id, headRevisionId: randomUUID() },
+        table: { title: "Guests", columns: [one("sup", link), ...more] },
+        columns: [],
+        revisionId: randomUUID(),
+      },
+      async () => ({
+        table: { columns: [one("sup", { type: "text" }), ...more] },
+      }),
+    );
+    assert.equal(isClosed(read.behind, "sup"), true);
+    const tx = {
+      query: async () => ({ rows: [{ id }] }),
+      bounded: async (_ms, run) => ({ finished: true, value: await run() }),
+    };
+    const graph = createTableGraph({
+      tx,
+      today: 1,
+      icuReady: async () => false,
+      open: async () => ({
+        documentId: id,
+        table: read.table,
+        behind: read.behind,
+        storeId: null,
+      }),
+      peopleNames: async () => ({}),
+    });
+    const found = await tablesLinkingTo(tx, {
+      tenantId: TENANT,
+      documentId: calls,
+      graph,
+    });
+    return found.map(({ title }) => title);
+  };
+  assert.deepEqual(await naming(one("to", link)), ["Guests"]);
+  assert.deepEqual(await naming(), []);
+});
+
+test("a published Person column names no row once it is text", async () => {
+  const w = world({
+    published: guests("person"),
+    now: guests("text"),
+    cells: [{ who: "Words", no: "1" }],
+  });
+  const [{ sup }] = cellsOf(await w.list("calls"));
+  assert.match(JSON.stringify(sup), /"text":"1"/);
+});
+
+test("a table and how another table reads it count as one table of a chain", async () => {
+  const one = (key, rest) => ({ key, label: key, ...rest });
+  const documentId = randomUUID();
+  const own = one("who", { type: "text" });
+  const shown = one("who", { type: "person" });
+  const graph = createTableGraph({
+    tx: { query: async () => ({ rows: [] }) },
+    today: 1,
+    limits: { tablesPerChain: 1 },
+    icuReady: async () => false,
+    open: async () => null,
+    peopleNames: async () => ({}),
+  });
+  const node = graph.top({
+    documentId,
+    behind: {
+      documentId,
+      revisionId: randomUUID(),
+      columns: [shown],
+      retyped: new Map([
+        ["who", { own, shown, removed: false, unknown: false }],
+      ]),
+    },
+    storeId: null,
+    table: {
+      title: "Guests",
+      columns: [
+        shown,
+        one("with", { type: "link", table: `ws/${documentId}` }),
+        one("far", { type: "lookup", via: "with", column: "further" }),
+        one("further", { type: "lookup", via: "with", column: "last" }),
+        one("last", { type: "lookup", via: "with", column: "who" }),
+      ],
+    },
+  });
+  // Far is read here, the other two in the table as its own link reads it.
+  const { error, closed, type } = await graph.sourceOf(node, "far");
+  assert.deepEqual(
+    { error, closed, type },
+    { error: null, closed: false, type: "text" },
+  );
+});

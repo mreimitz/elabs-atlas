@@ -791,6 +791,9 @@ test("a table copy through composition uses the operator's table limits", async 
         if (/row_count > 0/.test(text)) return { rows: [{ id: S }] };
         if (/^INSERT INTO table_stores/.test(text))
           return { rows: [{ id: values[0] }] };
+        // DG-593: the copy's own definition, for its changes' mark of people.
+        if (/^SELECT r\.id, r\.source_bytes FROM documents/.test(text))
+          return { rows: [] };
         if (/^WITH t AS/.test(text)) {
           copy = values;
           return { rows: [{ empty_target: 1, applied: 1, rows: 0 }] };

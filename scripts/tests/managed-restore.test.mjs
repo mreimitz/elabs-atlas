@@ -7,6 +7,7 @@ import {
   rmSync,
   symlinkSync,
   writeFileSync,
+  readFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -21,12 +22,17 @@ import {
   createRestoreServices,
   planRestoreItem,
   restorePlanDigest,
+  rowsFollowText,
   RESTORE_FORMAT,
   RESTORE_FORMAT_VERSION,
   selectBackupItems,
   soleReader,
 } from "../../server/managed/restore-services.mjs";
-import { storeError } from "../../server/managed/store-errors.mjs";
+import { StoreError, storeError } from "../../server/managed/store-errors.mjs";
+import {
+  TABLE_LIMIT_DEFAULTS,
+  TABLE_LIMIT_SETTINGS,
+} from "../../server/managed/table-rows.mjs";
 import { CliError } from "../managed-output.mjs";
 import { CHART_TABLE_REFUSED } from "../../server/managed/import-references.mjs";
 import {
@@ -899,6 +905,26 @@ test("CLI environment: explicit database and identity only", () => {
       }),
     { code: "identity-required" },
   );
+  // DG-593: the server's own limits on tables, as its settings have them.
+  assert.equal(
+    loadRestoreEnvironment(env).tableLimits.rowsPerTable,
+    TABLE_LIMIT_DEFAULTS.rowsPerTable,
+  );
+  assert.equal(
+    loadRestoreEnvironment({
+      ...env,
+      [TABLE_LIMIT_SETTINGS.rowsPerTable]: "20",
+    }).tableLimits.rowsPerTable,
+    20,
+  );
+  assert.throws(
+    () =>
+      loadRestoreEnvironment({
+        ...env,
+        [TABLE_LIMIT_SETTINGS.rowsPerTable]: "no",
+      }),
+    { code: "table-limits-invalid" },
+  );
   // Import's variables never configure a restore.
   assert.throws(
     () =>
@@ -906,6 +932,69 @@ test("CLI environment: explicit database and identity only", () => {
         ATLAS_IMPORT_DATABASE_URL: "postgres://x",
       }),
     { code: "database-config-required" },
+  );
+});
+
+test("DG-593: a restored table's cells follow its older text, or the restore of it fails", async () => {
+  const given = {
+    kind: "table",
+    actor: { id: A },
+    documentId: "d",
+    beforeRevisionId: "r",
+    yaml: "older",
+  };
+  const read = [];
+  const tx = {
+    revisions: {
+      get: async (id) => {
+        read.push(id);
+        return { sourceBytes: new Uint8Array(Buffer.from("newer")) };
+      },
+    },
+  };
+  const calls = [];
+  const applyTableDefinition = async (...args) => void calls.push(args);
+  await rowsFollowText(tx, { ...given, applyTableDefinition });
+  assert.deepEqual(read, ["r"]);
+  assert.deepEqual(calls, [
+    [
+      tx,
+      {
+        actor: { id: A },
+        documentId: "d",
+        before: "newer",
+        yaml: "older",
+        approval: true,
+      },
+    ],
+  ]);
+  // Never skipped in silence, and a refusal reaches the write's transaction.
+  await assert.rejects(rowsFollowText(tx, given), { code: "unavailable" });
+  await assert.rejects(
+    rowsFollowText(tx, {
+      ...given,
+      applyTableDefinition: async () => {
+        throw new StoreError("invalid-content");
+      },
+    }),
+    { code: "invalid-content" },
+  );
+  // Only a table has cells.
+  await rowsFollowText(tx, { ...given, kind: "diagram" });
+  assert.equal(calls.length, 1);
+});
+
+test("an older text written over a table takes its rows along, in the same transaction", () => {
+  const source = readFileSync(
+    new URL("../../server/managed/restore-services.mjs", import.meta.url),
+    "utf8",
+  );
+  const appends = source.split("await tx.documents.append({").slice(1);
+  assert.equal(appends.length, 1, "one place writes over a standing document");
+  // The very next thing done after the version is written, before its result counts.
+  assert.match(
+    appends[0].slice(0, appends[0].indexOf("results.set(")),
+    /\n {10}\}\);\n {10}await rowsFollowText\(tx, \{\n {12}applyTableDefinition: config\.applyTableDefinition,/,
   );
 });
 
@@ -1187,7 +1276,14 @@ async function stubbedRestore(
 ) {
   const b = writeBackup(backup, {}, fields);
   t.after(() => rmSync(b.dir, { recursive: true, force: true }));
-  const calls = { sessions: [], previews: 0, tests: [], closed: 0, opened: 0 };
+  const calls = {
+    sessions: [],
+    services: [],
+    previews: 0,
+    tests: [],
+    closed: 0,
+    opened: 0,
+  };
   const run = runRestoreCli({
     ...rest,
     argv: args?.(b.dir) ?? ["--backup", b.dir, "--actor", A, "--all"],
@@ -1227,19 +1323,22 @@ async function stubbedRestore(
           sessionVersion: "3",
         }),
       }),
-      createRestoreServices: () => ({
-        preview: async () => {
-          calls.previews++;
-          return preview();
-        },
-        apply,
-        recordTest: async ({ actor, requestId, test }) => {
-          assert.equal(actor.id, A);
-          assert.match(requestId, /^restore-/);
-          calls.tests.push(test);
-          return recordTest();
-        },
-      }),
+      createRestoreServices: (given) => {
+        calls.services.push(given);
+        return {
+          preview: async () => {
+            calls.previews++;
+            return preview();
+          },
+          apply,
+          recordTest: async ({ actor, requestId, test }) => {
+            assert.equal(actor.id, A);
+            assert.match(requestId, /^restore-/);
+            calls.tests.push(test);
+            return recordTest();
+          },
+        };
+      },
     },
   });
   return { run, calls };
@@ -1253,6 +1352,8 @@ test("a restore refuses a session signed in more than 15 minutes ago", async (t)
   });
   assert.equal((await fresh.run).mode, "preview");
   assert.equal(fresh.calls.previews, 1);
+  // DG-593: a restored table's cells follow its text, by the server's own rule.
+  assert.equal(typeof fresh.calls.services[0].applyTableDefinition, "function");
   assert.deepEqual(fresh.calls.sessions, [
     { id: R, version: "3", now: new Date(at) },
   ]);

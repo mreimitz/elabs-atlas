@@ -52,7 +52,10 @@ const TITLES = {
  * the draft and the published table are the author's own. The fixed copy
  * `COPY` links to `source` and does not hold it. `asOf`: the older day kept
  * with the copy of Lines in Public. `publication`: the one `COPY` has in
- * Public now; its columns are read from `PUBLISHED`.
+ * Public now; its columns are read from `PUBLISHED`. `readAs` and `keepsCopy`
+ * are what table-row-services.mjs gives; `read` keeps what the live graph is
+ * asked to read. `newest`: the head of Orders. `heads`: the head of each
+ * other table when it is opened, and when the database is asked again.
  */
 function world({
   source,
@@ -67,7 +70,13 @@ function world({
   mine = false,
   asOf = null,
   publication = null,
+  store = {},
+  readAs = async (_tx, read) => read,
+  keepsCopy = async () => false,
+  newest = null,
+  heads = null,
 }) {
+  const read = [];
   const asked = [];
   const lines = now ?? [
     name,
@@ -99,6 +108,10 @@ function world({
   const answer = (sql, values = []) => {
     const [first] = values;
     asked.push(sql);
+    if (sql.startsWith("SELECT head_revision_id AS id"))
+      return [{ id: newest }];
+    if (sql.includes("d.head_revision_id AS head"))
+      return first.map((one) => ({ id: one, head: heads[1], shown: null }));
     if (people) {
       if (sql.trim().startsWith("INSERT INTO table_rows")) {
         people.written = JSON.parse(values[1]);
@@ -188,8 +201,11 @@ function world({
     definitionOf: async (_, revisionId) => ({
       table: revisionId === NEXT ? next(top) : top,
     }),
-    storeOf: async () => ({ id: id(9) }),
-    liveGraph: async () => {
+    storeOf: async () => ({ id: id(9), ...store }),
+    readAs,
+    keepsCopy,
+    liveGraph: async (_tx, _actor, _state, given) => {
+      read.push(given);
       const graph = createTableGraph({
         tx,
         today: 0,
@@ -198,6 +214,7 @@ function world({
         open: async (documentId) => ({
           documentId,
           storeId: now ? documentId : null,
+          head: heads?.[0] ?? null,
           title: TITLES[documentId],
           table: { title: TITLES[documentId], columns: tables[documentId] },
           ...(documentId === COPY
@@ -245,7 +262,7 @@ function world({
     }
     return null;
   };
-  return { publishing, tx, refusal, asked };
+  return { publishing, tx, refusal, asked, read, d };
 }
 
 test("somebody else's draft behind one's own table is not open, and the way out is named", async () => {
@@ -720,4 +737,276 @@ test("published without new answers, a newly shown closed source is refused in w
     "for review and say what to show",
   ])
     assert.ok(message.includes(part), message);
+});
+
+/** Orders by the types Public has for their rows: `name` holds people there. */
+const inPublicTypes = () => {
+  const behind = { retyped: new Map([["name", {}]]) };
+  const readAs = async (_tx, read) => ({
+    ...read,
+    table: {
+      ...read.table,
+      columns: read.table.columns.map((one) =>
+        one.key === "name"
+          ? { ...one, type: "person" }
+          : one.type === "link"
+            ? { ...one, type: "text" }
+            : one,
+      ),
+    },
+    behind,
+  });
+  /** What the live graph got: the people are named, and a link is still asked about. */
+  const check = (read) => {
+    assert.ok(read.length > 0);
+    for (const { table, behind: given } of read) {
+      assert.equal(given, behind);
+      assert.deepEqual(
+        table.columns.slice(0, 2).map(({ type }) => type),
+        ["person", "link"],
+      );
+    }
+  };
+  return { readAs, check };
+};
+
+test("sending a draft whose rows are in Public reads them by the types Public has", async () => {
+  const { readAs, check } = inPublicTypes();
+  const w = world({ source: SHOWN, readAs });
+  assert.equal((await w.refusal()).code, "answer-missing");
+  check(w.read);
+});
+
+test("the plan of such a draft reads its rows by the types Public has", async () => {
+  const { readAs, check } = inPublicTypes();
+  const w = world({ source: SHOWN, readAs });
+  await w.publishing.plan(
+    {
+      ...w.tx,
+      query: (sql, values) =>
+        sql.includes("AND private_answer")
+          ? { rows: [{ n: 0 }] }
+          : w.tx.query(sql, values),
+    },
+    { id: ME },
+    { readBudget: { metadataBytes: "1000" } },
+    { d: w.d, revisionId: id(9) },
+  );
+  check(w.read);
+});
+
+test("a further row of such a draft is read by the types Public has", async () => {
+  const { readAs, check } = inPublicTypes();
+  const w = world({
+    source: SHOWN,
+    readAs,
+    now: [
+      column("title", "text"),
+      link("sup", SHOWN),
+      column("tag", "lookup", { via: "sup", column: "name" }),
+    ],
+  });
+  await assert.rejects(
+    w.publishing.exposed(
+      w.tx,
+      { id: ME },
+      {},
+      {
+        d: { id: TOP, publishedAs: id("b") },
+        storeId: id(9),
+        rows: [{ id: ROW, cells: { line: [{ id: ROW }] } }],
+        held: () => [],
+        requestId: id(9),
+      },
+    ),
+    (error) => error.code === "needs-confirmation",
+  );
+  check(w.read);
+});
+
+test("an older text of a table is read by the types its rows have now", async () => {
+  const sent = async (headRevisionId) => {
+    const w = world({
+      source: SHOWN,
+      store: { kind: "table" },
+      newest: NEXT,
+      next: (orders) => ({
+        ...orders,
+        columns: orders.columns.map((one) =>
+          one.key === "name" ? { ...one, type: "person" } : one,
+        ),
+      }),
+    });
+    w.d.headRevisionId = headRevisionId;
+    assert.equal((await w.refusal()).code, "answer-missing");
+    assert.equal(w.read.length, 1);
+    return w.read[0];
+  };
+  const { table, behind } = await sent(NEXT);
+  assert.deepEqual(
+    table.columns.slice(0, 2).map(({ type }) => type),
+    ["person", "link"],
+  );
+  assert.deepEqual([...behind.retyped.keys()], ["name"]);
+  // The newest version itself is read as it is.
+  const newest = await sent(id(9));
+  assert.equal(newest.behind, undefined);
+  assert.equal(newest.table.columns[0].type, "text");
+});
+
+test("a further row is not saved when its table got a new version meanwhile", async () => {
+  const save = (heads, confirm) => {
+    const w = world({
+      source: SHOWN,
+      heads,
+      now: [
+        column("title", "text"),
+        link("sup", SHOWN),
+        column("tag", "lookup", { via: "sup", column: "name" }),
+      ],
+      people: {
+        stored: "text",
+        of: () => [
+          {
+            id: ROW,
+            cells: { title: "Plain", name: "Ben's", sup: [{ id: ROW }] },
+          },
+        ],
+      },
+    });
+    return w.publishing.exposed(
+      w.tx,
+      { id: ME },
+      {},
+      {
+        d: { id: TOP, publishedAs: id("b") },
+        storeId: id(9),
+        rows: [{ id: ROW, cells: { line: [{ id: ROW }] } }],
+        held: () => [],
+        confirm,
+        requestId: id(9),
+      },
+    );
+  };
+  assert.equal(await save([NEXT, NEXT], true), undefined);
+  await assert.rejects(
+    save([NEXT, AGAIN], true),
+    ({ code }) => code === "transaction-retry-required",
+  );
+  // The question names the rows, so it is not asked with names read before.
+  await assert.rejects(
+    save([NEXT, NEXT]),
+    ({ code, details }) =>
+      code === "needs-confirmation" &&
+      details.shows[0].rows[0].text === "Ben's",
+  );
+  await assert.rejects(
+    save([NEXT, AGAIN]),
+    ({ code }) => code === "transaction-retry-required",
+  );
+});
+
+test("a text that does not fit the fixed copy shown is refused when it is sent and when it is approved", async () => {
+  const stop = new Error("does not fit");
+  /** Every step asks for the table `target` that shows the copy, and passes the refusal on. */
+  const asks = async (
+    step,
+    { open = true, target, sent, names, tx, store } = {},
+  ) => {
+    const asked = [];
+    const w = world({
+      source: SHOWN,
+      direct: true,
+      open,
+      publication: PUBLISHED,
+      store,
+      keepsCopy: async (_tx, documentId, table, how) => {
+        asked.push([documentId, table.title, how.sent ?? false]);
+        assert.deepEqual([...how.names], names);
+        throw stop;
+      },
+    });
+    const given = tx ? tx(w.tx) : w.tx;
+    await assert.rejects(step(w, given), (error) => error === stop);
+    assert.deepEqual(asked, [[target, "Orders", sent ?? false]]);
+    assert.ok(
+      !w.asked.some((sql) => sql.startsWith("INSERT INTO table_publication")),
+    );
+  };
+  const privateCopy = { lineage: { sourceDocumentId: SHOWN } };
+  const submit = (folder) => (w, tx) =>
+    w.publishing.submitted(
+      tx,
+      { id: ME },
+      { readBudget: { metadataBytes: "1000" } },
+      {
+        d: { ...w.d, ...privateCopy },
+        target: { id: SHOWN, title: "Orders", publicationId: PUBLISHED },
+        folderId: folder,
+        revisionId: id(9),
+        proposalId: id(9),
+      },
+      async () => {},
+    );
+  // A table that shows a fixed copy itself, sent to Public for the first time:
+  // the new copy is taken from that one.
+  await asks(
+    (w, tx) =>
+      w.publishing.submitted(
+        tx,
+        { id: ME },
+        { readBudget: { metadataBytes: "1000" } },
+        {
+          d: w.d,
+          target: null,
+          folderId: id(9),
+          revisionId: id(9),
+          proposalId: id(9),
+        },
+        async () => {},
+      ),
+    { target: TOP, names: [], store: { kind: "copy" } },
+  );
+  const outside = (tx) => ({
+    ...tx,
+    readModels: {
+      withMetadataBudget: () => ({
+        folders: { areaSlots: async () => [] },
+        metadataConsumption: () => ({ total: "0" }),
+      }),
+    },
+  });
+  const names = [[TOP, SHOWN]];
+  await asks(submit(id(9)), { target: SHOWN, names });
+  // The table has moved to a team folder since.
+  await asks(submit(id(9)), { target: SHOWN, names, tx: outside });
+  const approve = (w, tx) =>
+    w.publishing.published(
+      tx,
+      { id: ME },
+      { readBudget: { metadataBytes: "1000" } },
+      {
+        proposalId: id("b"),
+        submitted: { ...w.d, ...privateCopy },
+        target: { id: SHOWN, kind: "table", title: "Orders", folderId: id(9) },
+        revision: { id: id(9), documentId: SHOWN },
+        previousPublicationId: PUBLISHED,
+      },
+    );
+  await asks(approve, { target: SHOWN, names });
+  await asks(approve, { target: SHOWN, names, tx: outside });
+  // A request with a copy of its own is asked about that one, once it is shown.
+  const order = [];
+  const answered = (tx) => ({
+    ...tx,
+    query: async (sql, values) => {
+      if (sql.startsWith("SELECT answers FROM table_publication_answers"))
+        return { rows: [{ answers: { rows: "copy" } }] };
+      if (sql.startsWith("UPDATE table_stores SET shown_in"))
+        order.push("shown");
+      return tx.query(sql, values);
+    },
+  });
+  await asks(approve, { target: SHOWN, names, sent: true, tx: answered });
+  assert.deepEqual(order, ["shown"]);
 });

@@ -16,6 +16,12 @@ import {
   createStore as createTableStore,
   TableRowsError,
 } from "./table-rows.mjs";
+import {
+  columnsOfCopy,
+  definitionColumns,
+  readOtherwise,
+  retypedColumns,
+} from "./table-in-public.mjs";
 import { createDeletionServices } from "./deletion-services.mjs";
 import { createReviewServices } from "./review-services.mjs";
 import { createMoveServices } from "./move-services.mjs";
@@ -960,6 +966,7 @@ export async function copyTableRows({
   rows,
   tenantId,
   limits,
+  applyDefinition = null,
 }) {
   if (rows !== "with") return;
   const { rows: own } = await tx.query(
@@ -976,8 +983,82 @@ export async function copyTableRows({
     tenantId,
     documentId: toDocumentId,
   });
+  // DG-593: the cells are as the document the rows belong to reads them, in
+  // Public for a draft whose rows are there. Its definition says which cells
+  // are people, and the copy's cells then follow the copy's own definition. A
+  // column Public does not have is as it last had it, or the draft's own. The
+  // cells of a fixed copy, people among them, are as the text it was taken by
+  // reads them, whichever publication is copied here.
+  const headOf = async (id) => {
+    const { rows: made } = await tx.query(
+      "SELECT r.id, r.source_bytes FROM documents d JOIN revisions r ON r.id=d.head_revision_id WHERE d.id=$1::uuid",
+      [id],
+    );
+    return made[0]
+      ? {
+          revisionId: made[0].id,
+          bytes: made[0].source_bytes,
+          columns: definitionColumns(made[0].source_bytes),
+        }
+      : null;
+  };
+  const fixed = behind?.kind === "copy";
+  const home = fixed
+    ? null
+    : await headOf(own.length ? fromDocumentId : behind.ownerId);
+  const made = await headOf(toDocumentId);
+  let columns = (home ?? made)?.columns ?? [];
+  if (fixed && made) {
+    const taken = await columnsOfCopy(tx, behind.id, async (revisionId, id) => {
+      const { rows: text } = await tx.query(
+        "SELECT source_bytes FROM revisions WHERE id=$1::uuid AND document_id=$2::uuid",
+        [revisionId, id],
+      );
+      return { table: { columns: definitionColumns(text[0]?.source_bytes) } };
+    });
+    // A link of the copy to itself, or to a table by its other name, is no other link.
+    const apart = new Set(
+      (
+        await readOtherwise(
+          tx,
+          taken,
+          made,
+          new Map([[toDocumentId, fromDocumentId]]),
+        )
+      ).map(({ key }) => key),
+    );
+    const then = new Map(taken.map((column) => [column.key, column]));
+    columns = [
+      ...made.columns.map((column) =>
+        apart.has(column.key) ? then.get(column.key) : column,
+      ),
+      ...taken.filter(
+        ({ key }) => !made.columns.some((column) => column.key === key),
+      ),
+    ];
+  }
+  if (home && behind) {
+    const draft = (await headOf(fromDocumentId))?.columns ?? [];
+    const has = new Set(columns.map(({ key }) => key));
+    const retyped = await retypedColumns(
+      tx,
+      { columns: draft },
+      {
+        documentId: behind.ownerId,
+        revisionId: home.revisionId,
+        columns,
+      },
+    );
+    columns = [
+      ...columns,
+      ...draft
+        .filter(({ key }) => !has.has(key))
+        .map((column) => retyped.get(column.key)?.shown ?? column),
+    ];
+  }
   try {
     await copyRows(tx, {
+      ...(columns.length ? { columns } : {}),
       fromStoreId: from,
       toStoreId: storeId,
       actorId: actor.id,
@@ -985,6 +1066,15 @@ export async function copyTableRows({
       // The operator's limits (`services.tableLimits`), else the defaults.
       ...(limits ? { limits } : {}),
     });
+    if (made)
+      await applyDefinition?.(tx, {
+        actor,
+        documentId: toDocumentId,
+        writtenAs: columns,
+        yaml: Buffer.from(made.bytes).toString("utf8"),
+        // The rows are this person's new copy: nothing of them is refused.
+        approval: true,
+      });
   } catch (error) {
     // The contract's 429 for a workspace past its row limit; anything else stays a failure.
     if (error instanceof TableRowsError && error.code === "capacity-exceeded")
@@ -1619,6 +1709,8 @@ function composeWith({
           copyTableRows({
             ...args,
             tenantId,
+            applyDefinition: (tx, change) =>
+              tableRowsOfSaves?.applyDefinition?.(tx, change),
             ...(services?.tableLimits ? { limits: services.tableLimits } : {}),
           }),
       });

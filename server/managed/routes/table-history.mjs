@@ -54,7 +54,8 @@ import { HISTORY_PAGE_MAX } from "../table-history.mjs";
  * by someone limited to their own rows, and a row someone else added under
  * `rows.own`, a deleted row among them); a state older than the 90 days
  * kept, or a row that did not exist then, 409 `conflict` (a row restore of a
- * row that does not exist now and did not then is 404, as an unknown row); an
+ * row that does not exist now and did not then is 404, as an unknown row); one
+ * cell whose earlier value cannot be told (DG-593) 409 `conflict`; an
  * id an undelete cannot bring back 409 `not-deleted`; a table changed since
  * `basedOn` 409 `cell-changed`; a column the head does not have 422
  * `unknown-column`; too much to restore or undelete at once 429
@@ -113,6 +114,12 @@ export function tableHistoryError(error) {
           409,
           "conflict",
           "The row did not exist then.",
+        );
+      case "value-not-known":
+        return new TransportError(
+          409,
+          "conflict",
+          `The earlier value of "${error.details.label}" can no longer be told, so it cannot be put back. Nothing was saved.`,
         );
       case "capacity-exceeded":
         return new DetailedError(

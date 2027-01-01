@@ -1,4 +1,4 @@
-import { textKey } from "./table-links.mjs";
+import { tableRef } from "./table-links.mjs";
 import { StoreError } from "./store-errors.mjs";
 import { rowsLinkingTo, rowsNaming } from "./table-rows.mjs";
 
@@ -69,9 +69,7 @@ export async function tablesLinkingTo(
     const source = await openNode(graph, id);
     if (
       source?.columns.some(
-        (column) =>
-          column.type === "link" &&
-          textKey(column.table) === `ws/${documentId}`,
+        (column) => column.type === "link" && tableRef(column) === documentId,
       )
     )
       out.push({ documentId: id, title: source.title });
@@ -101,8 +99,7 @@ export async function findLinkedFrom(
     if (!source || source.table.rows?.own === true) continue;
     const links = source.columns.filter(
       (column) =>
-        column.type === "link" &&
-        textKey(column.table) === `ws/${node.documentId}`,
+        column.type === "link" && tableRef(column) === node.documentId,
     );
     if (!links.length) continue;
     const columns = await graph.readableColumns(source);
@@ -164,7 +161,7 @@ export async function countRowsNaming(
       (column) =>
         column.type === "link" &&
         naming.keys.includes(column.key) &&
-        textKey(column.table) === `ws/${documentId}`,
+        tableRef(column) === documentId,
     );
     if (linking) count += naming.count;
   }

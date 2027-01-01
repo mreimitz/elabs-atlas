@@ -11,14 +11,21 @@
  */
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { mkdtemp, realpath, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
 import pg from "pg";
+import { createCatalogCompatibility } from "../../server/managed/catalog-compatibility.mjs";
+import { createContentCompatibility } from "../../server/managed/content-compatibility.mjs";
 import { createFolderServices } from "../../server/managed/folder-services.mjs";
 import { aggregateEtag } from "../../server/managed/preconditions.mjs";
 import { createTableRowServices } from "../../server/managed/table-row-services.mjs";
 import { MCP_PATH } from "../../server/managed/routes/mcp.mjs";
+import { StoreError } from "../../server/managed/store-errors.mjs";
 import { runTrashPurge } from "../../server/managed/trash-purge.mjs";
 import { tenantId } from "../tests/helpers/identity-harness.mjs";
+import { restoreTools } from "./helpers/restore-world.mjs";
 import { personalFolders } from "./personal-folders.mjs";
 import { call, templateWorld } from "./template-versions-fixture.mjs";
 
@@ -51,7 +58,22 @@ const ordersText = (suppliers, title = "Orders") =>
   ]);
 
 test("DG-588 a table published to Public with its rows", async (t) => {
+  // DG-593: runs once an approval or a save rewrote a table's cells, before it commits.
+  let afterCells = null;
   const w = await templateWorld(t, {
+    seams: {
+      createTableRowServices: (config) => {
+        const services = createTableRowServices(config);
+        return {
+          ...services,
+          applyDefinition: async (...args) => {
+            const result = await services.applyDefinition(...args);
+            await afterCells?.(...args);
+            return result;
+          },
+        };
+      },
+    },
     services: {
       apiKeyPepper: Buffer.alloc(32, 9).toString("base64url"),
       mcpEnabled: true,
@@ -2868,6 +2890,1283 @@ test("DG-588 a table published to Public with its rows", async (t) => {
     assert.notEqual(result.isError, true, result.content[0].text);
     assert.ok(!result.content[0].text.includes("@person"));
     assert.deepEqual(await cells(id), [{ no: "V-1", who: "Eva" }]);
+  });
+
+  // ----- DG-593: an approval that changes a column's type in Public -----
+
+  const PERSON = "type: person";
+  const TEXT = "type: text";
+  const retype = (to) => (yaml) =>
+    yaml.replace(/(key: who, label: Who, )type: \w+/, `$1${to}`);
+  const whoOf = async (id, who) => (await cells(id, who)).map((row) => row.who);
+  const publicationOf = async (id) =>
+    (
+      await w.db.query(
+        "SELECT publication_id AS id FROM documents WHERE id=$1",
+        [id],
+      )
+    ).rows[0].id;
+  /** Sends back a private copy of `target` without its rows, with `who` retyped: the raw answer. */
+  const sendCopy = async (target, to, who = author) => {
+    const base = await publicationOf(target);
+    const { documentId: copy } = ok(
+      await send(who, "POST", "/api/v1/copies", {
+        sourcePublicationId: base,
+        rows: "empty",
+      }),
+      201,
+    );
+    await w.save(who, copy, retype(to)(await text(copy)), {
+      reviewBasePublicationId: base,
+    });
+    return send(who, "POST", "/api/v1/proposals", {
+      targetDocumentId: target,
+      submittedDocumentId: copy,
+      submittedRevisionId: (await head(copy, who)).headRevisionId,
+      expectedPublicationId: base,
+      summary: "Another type",
+    });
+  };
+  /** The same, accepted. */
+  const proposeCopy = async (...args) => ok(await sendCopy(...args), 201);
+  /** Everything an approval could have changed of `id`, as stored. */
+  const stored = async (id) => ({
+    text: await text(id),
+    publication: await publicationOf(id),
+    rows: (
+      await w.db.query(
+        "SELECT r.id, r.version, r.cells FROM table_rows r JOIN table_stores s ON s.id=r.store_id WHERE s.document_id=$1 ORDER BY r.id",
+        [id],
+      )
+    ).rows,
+    log: (
+      await w.db.query(
+        "SELECT c.seq, c.actor, c.after FROM table_row_changes c JOIN table_stores s ON s.id=c.store_id WHERE s.document_id=$1 ORDER BY c.seq",
+        [id],
+      )
+    ).rows,
+  });
+  /** `{ id, shown, rows }`: a private table, and its place in Public where its rows are. */
+  const moved = async (title, type, people) => {
+    const id = await table(
+      title,
+      visits(type).replace("title: Visits", `title: ${title}`),
+    );
+    const rows = await add(
+      id,
+      people.map((who, i) => ({
+        no: `V-${i + 1}`,
+        ...(who === null ? {} : { who }),
+      })),
+    );
+    return { id, rows, shown: await publish(id, { rows: "move" }) };
+  };
+
+  // Expected red without `await rowsFollow(tx, actor, d, headRevisionId);` in
+  // appendSwitched (review-services.mjs): the ids stay. The same call in
+  // appendAgain is not reached here; only a unit test reads that it is there.
+  await t.test(
+    "a copy approved over Public turns people into names, and names into people",
+    async () => {
+      const a = await moved("Names", PERSON, [
+        author.actor.id,
+        eva.actor.id,
+        randomUUID(),
+        null,
+      ]);
+      await approve(await proposeCopy(a.shown, TEXT));
+      const res = await page(a.shown, eva);
+      assert.deepEqual(
+        ok(res).rows.map((row) => row.cells.who),
+        ["Author", "Eva", undefined, undefined],
+      );
+      assert.doesNotMatch(res.body, /"who":"[0-9a-f]{8}-/);
+      // The log names who approved it.
+      const { log } = await stored(a.shown);
+      assert.equal(log.at(-1).actor, erin.actor.id);
+
+      const b = await moved("People", TEXT, ["Eva", "Nobody Known"]);
+      await approve(await proposeCopy(b.shown, PERSON));
+      assert.deepEqual(await whoOf(b.shown, erin), [
+        eva.actor.id,
+        { v: "Nobody Known", bad: true },
+      ]);
+    },
+  );
+
+  // Who owns a published table in a team folder approves changes to it, and as
+  // a reader of that folder may not write its rows. Expected red with
+  // `approval ? { ownOnly: false, ... }` replaced by the `writable` call in
+  // applyDefinition (table-row-services.mjs): the approval is 403.
+  await t.test(
+    "an approver who may not write the rows still gets them rewritten",
+    async () => {
+      const gil = await w.employee("Gil");
+      await w.grant(w.brand, gil, "reader");
+      const id = await table("Team visits", visits(PERSON), w.brand.id);
+      const [row] = await add(id, [{ no: "V-1", who: eva.actor.id }]);
+      const first = await w.publish(id);
+      assert.equal(first.status, 201, first.body);
+      await w.db.query("UPDATE documents SET owner_id=$2 WHERE id=$1", [
+        id,
+        gil.actor.id,
+      ]);
+      const proposal = await proposeCopy(id, TEXT);
+      assert.equal((await change(id, row, { no: "V-2" }, gil)).status, 403);
+      const res = await w.approve(gil, proposal);
+      assert.ok([200, 201].includes(res.status), res.body);
+      assert.deepEqual(await whoOf(id), ["Eva"]);
+      assert.equal((await stored(id)).log.at(-1).actor, gil.actor.id);
+    },
+  );
+
+  // Atlas merges no table on approval (`proposalMergeMode`), so an older request
+  // cannot change the column's type over a newer version. Expected red when a
+  // table gets a merge: then its rows must follow, for an approver without
+  // rights on them too, and this case has to say so.
+  await t.test(
+    "a request behind Public changes neither the column nor its rows",
+    async () => {
+      const gil = await w.employee("Gil Late");
+      await w.grant(w.brand, gil, "reader");
+      const id = await table("Late visits", visits(PERSON), w.brand.id);
+      await add(id, [{ no: "V-1", who: eva.actor.id }]);
+      const first = await w.publish(id);
+      assert.equal(first.status, 201, first.body);
+      await w.db.query("UPDATE documents SET owner_id=$2 WHERE id=$1", [
+        id,
+        gil.actor.id,
+      ]);
+      const late = await proposeCopy(id, TEXT);
+      ok(
+        await write(id, (yaml) => yaml.replace("label: No", "label: Nr"), erin),
+        201,
+      );
+      assert.notEqual(await publicationOf(id), late.expectedPublicationId);
+      const before = await stored(id);
+      const res = await w.approve(gil, late);
+      assert.equal(res.status, 409, res.body);
+      assert.deepEqual(await stored(id), before);
+      assert.deepEqual(await whoOf(id), [eva.actor.id]);
+    },
+  );
+
+  // Expected red without `rowsFollow(tx, actor, linked, ...)` in nextOwned.
+  await t.test("a workbook's table follows its approved version", async () => {
+    const book = await workbook("Rounds", { visits: visits(PERSON) });
+    await add(book.visits, [{ no: "V-1", who: eva.actor.id }, { no: "V-2" }]);
+    await publish(book.id, { rows: "move" });
+    const shown = await publishedAs(book.visits);
+    // Public makes it text; the draft still says Person and is sent again.
+    ok(await write(shown, retype(TEXT), erin), 201);
+    assert.deepEqual(await whoOf(shown, eva), ["Eva", undefined]);
+    await publish(book.id);
+    assert.match(await text(shown), /label: Who, type: person/);
+    assert.deepEqual(await whoOf(shown, erin), [eva.actor.id, undefined]);
+  });
+
+  // Expected red with `rowsFollow` started in a transaction of its own, or its
+  // error swallowed: the text or the rows would have changed.
+  await t.test(
+    "an approval whose rows cannot follow publishes nothing",
+    async () => {
+      const { shown } = await moved("Kept", PERSON, [eva.actor.id]);
+      const proposal = await proposeCopy(shown, TEXT);
+      const before = await stored(shown);
+      let reached = 0;
+      afterCells = (tx, { documentId }) => {
+        if (documentId !== shown) return;
+        reached += 1;
+        throw new StoreError("store-unavailable");
+      };
+      try {
+        const res = await w.approve(erin, proposal);
+        assert.ok(res.status >= 500, res.body);
+      } finally {
+        afterCells = null;
+      }
+      assert.ok(reached > 0);
+      assert.deepEqual(await stored(shown), before);
+      assert.equal(
+        ok(await send(erin, "GET", `/api/v1/proposals/${proposal.id}`)).status,
+        "submitted",
+      );
+      // The same request is approved once it works again.
+      await approve(proposal);
+      assert.deepEqual(await whoOf(shown, eva), ["Eva"]);
+    },
+  );
+
+  /**
+   * `first` and `second` both wait for the rows of `id`, in this order, on a
+   * lock a connection of its own holds; then it lets them go.
+   */
+  const inOrder = async (id, first, second) => {
+    const { host, port, user, password, database } = w.db.connectionParameters;
+    const gate = new pg.Client({ host, port, user, password, database });
+    await gate.connect();
+    const waiting = async (n, call) => {
+      let over = false;
+      const done = call().finally(() => {
+        over = true;
+      });
+      done.catch(() => {});
+      for (let i = 0; i < 200 && !over; i += 1) {
+        const { rows } = await w.db.query(
+          "SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock'",
+        );
+        // In an array: an async function would wait for a promise it returns.
+        if (rows[0].n >= n) return [done];
+        await new Promise((resolve) => setTimeout(resolve, 25));
+      }
+      assert.fail(`call ${n} never waited for the rows`);
+    };
+    try {
+      await gate.query("BEGIN");
+      await gate.query(
+        "SELECT id FROM table_stores WHERE document_id=$1 FOR NO KEY UPDATE",
+        [id],
+      );
+      const one = await waiting(1, first);
+      const two = await waiting(2, second);
+      await gate.query("COMMIT");
+      return await Promise.all([...one, ...two]);
+    } finally {
+      await gate.end();
+    }
+  };
+
+  // Approval first: expected red without `await checkTypes(check, input);` in
+  // setRows (table-rows.mjs). Row first: without the store's lock in
+  // applyDefinition (`FOR NO KEY UPDATE OF st`), which reads the cells before.
+  await t.test(
+    "a row changed while the approval runs, both orders",
+    async () => {
+      for (const approvalFirst of [true, false]) {
+        const { shown, rows } = await moved(
+          approvalFirst ? "Approved first" : "Written first",
+          PERSON,
+          [author.actor.id],
+        );
+        const proposal = await proposeCopy(shown, TEXT);
+        const approval = () => w.approve(erin, proposal);
+        const edit = () => change(shown, rows[0], { who: eva.actor.id }, erin);
+        const answers = await inOrder(
+          shown,
+          ...(approvalFirst ? [approval, edit] : [edit, approval]),
+        );
+        const [approved, edited] = approvalFirst ? answers : answers.reverse();
+        assert.ok([200, 201].includes(approved.status), approved.body);
+        // After the approval the row has another version: the page reads it anew.
+        assert.ok([200, 409].includes(edited.status), edited.body);
+        assert.deepEqual(await whoOf(shown, eva), [
+          edited.status === 200 ? "Eva" : "Author",
+        ]);
+        if (!approvalFirst) assert.equal(edited.status, 200, edited.body);
+        // A new row has no version to be behind of.
+        const other = await moved(
+          approvalFirst ? "Added after" : "Added before",
+          PERSON,
+          [author.actor.id],
+        );
+        const next = await proposeCopy(other.shown, TEXT);
+        const both = [
+          () => w.approve(erin, next),
+          () => add(other.shown, [{ no: "V-9", who: eva.actor.id }], erin),
+        ];
+        await inOrder(other.shown, ...(approvalFirst ? both : both.reverse()));
+        assert.deepEqual(await whoOf(other.shown, eva), ["Author", "Eva"]);
+      }
+    },
+  );
+
+  // ----- DG-593: a draft whose rows are in Public, where a column changed -----
+
+  /** Every read through the draft `id`, as raw answers by name. */
+  const readsOf = async (id, row, who = author) => {
+    const at = rowsPath(id);
+    const file = {
+      format: "xlsx",
+      columns: "all",
+      audience: "internal",
+    };
+    return {
+      page: await page(id, who),
+      sorted: await send(who, "GET", `${at}?sort=who`),
+      filtered: await send(
+        who,
+        "GET",
+        `${at}?filter=${encodeURIComponent('[{"key":"who","op":"not-empty"}]')}`,
+      ),
+      grouped: await send(who, "POST", `${at}/query`, { groupBy: "who" }),
+      history: await send(who, "GET", `${at}/${row}/changes`),
+      deleted: await send(who, "GET", `${at}/deleted`),
+      changes: await send(who, "GET", `/api/v1/tables/${id}/changes?after=0`),
+      plan: await send(who, "POST", `/api/v1/tables/${id}/download-plan`, file),
+      file: await send(who, "POST", `/api/v1/tables/${id}/download-rows`, file),
+    };
+  };
+  const withoutIds = (reads) => {
+    for (const [name, res] of Object.entries(reads)) {
+      assert.equal(res.status, 200, `${name}: ${res.body}`);
+      assert.ok(!res.body.includes(eva.actor.id), `${name}: ${res.body}`);
+    }
+  };
+  const dropRow = async (id, row, who = author) => {
+    const { version } = (await read(id, who)).rows.find((r) => r.id === row);
+    ok(
+      await send(who, "DELETE", rowsPath(id), {
+        rows: [{ rowId: row, version }],
+      }),
+    );
+  };
+  /** 409 naming the column and how to go on, and nothing of `shown` changed. */
+  const namesColumn = async (shown, run) => {
+    const before = await stored(shown);
+    const res = await run();
+    assert.equal(res.status, 409, res.body);
+    assert.equal(res.json.code, "conflict");
+    assert.equal(
+      res.json.error,
+      "The column Who was changed in Public. Nothing was saved. Give it the same type here as in Public, then try again.",
+    );
+    assert.deepEqual(await stored(shown), before);
+  };
+
+  // Expected red with `withPublicTypes(...)` answering `read` unchanged at its
+  // three callers (row services, history, downloads): ids in the answers, and
+  // the writes go in. Each refusal: without its `refuseRetyped(...)` call.
+  for (const [there, here, title, typed] of [
+    [TEXT, PERSON, "Public says text", false],
+    [PERSON, TEXT, "Public says person", true],
+  ])
+    await t.test(
+      `a draft reads and writes by the type in Public: ${title}`,
+      async () => {
+        const { id, shown, rows } = await moved(
+          title,
+          here,
+          typed
+            ? ["Eva", "Nobody Known", "Eva"]
+            : [eva.actor.id, null, eva.actor.id],
+        );
+        await dropRow(id, rows[2]);
+        ok(await write(shown, retype(there), erin), 201);
+        const reads = await readsOf(id, rows[0]);
+        withoutIds(reads);
+        const drawn = (await read(id)).rows.map((row) => row.cells.who);
+        assert.deepEqual(
+          drawn,
+          typed
+            ? ["Eva", "Nobody Known"]
+            : [{ v: "Eva", bad: true }, undefined],
+        );
+        const person = typed ? "Eva" : eva.actor.id;
+        await namesColumn(shown, () => change(id, rows[0], { who: person }));
+        await namesColumn(shown, () =>
+          send(author, "POST", rowsPath(id), {
+            rows: [{ cells: { no: "V-8", who: person } }],
+          }),
+        );
+        await namesColumn(shown, () =>
+          send(author, "POST", `${rowsPath(id)}/undelete`, { ids: [rows[2]] }),
+        );
+        const { log } = await stored(shown);
+        await namesColumn(shown, () =>
+          send(author, "POST", `/api/v1/tables/${id}/restore`, {
+            scope: "cell",
+            rowId: rows[0],
+            key: "who",
+            seq: Number(log[0].seq),
+          }),
+        );
+        // Another column, a new row without that column and a delete go on.
+        ok(await change(id, rows[0], { no: "V-1b" }));
+        const [extra] = await add(id, [{ no: "V-7" }]);
+        await dropRow(id, extra);
+
+        // The way out: the type Public has, and not one cell is written.
+        const before = await stored(shown);
+        const other = await write(id, retype("type: number"));
+        assert.equal(other.status, 422, other.body);
+        assert.ok(other.body.includes("column-in-public"), other.body);
+        const same = await write(id, retype(there));
+        assert.equal(same.status, 201, same.body);
+        assert.equal("namesWritten" in same.json, false);
+        assert.deepEqual(await stored(shown), before);
+        ok(await change(id, rows[0], { who: person }));
+        assert.deepEqual(
+          (await whoOf(shown, erin))[0],
+          typed ? eva.actor.id : "Eva",
+        );
+      },
+    );
+
+  // The document in Public goes to the Trash while the draft differs. Expected
+  // red with `AND o.deleted_at IS NULL` in SHOWN_IN_PUBLIC
+  // (table-in-public.mjs): the draft's text column shows the person's id. And
+  // with `store.documentId` for `home` in `applyDefinition`
+  // (table-row-services.mjs): the type change is taken and rewrites the rows.
+  await t.test("the document in Public is in the Trash", async () => {
+    const { id, shown, rows } = await moved("In the Trash", TEXT, ["Eva"]);
+    ok(await write(shown, retype(PERSON), erin), 201);
+    assert.equal((await trash(shown, erin)).status, 204);
+    withoutIds(await readsOf(id, rows[0]));
+    assert.deepEqual(
+      (await read(id)).rows.map((row) => row.cells.who),
+      ["Eva"],
+    );
+    const before = await stored(shown);
+    const other = await write(id, retype("type: number"));
+    assert.equal(other.status, 422, other.body);
+    assert.ok(other.body.includes("column-in-public"), other.body);
+    ok(await write(id, retype(PERSON)), 201);
+    assert.deepEqual(await stored(shown), before);
+  });
+
+  // Public changes the column while the draft's row write waits for the rows.
+  // Expected red without the comparison of `shown` in typeCheck
+  // (table-type-check.mjs, `const moved = ...`): the id is written as text.
+  await t.test("Public changes the column while the draft writes", async () => {
+    const { id, shown, rows } = await moved("Meanwhile", PERSON, [null]);
+    let edit = null;
+    const at = await read(id);
+    afterCells = async (tx, { documentId }) => {
+      if (documentId !== shown || edit) return;
+      let over = false;
+      const sent = send(author, "PATCH", rowsPath(id), {
+        rows: [
+          {
+            rowId: rows[0],
+            version: at.rows[0].version,
+            cells: { who: eva.actor.id },
+          },
+        ],
+      }).finally(() => {
+        over = true;
+      });
+      edit = { sent };
+      for (let i = 0; i < 200 && !over; i += 1) {
+        const { rows: found } = await w.db.query(
+          "SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock'",
+        );
+        if (found[0].n > 0) break;
+        await new Promise((resolve) => setTimeout(resolve, 25));
+      }
+      edit.waited = !over;
+    };
+    try {
+      ok(await write(shown, retype(TEXT), erin), 201);
+    } finally {
+      afterCells = null;
+    }
+    const res = await edit.sent;
+    assert.equal(edit.waited, true);
+    assert.equal(res.status, 409, res.body);
+    assert.match(res.json.error, /^The column Who was changed in Public\./);
+    assert.deepEqual(await whoOf(shown, eva), [undefined]);
+  });
+
+  // ----- DG-593: a draft's column that Public does not have -----
+
+  const without = (yaml) => yaml.replace(/.*key: who.*\n/, "");
+  /** 422 that says Public lacks the column and how to go on; nothing of `shown` changed. */
+  const notInPublic = async (shown, run) => {
+    const before = await stored(shown);
+    const res = await run();
+    assert.equal(res.status, 422, res.body);
+    assert.ok(res.body.includes('"column-in-public"'), res.body);
+    assert.ok(
+      res.body.includes(
+        "which does not have the column Who. Add a new column instead of changing its type.",
+      ),
+      res.body,
+    );
+    assert.deepEqual(await stored(shown), before);
+  };
+
+  // Expected red without `!there.columns.has(key) ||` in applyDefinition
+  // (table-row-services.mjs): the change is taken and no cell is converted.
+  await t.test(
+    "Public removed the Person column, then the draft makes it text",
+    async () => {
+      const { id, shown, rows } = await moved("Removed first", PERSON, [
+        eva.actor.id,
+      ]);
+      ok(await write(shown, without, erin), 201);
+      await notInPublic(shown, () => write(id, retype(TEXT)));
+      // Still a Person column here and in the cells: it goes on as one.
+      assert.deepEqual(await whoOf(id), [eva.actor.id]);
+      ok(await change(id, rows[0], { who: author.actor.id }));
+      assert.deepEqual(await whoOf(id), [author.actor.id]);
+    },
+  );
+
+  // Expected red with `there.get(own.key)` alone for `found` in retypedColumns
+  // (table-in-public.mjs): the ids come back in every read.
+  await t.test(
+    "the draft says text already when Public removes the Person column",
+    async () => {
+      const { id, shown, rows } = await moved("Removed later", TEXT, [
+        "Eva",
+        "Nobody Known",
+        "Eva",
+      ]);
+      ok(await write(shown, retype(PERSON), erin), 201);
+      await dropRow(id, rows[2]);
+      withoutIds(await readsOf(id, rows[0]));
+      const before = await whoOf(id);
+      assert.deepEqual(before, ["Eva", "Nobody Known"]);
+      ok(await write(shown, without, erin), 201);
+      withoutIds(await readsOf(id, rows[0]));
+      assert.deepEqual(await whoOf(id), before);
+      const kept = await stored(shown);
+      const res = await change(id, rows[0], { who: "Author" });
+      assert.equal(res.status, 409, res.body);
+      assert.equal(
+        res.json.error,
+        "The column Who was removed in Public. Nothing was saved. Add a new column here for these values.",
+      );
+      assert.deepEqual(await stored(shown), kept);
+      ok(await change(id, rows[0], { no: "V-1b" }));
+    },
+  );
+
+  // Expected red without `!there.columns.has(key) ||` in applyDefinition: the
+  // draft then shows the ids as text.
+  await t.test(
+    "a Person column only the draft has stays one, and cannot become text",
+    async () => {
+      const id = await table(
+        "Own column",
+        without(visits(TEXT)).replace("title: Visits", "title: Own column"),
+      );
+      const [row] = await add(id, [{ no: "V-1" }]);
+      const shown = await publish(id, { rows: "move" });
+      ok(
+        await write(id, (yaml) =>
+          yaml.replace(
+            "views:",
+            `  - { key: who, label: Who, ${PERSON} }\nviews:`,
+          ),
+        ),
+        201,
+      );
+      assert.match(await text(id), /key: who, label: Who, type: person/);
+      ok(await change(id, row, { who: eva.actor.id }));
+      assert.deepEqual(await whoOf(id), [eva.actor.id]);
+      await notInPublic(shown, () => write(id, retype(TEXT)));
+    },
+  );
+
+  // ----- DG-593: text that only looks like a person's id -----
+
+  // Expected red with `ELSE cell` alone for `to.people` in convertColumnCells
+  // (table-rows.mjs, without the line that marks a text): the typed id becomes
+  // Eva, and the way back writes her name and removes the other two.
+  await t.test("text shaped like an id survives Person and back", async () => {
+    const typed = [eva.actor.id, randomUUID(), randomUUID().toUpperCase()];
+    const id = await table("Serial numbers", visits(TEXT));
+    await add(
+      id,
+      typed.map((who, i) => ({ no: `V-${i + 1}`, who })),
+    );
+    ok(await write(id, retype(PERSON)), 201);
+    assert.deepEqual(
+      await whoOf(id),
+      typed.map((v) => ({ v, bad: true })),
+    );
+    ok(await write(id, retype(TEXT)), 201);
+    assert.deepEqual(await whoOf(id), typed);
+  });
+
+  // Expected red without `WHEN bk.id IS NOT NULL THEN bk.cell` first in the
+  // same statement: the names stay as marked text.
+  await t.test("the way back still brings the people back", async () => {
+    const id = await table("There and back", visits(PERSON));
+    await add(id, [{ no: "V-1", who: eva.actor.id }, { no: "V-2" }]);
+    ok(await write(id, retype(TEXT)), 201);
+    assert.deepEqual(await whoOf(id), ["Eva", undefined]);
+    ok(await write(id, retype(PERSON)), 201);
+    assert.deepEqual(await whoOf(id), [eva.actor.id, undefined]);
+  });
+
+  // ----- DG-593: a linked table whose publication is older than its text -----
+
+  /** Moves `shown` out of Public into a folder where Eva only reads: a save there publishes nothing. */
+  const outOfPublic = async (shown, name, more = []) => {
+    const team = await w.restricted(name, erin, [[eva, "reader"], ...more]);
+    const plan = ok(
+      await send(erin, "POST", `/api/v1/documents/${shown}/move-preview`, {
+        destinationFolderId: team.id,
+      }),
+    );
+    ok(
+      await send(
+        erin,
+        "POST",
+        `/api/v1/documents/${shown}/move`,
+        {
+          previewId: plan.id,
+          destinationFolderId: plan.destinationFolderId,
+          expectedDestinationEtag: plan.destinationEtag,
+          acknowledgeExposure: true,
+        },
+        { "If-Match": plan.sourceEtag },
+      ),
+    );
+  };
+  /** A save by Erin that stays unpublished. */
+  const unpublished = async (shown, edit) => {
+    const before = await publicationOf(shown);
+    ok(await write(shown, edit, erin), 201);
+    assert.equal(await publicationOf(shown), before, "nothing was published");
+  };
+  const evasOwn = async () =>
+    (
+      await personalFolders(folders, {
+        actor: eva.actor,
+        requestId: randomUUID(),
+      })
+    ).children["personal-documents"].id;
+  /** Eva's own calls, each linked to a visit in `shown`, with the visitor looked up. */
+  const callsTo = async (shown, title) =>
+    table(
+      title,
+      definition(title, "call", [
+        "key: no, label: No, type: text",
+        `key: sup, label: Visit, type: link, table: ws/${shown}`,
+        "key: far, label: Visitor, type: lookup, via: sup, column: who",
+      ]),
+      await evasOwn(),
+      eva,
+    );
+
+  // Outside Public a save publishes nothing: Eva reads the version that says
+  // text, while its cells follow the newest, where the column is Person. The
+  // link's text is the person's name: a linked table is read as its reader
+  // sees it, and the reader of a publication sees names now, where this case
+  // only asked for no id before. Expected red with `withOwnHead` answering
+  // `read` unchanged (table-in-public.mjs): the id is written as the text.
+  await t.test("a link to an older publication writes no id", async () => {
+    const named = (type) =>
+      definition("Guests", "guest", [`key: who, label: Who, ${type}`]);
+    const id = await table("Guests", named(TEXT));
+    const [guest] = await add(id, [{ who: "Visitor" }]);
+    const shown = await publish(id, { rows: "move" });
+    const calls = await table(
+      "Calls",
+      definition("Calls", "call", [
+        "key: no, label: No, type: text",
+        `key: sup, label: Guest, type: link, table: ws/${shown}`,
+      ]),
+      await evasOwn(),
+      eva,
+    );
+    await add(calls, [{ no: "C-1", sup: "Visitor" }], eva);
+    await outOfPublic(shown, "Moved out");
+    await unpublished(shown, retype(PERSON));
+    ok(await change(shown, guest, { who: author.actor.id }, erin));
+    const unlinked = await write(
+      calls,
+      (yaml) => yaml.replace(/(label: Guest, )type: link.*\}/, `$1${TEXT} }`),
+      eva,
+    );
+    assert.equal(unlinked.status, 201, unlinked.body);
+    assert.deepEqual(await cells(calls, eva), [{ no: "C-1", sup: "Author" }]);
+  });
+
+  const paula = await w.employee("Paula");
+  const { secret: evasKey } = ok(
+    await send(eva, "POST", "/api/v1/me/api-keys", {
+      name: "reads a publication",
+      validity: "7d",
+    }),
+    201,
+  );
+  /** The rows of `id` as Eva's assistant reads them. */
+  const askedRows = (id) => {
+    const body = JSON.stringify({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "tools/call",
+      params: { name: "table", arguments: { verb: "read", table: id } },
+    });
+    return call(w.port, MCP_PATH, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${evasKey}`,
+        "Content-Type": "application/json",
+        Accept: "application/json, text/event-stream",
+        "Content-Length": String(Buffer.byteLength(body)),
+        "Atlas-Tool-Groups": "tables",
+      },
+      body,
+    });
+  };
+  /** Every read a mere reader of `shown` has, as raw answers by name. */
+  const readersReads = async (shown) => {
+    const at = rowsPath(shown);
+    const get = (query) => send(eva, "GET", `${at}?${query}`);
+    const file = { format: "csv", columns: "all", audience: "internal" };
+    const download = (what) =>
+      send(eva, "POST", `/api/v1/tables/${shown}/download-${what}`, file);
+    const first = await get("sort=who&limit=1");
+    const cursor = ok(first).nextCursor;
+    assert.ok(cursor, first.body);
+    return {
+      page: await page(shown, eva),
+      first,
+      second: await get(`sort=who&limit=1&after=${encodeURIComponent(cursor)}`),
+      filtered: await get(
+        `filter=${encodeURIComponent('[{"key":"who","op":"not-empty"}]')}`,
+      ),
+      grouped: await send(eva, "POST", `${at}/query`, { groupBy: "who" }),
+      plan: await download("plan"),
+      csv: await download("rows"),
+      assistant: await askedRows(shown),
+    };
+  };
+  const nothingOf = (ids, reads) => {
+    for (const [name, res] of Object.entries(reads)) {
+      assert.equal(res.status, 200, `${name}: ${res.body}`);
+      for (const id of ids)
+        assert.ok(!res.body.includes(id), `${name}: ${res.body}`);
+    }
+  };
+  const searched = async (text) =>
+    (
+      await createTableRowServices({
+        store: w.store,
+        tenantId,
+        clock: Date.now,
+        administratorEvidence: w.administratorEvidence,
+        directory: w.directory,
+      }).findRows({ actor: eva.actor, text })
+    ).rows;
+
+  // Each part is red by itself. Rows, groups, filter, sort, search and the
+  // assistant: with `read` for `withOwnHead(...)` in `publishedTable`
+  // (table-row-services.mjs). The download: the same in `readable`
+  // (table-downloads.mjs). The lookup: with `asSeen` answering its node
+  // unchanged (table-links.mjs).
+  await t.test("a reader of an older publication reads names", async () => {
+    const nobody = randomUUID();
+    const { shown, rows } = await moved("Visitors", TEXT, ["One", "Two"]);
+    const calls = await callsTo(shown, "Calls to visitors");
+    await add(
+      calls,
+      [
+        { no: "C-1", sup: [{ id: rows[0] }] },
+        { no: "C-2", sup: [{ id: rows[1] }] },
+      ],
+      eva,
+    );
+    await outOfPublic(shown, "Visitors moved out");
+    await unpublished(shown, retype(PERSON));
+    ok(await change(shown, rows[0], { who: paula.actor.id }, erin));
+    ok(await change(shown, rows[1], { who: nobody }, erin));
+    const ids = [paula.actor.id, nobody];
+    assert.deepEqual(await whoOf(shown, erin), ids, "stored as people");
+
+    const reads = await readersReads(shown);
+    nothingOf(ids, reads);
+    assert.deepEqual(
+      reads.page.json.rows.map((row) => row.cells.who),
+      ["Paula", undefined],
+    );
+    assert.deepEqual(
+      [reads.first, reads.second]
+        .flatMap(({ json }) => json.rows.map(({ id }) => id))
+        .sort(),
+      [...rows].sort(),
+    );
+    for (const name of ["filtered", "grouped", "csv", "assistant"])
+      assert.ok(reads[name].body.includes("Paula"), reads[name].body);
+
+    // Found by what is a text there, never by a person's id.
+    const found = (await searched("V-1")).filter(
+      ({ documentId }) => documentId === shown,
+    );
+    assert.deepEqual(
+      found.map(({ rowId }) => rowId),
+      [rows[0]],
+    );
+    for (const id of ids) {
+      assert.ok(!JSON.stringify(found).includes(id));
+      assert.deepEqual(await searched(id), []);
+    }
+
+    const own = await page(calls, eva);
+    nothingOf(ids, { own });
+    assert.deepEqual(
+      own.json.rows.map((row) => row.cells.far),
+      ["Paula", undefined],
+    );
+  });
+
+  // Expected red with `read` for `withOwnHead(...)` in `publishedTable`: the
+  // words stand in the answer as if they were people.
+  await t.test("and the text, where a Person column became text", async () => {
+    const { shown, rows } = await moved("Visitors before", PERSON, [
+      paula.actor.id,
+      paula.actor.id,
+    ]);
+    await outOfPublic(shown, "Visitors before moved out");
+    await unpublished(shown, retype(TEXT));
+    ok(await change(shown, rows[1], { who: "Typed" }, erin));
+    const reads = await readersReads(shown);
+    nothingOf([paula.actor.id], reads);
+    assert.deepEqual(
+      reads.page.json.rows.map((row) => row.cells.who),
+      [
+        { v: "Paula", bad: true },
+        { v: "Typed", bad: true },
+      ],
+    );
+    for (const name of ["grouped", "csv", "assistant"])
+      assert.ok(reads[name].body.includes("Typed"), reads[name].body);
+  });
+
+  // The change of type writes the firm's name as words into Calls, as Erin may
+  // read it. Expected red with `found` for `head.published ? closed(found) :
+  // found` in `asStored` (table-in-public.mjs): the page shows the name.
+  await t.test("nothing of a linked table she cannot open", async () => {
+    const own = await w.restricted("Firms", erin, [[author, "editor"]]);
+    const firms = await table(
+      "Firms",
+      definition("Firms", "firm", ["key: name, label: Name, type: text"]),
+      own.id,
+    );
+    await add(firms, [{ name: "Northwind" }]);
+    assert.equal((await page(firms, eva)).status, 404);
+    // Eva opens and changes this one: its rows are linked from Firm calls too.
+    const shared = await w.restricted("Desks", erin, [
+      [author, "editor"],
+      [eva, "editor"],
+    ]);
+    const desks = await table(
+      "Desks",
+      definition("Desks", "desk", ["key: name, label: Name, type: text"]),
+      shared.id,
+    );
+    const [desk] = await add(desks, [{ name: "Front desk" }]);
+    const id = await table(
+      "Firm calls",
+      definition("Firm calls", "call", [
+        "key: no, label: No, type: text",
+        `key: sup, label: Firm, type: link, table: ws/${firms}`,
+        `key: at, label: Desk, type: link, table: ws/${desks}`,
+      ]),
+    );
+    await add(id, [{ no: "C-1", sup: "Northwind", at: "Front desk" }]);
+    const shown = await publish(id, {
+      rows: "move",
+      sourceAnswers: [
+        { source: firms, answer: "leave-out" },
+        { source: desks, answer: "leave-out" },
+      ],
+    });
+    const calls = await table(
+      "Calls to firm calls",
+      definition("Calls to firm calls", "note", [
+        "key: no, label: No, type: text",
+        `key: call, label: Call, type: link, table: ws/${shown}`,
+        "key: far, label: Firm, type: lookup, via: call, column: sup",
+      ]),
+      await evasOwn(),
+      eva,
+    );
+    await add(calls, [{ no: "N-1", call: "C-1" }], eva);
+    await outOfPublic(shown, "Firm calls moved out");
+    await unpublished(shown, (yaml) =>
+      yaml.replace(/(label: Firm, )type: link.*\}/, `$1${TEXT} }`),
+    );
+    assert.deepEqual(
+      (await cells(shown, erin)).map(({ no, sup }) => [no, sup]),
+      [["C-1", "Northwind"]],
+    );
+
+    const at = rowsPath(shown);
+    const file = { format: "csv", columns: "all", audience: "internal" };
+    const reads = {
+      page: await page(shown, eva),
+      plan: await send(
+        eva,
+        "POST",
+        `/api/v1/tables/${shown}/download-plan`,
+        file,
+      ),
+      csv: await send(
+        eva,
+        "POST",
+        `/api/v1/tables/${shown}/download-rows`,
+        file,
+      ),
+      assistant: await askedRows(shown),
+      "from her own table": await page(calls, eva),
+    };
+    nothingOf(["Northwind"], reads);
+    assert.deepEqual(
+      reads.page.json.rows.map((row) => row.cells),
+      [{ no: "C-1" }],
+    );
+    assert.deepEqual(await searched("Northwind"), []);
+    const filter = encodeURIComponent(
+      '[{"key":"sup","op":"contains","value":"North"}]',
+    );
+    for (const res of [
+      await send(eva, "GET", `${at}?filter=${filter}`),
+      await send(eva, "GET", `${at}?sort=sup`),
+      await send(eva, "POST", `${at}/query`, { groupBy: "sup" }),
+    ]) {
+      assert.equal(res.status, 403, res.body);
+      assert.ok(res.body.includes("hidden-source"), res.body);
+      assert.ok(!res.body.includes("Northwind"), res.body);
+    }
+
+    // The closed column names no table. Expected red with `textKey(column.table)`
+    // for `tableRef(column)` in `findLinkedFrom` and `countRowsNaming`
+    // (table-linked-from.mjs): both answer 500.
+    const linking = await send(
+      eva,
+      "GET",
+      `/api/v1/tables/${desks}/linking-columns?row=${desk}`,
+    );
+    nothingOf(["Northwind", '"sup"'], { linking });
+    assert.deepEqual(
+      linking.json.links.map(({ table: from, key, count, rows }) => [
+        from.id,
+        key,
+        count,
+        rows.map(({ name }) => name),
+      ]),
+      [[shown, "at", 1, ["C-1"]]],
+    );
+    const [{ version }] = (await read(desks, eva)).rows;
+    const gone = ok(
+      await send(eva, "DELETE", rowsPath(desks), {
+        rows: [{ rowId: desk, version }],
+      }),
+    );
+    assert.deepEqual([gone.deleted, gone.linked], [1, 1]);
+  });
+
+  // The control: the copy holds what was published, and what looks like an id
+  // there was typed. It is green with and without `withOwnHead`; a unit test
+  // (table-own-head.test.mjs) holds that a copy is never read by a later type.
+  await t.test("a fixed copy stays as it was published", async () => {
+    const id = await table("Serials", visits(TEXT));
+    await add(id, [
+      { no: "V-1", who: paula.actor.id },
+      { no: "V-2", who: "Plain" },
+    ]);
+    const shown = await publish(id, { rows: "copy" });
+    await outOfPublic(shown, "Serials moved out");
+    await unpublished(shown, (yaml) =>
+      yaml.replace("label: Who", "label: Serial"),
+    );
+    assert.deepEqual(await whoOf(shown, eva), [paula.actor.id, "Plain"]);
+  });
+
+  /** `{ id, shown }`: a private table whose place in Public shows a fixed copy of its rows. */
+  const fixedCopy = async (title, type, who) => {
+    const id = await table(
+      title,
+      visits(type).replace("title: Visits", `title: ${title}`),
+    );
+    await add(id, [{ no: "V-1", who }]);
+    return { id, shown: await publish(id, { rows: "copy" }) };
+  };
+  const inFixedCopy = (res) => refused(res, "column-in-fixed-copy", ["Who"]);
+
+  // Each `inFixedCopy` is expected red with `if (apart.length)` replaced by
+  // `if (false)` in `keepsCopy` (table-row-services.mjs): the change is taken,
+  // and Eva reads her id as text. The step named with it alone turns it red too.
+  await t.test(
+    "a fixed copy in Public takes no text that reads its people as words",
+    async () => {
+      const { id, shown } = await fixedCopy("Fixed", PERSON, eva.actor.id);
+      const held = await text(shown);
+      const first = await publicationOf(shown);
+      // `if (part.carries) await fitsCopy(...)` in `submitted` (table-publishing.mjs).
+      inFixedCopy(await sendCopy(shown, TEXT));
+      // `await keepsCopy(tx, documentId, next)` in `applyDefinition`.
+      inFixedCopy(await write(shown, retype(TEXT), erin));
+      assert.equal(await publicationOf(shown), first);
+      assert.deepEqual(await whoOf(shown, eva), [eva.actor.id]);
+      // Removed in one version and added in the next: the cells are still there.
+      ok(
+        await write(shown, (yaml) => yaml.replace(/.*key: who.*\n/, ""), erin),
+        201,
+      );
+      inFixedCopy(await write(shown, () => retype(TEXT)(held), erin));
+      assert.deepEqual(await cells(shown, eva), [{ no: "V-1" }]);
+      ok(await write(shown, () => held, erin), 201);
+      assert.deepEqual(await whoOf(shown, eva), [eva.actor.id]);
+
+      // The other way round.
+      const words = await fixedCopy("Fixed words", TEXT, "Eva");
+      inFixedCopy(await sendCopy(words.shown, PERSON));
+
+      // The way out: the author's own table follows, and a new copy is taken of it.
+      // Expected red with the `keepsCopy` of `published` asked before the new
+      // copy is shown there: the approval is refused.
+      ok(await write(id, retype(TEXT)), 201);
+      assert.deepEqual(await whoOf(id), ["Eva"]);
+      await publish(id, { rows: "copy" });
+      const res = await page(shown, eva);
+      assert.deepEqual(
+        ok(res).rows.map((row) => row.cells.who),
+        ["Eva"],
+      );
+      assert.ok(!res.body.includes(eva.actor.id), res.body);
+    },
+  );
+
+  // Sent before this rule: while it is sent the copy stands at the draft, so
+  // nothing is compared, as on a server without the rule. Expected red without
+  // `await keepsCopy(tx, target.id, read.table, {...})` in `published`
+  // (table-publishing.mjs): it is published, and Eva reads her id as text.
+  await t.test(
+    "a request for such a text that already waits is refused at its approval",
+    async () => {
+      const { id, shown } = await fixedCopy("Waiting", PERSON, eva.actor.id);
+      const showCopyAt = async (from, to) => {
+        await w.db.query("BEGIN");
+        await w.db.query("SET LOCAL session_replication_role = replica");
+        const { rowCount } = await w.db.query(
+          "UPDATE table_stores SET shown_in=$2 WHERE shown_in=$1 AND kind='copy'",
+          [from, to],
+        );
+        await w.db.query("COMMIT");
+        assert.equal(rowCount, 1);
+      };
+      await showCopyAt(shown, id);
+      const proposal = ok(await sendCopy(shown, TEXT), 201);
+      await showCopyAt(id, shown);
+      const before = await stored(shown);
+      inFixedCopy(await w.approve(erin, proposal));
+      assert.deepEqual(await stored(shown), before);
+      assert.equal(
+        ok(await send(erin, "GET", `/api/v1/proposals/${proposal.id}`)).status,
+        "submitted",
+      );
+      assert.match(await text(shown), /label: Who, type: person/);
+      assert.deepEqual(await whoOf(shown, eva), [eva.actor.id]);
+    },
+  );
+
+  // In a team folder a next version takes no new copy. Expected red without
+  // the `fitsCopy` before the early return of `submitted` (table-publishing.mjs).
+  await t.test(
+    "the author's own next version fits the fixed copy a team folder shows",
+    async () => {
+      const { id, shown } = await fixedCopy("Left", PERSON, eva.actor.id);
+      await outOfPublic(shown, "Left Public", [[author, "contributor"]]);
+      ok(await write(id, retype(TEXT)), 201);
+      inFixedCopy(await submit(id));
+      assert.deepEqual(await whoOf(shown, eva), [eva.actor.id]);
+    },
+  );
+
+  // Expected red without `await fitsRows(` in `takeTable` (table-publishing.mjs):
+  // the older text is taken, and the copy holds Eva's id as a text.
+  await t.test(
+    "an older version whose column was text takes no fixed copy",
+    async () => {
+      const id = await table("Outdated", visits(TEXT));
+      const older = (await head(id)).headRevisionId;
+      await add(id, [{ no: "V-1", who: "Eva" }]);
+      ok(await write(id, retype(PERSON)), 201);
+      assert.deepEqual(await whoOf(id), [eva.actor.id]);
+      const sendVersion = (submittedRevisionId) =>
+        send(author, "POST", "/api/v1/proposals", {
+          targetFolderId: toFolder,
+          submittedDocumentId: id,
+          submittedRevisionId,
+          expectedPublicationId: null,
+          summary: "For everyone",
+          rows: "copy",
+        });
+      refused(await sendVersion(older), "column-of-older-version", [
+        "Who",
+        "newest version",
+      ]);
+      assert.deepEqual(await stores("shown_in=$1", [id]), []);
+      ok(await sendVersion((await head(id)).headRevisionId), 201);
+      assert.equal((await stores("shown_in=$1", [id])).length, 1);
+    },
+  );
+
+  // The draft says text while its rows, in Public, hold people. The other table
+  // looks the visitor up in the draft, and a copy of it goes to Public. Expected
+  // red in `askOf` (table-publishing.mjs) with `{ d, table: read.table }` for
+  // `await asStoredIn(tx, d, read)`: the copy holds the id as text.
+  await t.test(
+    "a table shown with a draft takes names from the draft's own rows",
+    async () => {
+      const id = await table("Looped", visits(TEXT));
+      const diary = await table(
+        "Diary",
+        definition("Diary", "entry", [
+          "key: no, label: No, type: text",
+          `key: at, label: Visit, type: link, table: ws/${id}`,
+          "key: far, label: Visitor, type: lookup, via: at, column: who",
+        ]),
+      );
+      ok(
+        await write(id, (yaml) =>
+          yaml.replace(
+            "views:",
+            `  - { key: entry, label: Entry, type: link, table: ws/${diary} }\n  - { key: seen, label: Seen, type: lookup, via: entry, column: far }\nviews:`,
+          ),
+        ),
+        201,
+      );
+      const [visit] = await add(id, [{ no: "V-1", who: "Eva" }]);
+      await add(diary, [{ no: "D-1", at: "V-1" }]);
+      ok(await change(id, visit, { entry: "D-1" }));
+      const shown = await publish(id, {
+        rows: "move",
+        sourceAnswers: [{ source: diary, answer: "leave-out" }],
+      });
+      await approve(await proposeCopy(shown, PERSON));
+      assert.deepEqual(await whoOf(shown, eva), [eva.actor.id]);
+      const sent = ok(
+        await submit(id, {
+          sourceAnswers: [{ source: diary, answer: "show" }],
+        }),
+        201,
+      );
+      const { rows } = await w.db.query(
+        "SELECT r.cells FROM table_rows r JOIN table_stores s ON s.id=r.store_id WHERE s.proposal_id=$1 AND s.kind='source'",
+        [sent.id],
+      );
+      assert.equal(rows.length, 1);
+      const copied = JSON.stringify(rows);
+      assert.ok(!copied.includes(eva.actor.id), copied);
+      assert.ok(copied.includes('"Eva"'), copied);
+    },
+  );
+
+  // ----- DG-593: an operator's restore of an older text -----
+
+  // Each case below is expected red without `await rowsFollowText(tx, {...});`
+  // after the append in restore-services.mjs: the older text is written and the
+  // cells stay as the newer one left them. The draft's case is the exception;
+  // its own comment says what turns it red.
+  const temp = await realpath(
+    await mkdtemp(join(tmpdir(), "atlas-restore-tables-")),
+  );
+  t.after(() => rm(temp, { recursive: true, force: true }));
+  const url = new URL(process.env.ATLAS_DB_TEST_URL);
+  url.pathname = `/${w.db.database}`;
+  const operator = await restoreTools({
+    databaseUrl: url.href,
+    client: w.db,
+    temp,
+    tenantId,
+    members: randomUUID(),
+    settings: {
+      store: w.store,
+      tenantId,
+      clock: Date.now,
+      contentCompatibility: createContentCompatibility(),
+      catalogCompatibility: createCatalogCompatibility(),
+      administratorEvidence: w.administratorEvidence,
+    },
+  });
+  t.after(operator.close);
+  /** The text of `id` as `backup` holds it, written by the real command as the production role. */
+  const restored = async (id, backup) => {
+    const argv = ["--document", id, "--without-table-rows"];
+    const plan = await operator.cli(erin.actor, argv, backup);
+    assert.deepEqual(
+      plan.items.map(({ action, reason }) => [action, reason ?? null]),
+      [["append", null]],
+    );
+    const done = await operator.cli(
+      erin.actor,
+      [...argv, "--apply", "--expect-plan", plan.planDigest],
+      backup,
+    );
+    assert.deepEqual(
+      done.items.map(({ result, code }) => [result, code ?? null]),
+      [["appended", null]],
+    );
+    const { rows } = await w.db.query(
+      "SELECT count(*)::int AS n FROM audit WHERE action='operator.restore.append' AND resource_id=$1",
+      [id],
+    );
+    assert.equal(rows[0].n, 1, "one audit entry");
+  };
+  /** The rows come back to a deleted one, as its page asks for it. */
+  const undeleted = async (id, row) =>
+    ok(await send(author, "POST", `${rowsPath(id)}/undelete`, { ids: [row] }));
+  const copiesWithoutId = async (id) => {
+    const shown = await publish(id, { rows: "copy" });
+    const copy = await page(shown, w.stranger);
+    assert.ok(!ok(copy) || !copy.body.includes(eva.actor.id), copy.body);
+    return copy.json.rows.map((row) => row.cells.who);
+  };
+
+  await t.test("a restored text column holds names, never ids", async () => {
+    const id = await table("Restored to text", visits(TEXT));
+    const backup = await operator.exportBackup("to-text");
+    ok(await write(id, retype(PERSON)), 201);
+    const rows = await add(id, [
+      { no: "V-1", who: eva.actor.id },
+      { no: "V-2", who: randomUUID() },
+      { no: "V-3", who: eva.actor.id },
+    ]);
+    await dropRow(id, rows[2]);
+    await restored(id, backup);
+    assert.match(await text(id), /key: who, label: Who, type: text/);
+    assert.deepEqual(await whoOf(id), ["Eva", undefined]);
+    withoutIds(await readsOf(id, rows[0]));
+    // Deleted before the restore: its id was logged as a person and comes back as one.
+    await undeleted(id, rows[2]);
+    const back = (await whoOf(id))[2];
+    assert.ok(back === undefined || back === "Eva", JSON.stringify(back));
+    withoutIds(await readsOf(id, rows[2]));
+    assert.deepEqual(await copiesWithoutId(id), ["Eva", undefined, back]);
+  });
+
+  await t.test("a restored Person column marks what was typed", async () => {
+    const id = await table("Restored to person", visits(PERSON));
+    const backup = await operator.exportBackup("to-person");
+    ok(await write(id, retype(TEXT)), 201);
+    const rows = await add(id, [
+      { no: "V-1", who: "Eva" },
+      { no: "V-2" },
+      { no: "V-3", who: "Typed" },
+    ]);
+    await dropRow(id, rows[2]);
+    await restored(id, backup);
+    assert.deepEqual(await whoOf(id), [{ v: "Eva", bad: true }, undefined]);
+    await undeleted(id, rows[2]);
+    assert.deepEqual((await whoOf(id))[2], { v: "Typed", bad: true });
+    ok(await change(id, rows[0], { who: eva.actor.id }));
+    assert.equal((await copiesWithoutId(id))[0], "Eva");
+  });
+
+  // The rows belong to the table in Public and stay as they are. Expected red
+  // with `ownStore` answering the shared rows for a draft, or with
+  // `withPublicTypes(...)` answering `read` unchanged (row services).
+  await t.test("a restored draft leaves the rows in Public alone", async () => {
+    const { id, shown, rows } = await moved("Restored draft", TEXT, ["Eva"]);
+    const backup = await operator.exportBackup("draft");
+    ok(await write(shown, retype(PERSON), erin), 201);
+    ok(await write(id, retype(PERSON)), 201);
+    ok(await change(shown, rows[0], { who: eva.actor.id }, erin));
+    const before = await stored(shown);
+    await restored(id, backup);
+    assert.match(await text(id), /key: who, label: Who, type: text/);
+    assert.deepEqual(await stored(shown), before);
+    withoutIds(await readsOf(id, rows[0]));
+    assert.deepEqual(await whoOf(id), ["Eva"]);
+    await namesColumn(shown, () => change(id, rows[0], { who: "Author" }));
   });
 
   // DG-593: a table shown in Public that is itself a published fixed copy. The new copy is taken

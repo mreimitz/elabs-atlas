@@ -119,6 +119,9 @@ import { RESTORE_TEST_KINDS } from "./restore-test-status.mjs";
  *   `operator.restore.append`) in the operator's name, whose details name the
  *   backed-up document, revision, hash, path and the plan digest.
  *
+ * The rows of a standing table stay, and its cells follow the older text in the
+ * transaction that appends it (`rowsFollowText`, DG-593).
+ *
  * Content is checked as a save checks it: shared text that does not check
  * becomes its owner's private draft, an append of such text onto a shared
  * document is refused and reported, and a private draft comes back as that
@@ -176,6 +179,36 @@ const PROPAGATED = new Set([
   "authentication-required",
   "administrator-required",
 ]);
+
+/**
+ * DG-593: the cells of a standing table follow the older text `yaml`, just
+ * appended over version `beforeRevisionId`, as they follow an approval
+ * (`rowsFollow` in review-services.mjs). With the cells left behind, a
+ * person's id would stand in a column that is text by then, and nobody could
+ * tell it later from a text someone typed. So a table is never restored
+ * without `applyTableDefinition`; what it refuses leaves the table unwritten.
+ *
+ * Only an append needs it. A table the restore creates has no rows yet (the
+ * row dump fills it afterwards), and the versions and proposals of a review
+ * history belong to created documents only.
+ */
+export async function rowsFollowText(
+  tx,
+  { applyTableDefinition, kind, actor, documentId, beforeRevisionId, yaml },
+) {
+  if (assetKind(kind)?.format !== "table") return;
+  if (typeof applyTableDefinition !== "function")
+    throw new StoreError("unavailable");
+  await applyTableDefinition(tx, {
+    actor,
+    documentId,
+    before: Buffer.from(
+      (await tx.revisions.get(beforeRevisionId)).sourceBytes,
+    ).toString("utf8"),
+    yaml,
+    approval: true,
+  });
+}
 
 /**
  * The manifest items a restore names: `documentIds` and `paths` (each item at
@@ -2433,6 +2466,14 @@ export function createRestoreServices(config) {
               ...commandAudit(actor, RESTORE_APPEND_ACTION, requestId),
               details,
             },
+          });
+          await rowsFollowText(tx, {
+            applyTableDefinition: config.applyTableDefinition,
+            kind: l.kind,
+            actor,
+            documentId: written.id,
+            beforeRevisionId: report.expectedHeadRevisionId,
+            yaml: l.text,
           });
           results.set(run, {
             result: "appended",

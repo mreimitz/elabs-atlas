@@ -385,8 +385,16 @@ test("a copy takes no name of a row that is gone, except a typed one", async () 
   assert.deepEqual(await read({ withoutGone: true }), [
     { firm: ["Here", "Typed"], loud: "Here,Typed" },
   ]);
-  // The table itself goes on naming it.
+  // The table itself goes on naming it, but a name that was a person's id is none.
   assert.deepEqual(await read(), [
-    { firm: ["Here", person, "Typed"], loud: `Here,${person},Typed` },
+    { firm: ["Here", "Typed"], loud: "Here,Typed" },
   ]);
+  for (const [entry, names] of [
+    [{ id: gone, t: "Firm", p: true }, ["Firm"]],
+    [{ id: gone, t: person }, [person]],
+    [{ t: `By ${person}`, p: true }, undefined],
+  ]) {
+    rows[0].cells.firm = [entry];
+    assert.deepEqual((await read())[0].firm, names);
+  }
 });

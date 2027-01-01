@@ -54,7 +54,7 @@ function documentAt(now, { document = randomUUID(), names = [] } = {}) {
     tx: {
       async query(text, values) {
         sent.push({ text, values });
-        if (text.startsWith("SELECT head_revision_id"))
+        if (text.startsWith("SELECT d.head_revision_id"))
           return { rows: head ? [{ id: head }] : [] };
         if (text.startsWith("SELECT source_bytes"))
           return { rows: [{ source_bytes: Buffer.from(now) }] };
@@ -107,7 +107,11 @@ test("a write stops when a column it touches has another type, points elsewhere 
 
 test("the server does a stopped write again, three times in all, and no other refusal", async () => {
   const stop = (people = []) =>
-    Object.assign(new Error("changed"), { typesChanged: true, people });
+    Object.assign(new Error("changed"), {
+      typesChanged: true,
+      people,
+      texts: [],
+    });
   const given = [];
   assert.equal(
     await repeatOnTypeChange(async (people) => {
@@ -261,15 +265,23 @@ test("no writer of cells goes without the check", () => {
     // Locks the store, then reads the definition (`lockAnswerStore`).
     "form-answers.mjs": ["addRows", "setRows"],
     // Right after `lockStore`, before the plan is made: counted below.
-    "table-history.mjs": ["setRows", "restoreRows", "restoreRows"],
+    "table-history.mjs": [
+      "deleteRows",
+      "setRows",
+      "restoreRows",
+      "restoreRows",
+    ],
     // A choice's new word and a new table's rows: in the save of the definition itself.
-    "table-row-services.mjs": ["setRows", "addRows"],
+    // A delete writes no cell but says which were people: it checks before, counted below.
+    "table-row-services.mjs": ["setRows", "addRows", "deleteRows"],
   };
   const found = {};
   for (const file of readdirSync(folder, { recursive: true })) {
     if (!file.endsWith(".mjs") || file === "table-rows.mjs") continue;
     const text = readFileSync(new URL(file, folder), "utf8");
-    for (const m of text.matchAll(/\b(addRows|setRows|restoreRows)\(tx, \{/g)) {
+    for (const m of text.matchAll(
+      /\b(addRows|setRows|restoreRows|deleteRows)\(tx, \{/g,
+    )) {
       let depth = 0;
       let end = m.index + m[0].length - 1;
       do {
@@ -291,4 +303,69 @@ test("no writer of cells goes without the check", () => {
       /await typeCheck\(tx, opened\)\(/,
     );
   assert.equal(history.match(/repeatOnTypeChange\(/g).length, 2);
+  const services = readFileSync(
+    new URL("table-row-services.mjs", folder),
+    "utf8",
+  );
+  const removes = services.indexOf("await deleteRows(tx, {");
+  assert.match(services.slice(removes - 400, removes), /await w\.check\(/);
+  for (const [text, at] of [
+    [services, removes],
+    [history, history.indexOf("await deleteRows(tx, {")],
+  ])
+    assert.match(
+      text.slice(at, at + 400),
+      /columns: (w|opened)\.table\.columns/,
+    );
+});
+
+test("every place where an approval can write a table's text lets its rows follow", () => {
+  const text = readFileSync(
+    new URL("../../server/managed/review-services.mjs", import.meta.url),
+    "utf8",
+  );
+  const heads = [
+    ...text.matchAll(/^ {2,4}(?:async function (\w+)|async (\w+))\(/gm),
+  ];
+  const inside = (index) => {
+    const head = heads.findLast((found) => found.index < index);
+    return head[1] ?? head[2];
+  };
+  // Where a table never gets to: packages, the server's own version, a switched
+  // reference and a planned append (only kinds that hold others), and the kinds
+  // that are copied along. A new place belongs to one side or the other.
+  const noTable = {
+    packageSubmission: 1,
+    switchedHead: 1,
+    updatedAlong: 1,
+    appendPlanned: 1,
+    publishServerRevision: 2,
+    publishPackageVersion: 1,
+  };
+  const found = {};
+  const code = text.replace(/^\s*(?:\/\/|\*).*$/gm, (line) =>
+    " ".repeat(line.length),
+  );
+  const appends = [...code.matchAll(/\bdocuments\.append\(/g)];
+  const follows = [...code.matchAll(/await rowsFollow\(/g)];
+  for (const [n, { index }] of appends.entries()) {
+    const next = appends[n + 1]?.index ?? Infinity;
+    const where = inside(index);
+    const followed = follows.some(
+      (call) =>
+        call.index > index && call.index < next && inside(call.index) === where,
+    );
+    if (!followed) found[where] = (found[where] ?? 0) + 1;
+  }
+  assert.deepEqual(found, noTable);
+  assert.equal(follows.length, appends.length - 7);
+  // A fixed copy is asked about by the publication that follows. The one place
+  // that publishes nothing asks at once.
+  const atOnce = follows.filter(({ index }) =>
+    /^await rowsFollow\([^;]*\{ publishes: false \}\);/.test(code.slice(index)),
+  );
+  assert.deepEqual(
+    atOnce.map(({ index }) => inside(index)),
+    ["appendAgain"],
+  );
 });

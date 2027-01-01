@@ -1438,7 +1438,8 @@ views:`,
         "Eva",
       ]);
       assert.equal(
-        (await logOf(id)).filter((c) => c.before?.["@person"] === true).length,
+        (await logOf(id)).filter((c) => c.before?.["@person"]?.who === true)
+          .length,
         5,
       );
       // Another cell of the row may change; the last cell gets a new value.
@@ -1552,7 +1553,7 @@ views:`,
       ids: [row],
     } = await add(id, [{ no: "V-1", who: me }]);
     const changed = await saved(id, visitsText(TEXT));
-    assert.ok((await logOf(id)).some((c) => c.before?.["@person"]));
+    assert.ok((await logOf(id)).some((c) => c.before?.["@person"]?.who));
     const copy = await w.publish(id);
     assert.equal(copy.status, 201, copy.body);
     const made = await send(author, "POST", "/api/v1/copies", {
@@ -1570,8 +1571,9 @@ views:`,
       assert.ok([200, 201].includes(res.status), res.body);
       assert.ok(!res.body.includes("@person"), res.body);
     }
-    for (const entry of await logOf(made.json.documentId))
-      assert.ok(!JSON.stringify(entry).includes("@person"));
+    // The copy's log starts with the names: nothing in it was a person.
+    for (const { before, after } of await logOf(made.json.documentId))
+      assert.deepEqual([before, after["@person"]], [null, {}]);
   });
 
   await t.test(
@@ -1778,6 +1780,250 @@ views:`,
       assert.equal(answer.status, 200, answer.body);
       assert.equal(tries(), 1);
       assert.deepEqual(await whoOf(id), [me]);
+    },
+  );
+
+  // ----- DG-593: earlier values of a column that changed to or from Person -----
+
+  const ok = (res) => {
+    assert.ok([200, 201].includes(res.status), res.body);
+    assert.ok(!res.body.includes("@person"), res.body);
+    return res.json;
+  };
+  /** What a row's history shows in `who`, newest first, as `[before, after]`. */
+  const history = async (id, row) =>
+    ok(await send(author, "GET", path(id, `/${row}/changes`))).changes.map(
+      ({ before, after }) => [before?.who, after?.who],
+    );
+  const restore = (id, body) =>
+    send(author, "POST", `/api/v1/tables/${id}/restore`, body);
+  const remove = async (id, rows) =>
+    ok(
+      await send(author, "DELETE", path(id), {
+        rows: rows.map(({ id: rowId, version }) => ({ rowId, version })),
+      }),
+    );
+  const undelete = (id, ids) =>
+    send(author, "POST", path(id, "/undelete"), { ids });
+  const edit = async (id, row, cells) => {
+    const { version } = (await read(id)).rows.find((r) => r.id === row);
+    ok(await change(id, [{ rowId: row, version, cells }]));
+  };
+  /** Takes the mark off every change of `id`: they are from before it existed. */
+  const fromBefore = async (id) => {
+    await w.db.query("BEGIN");
+    try {
+      await w.db.query("SET LOCAL session_replication_role = replica");
+      await w.db.query(
+        "UPDATE table_row_changes c SET before=c.before - '@person', after=c.after - '@person' FROM table_stores s WHERE s.id=c.store_id AND s.document_id=$1",
+        [id],
+      );
+      await w.db.query("COMMIT");
+    } catch (error) {
+      await w.db.query("ROLLBACK");
+      throw error;
+    }
+  };
+
+  await t.test("every change says which cells were people", async () => {
+    const id = await table("Visits", visitsText(PERSON));
+    const {
+      ids: [row, bare],
+    } = await add(id, [{ no: "V-1", who: me }, { no: "V-2" }]);
+    await edit(id, row, { who: her });
+    await edit(id, row, { no: "V-1b" });
+    await saved(id, visitsText(TEXT));
+    await edit(id, row, { who: "Somebody" });
+    await saved(id, visitsText(null));
+    await remove(id, (await read(id)).rows);
+    ok(await undelete(id, [row, bare]));
+    const marks = (await logOf(id)).map(({ before, after }) => [
+      before?.["@person"],
+      after?.["@person"],
+    ]);
+    const [people, none] = [{ who: true }, {}];
+    assert.deepEqual(marks.slice(0, 6), [
+      [undefined, people],
+      [undefined, none],
+      [people, people],
+      [none, none],
+      [people, none],
+      [none, none],
+    ]);
+    // The column is gone, its text still in one row: nobody says what it is.
+    assert.deepEqual(
+      marks.slice(6, 8).map(([before]) => JSON.stringify(before)),
+      ['{"who":null}', "{}"],
+    );
+    assert.deepEqual(marks.slice(8), [
+      [undefined, none],
+      [undefined, none],
+    ]);
+  });
+
+  await t.test(
+    "earlier people show and come back as their names, and an id someone typed as typed",
+    async () => {
+      const id = await table("Visits", visitsText(PERSON));
+      const unknown = randomUUID();
+      const {
+        ids: [row, gone, lost],
+      } = await add(id, [
+        { no: "V-1", who: me },
+        { no: "V-2", who: her },
+        { no: "V-3", who: unknown },
+      ]);
+      await edit(id, row, { who: her });
+      await edit(id, lost, { who: her });
+      await remove(
+        id,
+        (await read(id)).rows.filter((r) => r.id === gone),
+      );
+      const added = 1;
+      await saved(id, visitsText(TEXT));
+      // A real person's id, typed as text.
+      await edit(id, row, { who: me });
+      await edit(id, row, { who: "Somebody" });
+      assert.deepEqual(await history(id, row), [
+        [me, "Somebody"],
+        ["Eva", me],
+        ["Eva", "Eva"],
+        ["Author", "Eva"],
+        [undefined, "Author"],
+      ]);
+      const deleted = ok(
+        await send(author, "GET", `/api/v1/tables/${id}/rows/deleted`),
+      );
+      assert.ok(JSON.stringify(deleted).includes('"who":"Eva"'));
+      ok(await undelete(id, [gone]));
+      const cell = (seq, rowId = row) =>
+        restore(id, { scope: "cell", rowId, key: "who", seq });
+      ok(await cell(added));
+      assert.deepEqual((await whoOf(id)).slice(0, 2), ["Author", "Eva"]);
+      // Somebody nobody can name: refused, never their id.
+      const refused = await cell(added + 2, lost);
+      assert.equal(refused.status, 409, refused.body);
+      assert.ok(refused.body.includes("Who"), refused.body);
+      assert.ok(!refused.body.includes(unknown), refused.body);
+      // The live changes name such a cell without its value.
+      const live = ok(
+        await send(author, "GET", `/api/v1/tables/${id}/changes?after=0`),
+      );
+      const first = live.changes.find((c) => c.seq === added);
+      assert.ok(first.keys.includes("who"));
+      assert.equal("who" in first.values, false);
+    },
+  );
+
+  await t.test(
+    "a text that looks like an id never turns into a person",
+    async () => {
+      const id = await table("Visits", visitsText(TEXT));
+      const {
+        ids: [row],
+      } = await add(id, [{ no: "V-1", who: me }]);
+      await edit(id, row, { who: "Somebody" });
+      await saved(id, visitsText(PERSON));
+      ok(await restore(id, { scope: "cell", rowId: row, key: "who", seq: 1 }));
+      const { rows } = await w.db.query(
+        "SELECT cells->'who' AS who FROM table_rows WHERE id=$1",
+        [row],
+      );
+      assert.deepEqual(rows[0].who, { v: me, bad: true });
+    },
+  );
+
+  await t.test(
+    "changes from before the mark: exact when the type never changed, else empty and never written",
+    async () => {
+      for (const type of [PERSON, TEXT]) {
+        const same = await table("Visits", visitsText(type));
+        const {
+          ids: [row],
+        } = await add(same, [{ no: "V-1", who: me }]);
+        await edit(same, row, { who: type === PERSON ? her : "Somebody" });
+        await saved(same, visitsText(type).replace("Visits", "Trips"));
+        await fromBefore(same);
+        ok(
+          await restore(same, {
+            scope: "cell",
+            rowId: row,
+            key: "who",
+            seq: 1,
+          }),
+        );
+        assert.deepEqual(await whoOf(same), [me], type);
+      }
+      const id = await table("Visits", visitsText(PERSON));
+      const {
+        ids: [row, gone],
+      } = await add(id, [
+        { no: "V-1", who: me },
+        { no: "V-2", who: her },
+      ]);
+      await edit(id, row, { no: "V-1b", who: her });
+      await remove(
+        id,
+        (await read(id)).rows.filter((r) => r.id === gone),
+      );
+      await saved(id, visitsText(TEXT));
+      await fromBefore(id);
+      // The conversion's own new side is a name already: it reads as written.
+      assert.deepEqual(await history(id, row), [
+        [null, "Eva"],
+        [null, null],
+        [undefined, null],
+      ]);
+      const refused = await restore(id, {
+        scope: "cell",
+        rowId: row,
+        key: "who",
+        seq: 1,
+      });
+      assert.equal(refused.status, 409, refused.body);
+      assert.ok(refused.body.includes("Who"), refused.body);
+      // A whole row comes back, but keeps the name that is there.
+      ok(await restore(id, { scope: "row", rowId: row, seq: 1 }));
+      ok(await undelete(id, [gone]));
+      assert.deepEqual(
+        (await read(id)).rows.map(({ cells }) => [cells.no, cells.who]),
+        [
+          ["V-1", "Eva"],
+          ["V-2", undefined],
+        ],
+      );
+    },
+  );
+
+  await t.test(
+    "a restore and an undelete that waited for a type change write the name",
+    async () => {
+      const id = await table("Visits", visitsText(PERSON));
+      const {
+        ids: [row, gone],
+      } = await add(id, [
+        { no: "V-1", who: me },
+        { no: "V-2", who: her },
+      ]);
+      await edit(id, row, { who: her });
+      const back = await saveFirst(id, visitsText(TEXT), () =>
+        restore(id, { scope: "cell", rowId: row, key: "who", seq: 1 }),
+      );
+      ok(back.answer);
+      assert.equal(back.waited, true);
+      assert.deepEqual(await whoOf(id), ["Author", "Eva"]);
+
+      await saved(id, visitsText(PERSON));
+      await remove(
+        id,
+        (await read(id)).rows.filter((r) => r.id === gone),
+      );
+      const undone = await saveFirst(id, visitsText(TEXT), () =>
+        undelete(id, [gone]),
+      );
+      ok(undone.answer);
+      assert.equal(undone.waited, true);
+      assert.deepEqual(await whoOf(id), ["Author", "Eva"]);
     },
   );
 });

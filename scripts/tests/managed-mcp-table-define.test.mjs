@@ -70,6 +70,7 @@ function world({
   hidden,
   inPublic = false,
   yaml = TABLE_YAML,
+  answered = {},
 } = {}) {
   const author = actorFor(ID(100));
   // Reads the table, may not change it (the content services decide).
@@ -147,7 +148,12 @@ function world({
       head = { id: ID(611 + saved.length), yaml: input.input.yaml };
       saved.push(input.input.yaml);
       return {
-        value: { id: head.id, yaml: head.yaml, documentId: TABLE },
+        value: {
+          id: head.id,
+          yaml: head.yaml,
+          documentId: TABLE,
+          ...answered,
+        },
         etag: `"e-${head.id}"`,
       };
     },
@@ -1272,4 +1278,44 @@ test("a view filter on a person column keeps the person id; read sends the same 
       { key: "owner", op: sent, value: ADA },
     ]);
   }
+});
+
+test("DG-593: a Person column that becomes text: the dry run works out no formula over it, the save says names were written", async () => {
+  const w = world({
+    yaml: PEOPLE_YAML,
+    answered: { namesWritten: true },
+    list: () => ({
+      rows: [{ id: ROW1, version: 1, cells: { name: "Ada", owner: ADA } }],
+      nextCursor: null,
+      changeSeq: 1,
+      marked: 0,
+      hiddenColumns: [],
+      unsortableColumns: [],
+    }),
+  });
+  const formula = (key, text) => ({
+    op: "addColumn",
+    column: { key, label: key, type: "formula", formula: text },
+  });
+  const changes = [
+    { op: "setColumn", key: "owner", set: { type: "text" } },
+    formula("loud", "UPPER({Owner})"),
+    formula("twice", "{loud} & {Name}"),
+    formula("plain", "UPPER({Name})"),
+  ];
+  const tried = await w.call({
+    verb: "define",
+    table: TABLE,
+    changes,
+    dryRun: true,
+  });
+  assert.equal(tried.ok, true, JSON.stringify(tried.value));
+  const { loud, twice, plain } = tried.value.sample.values;
+  assert.match(loud.note, /names are written when it is saved/);
+  assert.deepEqual(twice, loud);
+  assert.equal(plain, "ADA");
+  assert.ok(!JSON.stringify(tried.value).toLowerCase().includes(ADA));
+  const saved = await w.call({ verb: "define", table: TABLE, changes });
+  assert.equal(saved.ok, true, JSON.stringify(saved.value));
+  assert.equal(saved.value.revision.namesWritten, true);
 });

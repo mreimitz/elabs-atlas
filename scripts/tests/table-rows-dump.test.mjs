@@ -738,6 +738,17 @@ test("a restore sets ISO dates, writes a new store with its tail, and never inse
     tx.calls.find((c) => c.sql.includes("FROM public.documents d")).values,
     [id(1001), tenant, id(1001)],
   );
+  // DG-593: a change without the mark of Person columns comes back as not known.
+  const { sql: changes } = tx.calls.find((c) =>
+    c.sql.startsWith("INSERT INTO public.table_row_changes"),
+  );
+  for (const side of ["before", "after"])
+    assert.ok(
+      changes.includes(
+        `CASE WHEN x.${side}::jsonb ? '@person' THEN x.${side}::jsonb ELSE x.${side}::jsonb || '{"@person": null}'::jsonb END`,
+      ),
+      side,
+    );
   assert.ok(tx.calls.every((c) => !/ON CONFLICT/i.test(c.sql)));
   const lookups = tx.calls.filter((c) =>
     c.sql.includes("FROM public.table_stores WHERE document_id"),

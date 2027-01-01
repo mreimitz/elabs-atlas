@@ -6,6 +6,13 @@ import { inPublicSql } from "./repositories/read-models.mjs";
 import { commandAudit } from "./service-context.mjs";
 import { aggregateEtag } from "./preconditions.mjs";
 import { tableProblems } from "./table-graph.mjs";
+import {
+  asInPublic,
+  columnsOfCopy,
+  headsUnchanged,
+  readOtherwise,
+  storedOtherwise,
+} from "./table-in-public.mjs";
 import { tablesLinkingTo } from "./table-linked-from.mjs";
 import { nameText, plainNameKey, tableRef } from "./table-links.mjs";
 import {
@@ -427,9 +434,14 @@ function offerOneDay(tables) {
  * @param {{
  *   c: object, tenantId: string, limits: object,
  *   definitionOf: Function, storeOf: Function, liveGraph: Function,
+ *   applyDefinition: Function,
  * }} config `liveGraph(tx, actor, state, read, storeId)` is the table as its
  *   author works on it, never as a publication shows it; with a sixth
  *   argument (`heldBy`) what it shows of other tables comes from that.
+ *   `readAs(tx, { d, table, columns })` is the table by the types its rows are
+ *   stored in (`withPublicTypes`), and `keepsCopy(tx, documentId, table,
+ *   { names, sent })` refuses a definition that reads the fixed copy a table
+ *   shows as something else (both of table-row-services.mjs).
  */
 export function createTablePublishing({
   c,
@@ -438,6 +450,9 @@ export function createTablePublishing({
   definitionOf,
   storeOf,
   liveGraph,
+  applyDefinition,
+  readAs,
+  keepsCopy,
 }) {
   const inPublic = async (tx, state, folderId) =>
     (await catalogPlace(tx, c, state, folderId)) === "public";
@@ -1151,6 +1166,77 @@ export function createTablePublishing({
     return null;
   }
 
+  /** `definitionOf` as table-in-public.mjs asks it. */
+  const textOf = (tx) => (revisionId, documentId) =>
+    definitionOf(tx, revisionId, documentId);
+
+  /**
+   * DG-593: refuses a new fixed copy by a text, `table`, that reads the cells
+   * as something else than they are stored as: an older version of it, in which
+   * a Person column was text, would put the people's ids into the copy. The
+   * caller holds the store `store`; `behind` is what it is when it is not the
+   * table's own (`storeBehind`), `names` see `readOtherwise`.
+   */
+  async function fitsRows(tx, { d, table, store, behind, names }) {
+    const copied =
+      behind?.kind === "copy"
+        ? await columnsOfCopy(tx, store, textOf(tx))
+        : null;
+    // Nobody can say what the cells of such a copy are (`keepsCopy`).
+    if (copied?.length === 0) throw new TableRowsError("table-unreadable");
+    const apart = copied
+      ? await readOtherwise(tx, copied, table, names)
+      : [
+          ...(
+            await storedOtherwise(
+              tx,
+              table,
+              behind?.ownerId ?? d.id,
+              textOf(tx),
+            )
+          ).retyped.values(),
+        ].map(({ own }) => own);
+    if (apart.length)
+      throw tableProblems(
+        apart.map((column) => ({
+          code: "column-of-older-version",
+          path: `columns[${table.columns.indexOf(column)}].type`,
+          message: `A newer version of ${d.title} changed the column ${column.label}, and its rows are stored by that version. Send the newest version of the table.`,
+        })),
+      );
+  }
+
+  /** Refuses copies made while a table they read got a new version: the same request can be sent again. */
+  async function stillAsRead(tx, graph) {
+    if (!(await headsUnchanged(tx, graph.tablesRead())))
+      throw new StoreError("transaction-retry-required");
+  }
+
+  /**
+   * DG-593: table `d` with the definition `read`, for `liveGraph`. A draft's
+   * rows may be Public's, where a column holds people that the draft has as
+   * text: a table read along the way that reads this one back then gets their
+   * names, never their ids (`asSeen` in table-links.mjs). A link the draft has
+   * stays one, for what it would show is still asked. So it is with an older
+   * text of a table with rows of its own (`revisionId`, `store`): its cells
+   * follow its newest version.
+   */
+  async function asStoredIn(tx, d, read, { revisionId, store } = {}) {
+    let { table, behind = null } = await readAs(tx, { d, ...read });
+    if (!behind && store?.kind === "table" && revisionId !== d.headRevisionId) {
+      const head = await storedOtherwise(tx, read.table, d.id, textOf(tx));
+      if (head.retyped.size) {
+        behind = { documentId: d.id, ...head };
+        table = asInPublic(read.table, head.retyped);
+      }
+    }
+    if (!behind) return { d, table: read.table };
+    const columns = read.table.columns.map((own, i) =>
+      own.type === "link" ? own : table.columns[i],
+    );
+    return { d, table: { ...table, columns }, behind };
+  }
+
   /** The questions of one table of a plan, with what `planTable` says beside them. */
   async function askTable(tx, actor, state, { d, revisionId }, going, gone) {
     const target = await targetOf(tx, state, d);
@@ -1161,7 +1247,7 @@ export function createTablePublishing({
       tx,
       actor,
       state,
-      { d, table: read.table },
+      await asStoredIn(tx, d, read, { revisionId, store }),
       store?.id ?? null,
       await heldBy(tx, read.table, store),
     );
@@ -1835,6 +1921,7 @@ export function createTablePublishing({
       storeId,
     });
     await settle(tx, storeId);
+    await stillAsRead(tx, graph);
     return {
       storeId,
       rowCount: used.length,
@@ -1992,6 +2079,14 @@ export function createTablePublishing({
         );
       if (gone.length)
         await keepAnswers(tx, proposalId, { tables: {}, order: [], gone });
+      // Once in Public as a fixed copy, now in a folder: it still shows that one.
+      if (one && target)
+        await fitsCopy(
+          tx,
+          target.id,
+          { d, revisionId },
+          namesOf([{ d, target }]),
+        );
       return;
     }
     const root = trip === null;
@@ -2011,10 +2106,13 @@ export function createTablePublishing({
           target: await targetOf(tx, state, table),
           revisionId: table.headRevisionId,
         });
+    const names = namesOf(going);
     for (const part of going) {
       // None of them is asked about another: they go together.
       trip.going.add(part.d.id);
       Object.assign(part, await waysOf(tx, part));
+      // The fixed copy shown stays. The approval asks again (`published`).
+      if (part.carries) await fitsCopy(tx, part.target.id, part, names);
     }
     const taking = going.filter((part) => !part.carries);
     if (!taking.length && (rows !== undefined || sourceAnswers !== undefined))
@@ -2034,6 +2132,8 @@ export function createTablePublishing({
         );
       part.rows = part.ways.includes(chosen) ? chosen : part.ways[0];
       const read = await storeOf(tx, part.d);
+      // Its new copy is taken from the fixed copy it shows itself.
+      if (read?.kind === "copy") await fitsCopy(tx, part.d.id, part, names);
       part.store =
         read?.id ??
         (await createStore(tx, { tenantId, documentId: part.d.id })).storeId;
@@ -2056,7 +2156,7 @@ export function createTablePublishing({
     for (const part of going) {
       const taken = part.carries
         ? await carried(tx, part, trip)
-        : await takeTable(tx, actor, { ...part, proposalId }, trip);
+        : await takeTable(tx, actor, { ...part, proposalId, names }, trip);
       also.push(...(taken?.also ?? []));
       if (taken)
         tables[part.d.id] = {
@@ -2094,6 +2194,18 @@ export function createTablePublishing({
           );
   }
 
+  /** The documents sent, by the ones they change: a copy names itself in its links. */
+  const namesOf = (parts) =>
+    new Map(
+      parts.flatMap(({ d, target }) => (target ? [[d.id, target.id]] : [])),
+    );
+
+  /** Refuses a text that reads the fixed copy table `documentId` shows as something else (`keepsCopy`). */
+  async function fitsCopy(tx, documentId, { d, revisionId }, names) {
+    const read = await definitionOf(tx, revisionId, d.id);
+    if (read) await keepsCopy(tx, documentId, read.table, { names });
+  }
+
   /** A change to a table someone else published: it goes with what that table shows. */
   async function carried(tx, { d, target, revisionId }, trip) {
     const read = await definitionOf(tx, revisionId, d.id);
@@ -2107,7 +2219,7 @@ export function createTablePublishing({
     tx,
     actor,
     state,
-    { d, revisionId, store, behind },
+    { d, revisionId, store, behind: storeShown },
     { going, gone },
   ) {
     const read = await definitionOf(tx, revisionId, d.id);
@@ -2116,9 +2228,13 @@ export function createTablePublishing({
       tx,
       actor,
       state,
-      { d, table: read.table },
+      await asStoredIn(tx, d, read, {
+        revisionId,
+        // Without one so far, its first rows are its own.
+        store: storeShown ?? { kind: "table" },
+      }),
       store,
-      await heldBy(tx, read.table, behind),
+      await heldBy(tx, read.table, storeShown),
     );
     const asked = await questions(tx, actor, {
       d,
@@ -2139,7 +2255,17 @@ export function createTablePublishing({
   async function takeTable(
     tx,
     actor,
-    { d, target, proposalId, rows: chosen, store, original, behind, asking },
+    {
+      d,
+      target,
+      proposalId,
+      rows: chosen,
+      store,
+      original,
+      behind,
+      asking,
+      names,
+    },
     trip,
   ) {
     const { given } = trip;
@@ -2166,6 +2292,8 @@ export function createTablePublishing({
       ].filter(Boolean),
     );
     if (chosen === "copy") {
+      // Only now, with the store held: no type can change after this.
+      await fitsRows(tx, { d, table: read.table, store, behind, names });
       const { rows: size } = await tx.query(
         "SELECT row_count::int AS n FROM table_stores WHERE id=$1::uuid",
         [store],
@@ -2250,6 +2378,7 @@ export function createTablePublishing({
       await copyNumbers(tx, actor, { graph, node, columns, storeId: to });
       await settle(tx, to);
     }
+    if (showing.length) await stillAsRead(tx, graph);
     const sources = Object.fromEntries(
       asked.map(({ documentId }) => [documentId, given.get(documentId)]),
     );
@@ -2398,11 +2527,11 @@ export function createTablePublishing({
   }
 
   /** The approval made the new document `createdId` from `draftId`: its rows, or their copy, go with it. */
-  async function attach(tx, { proposalId, draft, createdId }) {
+  async function attach(tx, { actor, proposalId, draft, createdId }) {
     const answers = await publicationAnswers(tx, proposalId);
     if (!answers || draft.kind !== "table") return;
     await stillOpen(tx, answers);
-    if (answers.rows === "move") await move(tx, draft, createdId);
+    if (answers.rows === "move") await move(tx, actor, draft, createdId);
     await tx.query(
       "UPDATE table_stores SET shown_in=$2::uuid WHERE proposal_id=$1::uuid AND kind<>'table'",
       [proposalId, createdId],
@@ -2415,7 +2544,10 @@ export function createTablePublishing({
    * transaction: its entry, its copies and, the first time, its rows are
    * that table's from now on.
    */
-  async function handOver(tx, { proposalId, childId, entry, draft, publicId }) {
+  async function handOver(
+    tx,
+    { actor, proposalId, childId, entry, draft, publicId },
+  ) {
     if (entry.carries) return;
     await stillOpen(tx, entry);
     const { rows, seq, titles, columns, days, sources, notes } = entry;
@@ -2438,11 +2570,16 @@ export function createTablePublishing({
       "SELECT 1 FROM table_stores WHERE document_id=$1::uuid",
       [publicId],
     );
-    if (!own.rows.length) await move(tx, draft, publicId);
+    if (!own.rows.length) await move(tx, actor, draft, publicId);
   }
 
-  /** One pointer: the table's only rows are the published document's from now on. */
-  async function move(tx, draft, documentId) {
+  /**
+   * One pointer: the table's only rows are the published document's from now
+   * on. DG-593: and their cells follow that document's definition. They were
+   * written by the draft's, which may have changed since it was sent. The
+   * store is held, so the draft's definition is read as its last write left it.
+   */
+  async function move(tx, actor, draft, documentId) {
     const { rows } = await tx.query(
       "SELECT id FROM table_stores WHERE document_id=$1::uuid AND kind='table' FOR NO KEY UPDATE",
       [draft.id],
@@ -2455,12 +2592,30 @@ export function createTablePublishing({
       "UPDATE table_stores SET document_id=$2::uuid, history_from=change_seq WHERE id=$1::uuid",
       [rows[0].id, documentId],
     );
+    const { rows: heads } = await tx.query(
+      "SELECT d.id, r.source_bytes AS bytes FROM documents d JOIN revisions r ON r.id=d.head_revision_id WHERE d.id IN ($1::uuid, $2::uuid)",
+      [draft.id, documentId],
+    );
+    const text = (id) => {
+      const head = heads.find((found) => found.id === id);
+      return head ? Buffer.from(head.bytes).toString("utf8") : null;
+    };
+    await applyDefinition(tx, {
+      actor,
+      documentId,
+      before: text(draft.id),
+      yaml: text(documentId),
+      approval: true,
+      writtenBy: draft.id,
+    });
   }
 
   /**
    * A publication of the table `target` that is already in Public
    * (`previousPublicationId` before it): its own copies replace the older
    * ones, or, sent without answers, it goes on showing what it showed.
+   * DG-593: either way the fixed copy it then shows has to fit its text, also
+   * for a request that was sent before this was asked.
    */
   async function published(
     tx,
@@ -2484,7 +2639,7 @@ export function createTablePublishing({
           "SELECT 1 FROM table_stores WHERE document_id=$1::uuid",
           [target.id],
         );
-        if (!own.rows.length) await move(tx, draft, target.id);
+        if (!own.rows.length) await move(tx, actor, draft, target.id);
       }
       await tx.query(
         "UPDATE table_stores SET shown_in=$2::uuid WHERE proposal_id=$1::uuid AND kind<>'table'",
@@ -2496,11 +2651,15 @@ export function createTablePublishing({
         [target.id, proposalId],
       );
       await dropCopies(tx, rows);
-      return;
     }
-    if (!(await inPublic(tx, state, target.folderId))) return;
     const read = await definitionOf(tx, revision.id, revision.documentId);
-    if (!read) return;
+    if (read)
+      await keepsCopy(tx, target.id, read.table, {
+        names: namesOf(draft ? [{ d: draft, target }] : []),
+        sent: answers?.rows === "copy",
+      });
+    if (answers || !read || !(await inPublic(tx, state, target.folderId)))
+      return;
     const { before, open } = await covered(
       tx,
       target,
@@ -2624,7 +2783,7 @@ export function createTablePublishing({
       tx,
       actor,
       state,
-      { d, table: before.table },
+      await asStoredIn(tx, d, before),
       storeId,
     );
     const mine = [];
@@ -2685,6 +2844,8 @@ export function createTablePublishing({
           count: added.length,
         });
       }
+      // The question names rows, so they have to be read by the types they have.
+      await stillAsRead(tx, graph);
       throw new TableRowsError("needs-confirmation", { shows });
     }
     await hold(tx, [
@@ -2746,6 +2907,7 @@ export function createTablePublishing({
         details: { source: documentId, rows: added.length },
       });
     }
+    await stillAsRead(tx, graph);
   }
 
   async function dropCopies(tx, rows) {

@@ -12,6 +12,7 @@ import {
   SIGNAL_EXIT_CODES,
   sshConfigText,
 } from "./backup-nightly.mjs";
+import { TABLE_LIMIT_SETTINGS } from "../server/managed/table-rows.mjs";
 import { CliError, writeExclusive } from "./managed-output.mjs";
 import {
   formatRestoreReport,
@@ -64,7 +65,7 @@ const SHELL_SAFE_PATH = /^\/[A-Za-z0-9/._-]+$/;
 const NETWORK_TIMEOUT_MS = 900000;
 const WORK_PREFIX = "atlas-restore-";
 const FETCH_FAULTS = new Set(["git-fetch-failed", "git-commit-mismatch"]);
-// The restore's own variables: nothing else of the job's environment reaches it.
+// The restore's own variables and the limits on tables: nothing else of the job's environment reaches it.
 const RESTORE_VARIABLES = [
   "ATLAS_RESTORE_DATABASE_URL",
   "ATLAS_RESTORE_DATABASE_TLS",
@@ -72,6 +73,9 @@ const RESTORE_VARIABLES = [
   "ATLAS_RESTORE_IDENTITY_CONFIG_JSON",
   "ATLAS_RESTORE_CLIENT_SECRET",
   "ATLAS_RESTORE_SESSION_TOKEN",
+  // The server's limits on tables, where the operator changed them: a restored
+  // text may rewrite a table's cells (DG-593).
+  ...Object.values(TABLE_LIMIT_SETTINGS),
 ];
 
 /** `--commit` and the restore's own arguments, checked before any git work. */

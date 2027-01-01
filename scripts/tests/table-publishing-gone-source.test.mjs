@@ -64,6 +64,8 @@ async function planned({ source, answered }) {
     limits: {},
     definitionOf: async () => ({ table: orders }),
     storeOf: async () => null,
+    readAs: async (_tx, read) => read,
+    keepsCopy: async () => false,
     liveGraph: async () => {
       const graph = createTableGraph({
         tx,

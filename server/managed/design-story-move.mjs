@@ -5,10 +5,13 @@ import { logSafely } from "./http.mjs";
 import { createMoveServices } from "./move-services.mjs";
 import { commandAudit, createServiceContext } from "./service-context.mjs";
 import {
-  isStarterStoryDesign,
   STARTER_STORY_DESIGN_SLOT,
   starterStoryDesignDelivery,
 } from "./starter-seed.mjs";
+import {
+  isStarterStoryDesign,
+  STORY_DESIGN_MOVE_AUDIT_ACTION,
+} from "./starter-story-design.mjs";
 import { StoreError } from "./store-errors.mjs";
 
 /**
@@ -24,11 +27,12 @@ import { StoreError } from "./store-errors.mjs";
  * move services (preview, then commit with the preview's exposure acknowledged: the release
  * gives its story design its new home). No migration: the marker is one audit row of
  * `STORY_DESIGN_MOVE_AUDIT_ACTION` on the moved document, so a person who moves it back is
- * never overruled.
+ * never overruled. Until the marker is written the design may be the default story design
+ * where it lies (repositories/design-records.mjs `starterDesignAwaitingMove`), also while the move waits
+ * or stays undone; from the marker on a default counts only inside the Design area (DG-682).
  */
 
-/** The audit action of the once-per-document marker the move records. */
-export const STORY_DESIGN_MOVE_AUDIT_ACTION = "admin.starter-design.move";
+export { STORY_DESIGN_MOVE_AUDIT_ACTION };
 
 /**
  * What the move does for the starter's delivered story design `doc` (`{ folderId, deletedAt }`,
@@ -77,8 +81,8 @@ export async function storyDesignMoveWaiting(tx, { record, folderIds }) {
  * `starterStoryDesignDelivery`) from Public › Templates (`folderIds.templates`) into Design › Story designs, as
  * administrator `actor`. Returns `{ items: [{ path, result }] }`, `result` one of
  * `storyDesignMoveStep`'s answers (`move` reported `moved`, `mark` reported `marked`) or
- * `waiting` when a concurrent change, another person's draft in its history or a lockout refused
- * the move (the next start tries again). Other refusals propagate.
+ * `waiting` when a concurrent change or another person's draft in its history refused the move
+ * (the next start tries again). Other refusals propagate.
  */
 export async function moveStarterStoryDesigns({
   store,

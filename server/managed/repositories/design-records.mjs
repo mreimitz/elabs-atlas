@@ -1,3 +1,8 @@
+import {
+  STARTER_STORY_DESIGN_GROUP,
+  STARTER_STORY_DESIGN_KIND,
+  STORY_DESIGN_MOVE_AUDIT_ACTION,
+} from "../starter-story-design.mjs";
 import { StoreError } from "../store-errors.mjs";
 import { historySchema } from "./common.mjs";
 import {
@@ -60,14 +65,32 @@ const DESIGN_PUBLICATIONS_SQL = (kinds, limit) =>
 const WITH_DESIGN_AREA =
   "WITH RECURSIVE area AS (SELECT id,0 AS depth FROM folders WHERE slot='design-root' AND deleted_at IS NULL UNION ALL SELECT f.id,area.depth+1 FROM folders f JOIN area ON f.parent_id=area.id WHERE area.depth<256 AND f.deleted_at IS NULL)";
 /**
+ * DG-682: whether document `d` is the release story design still awaiting its move into the
+ * Design area (design-story-move.mjs): the starter itself published it for tenant `tenant`
+ * (an `existing` or `baseline` delivery does not count) and it has no move marker. An
+ * installation seeded before DG-323 holds it in Public › Templates; the move waits for the next
+ * start when a concurrent change refuses it, and never comes once someone moved the design
+ * elsewhere. Never a theme, and never a person's design. The move commits before its marker, so
+ * the default is the same throughout.
+ */
+export const starterDesignAwaitingMove = (tenant) =>
+  `d.kind='${STARTER_STORY_DESIGN_KIND}' AND EXISTS (SELECT 1 FROM starter_deliveries sd WHERE sd.tenant_id=${tenant} AND sd.document_id=d.id AND sd.state='delivered' AND sd.outcome='published' AND sd.item_key LIKE '${STARTER_STORY_DESIGN_GROUP}/%') AND NOT EXISTS (SELECT 1 FROM audit sm WHERE sm.resource_id=d.id AND sm.action='${STORY_DESIGN_MOVE_AUDIT_ACTION}')`;
+/**
+ * DG-682: whether design `d` lies where a default of tenant `tenant` counts, to follow
+ * `WITH_DESIGN_AREA`: in the Design area, or anywhere while `starterDesignAwaitingMove`.
+ */
+const whereDefaultsCount = (tenant) =>
+  `(d.folder_id IN (SELECT id FROM area) OR (${starterDesignAwaitingMove(tenant)}))`;
+/**
  * DG-682: the one definition of a default that counts, to follow `WITH_DESIGN_AREA`: a
- * design_defaults row (`f`) whose design (`d`) is live and lies in the Design area. The newest
+ * design_defaults row (`f`) whose design (`d`) is live and lies where a default counts
+ * (`whereDefaultsCount`: the Design area, but for the release story design before its move). The newest
  * such row of a kind is that kind's default; without one the kind has no default. Rows are never
  * deleted, so a design moved back into the area counts again. `live` widens only for
  * `changedDefaults`, which asks what counted before a design went to the Trash.
  */
 const countingDefaults = (live = "d.deleted_at IS NULL") =>
-  `design_defaults f JOIN documents d ON d.id=f.document_id AND d.kind=f.kind AND ${live} AND d.folder_id IN (SELECT id FROM area)`;
+  `design_defaults f JOIN documents d ON d.id=f.document_id AND d.kind=f.kind AND ${live} AND ${whereDefaultsCount("f.tenant_id")}`;
 /** The current default of each kind of tenant `tenant` (`countingDefaults`). */
 const DEFAULTS_SQL = (tenant, columns = "f.kind,f.document_id") =>
   `${WITH_DESIGN_AREA} SELECT DISTINCT ON (f.kind) ${columns} FROM ${countingDefaults()} WHERE f.tenant_id=${tenant} ORDER BY f.kind,f.created_at DESC,f.id DESC`;
@@ -75,18 +98,28 @@ const DEFAULTS_SQL = (tenant, columns = "f.kind,f.document_id") =>
 /**
  * DG-682: what the change of `documentIds` just made in `tx` did to the defaults, in one
  * statement: `[{ was, now }]`, document ids or null, for each tenant and kind whose default ever
- * was one of them. `trashed` says they went to the Trash (they counted before); otherwise they
- * came back or moved into the Design area (they did not count before).
+ * was one of them. `change` says what happened to them: `trashed`, they went to the Trash (they
+ * counted before); `restored`, they came back from it (they did not); `moved`, they came into the
+ * Design area from outside (they did not, but for the release story design awaiting its move,
+ * which was the default where it lay if it is now).
  */
-export async function changedDefaults(tx, documentIds, { trashed = false }) {
+export async function changedDefaults(tx, documentIds, { change }) {
+  if (!["trashed", "restored", "moved"].includes(change))
+    throw new StoreError("invalid-input");
   const newest = (from, more = "") =>
     `(SELECT f.document_id FROM ${from} WHERE f.tenant_id=t.tenant_id AND f.kind=t.kind${more} ORDER BY f.created_at DESC,f.id DESC LIMIT 1)`;
   const now = newest(countingDefaults());
-  const was = trashed
-    ? newest(
-        countingDefaults("(d.deleted_at IS NULL OR d.id = ANY($1::uuid[]))"),
-      )
-    : newest(countingDefaults(), " AND d.id <> ALL($1::uuid[])");
+  const was =
+    change === "trashed"
+      ? newest(
+          countingDefaults("(d.deleted_at IS NULL OR d.id = ANY($1::uuid[]))"),
+        )
+      : newest(
+          countingDefaults(),
+          change === "moved"
+            ? ` AND (d.id <> ALL($1::uuid[]) OR (${starterDesignAwaitingMove("t.tenant_id")}))`
+            : " AND d.id <> ALL($1::uuid[])",
+        );
   return (
     await tx.query(
       `${WITH_DESIGN_AREA},t AS (SELECT DISTINCT tenant_id,kind FROM design_defaults WHERE document_id = ANY($1::uuid[])) SELECT ${was} AS was,${now} AS now FROM t`,
@@ -386,7 +419,7 @@ export function designRecordRepositories(tx) {
       },
       /**
        * The tenant's current design defaults (the newest design_defaults row of each kind
-       * whose document is live and lies in the Design area, `countingDefaults`):
+       * whose document is live and lies where a default counts, `countingDefaults`):
        * `{ theme, "story-template", "document-design" }`, each a document id or null.
        */
       async defaults(tenantId) {
@@ -517,12 +550,13 @@ export function designRecordRepositories(tx) {
        * DG-572 C6a: what an operator restore of the backup's design defaults needs to know,
        * after taking every kind's default lock (as `insertDefault` does): which of the backup's
        * choices (`choiceIds`) are here already; of the documents they name (`documentIds`), the
-       * kind of each and whether it is `live` in the Design area, so that a choice of it counts;
+       * kind of each and whether it is `live` where a default counts (`whereDefaultsCount`);
        * and per kind the current default (`countingDefaults`) and the newest row a person chose,
        * which is any row the release's first-default seed did not write (`seedAction`, its audit
        * action). That last one is read from every row, whether its design counts now or not: a
        * choice made here after the backup's is still a choice. `folderIds` are where the restore
-       * will put designs: `designFolders` answers those that lie in the Design area.
+       * will put designs: `designFolders` answers those that lie in the Design area. A design the
+       * restore writes has no starter delivery here, so it counts nowhere else.
        */
       async defaultsHere({
         tenantId,
@@ -552,7 +586,7 @@ export function designRecordRepositories(tx) {
         const documents = (
           await tx.query(
             // Only this tenant's documents: a choice never names another tenant's design.
-            `${WITH_DESIGN_AREA} SELECT d.id,d.kind,(d.deleted_at IS NULL AND d.folder_id IN (SELECT id FROM area)) AS live FROM documents d JOIN subjects s ON s.id=d.owner_id AND s.tenant_id=$2 WHERE d.id=ANY($1::uuid[])`,
+            `${WITH_DESIGN_AREA} SELECT d.id,d.kind,(d.deleted_at IS NULL AND ${whereDefaultsCount("$2")}) AS live FROM documents d JOIN subjects s ON s.id=d.owner_id AND s.tenant_id=$2 WHERE d.id=ANY($1::uuid[])`,
             [ids(documentIds), tenantId],
           )
         ).rows;

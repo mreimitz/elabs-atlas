@@ -249,7 +249,8 @@ export function createMoveServices(config) {
    * DG-682: answers the designs that move from outside the Design area. Only
    * such a move can change a default (a former one that comes back into the
    * area counts again): what leaves the area was no default, and a move
-   * inside it changes none. Whether the new place is in the area is not asked
+   * inside it changes none. The release story design awaiting its move
+   * counts wherever it lies, so moving it changes none either. Whether the new place is in the area is not asked
    * here: the one statement `commit` then sends answers that as well.
    */
   async function defaultMove(

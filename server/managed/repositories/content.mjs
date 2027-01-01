@@ -567,8 +567,10 @@ export function contentRepositories(tx) {
    * restoring one that becomes the default again, or moving a former default
    * back into the Design area (DG-682) changes the tenant's design state
    * without a new design_defaults row: the default is the newest row of its
-   * kind whose document is live and lies in the Design area
-   * (`changedDefaults` reads that one definition). Called after the change:
+   * kind whose document is live and lies in the Design area, or is the
+   * release story design awaiting its move there (`changedDefaults` reads
+   * that one definition; moving that one in changes no default). `change`
+   * is `trashed`, `restored` or `moved`. Called after the change:
    * one statement compares the default of each kind and tenant that ever
    * named one of `documentIds` before and after it, and a changed default
    * that is a document tells the readers of that document's publication
@@ -577,9 +579,9 @@ export function contentRepositories(tx) {
    * applies) there is no document to name and no notice goes out.
    */
   const designNotices = new Set();
-  async function announceDefaultChange(documentIds, { trashed, requestId }) {
+  async function announceDefaultChange(documentIds, { change, requestId }) {
     for (const { was, now } of await changedDefaults(tx, documentIds, {
-      trashed,
+      change,
     })) {
       if (now === null || now === was || designNotices.has(now)) continue;
       designNotices.add(now);
@@ -1066,7 +1068,10 @@ export function contentRepositories(tx) {
        * statement, however many there are.
        */
       async enteredDesignArea({ documentIds, requestId }) {
-        await announceDefaultChange(documentIds, { trashed: false, requestId });
+        await announceDefaultChange(documentIds, {
+          change: "moved",
+          requestId,
+        });
       },
       /**
        * Moves a live document to the Trash. `withFolderId` (GitHub #16)
@@ -1106,7 +1111,7 @@ export function contentRepositories(tx) {
         const deleted = await audited(await document(id), audit);
         if (DEFAULT_KINDS.has(deleted.kind))
           await announceDefaultChange([deleted.id], {
-            trashed: true,
+            change: "trashed",
             requestId: audit.requestId,
           });
         return deleted;
@@ -1145,7 +1150,7 @@ export function contentRepositories(tx) {
         );
         if (DEFAULT_KINDS.has(restored.kind))
           await announceDefaultChange([restored.id], {
-            trashed: false,
+            change: "restored",
             requestId: audit.requestId,
           });
         return restored;

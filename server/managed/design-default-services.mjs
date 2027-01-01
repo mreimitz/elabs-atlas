@@ -39,7 +39,8 @@ function request(input) {
  * DG-325 (RS-27 concept §2.4): an administrator makes a published design the tenant's default
  * of its kind, the theme, story design or document design that content naming none resolves
  * to. `design_defaults` is append-only (migration 081): a change appends a row and the newest
- * row of a kind whose design is live and lies in the Design area is the default (DG-682). The
+ * row of a kind whose design is live and lies in the Design area is the default (DG-682; the release
+ * story design counts before its move there too, repositories/design-records.mjs). The
  * name must be a design of that kind with a current publication inside the Design area, at any
  * depth (`design-not-published` otherwise). Anyone without current administrator evidence gets
  * `not-found`. Naming the current default changes nothing and writes no audit.

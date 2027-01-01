@@ -13,6 +13,7 @@ import { createChartConversionServices } from "../../server/managed/chart-conver
 import { createContentServices } from "../../server/managed/content-services.mjs";
 import { createFolderServices } from "../../server/managed/folder-services.mjs";
 import { createReviewServices } from "../../server/managed/review-services.mjs";
+import { STORY_DESIGN_MOVE_AUDIT_ACTION } from "../../server/managed/design-story-move.mjs";
 import { DESIGN_DEFAULT_SEED_AUDIT_ACTION } from "../../server/managed/starter-seed.mjs";
 import { withRestoreWorld } from "./helpers/restore-world.mjs";
 import { jpegPicture } from "../tests/helpers/theme-pictures.mjs";
@@ -889,6 +890,174 @@ test("a restore brings back the design default choices and the current default",
     const later = await cli(operator, ["--all"], backup);
     assert.deepEqual(later.designDefaults.keptCurrent, ["story-template"]);
     assert.deepEqual(later.designDefaults.madeCurrent, []);
+  }));
+
+/**
+ * DG-682: a tenant whose default story design, `own`, is the release's, published by the starter
+ * and still outside the Design area (folder Brand, as Public › Templates was): chosen on
+ * 2026-11-01, in `backup`. `firstDefault` then stands a fresh start's first default, `seeded`
+ * inside the area, above it.
+ */
+async function starterDesignOutside(world) {
+  const { client, store, settings, tenantId, members, administrators } = world;
+  const operator = await world.person("Operator", [members, administrators]),
+    bob = await world.person("Bob");
+  const { children: sections } = await createFolderServices({
+    ...settings,
+    directory: null,
+  }).ensureDesignArea({ actor: operator, requestId: randomUUID() });
+  const brand = await world.folder("Brand", operator);
+  const manifest = await read(
+    "../../tests/fixtures/design/corporate.story-template.yaml",
+  );
+  const template = async (name, folderId) =>
+    (
+      await createContentServices(settings).createTemplate({
+        actor: operator,
+        folderId,
+        title: name,
+        manifest: manifest.replace(
+          /^template: corporate$/m,
+          `template: ${name}`,
+        ),
+        requestId: randomUUID(),
+      })
+    ).value;
+  const own = await template("own", brand.id),
+    seeded = await template("seeded", sections["design-stories"].id);
+  const choose = (documentId, actorId, requestId, createdAt) =>
+    client.query(
+      "INSERT INTO design_defaults(id,tenant_id,kind,document_id,actor_id,request_id,created_at) VALUES(gen_random_uuid(),$1,'story-template',$2,$3,$4,$5)",
+      [tenantId, documentId, actorId, requestId, createdAt],
+    );
+  await choose(own.id, bob.id, "chose-own", "2026-11-01T08:00:00Z");
+  await client.query(
+    "INSERT INTO starter_deliveries(tenant_id,item_key,state,outcome,document_id,delivered_at) VALUES($1,'templates/corporate.story-template.yaml','delivered','published',$2,clock_timestamp())",
+    [tenantId, own.id],
+  );
+  const current = async () =>
+    (await store.read((tx) => tx.designRecords.defaults(tenantId)))[
+      "story-template"
+    ];
+  assert.equal(await current(), own.id);
+  return {
+    operator,
+    own,
+    seeded,
+    current,
+    backup: await world.exportBackup("backup"),
+    firstDefault: async () => {
+      await store.transaction((tx) =>
+        tx.audit.append({
+          actorId: operator.id,
+          action: DESIGN_DEFAULT_SEED_AUDIT_ACTION,
+          resourceId: tenantId,
+          requestId: "first-default",
+          details: {},
+        }),
+      );
+      await choose(
+        seeded.id,
+        operator.id,
+        "first-default",
+        new Date().toISOString(),
+      );
+      assert.equal(await current(), seeded.id);
+    },
+  };
+}
+
+// DG-682: a backup holds no starter deliveries, so a design the restore creates outside the Design
+// area is an ordinary design there, whatever it was where the backup was taken: its choice comes
+// back and is not current, and the preview says so as the restore does it.
+test("a default design restored outside the Design area is not made current, in the preview as in the restore", () =>
+  withRestoreWorld(async (world) => {
+    const { client, lose, cli } = world;
+    const { operator, own, seeded, current, backup, firstDefault } =
+      await starterDesignOutside(world);
+    await lose([own]);
+    await firstDefault();
+    const expected = {
+      alreadyHere: 0,
+      leftOut: {},
+      actorsReplaced: 0,
+      madeCurrent: [],
+      keptCurrent: [],
+    };
+    const preview = await cli(operator, ["--all"], backup);
+    assert.equal(
+      preview.items.find((i) => i.sourceDocumentId === own.id)?.action,
+      "create",
+    );
+    assert.deepEqual(preview.designDefaults, { restore: 1, ...expected });
+    const applied = await cli(
+      operator,
+      ["--all", "--apply", "--expect-plan", preview.planDigest],
+      backup,
+    );
+    assert.deepEqual(applied.designDefaults, {
+      restored: 1,
+      ...expected,
+      failed: false,
+    });
+    const { rows } = await client.query(
+      "SELECT (SELECT count(*)::int FROM documents WHERE id=$1) AS documents,(SELECT count(*)::int FROM design_defaults WHERE document_id=$1) AS choices,(SELECT count(*)::int FROM starter_deliveries) AS deliveries",
+      [own.id],
+    );
+    assert.deepEqual(rows, [{ documents: 1, choices: 1, deliveries: 0 }]);
+    assert.equal(await current(), seeded.id);
+  }));
+
+// DG-682: the server's own starter design, still here and awaiting its move, counts where it lies:
+// the backup's choice of it is made current again. With the move's marker it is not.
+test("a restore makes the starter's own story design current again outside the Design area only before its move", () =>
+  withRestoreWorld(async (world) => {
+    const { client, store, cli } = world;
+    const { operator, own, seeded, current, backup, firstDefault } =
+      await starterDesignOutside(world);
+    await firstDefault();
+    await store.transaction((tx) =>
+      tx.audit.append({
+        actorId: operator.id,
+        action: STORY_DESIGN_MOVE_AUDIT_ACTION,
+        resourceId: own.id,
+        requestId: "marker",
+        details: {},
+      }),
+    );
+    const expected = (madeCurrent) => ({
+      alreadyHere: 1,
+      leftOut: {},
+      actorsReplaced: 0,
+      madeCurrent,
+      keptCurrent: [],
+    });
+    const marked = await cli(operator, ["--all"], backup);
+    assert.deepEqual(marked.designDefaults, { restore: 0, ...expected([]) });
+
+    await client.query("BEGIN");
+    await client.query("SET LOCAL session_replication_role = replica");
+    await client.query("DELETE FROM audit WHERE action=$1", [
+      STORY_DESIGN_MOVE_AUDIT_ACTION,
+    ]);
+    await client.query("COMMIT");
+    assert.equal(await current(), seeded.id);
+    const preview = await cli(operator, ["--all"], backup);
+    assert.deepEqual(preview.designDefaults, {
+      restore: 0,
+      ...expected(["story-template"]),
+    });
+    const applied = await cli(
+      operator,
+      ["--all", "--apply", "--expect-plan", preview.planDigest],
+      backup,
+    );
+    assert.deepEqual(applied.designDefaults, {
+      restored: 0,
+      ...expected(["story-template"]),
+      failed: false,
+    });
+    assert.equal(await current(), own.id);
   }));
 
 test("a restore brings back what the conversion of older charts recorded", () =>

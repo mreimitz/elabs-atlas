@@ -1,10 +1,17 @@
 #!/usr/bin/env node
 /**
- * DG-593: measures one delete of a row that the fixed copies of charts show: 5,000 rows all name
- * one supplier, every copy shows the supplier's name and day rate beside each of them, and
+ * DG-593: measures one delete of a row that copies in Public show: 5,000 rows all name one
+ * supplier, every copy shows the supplier's name and day rate beside each of them, and
  * deleting the supplier empties these cells in every copy (`emptyCopiedCells`,
  * server/managed/table-rows.mjs). Report only, without a limit: 0 copies (the ordinary delete),
  * then 1, 10 and 50.
+ *
+ * `--of chart` (the default) makes the fixed copies of charts, `--of published` what published
+ * tables show of a table their readers may not open. `--origins none` writes the copies as a server
+ * before migration 187 did for published tables: nothing says where a cell came from, so the delete
+ * has to leave every cell filled. With a checkout of 86cc60d46 that is the time before:
+ *   before: --of published --origins none (this file copied into that checkout)
+ *   after:  --of published
  *
  * Starts its own throwaway hosted Atlas, database and ports, as scripts/table-api-bench.mjs does
  * (`--ephemeral`, required), and stops it afterwards. The database is held to `--db-cpus` (2) and
@@ -15,11 +22,11 @@
  * published chart takes one yet; then ANALYZE. The delete goes through HTTP, once, and is timed
  * once; the median of the rounds is reported. After each delete every cell is looked at.
  *
- * Exits 0 when every delete answered 200 and emptied every cell, 1 when one did not, 2 on a setup
+ * Exits 0 when every delete answered 200 and emptied every cell (with `--origins none`: none), 1 when one did not, 2 on a setup
  * problem. It starts no new size once `--max-minutes` (10) are over, and then exits 1.
  *
  * Usage: node scripts/table-copy-delete-bench.mjs --ephemeral [--rows 5000] [--copies 0,1,10,50]
- *   [--rounds 3] [--max-minutes 10] [--db-cpus 2] [--db-memory 4g] [--json <file>]
+ *   [--of chart|published] [--origins kept|none] [--rounds 3] [--max-minutes 10] [--db-cpus 2] [--db-memory 4g] [--json <file>]
  */
 import { randomUUID } from "node:crypto";
 import { writeFileSync } from "node:fs";
@@ -41,6 +48,8 @@ const { values: o } = parseArgs({
     rows: { type: "string", default: "5000" },
     copies: { type: "string", default: "0,1,10,50" },
     rounds: { type: "string", default: "3" },
+    of: { type: "string", default: "chart" },
+    origins: { type: "string", default: "kept" },
     "max-minutes": { type: "string", default: "10" },
     "db-cpus": { type: "string", default: "2" },
     "db-memory": { type: "string", default: "4g" },
@@ -57,11 +66,14 @@ if (
   !whole(ROWS, 1) ||
   !whole(ROUNDS, 1) ||
   !COPIES.every((n) => whole(n, 0)) ||
-  !(MINUTES > 0)
+  !(MINUTES > 0) ||
+  !["chart", "published"].includes(o.of) ||
+  !["kept", "none"].includes(o.origins) ||
+  (o.of === "chart" && o.origins === "none")
 ) {
   console.error(
     o.ephemeral
-      ? "--rows and --rounds are whole numbers from 1, --copies whole numbers from 0, --max-minutes a number above 0"
+      ? "--rows and --rounds are whole numbers from 1, --copies whole numbers from 0, --max-minutes a number above 0, --of is chart or published, --origins kept, or none for published"
       : "--ephemeral is required: the bench writes only into its own throwaway server",
   );
   process.exit(2);
@@ -96,12 +108,13 @@ async function addCopy(db, { visits, suppliers, supplier, shownIn, document }) {
        FROM table_rows WHERE store_id=$2::uuid`,
     [copy, visits],
   );
-  await db.query(
-    `INSERT INTO table_links (store_id, row_id, column_key, target_store_id, target_row_id)
-     SELECT $1::uuid, r.id, c.key, $2::uuid, $3::uuid
-       FROM table_rows r, (VALUES ('supplier'), ('rate')) AS c(key) WHERE r.store_id=$1::uuid`,
-    [copy, suppliers, supplier],
-  );
+  if (o.origins === "kept")
+    await db.query(
+      `INSERT INTO table_links (store_id, row_id, column_key, target_store_id, target_row_id)
+       SELECT $1::uuid, r.id, c.key, $2::uuid, $3::uuid
+         FROM table_rows r, (VALUES ('supplier'), ('rate')) AS c(key) WHERE r.store_id=$1::uuid`,
+      [copy, suppliers, supplier],
+    );
   await db.query(
     `UPDATE table_stores st SET row_count=x.n, bytes=x.bytes, tail=x.tail
        FROM (SELECT count(*) AS n, sum(octet_length(cells::text)) AS bytes, max(position) AS tail
@@ -207,7 +220,8 @@ async function run(server, summary) {
         supplier,
         // Any document will do here: nobody opens the copy.
         shownIn: visits,
-        document: visits,
+        // Only the fixed copy of a chart names the table it shows.
+        document: o.of === "chart" ? visits : null,
       };
       const made = [];
       for (let i = 0; i < copies; i++) made.push(await addCopy(db, source));
@@ -228,7 +242,7 @@ async function run(server, summary) {
       if (
         before.rows !== all ||
         before.filled !== all ||
-        before.origins !== 2 * all
+        before.origins !== (o.origins === "kept" ? 2 * all : 0)
       )
         throw new SetupError(`the copies hold ${JSON.stringify(before)}`);
       const res = await s.call("DELETE", `/api/v1/tables/${suppliers}/rows`, {
@@ -240,7 +254,9 @@ async function run(server, summary) {
         code: res.json?.code,
         ms: res.ms,
         correct:
-          after.rows === all && after.filled === 0 && after.origins === 0,
+          after.rows === all &&
+          after.filled === (o.origins === "kept" ? 0 : all) &&
+          after.origins === 0,
       };
     };
 
@@ -273,6 +289,8 @@ const summary = {
   machine: `${os.cpus()[0]?.model}, ${os.cpus().length} cores`,
   loadAverage: Math.round(os.loadavg()[0] * 100) / 100,
   rows: ROWS,
+  of: o.of,
+  origins: o.origins,
   deletes: [],
 };
 let server;

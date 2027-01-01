@@ -1655,6 +1655,39 @@ export function createTablePublishing({
     );
   }
 
+  /**
+   * DG-593: which rows of other tables the cells of `rows` (`[{ id, cells }]`,
+   * taken from `node` for a copy) were worked out with (`rowsBehind` in
+   * table-links.mjs), for `addOrigins`. A cell whose origins cannot be kept is
+   * taken out of `rows`: no delete could ever empty it.
+   */
+  async function originsFor(graph, node, columns, rows, limit) {
+    const { origins, unclear } = await graph.rowsBehind(
+      node,
+      new Map(
+        columns.map(({ key }) => [
+          key,
+          rows
+            .filter(({ cells }) => Object.hasOwn(cells, key))
+            .map(({ id }) => id),
+        ]),
+      ),
+      limit,
+    );
+    const byId = new Map(rows.map((row) => [row.id, row]));
+    for (const { rowId, key } of unclear) delete byId.get(rowId).cells[key];
+    return origins;
+  }
+
+  /**
+   * The key of `shown_columns` that names the tables the origins of a copy's
+   * cells are in, as the restore locks them before the copy. It is the server's
+   * alone: `copiesShown` and `copyRead` (table-published.mjs) answer named keys
+   * only. None for no origins, nor beside `taken`, which names them already.
+   */
+  const originStores = (ids, { taken } = {}) =>
+    taken || !ids.size ? {} : { originStores: [...ids].sort() };
+
   /** DG-593: the origins `list` (`rowsBehind`) of the cells of copy `storeId`. */
   async function addOrigins(tx, storeId, list) {
     for (let at = 0; at < list.length; at += ORIGINS_A_STATEMENT) {
@@ -1749,17 +1782,14 @@ export function createTablePublishing({
    * Of a choice column it keeps the choices these rows use: the others would
    * tell of rows that are not shown.
    *
-   * DG-593: with `origins` the copy also keeps which rows its cells were
-   * worked out with (`rowsBehind` in table-links.mjs), so that they are emptied
-   * when one of them is deleted or erased. The stores of these rows are held
-   * (`storesBehind`), so none goes before the copy is whole.
+   * DG-593: the copy also keeps which rows its cells were worked out with
+   * (`originsFor`), so that they are emptied when one of them is deleted or
+   * erased. The stores of these rows are held (`storesBehind`), so none goes
+   * before the copy is whole.
    */
-  async function copySource(
-    tx,
-    actor,
-    { graph, one, storeId, origins = false },
-  ) {
+  async function copySource(tx, actor, { graph, one, storeId }) {
     const { columns } = one.shown;
+    const from = new Set();
     let left = PUBLISH_LIMITS.originsPerCopy;
     const over = () =>
       refuse(
@@ -1782,26 +1812,12 @@ export function createTablePublishing({
           ? [{ id, cells: plainCells(columns, found.get(id), names) }]
           : [],
       );
-      let behind = [];
-      if (origins) {
-        const kept = await graph.rowsBehind(
-          one.target,
-          new Map(
-            columns.map(({ key }) => [
-              key,
-              rows
-                .filter(({ cells }) => Object.hasOwn(cells, key))
-                .map(({ id }) => id),
-            ]),
-          ),
-          { most: left, over },
-        );
-        const byId = new Map(rows.map((row) => [row.id, row]));
-        for (const { rowId, key } of kept.unclear)
-          delete byId.get(rowId).cells[key];
-        behind = kept.origins;
-        left -= behind.length;
-      }
+      const behind = await originsFor(graph, one.target, columns, rows, {
+        most: left,
+        over,
+      });
+      left -= behind.length;
+      for (const origin of behind) from.add(origin.storeId);
       for (const { cells } of rows)
         for (const key of Object.keys(cells)) used.get(key).add(cells[key]);
       await addCopied(tx, actor, storeId, rows, at);
@@ -1813,6 +1829,7 @@ export function createTablePublishing({
         storeId,
         JSON.stringify({
           ...one.shown,
+          ...originStores(from, one.shown),
           columns: columns.map(storedColumn).map(({ options, ...column }) => ({
             ...column,
             ...(options
@@ -1921,19 +1938,22 @@ export function createTablePublishing({
 
   /**
    * The stores that working out the columns `keys` of `target` reads, at any
-   * distance: `{ read, held, without, readBack }`. `read` holds the one of each
-   * table met (its rows, or the fixed copy that answers for them) and of the
-   * totals a copy holds, `held` the tables behind such copies as well, and
-   * `without` the tables without one so far, `Map<documentId, { title,
-   * publishedAs }>`, `publishedAs` their place in Public as the graph read it.
+   * distance: `{ read, held, kept, without, readBack }`. `read` holds the one of
+   * each table met (its rows, or the fixed copy that answers for them) and of
+   * the totals a copy holds, `held` the tables behind such copies as well,
+   * those the copies `kept` say their cells were worked out with included
+   * (`originStoresOf`), and `without` the tables without one so far,
+   * `Map<documentId, { title, publishedAs }>`, `publishedAs` their place in
+   * Public as the graph read it.
    * `readBack` is whether a column leads back to rows of `target` itself, or
    * reads all of them at once (ALLROWS), so that one row shows something of
    * another; the link by which a total finds its own row does not. What is
    * closed, or no column, adds nothing.
    */
-  async function storesBehind(graph, target, keys) {
+  async function storesBehind(tx, graph, target, keys) {
     const read = new Set();
     const held = new Set();
+    const kept = new Set();
     const without = new Map();
     let readBack = false;
     const met = new Map();
@@ -1944,6 +1964,7 @@ export function createTablePublishing({
         if (node.storeId) {
           read.add(node.storeId);
           held.add(node.storeId);
+          if (node.given) kept.add(node.storeId);
         } else if (!node.linkStoreId && !node.given)
           without.set(node.documentId, {
             title: node.title,
@@ -1969,6 +1990,7 @@ export function createTablePublishing({
       if (numbers) {
         read.add(numbers.storeId);
         held.add(numbers.storeId);
+        kept.add(numbers.storeId);
       }
       if (column.type === "formula") {
         for (const one of node.plan.reads.get(key) ?? []) meet(node, one);
@@ -1990,7 +2012,18 @@ export function createTablePublishing({
           meet(to, one ?? null);
       }
     }
-    return { read, held, without, readBack };
+    for (const id of await originStoresOf(tx, kept)) held.add(id);
+    return { read, held, kept, without, readBack };
+  }
+
+  /** The tables that the copies `ids` of plain values say their cells were worked out with. */
+  async function originStoresOf(tx, ids) {
+    if (!ids.size) return [];
+    const { rows } = await tx.query(
+      "SELECT DISTINCT target_store_id AS id FROM table_links WHERE store_id=ANY($1::uuid[])",
+      [[...ids]],
+    );
+    return rows.map(({ id }) => id);
   }
 
   /**
@@ -2020,7 +2053,10 @@ export function createTablePublishing({
       const keys = columns.map((column) =>
         typeof column === "string" ? column : column.key,
       );
-      const stores = await storesBehind(graph, target, [...keys, ...viewKeys]);
+      const stores = await storesBehind(tx, graph, target, [
+        ...keys,
+        ...viewKeys,
+      ]);
       if (!stores.without.size) return { graph, target, stores, viewKeys };
       for (const documentId of [...stores.without.keys()].sort()) {
         const { title, publishedAs } = stores.without.get(documentId);
@@ -2048,10 +2084,31 @@ export function createTablePublishing({
    * `source-removed`. The words name no table, as the one that is gone may be
    * one this person never read.
    */
-  async function holdStores(tx, { read, held }) {
-    const numbers = await hold(tx, held);
+  async function holdStores(tx, stores) {
+    const numbers = await hold(tx, stores.held);
+    await allThere(tx, stores, numbers, () =>
+      refuse(
+        "source-removed",
+        "Some of these rows are a fixed copy, and the table they were copied from has been deleted for good. Nothing new can be copied from them.",
+        "columns",
+      ),
+    );
+    return numbers;
+  }
+
+  /**
+   * Whether `numbers` (`hold`) has all of `held`, and each table that the copies
+   * read name by now (`kept`: a row confirmed for Public in between can bring
+   * one along). Throws what `removed` answers when a table behind a copy is gone
+   * for good, else that the request can be sent again.
+   */
+  async function allThere(tx, { read, held, kept }, numbers, removed) {
     const missing = [...held].filter((id) => !numbers.has(id));
-    if (!missing.length) return numbers;
+    if (!missing.length) {
+      if ((await originStoresOf(tx, kept)).every((id) => numbers.has(id)))
+        return;
+      throw new StoreError("transaction-retry-required");
+    }
     // Only the copies, now held, can say that the table behind them is gone.
     if (!missing.some((id) => read.has(id))) {
       const { rows } = await tx.query(
@@ -2059,12 +2116,7 @@ export function createTablePublishing({
         [[...read], missing],
       );
       const named = new Set(rows.map(({ id }) => id));
-      if (missing.every((id) => named.has(id)))
-        throw refuse(
-          "source-removed",
-          "Some of these rows are a fixed copy, and the table they were copied from has been deleted for good. Nothing new can be copied from them.",
-          "columns",
-        );
+      if (missing.every((id) => named.has(id))) throw removed();
     }
     throw new StoreError("transaction-retry-required");
   }
@@ -2088,14 +2140,20 @@ export function createTablePublishing({
    * earlier try outside of it.
    */
   async function holdSources(tx, actor, state, copies) {
-    const all = { read: new Set(), held: new Set() };
-    for (const copy of copies) {
-      const { stores } = await openStores(tx, actor, state, copy);
-      for (const id of stores.read) all.read.add(id);
-      for (const id of stores.held) all.held.add(id);
-    }
-    await holdStores(tx, all);
+    const all = [];
+    for (const copy of copies)
+      all.push((await openStores(tx, actor, state, copy)).stores);
+    await holdStores(tx, allStores(all));
   }
+
+  /** Several answers of `storesBehind` as one, for `holdStores`. */
+  const allStores = (list) =>
+    Object.fromEntries(
+      ["read", "held", "kept"].map((set) => [
+        set,
+        new Set(list.flatMap((stores) => [...stores[set]])),
+      ]),
+    );
 
   const walkOf = (tx, graph, target) =>
     createColumnWalk(tx, graph, target, definitionOf);
@@ -2527,7 +2585,6 @@ export function createTablePublishing({
       graph,
       one: { shown, used, target },
       storeId,
-      origins: true,
     });
     await settle(tx, storeId);
     await stillAsRead(tx, graph);
@@ -2838,35 +2895,54 @@ export function createTablePublishing({
     );
   }
 
-  /** The added-up values of every row, without the rows behind them. */
+  /**
+   * The added-up values of every row, without the rows behind them. The largest
+   * and the smallest are the value of one row, so the copy keeps which one
+   * (`originsFor`), as `copySource` does.
+   */
   async function copyNumbers(tx, actor, { graph, node, columns, storeId }) {
     const keys = filledKeys(columns);
+    let left = PUBLISH_LIMITS.originsPerCopy;
+    const over = () =>
+      refuse(
+        "too-many-rows-shown",
+        `The largest and smallest values in ${node.title} are made from too many rows of other tables. Leave these columns out.`,
+        "rows",
+      );
+    const from = new Set();
     let after = null;
     for (let at = 0; ; at += PUBLISH_LIMITS.batch) {
       const { rows } = await tx.query(
         "SELECT id FROM table_rows WHERE store_id=$1::uuid AND NOT private_answer AND ($2::uuid IS NULL OR id > $2::uuid) ORDER BY id LIMIT $3",
         [node.storeId, after, PUBLISH_LIMITS.batch],
       );
-      if (!rows.length) return;
+      if (!rows.length) break;
       const values = await graph.valuesOf(
         node,
         keys,
         rows.map(({ id }) => ({ id, cells: {} })),
         FOR_A_COPY,
       );
-      await addCopied(
-        tx,
-        actor,
-        storeId,
-        rows.map(({ id }, i) => ({
-          id,
-          cells: plainCells(columns, values[i]),
-        })),
-        at,
-      );
+      const added = rows.map(({ id }, i) => ({
+        id,
+        cells: plainCells(columns, values[i]),
+      }));
+      const behind = await originsFor(graph, node, columns, added, {
+        most: left,
+        over,
+      });
+      left -= behind.length;
+      for (const origin of behind) from.add(origin.storeId);
+      await addCopied(tx, actor, storeId, added, at);
+      await addOrigins(tx, storeId, behind);
       after = rows.at(-1).id;
-      if (rows.length < PUBLISH_LIMITS.batch) return;
+      if (rows.length < PUBLISH_LIMITS.batch) break;
     }
+    if (from.size)
+      await tx.query(
+        "UPDATE table_stores SET shown_columns=shown_columns || $2::jsonb WHERE id=$1::uuid",
+        [storeId, JSON.stringify(originStores(from))],
+      );
   }
 
   /** The author's answers as `Map<documentId, answer>`; one source is answered once. */
@@ -3027,24 +3103,43 @@ export function createTablePublishing({
       part.original = read?.sourceId ?? part.store;
       part.behind = read;
     }
-    // All of them at once, in one order, before the first copy is taken.
-    if (taking.length > 1)
-      await hold(
-        tx,
-        taking
-          .flatMap(({ original, store }) => [original, store])
-          .filter(Boolean),
-      );
     // All of them before the first copy is taken: one answer counts for each.
     for (const part of taking)
       part.asking = await askOf(tx, actor, state, part, trip);
     offerOneDay(taking.map(({ asking }) => asking.asked));
+    // A request that is refused for its answers holds nothing.
+    for (const { d: table, asking } of taking)
+      requireAnswers(table, asking.asked, trip.given, asking.node.copied);
+    for (const part of taking)
+      part.sources = await sourcesRead(tx, part.asking, trip.given);
+    // The stores of all of them at once, in the one order of `hold`, before the
+    // first copy is taken. A table read from its own fixed copy is held with
+    // the table behind it: the new copy is named after that one, and a delete
+    // there must wait, or it would miss the copy and leave its row in Public.
+    // So must one in any table that a value shown is worked out with.
+    const held = taking.length
+      ? await hold(
+          tx,
+          taking
+            .flatMap(({ original, store, sources }) => [
+              original,
+              store,
+              ...sources.held,
+            ])
+            .filter(Boolean),
+        )
+      : new Map();
     const tables = {};
     const also = [];
     for (const part of going) {
       const taken = part.carries
         ? await carried(tx, part, trip)
-        : await takeTable(tx, actor, { ...part, proposalId, names }, trip);
+        : await takeTable(
+            tx,
+            actor,
+            { ...part, proposalId, names, held },
+            trip,
+          );
       also.push(...(taken?.also ?? []));
       if (taken)
         tables[part.d.id] = {
@@ -3135,8 +3230,71 @@ export function createTablePublishing({
     return { read, graph, node, asked };
   }
 
+  /** The questions `asked` that are answered by showing the values, where that is offered. */
+  const shownOf = (asked, given) =>
+    asked.filter(
+      ({ documentId, answers }) =>
+        given.get(documentId) === "show" && answers.includes("show"),
+    );
+
+  /** The stores behind all that the copies of one table of a request take (`storesBehind`). */
+  async function sourcesRead(tx, { graph, node, asked }, given) {
+    const all = [];
+    for (const { target, columns, shownKeys } of shownOf(asked, given)) {
+      if (columns.links.length)
+        all.push(await storesBehind(tx, graph, target, shownKeys));
+      if (columns.rollups.length)
+        all.push(
+          await storesBehind(
+            tx,
+            graph,
+            node,
+            columns.rollups.map(({ key }) => key),
+          ),
+        );
+    }
+    return allStores(all);
+  }
+
   /**
-   * One table of a request: its answers checked and its copies taken.
+   * `source-removed` in words for the author: the columns of their own table
+   * that are made from a fixed copy whose table is gone for good. That table is
+   * not named: it may be one they never read. Each column is followed from
+   * where `sourcesRead` starts: a total from the sent table, whose rows it adds
+   * up by, a link and a looked-up value from the table they show. So the sent
+   * table's own rows count only for a column that needs them.
+   */
+  async function removedFor(tx, { graph, node, asked }, given, held) {
+    const labels = [];
+    for (const { target, columns } of shownOf(asked, given)) {
+      const { links, lookups, rollups } = columns;
+      const ways = [
+        ...links.map(({ label }) => [label, target, null]),
+        ...lookups.map(({ label, column }) => [label, target, column]),
+        ...rollups.map(({ label, key }) => [label, node, key]),
+      ];
+      for (const [label, from, key] of ways) {
+        const stores = await storesBehind(tx, graph, from, [
+          key ?? (await graph.nameKeyOf(from)),
+        ]);
+        if ([...stores.held].some((id) => !held.has(id))) labels.push(label);
+      }
+    }
+    const several = labels.length !== 1;
+    const named = labels.length
+      ? `The ${several ? "columns" : "column"} ${listed(labels)}`
+      : "Some columns";
+    return refuse(
+      "source-removed",
+      `${named} ${several ? "are" : "is"} made from a fixed copy, and the table it was copied from has been deleted for good. Nothing new of ${several ? "them" : "it"} can go to Public. Leave ${several ? "them" : "it"} out, or remove ${several ? "these columns" : "this column"}.`,
+      "sourceAnswers",
+    );
+  }
+
+  /**
+   * One table of a request, its answers checked: its copies taken.
+   * `held` are the stores of the whole request (`hold`), `sources` those that
+   * its own copies read (`sourcesRead`).
    * `{ entry, also }`: what the request keeps for it, and the tables its
    * author sends along (`{ documentId, head }`).
    */
@@ -3153,12 +3311,13 @@ export function createTablePublishing({
       behind,
       asking,
       names,
+      sources: stores,
+      held,
     },
     trip,
   ) {
     const { given } = trip;
     const { read, graph, node, asked } = asking;
-    requireAnswers(d, asked, given, node.copied);
     for (const { documentId } of asked) trip.used.add(documentId);
     if (chosen === "move" && target?.id !== d.id) {
       const n = await privateAnswers(tx, store);
@@ -3167,18 +3326,11 @@ export function createTablePublishing({
     const showing = asked.filter(
       ({ documentId }) => given.get(documentId) === "show",
     );
-    // A table read from its own fixed copy is held with the table behind it:
-    // the new copy is named after that one, and a delete there must wait, or
-    // it would miss the copy and leave its row in Public.
-    const held = await hold(
-      tx,
-      [
-        original,
-        store,
-        node.shown?.numbers?.storeId,
-        ...showing.flatMap(({ target: of }) => [of?.linkStoreId, of?.storeId]),
-      ].filter(Boolean),
-    );
+    // Worked out first: what it answers is thrown in there.
+    const removed = [...stores.held].some((id) => !held.has(id))
+      ? await removedFor(tx, asking, given, held)
+      : null;
+    await allThere(tx, stores, held, () => removed);
     if (chosen === "copy") {
       // Only now, with the store held: no type can change after this.
       await fitsRows(tx, { d, table: read.table, store, behind, names });
@@ -3621,6 +3773,15 @@ export function createTablePublishing({
       await keepAnswers(tx, proposalId, { rows: "move", sources: {} });
   }
 
+  /** Whether all the stores `ids` are there. */
+  const storesThere = async (tx, ids) =>
+    (
+      await tx.query(
+        "SELECT count(*)::int AS n FROM table_stores WHERE id=ANY($1::uuid[])",
+        [[...ids]],
+      )
+    ).rows[0].n === ids.size;
+
   /** The columns of `copy` that `target`, the table it was taken from, still has. */
   const keysStillThere = (copy, target) =>
     copy.table.columns
@@ -3677,8 +3838,10 @@ export function createTablePublishing({
    * `needs-confirmation`, naming what everyone would see; with it those rows
    * join the copy, with the columns it already has. Someone who may not show
    * them is not asked: their link stands, and Public does not show it. So it is
-   * when any column of the copy reads a table they may not show by now, and
-   * when its values today are of another day than the copy's, which names one.
+   * when any column of the copy reads a table they may not show by now, when
+   * its values today are of another day than the copy's, which names one, and
+   * when one is made from a fixed copy whose table is gone for good: no delete
+   * there could reach what is added.
    * There is no approval after this, so what counts as published now
    * (`publishedValues`) is decided with those documents held: until the row is
    * saved none is published again or deleted, and the policy lock every
@@ -3731,6 +3894,7 @@ export function createTablePublishing({
       storeId,
     );
     const mine = [];
+    const behindMine = [];
     for (const one of await questions(tx, actor, {
       d,
       table: before.table,
@@ -3760,13 +3924,17 @@ export function createTablePublishing({
       const { now } = await publishedValues(tx, values, {
         keep: confirm === true,
       });
+      const stores = await storesBehind(tx, graph, target, filled);
       if (
         !barred.length &&
+        (await storesThere(tx, stores.held)) &&
         // The day the copy was given, none where it was taken from live values.
         daysIn([...now(values), { asOf: copy.fixedOn }]).length === 1 &&
         [...found.tables].every((id) => !target.copied && behind.has(id))
-      )
+      ) {
         mine.push(one);
+        behindMine.push(stores);
+      }
     }
     if (!mine.length) return;
     if (confirm !== true) {
@@ -3792,13 +3960,17 @@ export function createTablePublishing({
       await stillAsRead(tx, graph);
       throw new TableRowsError("needs-confirmation", { shows });
     }
-    await hold(tx, [
-      storeId,
-      ...mine.flatMap(({ documentId, target }) => [
-        target.linkStoreId,
-        before.shown.sources.get(documentId).storeId,
-      ]),
-    ]);
+    const into = mine.map(
+      ({ documentId }) => before.shown.sources.get(documentId).storeId,
+    );
+    const stores = allStores(behindMine);
+    // A table removed for good since it was looked up is none the next time.
+    await allThere(
+      tx,
+      stores,
+      await hold(tx, [storeId, ...into, ...stores.held]),
+      () => new StoreError("transaction-retry-required"),
+    );
     for (const { documentId, title, target } of mine) {
       const copy = before.shown.sources.get(documentId);
       const ids = [...named.get(documentId)];
@@ -3819,7 +3991,21 @@ export function createTablePublishing({
         copy,
         ids,
       );
+      const { rows: kept } = await tx.query(
+        "SELECT count(*)::int AS n FROM table_links WHERE store_id=$1::uuid",
+        [copy.storeId],
+      );
+      const behind = await originsFor(graph, target, columns, added, {
+        most: Math.max(0, PUBLISH_LIMITS.originsPerCopy - kept[0].n),
+        over: () =>
+          refuse(
+            "too-many-rows-shown",
+            `What Public shows of ${title} is made from too many rows of other tables. Publish ${title} too, or choose another row.`,
+            "rows",
+          ),
+      });
       await addCopied(tx, actor, copy.storeId, added, Number(size[0].tail));
+      await addOrigins(tx, copy.storeId, behind);
       const options = new Map(
         columns.flatMap(({ key, options: every }) => {
           if (!every) return [];
@@ -3836,6 +4022,12 @@ export function createTablePublishing({
           copy.storeId,
           JSON.stringify({
             ...size[0].shown_columns,
+            ...originStores(
+              new Set([
+                ...(size[0].shown_columns.originStores ?? []),
+                ...behind.map((origin) => origin.storeId),
+              ]),
+            ),
             columns: copy.table.columns.map((column) =>
               options.has(column.key)
                 ? { ...column, options: options.get(column.key) }

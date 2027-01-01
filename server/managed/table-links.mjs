@@ -943,8 +943,8 @@ export function createTableGraph({
    * whose origins cannot be kept (below). More than `most` of them, or
    * of one step on the way, throws what `over` answers.
    *
-   * It takes a node and rows and nothing of a chart, so the linked copy of a
-   * published table could be given the same.
+   * It takes a node and rows and nothing of a chart: what a published table
+   * shows of others, and its totals, are given the same.
    *
    * - A link names its rows, and what a row's name is made from.
    * - A lookup names the linked rows, also one whose value is empty, and
@@ -953,8 +953,10 @@ export function createTableGraph({
    * - A sum, an average and a count have none, also over one row.
    * - A formula has the origins of all it reads in its own row. Of ALLROWS the
    *   other rows are not named: each cell would name the whole table.
-   * - A plain value has none, so neither has one that is itself only in the
-   *   fixed copy of a published table: nothing there says where it came from.
+   * - A plain value of the table itself has none. One that stands in what a
+   *   published table shows of another (`given`), or in its totals, has those
+   *   that copy keeps of it (`keptOrigins`): they are carried on. A copy made
+   *   before they were kept has none to give.
    *
    * A draft and its place in Public are one table with one store of its own
    * (`linkStoreId`), so a cell worked out through both names a row once. Rows
@@ -965,7 +967,7 @@ export function createTableGraph({
   async function rowsBehind(node, wanted, { most, over }) {
     const out = { origins: [], unclear: [] };
     const keys = [...wanted.keys()].filter(
-      (key) => wanted.get(key).length && computed(node.byKey.get(key)),
+      (key) => wanted.get(key).length && mayHaveOrigins(node, key),
     );
     if (!keys.length || !node.storeId) return out;
     const rows = await storedRows(
@@ -988,6 +990,29 @@ export function createTableGraph({
       if (out.origins.length > most) throw over();
     }
     return out;
+  }
+
+  const ENDS = ["largest", "smallest"];
+  /** Whether a cell of column `key` can have an origin at all: a sum, an average and a count never do. */
+  const mayHaveOrigins = (node, key) => {
+    const column = node.byKey.get(key);
+    return computed(column)
+      ? column.type !== "rollup" || ENDS.includes(column.agg)
+      : node.given;
+  };
+
+  /** The origins copy `storeId` keeps of its cells in column `key`: for each of `rows` a list of `storeId/rowId`. */
+  async function keptOrigins(storeId, key, rows, limit) {
+    const { rows: kept } = await tx.query(
+      `SELECT row_id, target_store_id, target_row_id FROM table_links
+        WHERE store_id=$1::uuid AND column_key=$2 AND row_id=ANY($3::uuid[]) LIMIT $4`,
+      [storeId, key, rows.map(({ id }) => id), limit.most + 1],
+    );
+    if (kept.length > limit.most) throw limit.over();
+    const of = new Map(rows.map(({ id }) => [id, []]));
+    for (const one of kept)
+      of.get(one.row_id).push(`${one.target_store_id}/${one.target_row_id}`);
+    return rows.map(({ id }) => of.get(id));
   }
 
   /** The rows `ids` of `node` that are there, with the cells that `keys` read. */
@@ -1034,8 +1059,15 @@ export function createTableGraph({
     };
     const source = await sourceOf(node, key);
     const { column, target } = source;
-    if (!column || source.closed || source.error || !computed(column))
+    if (!column || source.closed || source.error || !mayHaveOrigins(node, key))
       return out;
+    const copy = computed(column) ? source.numbers?.storeId : node.storeId;
+    if (copy) {
+      (await keptOrigins(copy, key, rows, limit)).forEach((origins, i) =>
+        add(i, origins),
+      );
+      return out;
+    }
     if (column.type === "formula") {
       for (const read of node.plan.reads.get(key) ?? [])
         (await behindCells(node, read, rows, limit)).forEach((origins, i) =>
@@ -1059,8 +1091,6 @@ export function createTableGraph({
       });
       return out;
     }
-    if (source.numbers || !["largest", "smallest"].includes(column.agg))
-      return out;
     const groups = await countedRows(node, source, rows, {}, limit.most);
     if (!groups) throw limit.over();
     const ends = rows.map(({ id }) => {

@@ -223,7 +223,8 @@ const SENT = { ...WRITES, "SELECT DISTINCT k.target_row_id": [] };
  * how the table itself is read; with `leaving` it is published as `BOOK`, and these tables leave
  * Public with it. `texts` are the columns of Orders by revision id, where they differ. Rows
  * in `says` may be a function of the statements so far. `defined` are the tables a definition is
- * asked for by their id: their columns, or null for one that cannot be read.
+ * asked for by their id: their columns, or null for one that cannot be read. `origins` are the
+ * stores that the cells of a copy were worked out with, by the copy's store.
  */
 function service(
   columns,
@@ -242,6 +243,7 @@ function service(
     leaving = null,
     texts = {},
     defined = {},
+    origins = {},
   } = {},
 ) {
   const log = [];
@@ -291,6 +293,14 @@ function service(
       ([of]) => (of === BOOK ? [{ title: "Book", publication_id: AGAIN }] : []),
     ],
     [/^SELECT o\.id, o\.version, a\.answers/, () => []],
+    // The tables that the cells of these copies were made from.
+    [
+      /^SELECT DISTINCT target_store_id AS id FROM table_links/,
+      ([ids]) =>
+        ids.flatMap((one) => origins[one] ?? []).map((of) => ({ id: of })),
+    ],
+    // The rows that the cells of such a copy were made from: none, unless `says` has some.
+    [/^SELECT row_id, target_store_id, target_row_id/, () => []],
     [
       /^SELECT o\.id FROM documents d JOIN documents o/,
       () => leaving.map((one) => ({ id: one })),
@@ -2583,4 +2593,323 @@ test("newer rows are told of every table a chart's copy read, as yes or no", asy
   assert.equal(await newer({}, { store: { id: id(2), kind: "copy" } }), true);
   for (const not of NOT_WHOLE.slice(1))
     assert.equal(await newer({ taken: not }), true);
+});
+
+const ORDER = `b${id(1).slice(1)}`;
+/** The store that the totals of Orders read its rows from. */
+const OWN = `e${id(2).slice(1)}`;
+const REGION = `e${id(1).slice(1)}`;
+/** What a request of Orders over `columns` writes and says, where `rows` are stored. */
+function publishing(columns, rows, { linking = [], says, ...options } = {}) {
+  const stored = new Map(Object.entries(rows).map(([at, x]) => [REAL[at], x]));
+  const at = (table) => ({ storeId: REAL[table], linkStoreId: REAL[table] });
+  return service(
+    columns,
+    at(JOBS),
+    {
+      ...WRITES,
+      // The totals themselves, worked out in the database.
+      ...(linking.length
+        ? {
+            "WITH fx0 AS": (log) =>
+              log
+                .at(-1)[1]
+                .at(-1)
+                .map((row) => ({ id: row, v0: 9 })),
+          }
+        : {}),
+      "SELECT id FROM table_rows": (log) =>
+        log.at(-1)[1][0] === OWN && !log.at(-1)[1][1] ? [{ id: ORDER }] : [],
+      "SELECT DISTINCT k.target_row_id": Object.keys(rows[JOBS] ?? {}).map(
+        (row) => ({ id: row }),
+      ),
+      'l.target_row_id AS "to"': linking,
+      "FROM table_rows r": (log) => {
+        const [store, , ids] = log.at(-1)[1];
+        return ids.flatMap((row) => {
+          const cells = store === OWN ? {} : stored.get(store)?.[row];
+          return cells ? [{ id: row, cells }] : [];
+        });
+      },
+      ...says,
+    },
+    { others: { [FIRMS]: at(FIRMS), [HOURS]: at(HOURS) }, ...options },
+  );
+}
+const originsIn = ({ log }) =>
+  log
+    .filter(
+      ([sql, values]) =>
+        sql.startsWith("INSERT INTO table_links") && Array.isArray(values[1]),
+    )
+    .map(([, values]) => values);
+const originStoresIn = ({ log }) =>
+  log.flatMap(([sql, values]) =>
+    sql.startsWith("UPDATE table_stores SET shown_columns")
+      ? [[values[0], JSON.parse(values[1]).originStores]]
+      : [],
+  );
+/** The stores of each hold, in order. */
+const holdsIn = ({ log }) =>
+  log
+    .filter(([sql]) =>
+      sql.startsWith("SELECT id, change_seq FROM table_stores"),
+    )
+    .map(([, [ids]]) => ids);
+const TOTALS = [text("no"), total("sum", HOURS, "order", "n")].map((column) =>
+  column.agg
+    ? { ...column, key: "most", label: "Most", agg: "largest" }
+    : column,
+);
+
+const totalsOf = (columns) => ({
+  parts: [{ columns, top: { storeId: OWN } }],
+});
+
+// Reverts: without `addOrigins` in `copySource` nothing is written; without `originStores` there
+// the restore cannot know which tables to hold.
+test("what a published table shows of others keeps the rows it was made from", async () => {
+  const made = publishing(through("rate"), {
+    [JOBS]: { [R1]: { firm: to(R3) }, [R2]: { firm: to(R3) } },
+    [FIRMS]: { [R3]: { rate: 5 } },
+  });
+  await send(made, show(JOBS));
+  const [origins] = originsIn(made);
+  assert.deepEqual(origins.slice(1), [
+    [R1, R2],
+    ["rate", "rate"],
+    [REAL[FIRMS], REAL[FIRMS]],
+    [R3, R3],
+  ]);
+  assert.deepEqual(originStoresIn(made), [[origins[0], [REAL[FIRMS]]]]);
+  // All it was made from is held, once, before anything is written.
+  const [held, ...more] = holdsIn(made);
+  assert.deepEqual(more, []);
+  for (const one of ["orders", REAL[JOBS], REAL[FIRMS]])
+    assert.ok(held.includes(one), one);
+  const at = (wanted) => made.log.findIndex(([sql]) => wanted.test(sql));
+  assert.ok(at(/^SELECT id, change_seq/) < at(WRITTEN));
+});
+
+test("a column that is the source's own keeps no origin and writes none", async () => {
+  const made = publishing(through("days"), { [JOBS]: { [R1]: { days: 4 } } });
+  await send(made, show(JOBS));
+  assert.deepEqual(originsIn(made), []);
+  assert.deepEqual(
+    originStoresIn(made).map(([, stores]) => stores),
+    [undefined],
+  );
+});
+
+// Reverts: without `originsFor` in `copyNumbers` the largest value stays when its row goes.
+test("the largest value a published table shows keeps its row, a sum keeps none", async () => {
+  const linking = [
+    { to: ORDER, id: R1, cells: { n: 5 } },
+    { to: ORDER, id: R2, cells: { n: 9 } },
+  ];
+  const rows = { [HOURS]: { [R1]: { n: 5 }, [R2]: { n: 9 } } };
+  const made = publishing([], rows, { linking, ...totalsOf(TOTALS) });
+  await send(made, show(HOURS));
+  const [origins] = originsIn(made);
+  assert.deepEqual(origins.slice(1), [[ORDER], ["most"], [REAL[HOURS]], [R2]]);
+  assert.deepEqual(originStoresIn(made), [[origins[0], [REAL[HOURS]]]]);
+  const sums = TOTALS.map((one) => (one.agg ? { ...one, agg: "sum" } : one));
+  const sum = publishing([], rows, { linking, ...totalsOf(sums) });
+  await send(sum, show(HOURS));
+  assert.deepEqual(originsIn(sum), []);
+  assert.deepEqual(originStoresIn(sum), []);
+});
+
+// No database case has this many rows: this is the only proof of the bound. Reverts: without the
+// two `throw`s in table-links.mjs that compare with `most` both are published.
+test("a value made from more rows than a copy can keep is refused, not published without them", async () => {
+  const many = Array.from({ length: 500_001 }, (_, n) => ({
+    to: ORDER,
+    id: `c${id(n).slice(1)}`,
+    cells: { n: 1 },
+  }));
+  const most = publishing([], {}, { linking: many, ...totalsOf(TOTALS) });
+  const wide = publishing(
+    [text("no"), link("job", JOBS), lookup("shown", "job", "best")],
+    { [JOBS]: { [R1]: {} } },
+    { linking: many.map((one) => ({ ...one, to: R1 })) },
+  );
+  TABLES[JOBS].columns.push({
+    ...total("best", HOURS, "job", "n"),
+    agg: "largest",
+  });
+  try {
+    for (const [made, of, said] of [
+      [most, HOURS, /largest and smallest values in Orders are made from too/],
+      [wide, JOBS, /asked for of Jobs are made from too many rows/],
+    ]) {
+      const [problem] = await refusedWith(made, show(of));
+      assert.equal(problem.code, "too-many-rows-shown");
+      assert.match(problem.message, said);
+      assert.deepEqual(originsIn(made), []);
+      assert.equal(made.written().answers, undefined);
+    }
+  } finally {
+    TABLES[JOBS].columns.pop();
+  }
+});
+
+// Reverts: without `originStoresOf` in `storesBehind` the further table is not held.
+test("tables that a copy's values come from are held too, for all tables of a workbook at once", async () => {
+  const { top } = holding("held", DAY);
+  const HELD = `e${id(3).slice(1)}`;
+  top.shown.sources.get(JOBS).storeId = HELD;
+  const made = publishing(
+    [],
+    { [JOBS]: { [R1]: { days: 4 } } },
+    {
+      parts: [{ columns: through("days"), top }, ...totalsOf(TOTALS).parts],
+      origins: { [HELD]: [REGION] },
+    },
+  );
+  await send(made, show(JOBS, HOURS));
+  const [held, ...more] = holdsIn(made);
+  assert.deepEqual(more, []);
+  for (const one of [HELD, "jobs", REGION, REAL[HOURS]])
+    assert.ok(held.includes(one), one);
+});
+
+test("a request refused for its answers holds no table", async () => {
+  const made = publishing(through("rate"), {});
+  await refusedWith(made, []);
+  assert.deepEqual(holdsIn(made), []);
+  assert.ok(!made.log.some(([sql]) => WRITTEN.test(sql)));
+});
+
+// Reverts: without `allThere` in `takeTable` the values are published and no delete reaches them.
+test("values of a copy whose table was deleted for good are refused by the author's own column", async () => {
+  const firms = { ...COPY, storeId: "firms shown", linkStoreId: "firms" };
+  const hours = { ...COPY, storeId: "hours shown", linkStoreId: "hours" };
+  const removing = (columns, others, missing, named) =>
+    service(
+      columns,
+      {},
+      {
+        "AS id FROM table_stores": named.map((one) => ({ id: one })),
+        ...SENT,
+        "change_seq FROM table_stores": (log) =>
+          log
+            .at(-1)[1][0]
+            .filter((one) => !missing.includes(one))
+            .map((one) => ({ id: one, change_seq: "1" })),
+      },
+      { others, open: [FIRMS] },
+    );
+  const columns = [
+    ...through("rate"),
+    { ...lookup("days", "job", "days"), label: "Days" },
+  ];
+  const gone = [columns, { [FIRMS]: firms }, ["firms"]];
+  const made = removing(...gone, ["firms"]);
+  const [problem, ...others] = await refusedWith(made, show(JOBS));
+  assert.deepEqual(others, []);
+  assert.equal(problem.code, "source-removed");
+  // The one that reads it, not the other one, and no table.
+  assert.match(problem.message, /The column shown is made from a fixed copy/);
+  assert.match(problem.message, /remove this column\.$/);
+  assert.doesNotMatch(problem.message, /Days|Jobs|Firms/);
+  assert.ok(!made.log.some(([sql]) => WRITTEN.test(sql)));
+  // A total is made from it as well, a sum like the largest.
+  for (const agg of ["sum", "largest"]) {
+    const totals = TOTALS.map((one) => (one.agg ? { ...one, agg } : one));
+    const sums = removing(totals, { [HOURS]: hours }, ["hours"], ["hours"]);
+    const [said] = await refusedWith(sums, show(HOURS));
+    assert.equal(said.code, "source-removed", agg);
+    assert.match(said.message, /The column Most is made/, agg);
+  }
+  // Nobody says it is gone for good: the request can be sent again.
+  const again = removing(...gone, []);
+  await assert.rejects(send(again, show(JOBS)), {
+    code: "transaction-retry-required",
+  });
+  assert.ok(!again.log.some(([sql]) => WRITTEN.test(sql)));
+});
+
+// Reverts: every way followed from the sent table again (`node` and the column's own key) names
+// Job and Days as well.
+test("a sent copy whose own table was deleted for good is named for its totals only", async () => {
+  // All it shows it holds itself, as plain values.
+  const { shown } = holding("held", DAY).top;
+  const sent = {
+    ...COPY,
+    storeId: "orders shown",
+    linkStoreId: "first",
+    shown: {
+      ...shown,
+      numbers: { storeId: "sums", types: { most: "number" }, asOf: DAY },
+    },
+  };
+  const made = service(
+    [],
+    {},
+    {
+      "AS id FROM table_stores": [{ id: "first" }],
+      ...SENT,
+      "change_seq FROM table_stores": (log) =>
+        log
+          .at(-1)[1][0]
+          .filter((one) => one !== "first")
+          .map((one) => ({ id: one, change_seq: "1" })),
+    },
+    {
+      parts: [
+        {
+          columns: [
+            text("no"),
+            { ...link("job", JOBS), label: "Job" },
+            { ...lookup("days", "job", "days"), label: "Days" },
+            TOTALS.at(-1),
+          ],
+          top: sent,
+        },
+      ],
+    },
+  );
+  const [problem, ...others] = await refusedWith(made, show(JOBS, HOURS));
+  assert.deepEqual(others, []);
+  assert.equal(problem.code, "source-removed");
+  assert.match(
+    problem.message,
+    /^sourceAnswers: The column Most is made from a fixed copy/,
+  );
+  assert.match(problem.message, /remove this column\.$/);
+  assert.doesNotMatch(problem.message, /Job|Days/);
+  assert.ok(!made.log.some(([sql]) => WRITTEN.test(sql)));
+});
+
+// A copy published again in between can name other tables by the time the columns are looked up.
+// Reverts: without the words for no name it says "The column  is made from".
+test("where no column can be told any more the refusal names none", async () => {
+  const { top } = holding("held", DAY);
+  const HELD = `e${id(3).slice(1)}`;
+  top.shown.sources.get(JOBS).storeId = HELD;
+  let asked = 0;
+  const made = publishing(
+    [],
+    {},
+    {
+      parts: [{ columns: through("days"), top }],
+      says: {
+        "SELECT DISTINCT target_store_id AS id FROM table_links": () =>
+          asked++ ? [] : [{ id: REGION }],
+        "AS id FROM table_stores": [{ id: REGION }],
+        "change_seq FROM table_stores": (log) =>
+          log
+            .at(-1)[1][0]
+            .filter((one) => one !== REGION)
+            .map((one) => ({ id: one, change_seq: "1" })),
+      },
+    },
+  );
+  const [problem] = await refusedWith(made, show(JOBS));
+  assert.equal(problem.code, "source-removed");
+  assert.equal(
+    problem.message,
+    "sourceAnswers: Some columns are made from a fixed copy, and the table it was copied from has been deleted for good. Nothing new of them can go to Public. Leave them out, or remove these columns.",
+  );
 });

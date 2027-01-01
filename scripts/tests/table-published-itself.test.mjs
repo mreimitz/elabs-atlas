@@ -112,6 +112,13 @@ function world({
       return [{ id: newest }];
     if (sql.includes("d.head_revision_id AS head"))
       return first.map((one) => ({ id: one, head: heads[1], shown: null }));
+    // Every store asked for is there, and no copy says what its cells were made from.
+    if (sql.startsWith("SELECT count(*)::int AS n FROM table_stores"))
+      return [{ n: first.length }];
+    if (sql.startsWith("SELECT id, change_seq FROM table_stores"))
+      return first.map((one) => ({ id: one, change_seq: "1" }));
+    if (sql.startsWith("SELECT count(*)::int AS n FROM table_links"))
+      return [{ n: 0 }];
     if (people) {
       if (sql.trim().startsWith("INSERT INTO table_rows")) {
         people.written = JSON.parse(values[1]);

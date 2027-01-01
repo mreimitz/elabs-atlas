@@ -164,6 +164,17 @@ const creatorMark = (alias) =>
  * a cell, and never sent to anyone: every reader takes column keys only.
  */
 export const PERSON_KEY = "@person";
+/**
+ * DG-593: whether the store `alias` is a copy of plain values: what a table in
+ * Public shows of tables its readers may not open (`source`, with a
+ * `source_document_id` the fixed copy of a chart) and its totals (`numbers`).
+ * An entry of `table_links` under one is never a link. It is an origin: the row
+ * of another table that a cell was worked out with, for `emptyCopiedCells`.
+ * Only a table's own store, the fixed copy of a whole table and the rows of an
+ * import that wait to be a table hold links. Migration 187 makes the same test.
+ */
+export const holdsOrigins = (alias) => `${alias}.kind IN ('source', 'numbers')`;
+
 /** The keys of the Person columns among `columns`. */
 const personKeys = (columns) =>
   columns.filter(({ type }) => type === "person").map((column) => column.key);
@@ -2460,14 +2471,16 @@ export async function movePositions(db, { storeId, moves }) {
 }
 
 /**
- * DG-593: the cells of a chart's fixed copies that were worked out with one of
- * `rowIds` (rows of `storeId`) are emptied, each as a whole. Sent before these
- * rows are deleted, in the same transaction and with the store already held.
+ * DG-593: the cells of copies of plain values (`holdsOrigins`: what a table in
+ * Public shows of other tables, its totals, a chart's fixed copy) that were
+ * worked out with one of `rowIds` (rows of `storeId`), however many tables
+ * away, are emptied, each as a whole. Sent before these rows are deleted, in
+ * the same transaction and with the store already held.
  * A caller that deletes more rows than one `deleteRows` takes sends this once
  * with all of them first (`removeAll`, table-history.mjs): the copies are then
  * held in one list, and the deletes find no such cell any more.
  *
- * Lock order, as in an erase (`erase_table_rows`, migration 185), in taking a
+ * Lock order, as in an erase (`erase_table_rows`, migration 187), in taking a
  * copy and in an approval (table-publishing.mjs): the table's own store, then
  * every copy at once in one list by id, the table's own copies and those of
  * other tables alike. The first cell is emptied only when all are held
@@ -2481,7 +2494,7 @@ export async function emptyCopiedCells(db, { storeId, rowIds }) {
         WHERE st.id IN (
           SELECT cp.id FROM table_stores cp WHERE cp.source_store_id=$1::uuid
           UNION SELECT k.store_id FROM table_links k
-            JOIN table_stores cp ON cp.id=k.store_id AND cp.source_document_id IS NOT NULL
+            JOIN table_stores cp ON cp.id=k.store_id AND ${holdsOrigins("cp")}
            WHERE k.target_store_id=$1::uuid AND k.target_row_id=ANY($2::uuid[]))
         ORDER BY st.id FOR NO KEY UPDATE OF st),
      list AS (SELECT array_agg(held.id ORDER BY held.id) AS ids FROM held)
@@ -2509,7 +2522,7 @@ export async function emptyCopiedCells(db, { storeId, rowIds }) {
  * change says that nobody knows.
  *
  * DG-593: an ordinary delete is one statement. It looks up itself whether a
- * chart's fixed copy shows a value worked out with one of the rows (`origins`).
+ * copy in Public shows a value worked out with one of the rows (`origins`).
  * Only then it deletes nothing yet, those cells are emptied
  * (`emptyCopiedCells`), and it is sent again: two statements more, and only
  * after every refusal had its turn. The entries that name the rows are gone by
@@ -2549,7 +2562,7 @@ export async function deleteRows(
     `l AS (SELECT r.id, r.cells, r.version, r.position, r.created_by, r.updated_by, r.updated_at, r.private_answer AS private${ownOnly ? `, ${ownAuthor(G)}` : ""} FROM table_rows r WHERE r.store_id=${G.s} AND r.id IN (SELECT id FROM inp)${includePrivate ? "" : " AND NOT r.private_answer"} AND EXISTS (SELECT 1 FROM s) ORDER BY r.id FOR UPDATE OF r)`,
     `bad AS (SELECT inp.id FROM inp JOIN l ON l.id=inp.id WHERE inp.version IS NOT NULL AND l.version<>inp.version)`,
     `nw AS (SELECT l.id, l.cells, l.position, l.private, l.created_by${ownOnly ? ", l.author" : ""}, inp.ord FROM l JOIN inp ON inp.id=l.id)`,
-    `chk AS (SELECT s.id, s.change_seq, s.row_count, s.bytes, (SELECT count(*) FROM bad)::int AS clashes, ${foreign} AS foreign_rows, (SELECT jsonb_agg(DISTINCT k.target_row_id) FROM table_links k JOIN table_stores cp ON cp.id=k.store_id AND cp.source_document_id IS NOT NULL WHERE k.target_store_id=${G.s} AND k.target_row_id IN (SELECT id FROM l)) AS origins FROM s)`,
+    `chk AS (SELECT s.id, s.change_seq, s.row_count, s.bytes, (SELECT count(*) FROM bad)::int AS clashes, ${foreign} AS foreign_rows, (SELECT jsonb_agg(DISTINCT k.target_row_id) FROM table_links k JOIN table_stores cp ON cp.id=k.store_id AND ${holdsOrigins("cp")} WHERE k.target_store_id=${G.s} AND k.target_row_id IN (SELECT id FROM l)) AS origins FROM s)`,
     `go AS (SELECT * FROM chk WHERE clashes=0 AND foreign_rows=0 AND origins IS NULL)`,
     `w AS (DELETE FROM table_rows r USING nw, go WHERE r.store_id=${G.s} AND r.id=nw.id RETURNING r.id, octet_length(r.cells::text) AS size)`,
     `lk AS (DELETE FROM table_links k USING nw, go WHERE k.store_id=${G.s} AND k.row_id=nw.id)`,
@@ -2699,8 +2712,8 @@ function notOwnErased(chk, only) {
  * without writing: `{ rows, changes, links, threads, pictures }`. `rows` is
  * the number `eraseRows` answers as `erased` (the named rows anything
  * would go of); `changes` the rows' changes; `links` the link entries both
- * ways, without those that say where a cell of a chart's fixed copy came from
- * (DG-593: they go as well, but nobody linked anything there); `threads` the comment threads on the rows; `pictures` the distinct
+ * ways, without those that say where a cell of a copy came from (`holdsOrigins`,
+ * DG-593: they go as well, but nobody linked anything there); `threads` the comment threads on the rows; `pictures` the distinct
  * pictures of those threads' entries. The predicates are those of
  * `erase_table_rows` and `erase_row_comments` (migration 174). Guarded and
  * refused as `eraseRows` is (`refused`, then `not-own-row` with `ownOnly`);
@@ -2726,7 +2739,7 @@ export async function countErasure(
     `chk AS (SELECT s.id, ${foreign} AS foreign_rows FROM s)`,
     `cr AS (SELECT r.id FROM table_rows r JOIN s ON r.store_id=s.id WHERE r.id=ANY(${list}))`,
     `cc AS (SELECT h.row_id FROM table_row_changes h JOIN s ON h.store_id=s.id WHERE h.row_id=ANY(${list}))`,
-    `cl AS (SELECT CASE WHEN k.store_id=s.id AND k.row_id=ANY(${list}) THEN k.row_id ELSE k.target_row_id END AS row_id, EXISTS (SELECT 1 FROM table_stores cp WHERE cp.id=k.store_id AND cp.source_document_id IS NOT NULL) AS origin FROM table_links k JOIN s ON (k.store_id=s.id AND k.row_id=ANY(${list})) OR (k.target_store_id=s.id AND k.target_row_id=ANY(${list})))`,
+    `cl AS (SELECT CASE WHEN k.store_id=s.id AND k.row_id=ANY(${list}) THEN k.row_id ELSE k.target_row_id END AS row_id, EXISTS (SELECT 1 FROM table_stores cp WHERE cp.id=k.store_id AND ${holdsOrigins("cp")}) AS origin FROM table_links k JOIN s ON (k.store_id=s.id AND k.row_id=ANY(${list})) OR (k.target_store_id=s.id AND k.target_row_id=ANY(${list})))`,
     // The table's own document, and its drafts once it is in Public.
     `own AS (SELECT st.document_id AS id FROM table_stores st JOIN s ON st.id=s.id UNION SELECT d.id FROM table_stores st JOIN s ON st.id=s.id JOIN documents d ON d.published_as=st.document_id)`,
     `ct AS (SELECT t.id, t.anchor->>'rowId' AS row_id FROM comment_threads t JOIN own ON own.id=t.document_id WHERE t.anchor->>'kind'='row' AND t.anchor->>'rowId'=ANY(${list}::text[]))`,
@@ -3015,8 +3028,9 @@ export async function rowsLinkingTo(
  * DG-586: how many rows of each table still name one of `rowIds` (rows of
  * `storeId`): `[{ documentId, keys, count }]` (`keys` the link columns),
  * the most first, at most `limit` tables. Private answers are not counted. The caller decides which
- * of the tables may be mentioned. DG-593: a chart's fixed copy links nothing:
- * its entries say where its cells came from, so it is no such table.
+ * of the tables may be mentioned. DG-593: a copy of plain values links
+ * nothing (`holdsOrigins`): its entries say where its cells came from, so it is
+ * no such table.
  */
 export async function rowsNaming(db, { storeId, rowIds, limit }) {
   const { rows } = await runStatement(
@@ -3024,7 +3038,7 @@ export async function rowsNaming(db, { storeId, rowIds, limit }) {
     `SELECT l.store_id AS store, ts.document_id AS document, array_agg(DISTINCT l.column_key) AS keys, count(DISTINCT l.row_id)::int AS count
        FROM table_links l
        JOIN table_rows x ON x.store_id=l.store_id AND x.id=l.row_id AND NOT x.private_answer
-       JOIN table_stores ts ON ts.id=l.store_id AND ts.source_document_id IS NULL
+       JOIN table_stores ts ON ts.id=l.store_id AND NOT (${holdsOrigins("ts")})
       WHERE l.target_store_id=$1::uuid AND l.target_row_id=ANY($2::uuid[])
       GROUP BY l.store_id, ts.document_id
       ORDER BY 4 DESC, 1 LIMIT $3`,

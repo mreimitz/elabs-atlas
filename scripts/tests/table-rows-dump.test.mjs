@@ -1279,7 +1279,7 @@ test("a chart's copy comes back without the cells made from rows that are gone (
   assert.deepEqual(held.values[1], [id(8), id(8), id(9)]);
   assert.match(
     tx.calls.find((c) => c.sql.includes("cp.kind <> 'table'")).sql,
-    /cp\.source_document_id IS NOT NULL[\s\S]*ORDER BY cp\.id/,
+    /cp\.kind IN \('source', 'numbers'\)[\s\S]*ORDER BY cp\.id/,
   );
   // Last of all, when the counters were checked and the receipts applied.
   const { sql, values } = tx.calls.at(-1);
@@ -1292,6 +1292,55 @@ test("a chart's copy comes back without the cells made from rows that are gone (
     { storeId: id(1), leftOut: 0, undecided: 0, emptied: 2 },
   ]);
   assert.equal(report.restored.links, 0);
+});
+
+// Reverts: in scripts/restore-table-rows.mjs, without `originStores` in `storesRead` the table that
+// is gone is not held; with `o.sourceDocumentId` for the kind where `lost` is set the cell made
+// from it keeps its value.
+test("what a published table shows of others comes back without the cells made from rows that are gone (DG-593)", async () => {
+  for (const kind of ["source", "numbers"]) {
+    const { lines } = await dumpOf(
+      fakeTx({
+        stores: [
+          fixedCopy(1, 2001, {
+            kind,
+            source_document_id: null,
+            shown_columns: JSON.stringify({
+              columns: [],
+              originStores: [id(8), id(9)],
+            }),
+          }),
+        ],
+        rows: [aRow(1, 1)],
+        links: [8, 9].map((target) => ({
+          store_id: id(1),
+          row_id: id(5001),
+          column_key: target === 8 ? "Rate" : "Town",
+          target_store_id: id(target),
+          target_row_id: id(5003),
+        })),
+      }),
+    );
+    const tx = restoreTx({
+      documents: [ours(1)],
+      stores: [emptyStore(8)],
+      cleared: { [id(1)]: { emptied: 1, links: 1 } },
+    });
+    const report = await applyTableRowsDump(tx, {
+      lines: linesOf(lines),
+      tenantId: tenant,
+    });
+    const held = tx.calls.find((c) => c.sql.includes("st.kind = 'table'"));
+    assert.ok(held.values[1].includes(id(9)), kind);
+    const { sql, values } = tx.calls.at(-1);
+    assert.match(sql, /^WITH bad AS/, kind);
+    assert.deepEqual(
+      [values[0], JSON.parse(values[1])],
+      [id(1), [{ row_id: id(5001), column_key: "Town" }]],
+      kind,
+    );
+    assert.equal(report.copies[0].emptied, 1, kind);
+  }
 });
 
 test("a copy whose table is gone does not come back, nothing of it is written, and the rest does (DG-593)", async () => {

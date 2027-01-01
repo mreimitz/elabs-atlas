@@ -277,7 +277,7 @@ export async function applyTableRowsDump(
   let pending = [],
     named;
   const copies = [];
-  // DG-593: cells of chart's copies made from a row of a table that is not there.
+  // DG-593: cells of copies of plain values made from a row of a table that is not there.
   const lost = new Map();
   const waiting = waitingStores(seen);
   const rows = [],
@@ -312,7 +312,7 @@ export async function applyTableRowsDump(
       rowsOf.set(o.id, entry);
       done.stores++;
       if (o.kind !== "table") copies.push(o);
-      if (o.sourceDocumentId) lost.set(o.id, []);
+      if (VALUE_COPIES.includes(o.kind)) lost.set(o.id, []);
     };
     for (const o of tables) await write(o);
     if (copyWithoutSource && hasSource(shown[0]))
@@ -384,7 +384,7 @@ export async function applyTableRowsDump(
         done.links++;
         if (links.length >= RESTORE_BATCH) await flush(tx, INSERT_LINKS, links);
       } else
-        // A chart's copy has nothing to rebuild it from: that cell is emptied.
+        // A copy of plain values has nothing to rebuild it from: that cell is emptied.
         lost.get(o.storeId)?.push({ row_id: o.rowId, column_key: o.columnKey });
     } else if (o.t === "change" && take.has(o.storeId)) {
       changes.push({
@@ -518,9 +518,9 @@ function waitingStores(seen) {
 /**
  * DG-593: locks the stores of tables this restore works with, in id order, and
  * answers the ids of those that are there: the tables of the dump, the sources
- * of its copies and of the copies already beside them, every table a chart's
- * copy was worked out with (`seqs` and `behind`, kept with it), and every table
- * with an erasure receipt, which is erased again at the end.
+ * of its copies and of the copies already beside them, every table that a copy
+ * of plain values was worked out with (`storesRead`), and every table with an
+ * erasure receipt, which is erased again at the end.
  */
 async function lockSources(tx, tenantId, tables, copies) {
   const { rows } = await tx.query(
@@ -543,13 +543,19 @@ async function lockSources(tx, tenantId, tables, copies) {
   return new Set(rows.map((row) => row.id));
 }
 
-/** The stores a chart's copy says it was worked out with; anything that is no id is passed over. */
-function storesRead({ sourceDocumentId, shownColumns }) {
-  if (!sourceDocumentId) return [];
-  const taken = JSON.parse(shownColumns).taken ?? {};
-  return [taken.seqs, taken.behind]
-    .flatMap((seqs) => Object.keys(seqs ?? {}))
-    .filter((id) => UUID.test(id));
+/**
+ * The stores a copy of plain values says it was worked out with, a chart's in
+ * `taken` and a published table's in `originStores` (table-publishing.mjs);
+ * anything that is no id is passed over.
+ */
+function storesRead({ kind, shownColumns }) {
+  if (!VALUE_COPIES.includes(kind)) return [];
+  const { taken, originStores } = JSON.parse(shownColumns);
+  return [
+    ...Object.keys(taken?.seqs ?? {}),
+    ...Object.keys(taken?.behind ?? {}),
+    ...(Array.isArray(originStores) ? originStores : []),
+  ].filter((id) => typeof id === "string" && UUID.test(id));
 }
 
 /**
@@ -562,7 +568,7 @@ async function lockCopies(tx, tenantId, copies) {
       WHERE cp.tenant_id = $1::uuid AND cp.kind <> 'table'
         AND (cp.id = ANY($2::uuid[]) OR cp.shown_in = ANY($3::uuid[])
           OR EXISTS (SELECT 1 FROM public.table_erasures e WHERE e.store_id IN (cp.id, cp.source_store_id) AND e.tenant_id = $1::uuid)
-          OR (cp.source_document_id IS NOT NULL AND EXISTS (SELECT 1 FROM public.table_links k
+          OR (cp.kind IN ('source', 'numbers') AND EXISTS (SELECT 1 FROM public.table_links k
                 JOIN public.table_erasures e ON e.store_id = k.target_store_id AND e.row_id = k.target_row_id AND e.tenant_id = $1::uuid
                WHERE k.store_id = cp.id)))
       ORDER BY cp.id FOR NO KEY UPDATE OF cp`,
@@ -596,12 +602,13 @@ async function dropLeftRows(tx, copyId, sourceId) {
 }
 
 /**
- * DG-593: empties the cells of a restored chart's copy that were worked out with
- * a row that is gone: those in `lost` (`[{ row_id, column_key }]`), whose table
- * is not there, and those whose row is not, or is younger than the copy's, so
- * that it was deleted and brought back since (`dropLeftRows` the same). Each
- * goes as a whole, with every other origin it has, as `empty_copied_cells` of
- * migration 185 does it. Answers the cells `emptied` and the `links` cut.
+ * DG-593: empties the cells of a restored copy of plain values (`VALUE_COPIES`)
+ * that were worked out with a row that is gone: those in `lost`
+ * (`[{ row_id, column_key }]`), whose table is not there, and those whose row is
+ * not, or is younger than the copy's, so that it was deleted and brought back
+ * since (`dropLeftRows` the same). Each goes as a whole, with every other origin
+ * it has, as `empty_copied_cells` of migration 187 does it. Answers the cells
+ * `emptied` and the `links` cut.
  */
 async function emptyLostCells(tx, copyId, lost) {
   const { rows } = await tx.query(
@@ -748,7 +755,13 @@ const dumpInvalid = () =>
     "table-rows-dump-invalid",
     "The dump does not agree with itself; nothing was written.",
   );
-const COPY_KINDS = ["copy", "source", "numbers"];
+/**
+ * DG-593: the copies of plain values. A link line under one is no link: it says
+ * which row of another table a cell was worked out with (`holdsOrigins` in
+ * table-rows.mjs makes the same test).
+ */
+const VALUE_COPIES = ["source", "numbers"];
+const COPY_KINDS = ["copy", ...VALUE_COPIES];
 /**
  * Whether `text` may stand in the `shown_columns` of a copy: an object whose
  * day, if it has one, is a time as the server writes it, for days are compared

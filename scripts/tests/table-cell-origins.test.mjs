@@ -109,8 +109,11 @@ const ROWS = {
   },
 };
 
-/** What rowsById and linkingRows would answer from `tables`, `{ [table]: rows }`; `asked` gets the stores read. */
-const answering = (tables, asked = []) => ({
+/**
+ * What rowsById and linkingRows would answer from `tables`, `{ [table]: rows }`; `asked` gets the
+ * stores read. `kept` are the origins that copies keep, `[copy, row, key, table, target]` each.
+ */
+const answering = (tables, asked = [], kept = []) => ({
   async query(given, listed) {
     const sql = given.text ?? given;
     const values = given.values ?? listed;
@@ -128,6 +131,26 @@ const answering = (tables, asked = []) => ({
       );
       return { rows: rows.slice(0, most) };
     }
+    if (
+      /^SELECT row_id, target_store_id, target_row_id FROM table_links/.test(
+        sql,
+      )
+    )
+      return {
+        rows: kept
+          .filter(
+            ([copy, at, key]) =>
+              uuid("c", copy) === values[0] &&
+              key === values[1] &&
+              values[2].includes(row(at)),
+          )
+          .slice(0, values[3])
+          .map(([, at, , table, target]) => ({
+            row_id: row(at),
+            target_store_id: store(table),
+            target_row_id: row(target),
+          })),
+      };
     assert.match(
       sql,
       /FROM table_rows r\s+WHERE r\.store_id=\$1::uuid AND r\.id/,
@@ -141,9 +164,9 @@ const answering = (tables, asked = []) => ({
 });
 
 /** A graph over `tables`; `asked` gets the stores it reads. */
-const graphOf = (tables, others = {}, asked = []) =>
+const graphOf = (tables, others = {}, asked = [], kept = []) =>
   createTableGraph({
-    tx: answering(tables, asked),
+    tx: answering(tables, asked, kept),
     today: 46000,
     limits: { tablesPerChain: 8, rowsPerFormula: 1000 },
     icuReady: async () => true,
@@ -164,9 +187,16 @@ const graphOf = (tables, others = {}, asked = []) =>
 /** `rowsBehind` of the column `key` of Jobs: `{ [job]: ["table/row"] }`. */
 async function behind(
   key,
-  { jobs = [31, 32, 33], tables = ROWS, most = 1000, others = {} } = {},
+  {
+    jobs = [31, 32, 33],
+    tables = ROWS,
+    most = 1000,
+    others = {},
+    asked = [],
+    kept = [],
+  } = {},
 ) {
-  const graph = graphOf(tables, others);
+  const graph = graphOf(tables, others, asked, kept);
   const node = await graph.nodeAt(doc(JOBS));
   const { origins, unclear } = await graph.rowsBehind(
     node,
@@ -293,6 +323,74 @@ test("more rows than a copy can keep are refused, also on the way", async () => 
   };
   assert.equal((await both(4)).origins.length, 4);
   await assert.rejects(both(3), /over/);
+});
+
+/** Jobs as it stands in Public: copy 2 of plain values for its firms, copy 9 for its totals. */
+const SHOWN = {
+  [JOBS]: {
+    shown: {
+      sources: new Map([
+        [
+          doc(FIRMS),
+          {
+            table: { title: "Firms", columns: [plain("areaname")] },
+            storeId: uuid("c", 2),
+            linkStoreId: store(FIRMS),
+          },
+        ],
+      ]),
+      numbers: {
+        storeId: uuid("c", 9),
+        types: { largest: "number", sum: "number", count: "number" },
+      },
+      leftOut: new Set(),
+    },
+  },
+};
+const PUBLIC_ROWS = {
+  [JOBS]: ROWS[JOBS],
+  [FIRMS]: { 21: { areaname: "North" }, 22: { areaname: "South" } },
+};
+
+// Reverts: `false` for `node.given` in `mayHaveOrigins` leaves the areas out; without `copy` in
+// `behindCells` the totals and the areas are both gone.
+test("what a published table shows of others carries its origins on", async () => {
+  const kept = [
+    [2, 21, "areaname", AREAS, 11],
+    [2, 22, "areaname", AREAS, 12],
+    // Of another column, and of another row.
+    [2, 21, "other", AREAS, 13],
+    [2, 23, "areaname", AREAS, 14],
+    [9, 31, "largest", HOURS, 42],
+    [9, 31, "largest", HOURS, 43],
+    [9, 32, "largest", HOURS, 44],
+  ];
+  const given = { tables: PUBLIC_ROWS, others: SHOWN, kept };
+  assert.deepEqual(await behind("area", given), {
+    31: ["1/11", "2/21"],
+    32: ["1/12", "2/22"],
+  });
+  assert.deepEqual(await behind("largest", given), {
+    31: ["4/42", "4/43"],
+    32: ["4/44"],
+  });
+  // More than a copy can keep is refused here too.
+  assert.ok(await behind("largest", { ...given, most: 3 }));
+  await assert.rejects(behind("largest", { ...given, most: 2 }), /over/);
+  await assert.rejects(behind("area", { ...given, most: 3 }), /over/);
+  // A copy from before they were kept has only the row that is linked itself to give.
+  const old = { tables: PUBLIC_ROWS, others: SHOWN };
+  assert.deepEqual(await behind("area", old), { 31: ["2/21"], 32: ["2/22"] });
+  assert.deepEqual(await behind("largest", old), {});
+});
+
+test("nothing is asked for a sum, an average, a count or a plain column", async () => {
+  for (const others of [{}, SHOWN])
+    for (const key of ["no", "sum", "average", "count"]) {
+      const asked = [];
+      assert.deepEqual(await behind(key, { others, asked }), {});
+      assert.deepEqual(asked, [], key);
+    }
 });
 
 // The total alone would refuse it too, but only after everything was read.
@@ -427,7 +525,7 @@ test("whoever counts links leaves the origins out", async () => {
   // Before the limit, so they use up no place of the list.
   assert.match(
     sent[0],
-    /JOIN table_stores ts ON ts\.id=l\.store_id AND ts\.source_document_id IS NULL[\s\S]*LIMIT/,
+    /JOIN table_stores ts ON ts\.id=l\.store_id AND NOT \(ts\.kind IN \('source', 'numbers'\)\)[\s\S]*LIMIT/,
   );
   await countErasure(db, {
     storeId: store(1),
@@ -462,5 +560,8 @@ test("a column of a chart's copy is not taken for a link that names somebody", a
   assert.equal(await walk.givesAway("firm"), false);
   assert.ok(sent.length);
   for (const sql of sent)
-    assert.match(sql, /WHERE source_document_id IS NULL\s+AND \(document_id/);
+    assert.match(
+      sql,
+      /WHERE NOT \(st\.kind IN \('source', 'numbers'\)\)\s+AND \(document_id/,
+    );
 });

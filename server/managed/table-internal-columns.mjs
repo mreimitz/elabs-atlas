@@ -3,7 +3,7 @@ import {
   takesSingleValues,
 } from "../../src/spec/table-formula.mjs";
 import { tableRef } from "./table-links.mjs";
-import { PRIVATE_KEY } from "./table-rows.mjs";
+import { holdsOrigins, PRIVATE_KEY } from "./table-rows.mjs";
 
 /**
  * DG-591 and DG-593: whether a column of a table comes from one marked only
@@ -139,7 +139,8 @@ export async function createColumnWalk(tx, graph, top, definitionOf) {
 
   /**
    * Whether a link column holds an entry whose row's name must not be told. In a
-   * chart's fixed copy an entry is no link: it says what a cell was worked out with.
+   * copy of plain values an entry is no link: it says what a cell was worked
+   * out with (`holdsOrigins`).
    */
   async function namesPrivate(scope, key) {
     const at = `${scope.id}/${key}`;
@@ -150,8 +151,8 @@ export async function createColumnWalk(tx, graph, top, definitionOf) {
            JOIN table_rows o ON o.store_id=l.store_id AND o.id=l.row_id AND NOT o.private_answer
            LEFT JOIN table_rows r ON r.store_id=l.target_store_id AND r.id=l.target_row_id
           WHERE l.store_id IN (
-                  SELECT id FROM table_stores
-                   WHERE source_document_id IS NULL
+                  SELECT st.id FROM table_stores st
+                   WHERE NOT (${holdsOrigins("st")})
                      AND (document_id = ANY($1::uuid[]) OR shown_in = ANY($1::uuid[])
                       OR source_store_id IN (SELECT id FROM table_stores WHERE document_id = ANY($1::uuid[]))))
             AND l.column_key=$2 AND ${WITHHELD}) AS names_private`,

@@ -2527,6 +2527,54 @@ test("DG-593 the fixed copies of tables a published document shows", async (t) =
     },
   );
 
+  // Revert, in mayHaveOrigins (table-links.mjs): `false` for `node.given`. The chart then names
+  // the firm only, and keeps the zone of the deleted area.
+  await t.test(
+    "a chart on a published table loses a value with its row in a table further away",
+    async () => {
+      const { areas, valley, firms, jobs, first } = await inARow("Chained");
+      const { headRevisionId } = await w.record(jobs);
+      const proposal = ok(
+        await send(author, "POST", "/api/v1/proposals", {
+          targetFolderId: area.children["public-assets"].id,
+          submittedDocumentId: jobs,
+          submittedRevisionId: headRevisionId,
+          expectedPublicationId: null,
+          summary: "For everyone",
+          sourceAnswers: [{ source: firms, answer: "show" }],
+        }),
+        201,
+      );
+      const res = await w.approve(erin, proposal);
+      assert.ok([200, 201].includes(res.status), res.body);
+      const shown = (await w.record(jobs)).publishedAs;
+      const { taken } = await chartOf("Of the published jobs", [
+        { sourceDocumentId: shown, columns: ["name", "firm", "zone"] },
+      ]);
+      const [{ storeId }] = taken;
+      // The firm for its name, the firm and its area for the zone.
+      assert.equal((await originsOf(storeId))[first], 3);
+      const { rows: behind } = await w.db.query(
+        "SELECT id FROM table_stores WHERE proposal_id=$1 AND kind='source'",
+        [proposal.id],
+      );
+      assert.equal(behind.length, 1);
+      const copies = [storeId, behind[0].id];
+      const zones = async () =>
+        Promise.all(
+          copies.map(async (copy) =>
+            JSON.stringify(await stored(copy)).includes("Valley"),
+          ),
+        );
+      assert.deepEqual(await zones(), [true, true]);
+      assert.equal((await removeOne(areas, valley)).linked, 1);
+      assert.deepEqual(await zones(), [false, false]);
+      const [one, two] = await stored(storeId);
+      assert.deepEqual(Object.keys(one).sort(), ["firm", "name"]);
+      assert.match(JSON.stringify(two), /Coast/);
+    },
+  );
+
   await t.test(
     "a refused chart takes nothing, and a private answer is no row of a view",
     async () => {

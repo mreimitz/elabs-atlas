@@ -396,7 +396,8 @@ test("hosted MCP document write tools on PostgreSQL: the person's own permission
   const sameAsRoute = (value, http, status) => {
     assert.equal(http.status, status, http.body);
     assert.equal(value.code, http.json.code, http.body);
-    assert.equal(value.message, http.json.message, http.body);
+    assert.equal(typeof value.error, "string");
+    assert.equal(value.error, http.json.error, http.body);
   };
   const saveOverHttp = (who, documentId, etag, input) =>
     post(
@@ -750,7 +751,7 @@ test("hosted MCP document write tools on PostgreSQL: the person's own permission
         // DG-557: a doc outside Templates and a diagram, both readable.
         for (const id of [note.id, shop.id])
           assert.equal(
-            (await answer(who, id, "conflict")).message,
+            (await answer(who, id, "conflict")).error,
             OWNED_CHART_REFUSALS["template-kind"],
           );
       }
@@ -758,7 +759,7 @@ test("hosted MCP document write tools on PostgreSQL: the person's own permission
       for (const id of [note.id, shop.id, hidden.id])
         assert.deepEqual(await answer(outsider, id, "not-found"), missing, id);
       assert.equal(
-        (await answer(owner, draftTemplate.id, "conflict")).message,
+        (await answer(owner, draftTemplate.id, "conflict")).error,
         OWNED_CHART_REFUSALS["template-unpublished"],
       );
     },
@@ -809,7 +810,7 @@ test("hosted MCP document write tools on PostgreSQL: the person's own permission
         },
         "conflict",
       );
-      assert.equal(bad.message, OWNED_CHART_REFUSALS["template-title"]);
+      assert.equal(bad.error, OWNED_CHART_REFUSALS["template-title"]);
     },
   );
 

@@ -29,6 +29,7 @@ import {
 } from "@elabs-ai/components-ui";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { closeCoveringPanels } from "../comments/phone-panels";
 import { InspectorPanel } from "../compat/flow";
 import { PanelTitle } from "../panes/panel-title";
 import { useBlockPanelDock } from "../document-editor/block-panel-dock";
@@ -106,19 +107,20 @@ export function StoryPanel({
   const frame = useRef<HTMLElement>(null);
   const panelWidth = useStoryPanelWidth();
   // Opened from the toggle: focus goes to the active tab (not on the first draw, which would
-  // take it from the source editor).
+  // take it from the source editor). On a phone, what covers the slides closes.
   const wasOpen = useRef(open);
   useEffect(() => {
     const opened = open && !wasOpen.current;
     wasOpen.current = open;
     if (!opened) return;
+    if (overlay) closeCoveringPanels();
     const frame = requestAnimationFrame(() =>
       body.current
         ?.querySelector<HTMLElement>('[role="tab"][data-state="active"]')
         ?.focus(),
     );
     return () => cancelAnimationFrame(frame);
-  }, [open]);
+  }, [open, overlay]);
   const list = diagnostics as EditorDiagnostic[];
   const panel = (
     <aside

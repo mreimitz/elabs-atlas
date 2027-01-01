@@ -27,6 +27,7 @@ import type { EditorView } from "@milkdown/kit/prose/view";
 import { Plus } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { InspectorPanel } from "../compat/flow";
+import { closeCoveringPanels } from "../comments/phone-panels";
 import type { WhitepaperBlockName } from "../managed/blocks/whitepaper-blocks";
 import {
   PANEL_OVERLAY_CLASS,
@@ -203,6 +204,14 @@ export function BlockPanel({ view, state, keys, overlay }: BlockPanelProps) {
   };
   useLayer(open, "block-panel", close);
   const body = useRef<HTMLDivElement>(null);
+
+  // Opened on a phone: what covers the page closes (not when the panel was already open).
+  const lastOpened = useRef(opened);
+  useEffect(() => {
+    const fresh = opened !== lastOpened.current;
+    lastOpened.current = opened;
+    if (fresh && open && overlay) closeCoveringPanels();
+  }, [open, opened, overlay]);
 
   // Opened on a block: focus goes into the panel, once the menu Edit was chosen from has closed.
   useEffect(() => {

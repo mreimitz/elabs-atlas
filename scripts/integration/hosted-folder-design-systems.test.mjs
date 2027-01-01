@@ -31,7 +31,6 @@ import { NOTES, packageWorld } from "./design-packages-fixture.mjs";
 import { call } from "./template-versions-fixture.mjs";
 import { mcpFacade } from "./mcp-facade-fixture.mjs";
 import { deck } from "../tests/helpers/presentation-deck.mjs";
-import { once } from "node:events";
 import { request } from "node:http";
 import { deflateRawSync } from "node:zlib";
 import { createManagedReadServices } from "../../server/managed/read-services.mjs";
@@ -3146,7 +3145,8 @@ test("DG-652 a PowerPoint import brings its slide layouts, or leaves nothing beh
         await gate.started.promise;
         // The client's own close: that the server sees it while it still works is proven in
         // managed-copy-routes.test.mjs. Here the import must finish whichever comes first.
-        const closed = once(client, "close", { signal });
+        // Not `once` of node:events: it rejects on the "error" that destroying the client sends.
+        const closed = new Promise((resolve) => client.once("close", resolve));
         client.destroy();
         await closed;
         assert.deepEqual(await written(), before, "nothing is written yet");

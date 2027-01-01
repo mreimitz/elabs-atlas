@@ -1944,9 +1944,9 @@ export async function starterDesignsWaiting(tx, { tenantId, designs }) {
 }
 
 /**
- * DG-323: the live documents of the current design publications, by `${kind}:${name}` (the
- * oldest document first when two carry a name: a document design or theme name has one
- * publishing document, a story design name may have more).
+ * DG-323: the ids of the live documents of the current design publications, by
+ * `${kind}:${name}`, wherever they lie (the oldest document first when several carry a name: a
+ * document design or theme name has one publishing document, a story design name may have more).
  */
 async function publishedDesigns(tx) {
   // The cap counts every design publication read (the read returns one more than its limit),
@@ -1963,7 +1963,9 @@ async function publishedDesigns(tx) {
   for (const row of rows) {
     const name = designNameOf(row.kind, texts.get(row.revisionId) ?? "");
     const key = `${row.kind}:${name}`;
-    if (name && !out.has(key)) out.set(key, row.documentId);
+    if (!name) continue;
+    if (out.has(key)) out.get(key).push(row.documentId);
+    else out.set(key, [row.documentId]);
   }
   return out;
 }
@@ -1981,8 +1983,10 @@ const MAX_SEED_DESIGNS = 2000;
  * unless `defaults` is false (the initial starter run's first call, `seedStarterContent`, which
  * publishes the designs before the templates group and calls again once the run is complete),
  * each default kind without a design_defaults row gets one: the shipped theme, the shipped default document design, and the published story
- * design `defaults["story-template"]` names (when none is published yet, that kind waits for
- * a later start's delivery). A default an administrator chose, or any earlier row of the kind, is never
+ * design `defaults["story-template"]` names. Only a design that lies where a default counts is
+ * recorded (`insertFirstDefault`, DG-682): while the name is published nowhere, or only outside
+ * the Design area (a person's design, or one the starter found there), the kind is `waiting` and
+ * a later start's delivery tries again. A default an administrator chose, or any earlier row of the kind, is never
  * replaced. Returns `{ items: [{ path, result }], defaults: { [kind]: result },
  * themesPublished }`, `themesPublished` whether every shipped theme ends up published (a
  * shipped story design that names one is republished only then); a design that could not be
@@ -2106,7 +2110,7 @@ export async function seedStarterDesigns({
         });
         continue;
       }
-      documents.set(key, doc.id);
+      documents.set(key, [doc.id]);
       summary.items.push({ path: file.path, result: "published" });
     } catch (error) {
       const result =
@@ -2132,8 +2136,8 @@ export async function seedStarterDesigns({
     if (!writeDefaults) break;
     if (facts.kinds.has(kind)) continue;
     const name = designs.defaults?.[kind];
-    const documentId = name ? documents.get(`${kind}:${name}`) : undefined;
-    if (!documentId) {
+    const documentIds = name ? documents.get(`${kind}:${name}`) : undefined;
+    if (!documentIds) {
       summary.defaults[kind] = "waiting";
       continue;
     }
@@ -2143,24 +2147,25 @@ export async function seedStarterDesigns({
       const state = await c.authenticate(tx, actor);
       if (!(await administrators.evidence(tx, { actor, now: state.now })))
         throw new StoreError("forbidden");
-      if (
-        !(await tx.designRecords.insertFirstDefault({
-          tenantId,
-          kind,
-          documentId,
-          actorId: actor.id,
-          requestId: id,
-        }))
-      )
-        return false;
+      const documentId = await tx.designRecords.insertFirstDefault({
+        tenantId,
+        kind,
+        documentIds,
+        actorId: actor.id,
+        requestId: id,
+      });
+      if (!documentId)
+        return (await tx.designRecords.defaultKinds(tenantId)).has(kind)
+          ? "existing"
+          : "waiting";
       await tx.audit.append({
         ...audit,
         resourceId: tenantId,
         details: { kind, documentId, name },
       });
-      return true;
+      return "recorded";
     });
-    summary.defaults[kind] = written ? "recorded" : "existing";
+    summary.defaults[kind] = written;
   }
   logSafely(logger, {
     event: "starter-designs-seeded",

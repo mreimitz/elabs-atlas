@@ -7,6 +7,7 @@
  * quoted (the check itself: document-design-names.test.mjs).
  */
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -19,7 +20,10 @@ import {
   resumableDesignDraft,
   starterDesignsWaiting,
 } from "../../server/managed/starter-seed.mjs";
-import { deliveryChecks } from "../../server/managed/starter-content-services.mjs";
+import {
+  createStarterContentServices,
+  deliveryChecks,
+} from "../../server/managed/starter-content-services.mjs";
 import {
   designNameOf,
   mayNameDocumentDesign,
@@ -310,4 +314,47 @@ test("DG-323: a starter run records its first design defaults only once it is co
   assert.deepEqual(uncoded.logs, [
     { event: "starter-designs-failed", code: "internal" },
   ]);
+});
+
+// DG-682: the seed skips a kind that has a row, so the delivery's first read is what says that none
+// of its rows counts: one entry per kind, once per process, and nothing while every kind is fine.
+test("DG-682: a start logs once each kind whose recorded defaults all lie where none counts", async (t) => {
+  const root = await staged(t);
+  const first = async (kinds) => {
+    const logs = [];
+    let asked = 0;
+    const services = createStarterContentServices({
+      store: {
+        read: async () => assert.fail("the page's own read is used"),
+        transaction: async () => assert.fail("nothing is written"),
+      },
+      tenantId: randomUUID(),
+      root,
+      logger: (entry) => logs.push(entry),
+    });
+    const tx = {
+      starterContent: { get: async () => ({ state: "complete" }) },
+      starterDeliveries: { delivered: async () => [] },
+      designRecords: {
+        // A kind is missing its first default: the read then asks nothing further.
+        defaultKinds: async () => new Set(["story-template"]),
+        defaultKindsWithoutEffect: async () => {
+          asked++;
+          return kinds;
+        },
+      },
+    };
+    for (let read = 0; read < 2; read++)
+      await (await services.deliveryCheck()).read(tx);
+    assert.equal(asked, 1);
+    return logs;
+  };
+  assert.deepEqual(await first(["story-template"]), [
+    {
+      event: "design-default-without-effect",
+      kind: "story-template",
+      result: "no-default-applies",
+    },
+  ]);
+  assert.deepEqual(await first([]), []);
 });

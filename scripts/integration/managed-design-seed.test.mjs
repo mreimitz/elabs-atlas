@@ -8,6 +8,8 @@ import { fileURLToPath } from "node:url";
 import pg from "pg";
 import { createPostgresStore } from "../../server/managed/postgres.mjs";
 import { createFolderServices } from "../../server/managed/folder-services.mjs";
+import { createDesignDefaultServices } from "../../server/managed/design-default-services.mjs";
+import { createMoveServices } from "../../server/managed/move-services.mjs";
 import { createContentServices } from "../../server/managed/content-services.mjs";
 import { createReviewServices } from "../../server/managed/review-services.mjs";
 import { createGroupAdministratorEvidence } from "../../server/managed/facts.mjs";
@@ -197,6 +199,32 @@ async function tenant(t) {
   };
 }
 
+/** The administrator of `tenant()` moves the document into the folder through the move services. */
+async function moveInto(
+  { store, administratorEvidence, erin, requestId },
+  documentId,
+  destinationFolderId,
+) {
+  const moves = createMoveServices({ store, tenantId, administratorEvidence });
+  const source = { actor: erin, kind: "document", resourceId: documentId };
+  const preview = await moves.preview({
+    ...source,
+    destinationFolderId,
+    requestId: requestId(),
+  });
+  await moves.commit({
+    ...source,
+    ifMatch: preview.sourceEtag,
+    requestId: requestId(),
+    input: {
+      previewId: preview.id,
+      destinationFolderId,
+      expectedDestinationEtag: preview.destinationEtag,
+      acknowledgeExposure: true,
+    },
+  });
+}
+
 /** The theme record a publication sealed at its approval, or undefined. */
 const themeRecord = async (db, publicationId) =>
   (
@@ -220,19 +248,19 @@ test("DG-323: the release seeds the corporate theme, both document designs and t
     publish,
   } = await tenant(t);
   // The release content, staged by the managed build; the corporate story design is
-  // published first, as the starter seed does.
+  // published first, in Design › Story designs, where the starter run puts it.
   const out = join(dir, "starter-content");
   await stageStarterContent({ from: repoRoot, outDir: out });
   const designs = await readStarterDesigns(out);
   assert.equal(designs.files.length, 3);
-  const publicArea = await folders.ensurePublicArea({
+  const designArea = await folders.ensureDesignArea({
     actor: erin,
     requestId: requestId(),
   });
   const storyDesign = (
     await content.createTemplate({
       actor: erin,
-      folderId: publicArea.children["public-templates"].id,
+      folderId: designArea.children["design-stories"].id,
       title: "corporate",
       manifest: await readFile(
         join(out, "templates/corporate.story-template.yaml"),
@@ -344,7 +372,9 @@ test("DG-323: the release seeds the corporate theme, both document designs and t
 
   // A document save checks its front matter's design against the published names.
   // Markdown document templates live in Public › Templates (DG-140).
-  const examples = publicArea.children["public-templates"].id;
+  const examples = (
+    await folders.ensurePublicArea({ actor: erin, requestId: requestId() })
+  ).children["public-templates"].id;
   const doc = (design) =>
     content.create({
       actor: erin,
@@ -437,6 +467,255 @@ test("DG-323: the release seeds the corporate theme, both document designs and t
   assert.deepEqual(packagedResolution.theme, resolution.theme);
   assert.deepEqual(packagedResolution.effective, resolution.effective);
   assert.equal(packagedResolution.design?.version, resolution.design?.version);
+});
+
+// DG-682: a default counts only in the Design area, so the seed records none that lies elsewhere,
+// whoever published it there: it is `waiting`, and recorded once a design of the name counts.
+test("DG-682: the release records no first default for a story design outside the Design area", async (t) => {
+  const s = await tenant(t);
+  const { store, db, dir, erin, directory, administratorEvidence } = s;
+  const { folders, content, requestId, publish } = s;
+  const out = join(dir, "starter-content");
+  await stageStarterContent({ from: repoRoot, outDir: out });
+  const designs = await readStarterDesigns(out);
+  const manifest = await readFile(
+    join(out, "templates/corporate.story-template.yaml"),
+    "utf8",
+  );
+  const publicArea = await folders.ensurePublicArea({
+    actor: erin,
+    requestId: requestId(),
+  });
+  const outside = (
+    await content.createTemplate({
+      actor: erin,
+      folderId: publicArea.children["public-templates"].id,
+      title: "corporate",
+      manifest,
+      requestId: requestId(),
+    })
+  ).value;
+  await publish(outside);
+  // The starter found that design by its title and recorded it as delivered: not its own.
+  await db.query(
+    "INSERT INTO starter_deliveries(tenant_id,item_key,state,outcome,document_id,delivered_at) VALUES($1,'templates/corporate.story-template.yaml','delivered','existing',$2,clock_timestamp())",
+    [tenantId, outside.id],
+  );
+  const seed = () =>
+    seedStarterDesigns({
+      store,
+      tenantId,
+      directory,
+      administratorEvidence,
+      actor: erin,
+      designs,
+    });
+  const rows = async () =>
+    (
+      await db.query(
+        "SELECT (SELECT array_agg(document_id) FROM design_defaults WHERE kind='story-template') AS documents,(SELECT count(*)::int FROM audit WHERE action=$1 AND details->>'kind'='story-template') AS audits",
+        [DESIGN_DEFAULT_SEED_AUDIT_ACTION],
+      )
+    ).rows[0];
+  const counting = () =>
+    store.read(
+      async (tx) =>
+        (await tx.designRecords.defaults(tenantId))["story-template"],
+    );
+  assert.deepEqual((await seed()).defaults, {
+    theme: "recorded",
+    "document-design": "recorded",
+    "story-template": "waiting",
+  });
+  assert.deepEqual(await rows(), { documents: null, audits: 0 });
+  assert.equal(await counting(), null);
+  // The next start tries again and still records nothing.
+  assert.deepEqual((await seed()).defaults, { "story-template": "waiting" });
+  assert.deepEqual(await rows(), { documents: null, audits: 0 });
+
+  // Once an administrator moves it into the area it counts, and the next start records it. (A
+  // second live design of the name cannot be published beside it: the approval refuses the name.)
+  const designArea = await folders.ensureDesignArea({
+    actor: erin,
+    requestId: requestId(),
+  });
+  await moveInto(s, outside.id, designArea.children["design-stories"].id);
+  assert.deepEqual(await rows(), { documents: null, audits: 0 });
+  assert.deepEqual((await seed()).defaults, { "story-template": "recorded" });
+  assert.deepEqual(await rows(), { documents: [outside.id], audits: 1 });
+  assert.equal(await counting(), outside.id);
+  assert.deepEqual((await seed()).defaults, {});
+});
+
+// DG-682: the starter's own story design, still in Public › Templates from before DG-323, counts
+// there until its move, so the seed records it where it lies. A guard for the exception inside the
+// insert: it passed before the rule above too, and fails when the insert asks for the area alone.
+test("DG-682: the release records the starter's own story design while it awaits its move", async (t) => {
+  const s = await tenant(t);
+  const out = join(s.dir, "starter-content");
+  await stageStarterContent({ from: repoRoot, outDir: out });
+  const publicArea = await s.folders.ensurePublicArea({
+    actor: s.erin,
+    requestId: s.requestId(),
+  });
+  const own = (
+    await s.content.createTemplate({
+      actor: s.erin,
+      folderId: publicArea.children["public-templates"].id,
+      title: "corporate",
+      manifest: await readFile(
+        join(out, "templates/corporate.story-template.yaml"),
+        "utf8",
+      ),
+      requestId: s.requestId(),
+    })
+  ).value;
+  await s.publish(own);
+  await s.db.query(
+    "INSERT INTO starter_deliveries(tenant_id,item_key,state,outcome,document_id,delivered_at) VALUES($1,'templates/corporate.story-template.yaml','delivered','published',$2,clock_timestamp())",
+    [tenantId, own.id],
+  );
+  const seeded = await seedStarterDesigns({
+    store: s.store,
+    tenantId,
+    directory: s.directory,
+    administratorEvidence: s.administratorEvidence,
+    actor: s.erin,
+    designs: await readStarterDesigns(out),
+  });
+  assert.equal(seeded.defaults["story-template"], "recorded");
+  const defaults = await s.store.read((tx) =>
+    tx.designRecords.defaults(tenantId),
+  );
+  assert.equal(defaults["story-template"], own.id);
+});
+
+// DG-682, the known limit: an installation whose recorded default is a design outside the Design
+// area. The seed leaves the kind alone, a story naming no design is refused, and an administrator
+// repairs it by moving that design into Design or by choosing one that lies there.
+test("DG-682: a recorded default outside the Design area applies to nobody until an administrator moves it in or chooses another", async (t) => {
+  const s = await tenant(t);
+  const out = join(s.dir, "starter-content");
+  await stageStarterContent({ from: repoRoot, outDir: out });
+  const designs = await readStarterDesigns(out);
+  const manifest = await readFile(
+    join(out, "templates/corporate.story-template.yaml"),
+    "utf8",
+  );
+  const create = async (folderId, title) => {
+    const doc = (
+      await s.content.createTemplate({
+        actor: s.erin,
+        folderId,
+        title,
+        manifest: manifest.replace(
+          /^template: corporate$/m,
+          `template: ${title}`,
+        ),
+        requestId: s.requestId(),
+      })
+    ).value;
+    await s.publish(doc);
+    return doc.id;
+  };
+  const templates = (
+    await s.folders.ensurePublicArea({
+      actor: s.erin,
+      requestId: s.requestId(),
+    })
+  ).children["public-templates"].id;
+  const stories = (
+    await s.folders.ensureDesignArea({
+      actor: s.erin,
+      requestId: s.requestId(),
+    })
+  ).children["design-stories"].id;
+  const home = (
+    await s.folders.ensurePersonalRoot({
+      actor: s.erin,
+      requestId: s.requestId(),
+    })
+  ).value.id;
+  const outside = await create(templates, "corporate");
+  // As an earlier release recorded it.
+  await s.store.transaction((tx) =>
+    tx.designRecords.insertDefault({
+      tenantId,
+      kind: "story-template",
+      documentId: outside,
+      actorId: s.erin.id,
+      requestId: s.requestId(),
+    }),
+  );
+  const seeded = await seedStarterDesigns({
+    store: s.store,
+    tenantId,
+    directory: s.directory,
+    administratorEvidence: s.administratorEvidence,
+    actor: s.erin,
+    designs,
+  });
+  assert.deepEqual(seeded.defaults, {
+    theme: "recorded",
+    "document-design": "recorded",
+  });
+  const counting = () =>
+    s.store.read(
+      async (tx) =>
+        (await tx.designRecords.defaults(tenantId))["story-template"],
+    );
+  const withoutEffect = () =>
+    s.store.read((tx) => tx.designRecords.defaultKindsWithoutEffect(tenantId));
+  const save = () =>
+    s.content.createStory({
+      actor: s.erin,
+      input: {
+        folderId: home,
+        title: `Story ${randomUUID()}`,
+        yaml: "---\nkind: customer-pitch\ntitle: A story\ncustomer: Example\n---\n\n--- {#s-a layout=section}\n# A story\n",
+      },
+      requestId: s.requestId(),
+    });
+  assert.equal(await counting(), null);
+  assert.deepEqual(await withoutEffect(), ["story-template"]);
+  await assert.rejects(save(), { code: "invalid-content" });
+
+  // First repair: an administrator moves the design into Design › Story designs.
+  await moveInto(s, outside, stories);
+  assert.equal(await counting(), outside);
+  assert.deepEqual(await withoutEffect(), []);
+  assert.equal((await save()).value.kind, "story");
+
+  // Second repair, from the same start: an administrator chooses a design that lies in Design. A
+  // move refuses to take the default out, so the test puts it back through the repository.
+  await s.store.transaction(
+    async (tx) => {
+      const { version } = await tx.documents.get(outside);
+      await tx.documents.move({
+        id: outside,
+        expectedVersion: version,
+        folderId: templates,
+        audit: { actorId: s.erin.id, action: "fixture", requestId: "m" },
+      });
+    },
+    { policyMutation: true },
+  );
+  assert.equal(await counting(), null);
+  await assert.rejects(save(), { code: "invalid-content" });
+  const chosen = await create(stories, "house");
+  assert.equal(await counting(), null);
+  await createDesignDefaultServices({
+    store: s.store,
+    tenantId,
+    administratorEvidence: s.administratorEvidence,
+  }).setDefault({
+    actor: s.erin,
+    input: { kind: "story-template", name: "house" },
+    requestId: s.requestId(),
+  });
+  assert.equal(await counting(), chosen);
+  assert.deepEqual(await withoutEffect(), []);
+  assert.equal((await save()).value.kind, "story");
 });
 
 // DG-323 A2, fresh-tenant order: the initial starter run publishes the shipped theme and document

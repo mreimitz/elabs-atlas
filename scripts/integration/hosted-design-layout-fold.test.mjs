@@ -202,14 +202,14 @@ async function tenantWithLayouts(t, layouts) {
     clock: Date.now,
     administratorEvidence,
   };
-  const publicArea = await createFolderServices({
+  const designArea = await createFolderServices({
     ...seedSettings,
     directory,
-  }).ensurePublicArea({ actor: first, requestId: randomUUID() });
+  }).ensureDesignArea({ actor: first, requestId: randomUUID() });
   const storyDesign = (
     await createContentServices(seedSettings).createTemplate({
       actor: first,
-      folderId: publicArea.children["public-templates"].id,
+      folderId: designArea.children["design-stories"].id,
       title: "corporate",
       manifest: await readFile(
         join(out, "templates/corporate.story-template.yaml"),

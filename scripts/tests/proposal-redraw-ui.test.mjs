@@ -85,6 +85,10 @@ const { REDRAW_LABELS } = await load("reviews/reviews-model.ts");
 const { REVIEW_LABELS } = await load("managed/reviews-view.tsx");
 const { parseProposalMerge } = await load("managed/guards.ts");
 const { Toaster } = await server.ssrLoadModule("@elabs-ai/components-ui");
+const { proposalDecisionText } = await load("reviews/decision-block.tsx");
+const { LOADER_LABELS, LOADER_TIMEOUT_MS } = await load(
+  "managed/timed-loader.ts",
+);
 const { approveOwnChange } = await load("managed/publish-step.ts");
 const { createElement: h, act } = await import("react");
 const { createRoot } = await import("react-dom/client");
@@ -100,7 +104,7 @@ function mergeOf(r, over = {}) {
     status: "current",
     basePublicationId: null,
     currentPublicationId: null,
-    yaml: "title: Submitted\n",
+    yaml: null,
     exactYamlDiff: null,
     conflicts: [],
     conflictsTruncated: false,
@@ -382,7 +386,11 @@ test(
     assert.equal(text("reviews-redrawn-text"), "title: Redrawn\n");
     assert.equal(approveButton().disabled, false);
     await press(approveButton());
-    assert.match(text("managed-decision"), /redrawn text shown here/);
+    assert.ok(
+      text("managed-decision").includes(
+        "Readers will see the redrawn text shown in this review as the new published version.",
+      ),
+    );
     assert.equal(server.mergeReads[r.proposal.id], 1, "read once, when shown");
     // A read at the click would get the next answer, with another digest.
     await press(button("managed-decision", REVIEW_LABELS.confirmApprove));
@@ -403,6 +411,8 @@ test(
     const r = redrawReview({ baseStatus: "stale" });
     const merged = mergeOf(r, {
       status: "merged",
+      basePublicationId: uuid(),
+      currentPublicationId: uuid(),
       yaml: "title: Merged\n",
       exactYamlDiff: diffOf("title: Current", "title: Merged"),
       publishedTextDigest: digest("c"),
@@ -470,12 +480,7 @@ test(
       REDRAW_LABELS.outdated,
     );
     unmountAll();
-    await blocked(
-      (r) => [
-        ok(mergeOf(r, { status: "conflicts", publishedTextDigest: null })),
-      ],
-      REDRAW_LABELS.blocked,
-    );
+    await blocked((r) => [ok(mergeOf(r, clash))], REDRAW_LABELS.blocked);
   },
 );
 
@@ -600,6 +605,8 @@ test(
           ok(
             mergeOf(r, {
               status: "merged",
+              basePublicationId: uuid(),
+              currentPublicationId: uuid(),
               yaml: "title: Merged\n",
               exactYamlDiff: diffOf("title: Current", "title: Merged"),
               publishedTextDigest: digest("c"),
@@ -691,6 +698,277 @@ test(
       refusal: mergeConflict,
       textShown: true,
     }),
+);
+
+/** A merge answer of a stale proposal, its merged text named by `c`. */
+const mergedAs = (r, c) =>
+  ok(
+    mergeOf(r, {
+      status: "merged",
+      basePublicationId: uuid(),
+      currentPublicationId: uuid(),
+      yaml: "title: Merged\n",
+      exactYamlDiff: diffOf("title: Current", "title: Merged"),
+      publishedTextDigest: digest(c),
+    }),
+  );
+const staleWarning = () =>
+  [...document.querySelectorAll('[role="alert"]')]
+    .map((node) => node.textContent)
+    .find((words) => words.includes(REVIEW_LABELS.staleTitle));
+
+test(
+  "a stale proposal whose merged text was refused no longer says it will be merged",
+  LIMIT,
+  async () => {
+    const r = redrawReview({ baseStatus: "stale" });
+    serve(
+      [r],
+      { [r.proposal.id]: [mergedAs(r, "c")] },
+      { [r.proposal.id]: [mergeConflict] },
+    );
+    await show(r);
+    assert.ok(staleWarning().includes(REDRAW_LABELS.mergedStaleBody));
+    await approve();
+    assert.ok(!says(REDRAW_LABELS.mergedStaleBody), "no merge is promised");
+    assert.ok(staleWarning().includes(REDRAW_LABELS.blocked));
+    assert.equal(approveButton().disabled, true);
+  },
+);
+
+test(
+  "a merged text other than the refused one is said to be merged again",
+  LIMIT,
+  async () => {
+    const r = redrawReview({ baseStatus: "stale" });
+    serve(
+      [r],
+      { [r.proposal.id]: [mergedAs(r, "c"), mergedAs(r, "d")] },
+      { [r.proposal.id]: [mergeConflict] },
+    );
+    await show(r);
+    await approve();
+    assert.ok(staleWarning().includes(REDRAW_LABELS.mergedStaleBody));
+    assert.ok(!says(REDRAW_LABELS.blocked));
+    assert.equal(approveButton().disabled, false);
+  },
+);
+
+test(
+  "after Try again ends without a text the reason stands once and Approve names it",
+  LIMIT,
+  async () => {
+    const r = redrawReview();
+    serve([r], {
+      [r.proposal.id]: [
+        failure,
+        ok(
+          mergeOf(r, {
+            redraw: {
+              design: "public-style",
+              status: "unavailable",
+              yaml: null,
+              exactYamlDiff: null,
+            },
+            publishedTextDigest: null,
+          }),
+        ),
+      ],
+    });
+    await show(r);
+    await press(retries()[0]);
+    const described = (approveButton().getAttribute("aria-describedby") ?? "")
+      .split(" ")
+      .map((id) => document.getElementById(id)?.textContent);
+    assert.deepEqual(described, [REDRAW_LABELS.outdated]);
+    assert.equal(
+      document.body.textContent.split(REDRAW_LABELS.outdated).length - 1,
+      1,
+    );
+    const heading = slot("reviews-redrawn-pending")?.querySelector("h3");
+    assert.equal(heading?.textContent, REDRAW_LABELS.heading);
+    assert.ok(document.activeElement === heading, "the focus is not lost");
+  },
+);
+
+/** `run` with the read limit held: `expire` lets every limit started so far run out. */
+async function heldLimits(run) {
+  const limits = [];
+  const realSetTimeout = globalThis.setTimeout;
+  globalThis.setTimeout = (callback, ms, ...args) => {
+    if (ms !== LOADER_TIMEOUT_MS) return realSetTimeout(callback, ms, ...args);
+    limits.push(callback);
+    return realSetTimeout(() => undefined, 0);
+  };
+  try {
+    await run(async () => {
+      await act(async () => limits.splice(0).forEach((limit) => limit()));
+      await settle();
+    });
+  } finally {
+    globalThis.setTimeout = realSetTimeout;
+  }
+}
+const never = () => new Promise(() => undefined);
+
+test(
+  "a read of the text that is never answered fails in time and says so",
+  LIMIT,
+  () =>
+    heldLimits(async (expire) => {
+      const r = redrawReview();
+      serve([r], { [r.proposal.id]: [never] });
+      await show(r);
+      assert.equal(text("reviews-approve-waiting"), REDRAW_LABELS.loading);
+      await expire();
+      assert.ok(
+        text("reviews-redrawn-failed")?.includes(LOADER_LABELS.timedOut),
+        "the failed panel",
+      );
+      assert.equal(text("reviews-approve-waiting"), REDRAW_LABELS.waitsFailed);
+      assert.equal(approveButton().disabled, true);
+      assert.ok(slot("reviews-redrawn-failed").contains(retries()[0]));
+    }),
+);
+
+test(
+  "after the time limit Try again reads anew, and the late answer changes nothing",
+  LIMIT,
+  () =>
+    heldLimits(async (expire) => {
+      const r = redrawReview();
+      const late = later();
+      const server = serve([r], {
+        [r.proposal.id]: [
+          late.answer,
+          ok(mergeOf(r, { publishedTextDigest: digest("b") })),
+        ],
+      });
+      await show(r);
+      await expire();
+      await press(retries()[0]);
+      assert.equal(text("reviews-redrawn-text"), "title: Redrawn\n");
+      late.give(ok(mergeOf(r)));
+      await settle();
+      await expire();
+      assert.equal(approveButton().disabled, false);
+      await approve();
+      assert.equal(server.sent[0].body.publishedTextDigest, digest("b"));
+    }),
+);
+
+test(
+  "a proposal decided meanwhile whose review is never answered does not load for ever",
+  LIMIT,
+  () =>
+    heldLimits(async (expire) => {
+      const r = redrawReview();
+      serve(
+        [r],
+        { [r.proposal.id]: [decidedElsewhere(r).merge] },
+        {},
+        {
+          [r.proposal.id]: [() => respond(200, r, { ETag: '"p-1"' }), never],
+        },
+      );
+      await show(r);
+      assert.equal(text("reviews-approve-waiting"), REDRAW_LABELS.loading);
+      await expire();
+      assert.equal(text("reviews-approve-waiting"), REDRAW_LABELS.waitsFailed);
+      assert.equal(retries().length, 1);
+    }),
+);
+
+const CANNOT_GO_THROUGH = `${REDRAW_LABELS.refusedAgain} ${REDRAW_LABELS.otherDecisions}`;
+
+test(
+  "the same approval refused twice is said not to go through, with what can still be done",
+  LIMIT,
+  async () => {
+    const r = redrawReview();
+    serve(
+      [r],
+      { [r.proposal.id]: [ok(mergeOf(r))] },
+      { [r.proposal.id]: [conflict, conflict, conflict] },
+    );
+    await show(r);
+    await approve();
+    assert.equal(text("reviews-redraw-changed"), REDRAW_LABELS.checkAgain);
+    for (let again = 0; again < 2; again += 1) {
+      await approve();
+      assert.equal(text("reviews-redraw-changed"), CANNOT_GO_THROUGH);
+      assert.ok(focused("reviews-redraw-changed"));
+    }
+  },
+);
+
+test(
+  "another text and another proposal start the count of refusals again",
+  LIMIT,
+  async () => {
+    const r = redrawReview();
+    const other = redrawReview();
+    const as = (c) => ok(mergeOf(r, { publishedTextDigest: digest(c) }));
+    serve(
+      [r, other],
+      {
+        [r.proposal.id]: [as("a"), as("a"), as("a"), as("b"), as("b"), as("b")],
+        [other.proposal.id]: [
+          ok(mergeOf(other, { publishedTextDigest: digest("b") })),
+        ],
+      },
+      {
+        [r.proposal.id]: Array(5).fill(conflict),
+        [other.proposal.id]: [conflict],
+      },
+    );
+    const view = await show(r);
+    const said = [];
+    for (let n = 0; n < 5; n += 1) {
+      await approve();
+      said.push(text("reviews-redraw-changed"));
+    }
+    assert.deepEqual(said, [
+      REDRAW_LABELS.checkAgain,
+      CANNOT_GO_THROUGH,
+      REDRAW_LABELS.changed,
+      REDRAW_LABELS.checkAgain,
+      CANNOT_GO_THROUGH,
+    ]);
+    view.render(other);
+    await settle();
+    await approve();
+    assert.equal(text("reviews-redraw-changed"), REDRAW_LABELS.checkAgain);
+  },
+);
+
+test(
+  "the sentences say which text is meant, also where that text is not on screen",
+  LIMIT,
+  () => {
+    const said = (targetFolderPath) =>
+      proposalDecisionText(
+        "approve",
+        { targetFolderPath, redrawDesign: "public-style" },
+        null,
+      ).description;
+    assert.equal(
+      said(null),
+      "Readers will see the redrawn text shown in this review as the new published version.",
+    );
+    assert.match(
+      said(["Public", "Guides"]),
+      /^Readers will see the redrawn text shown in this review as a new document in /,
+    );
+    assert.equal(
+      REDRAW_LABELS.changed,
+      "The text that will be published has changed. Read the new result, then approve again.",
+    );
+    assert.equal(
+      REDRAW_LABELS.changedWithCharts,
+      "The text that will be published has changed. Read the new result and look at the charts again, then approve again.",
+    );
+  },
 );
 
 test(

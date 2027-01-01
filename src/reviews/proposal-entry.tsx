@@ -51,7 +51,11 @@ import {
   useCompareReview,
 } from "../history/compare/compare-review-body";
 import { swapPair, type ComparePair } from "../history/compare/compare-link";
-import { isAbort, managedErrorMessage } from "../managed/client";
+import {
+  isAbort,
+  isManagedApiError,
+  managedErrorMessage,
+} from "../managed/client";
 import { FolderPublicationStatusBadge } from "../managed/folder-publication-rows";
 import {
   FolderBatchProgress,
@@ -96,7 +100,7 @@ import {
 } from "../managed/reviews-view";
 import { formatWhen } from "../managed/session";
 import { managedClient, managedNavActions } from "../managed/store";
-import { withDeadline } from "../managed/timed-loader";
+import { loaderErrorMessage, withDeadline } from "../managed/timed-loader";
 import { KeepSideBySideContext } from "../managed/yaml-diff";
 import { toHash } from "../routes/use-hash";
 import { FolderDecisionBlock, ProposalDecisionBlock } from "./decision-block";
@@ -285,7 +289,8 @@ function Problem({
   titleAs?: "h2" | "h4";
   title: string;
   message: string;
-  retry: () => void;
+  /** Left out where a second try would be refused just the same. */
+  retry?: () => void;
 }) {
   return (
     <StatePanel
@@ -293,10 +298,25 @@ function Problem({
       titleAs={titleAs}
       title={title}
       description={message}
-      actions={<Button onClick={retry}>{REVIEW_LABELS.retry}</Button>}
+      actions={
+        retry ? (
+          <Button onClick={retry}>{REVIEW_LABELS.retry}</Button>
+        ) : undefined
+      }
     />
   );
 }
+
+const answeredWith = (cause: unknown, ...statuses: number[]) =>
+  isManagedApiError(cause) && statuses.includes(cause.status);
+/**
+ * There is no History comparison here: the target document does not hold both versions (a draft
+ * submitted from another copy), or this person may not read them. The review's own comparison is
+ * then the one there is, and nothing has failed.
+ */
+const comparisonAbsent = (cause: unknown) => answeredWith(cause, 403, 404);
+/** It has failed, and the same request would fail again. */
+const comparisonUnfit = (cause: unknown) => answeredWith(cause, 400, 422);
 
 /** One document of a review: a chevron, its title, a tag, Open, and a body while expanded. */
 function DocumentRow({
@@ -450,10 +470,15 @@ function useAudience(review: Review | null) {
   const [views, setViews] = useState<AssetViews | null>(null);
   // Of which publication the read has ended: another proposal's counts as not yet read.
   const [settledFor, setSettledFor] = useState<string | null>(null);
+  const [failure, setFailure] = useState<{
+    message: string;
+    cause: unknown;
+  } | null>(null);
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     setPublication(null);
-    setViews(null);
     setSettledFor(null);
+    setFailure(null);
     if (!publicationId) return;
     const controller = new AbortController();
     const client = managedClient();
@@ -466,10 +491,19 @@ function useAudience(review: Review | null) {
         setPublication(value);
         setSettledFor(publicationId);
       },
-      () => {
-        if (!controller.signal.aborted) setSettledFor(publicationId);
+      (error: unknown) => {
+        if (controller.signal.aborted) return;
+        setFailure({ message: loaderErrorMessage(error), cause: error });
+        setSettledFor(publicationId);
       },
     );
+    return () => controller.abort();
+  }, [publicationId, attempt]);
+  useEffect(() => {
+    setViews(null);
+    if (!publicationId) return;
+    const controller = new AbortController();
+    const client = managedClient();
     // The audience line hides when the views cannot be read.
     if (documentId)
       client.getDocumentViews(documentId, { signal: controller.signal }).then(
@@ -480,7 +514,13 @@ function useAudience(review: Review | null) {
       );
     return () => controller.abort();
   }, [publicationId, documentId]);
-  return { publication, views, settled: settledFor === publicationId };
+  return {
+    publication,
+    views,
+    settled: settledFor === publicationId,
+    failure,
+    retry: () => setAttempt((n) => n + 1),
+  };
 }
 
 function ProposalEntry({
@@ -517,7 +557,13 @@ function ProposalEntry({
   const rereading = useRef<AbortController | null>(null);
   useEffect(() => () => rereading.current?.abort(), [id]);
   const review = state.kind === "ready" ? state.value : null;
-  const { publication, views, settled } = useAudience(review);
+  const {
+    publication,
+    views,
+    settled,
+    failure: unreadBase,
+    retry: rereadBase,
+  } = useAudience(review);
   const [openThreads, setOpenThreads] = useState<number | null>(null);
   const [expanded, setExpanded] = useState(true);
   const [swapped, setSwapped] = useState(false);
@@ -565,6 +611,8 @@ function ProposalEntry({
     setShownCharts(null);
     setLookAgain(false);
     setRetried(false);
+    setClashedDigest(null);
+    setComparingAgain(false);
   }, [id]);
 
   const proposal = review?.proposal ?? null;
@@ -579,10 +627,19 @@ function ProposalEntry({
     merge?.status === "ready" &&
     merge.merge.status === "merged" &&
     merge.merge.publishedTextDigest !== null;
+  // The merged text an approval was refused for because it cannot be merged. The merge read is
+  // advisory and may go on calling it merged.
+  const [clashedDigest, setClashedDigest] = useState<string | null>(null);
+  const mergedClashes =
+    mergedStale && clashedDigest === merge.merge.publishedTextDigest;
   const rereadMerge = () => setMergeAttempt((n) => n + 1);
+  // "Try again" on the comparison: the review's own one stays while it is read.
+  const [comparingAgain, setComparingAgain] = useState(false);
   // What would publish is read anew with the review, never shown from before the reload.
   const reload = () => {
     setAttempt((n) => n + 1);
+    setClashedDigest(null);
+    setComparingAgain(false);
     rereadMerge();
   };
   // "Try again" leaves with its panel: the section it stood in takes the focus.
@@ -602,9 +659,11 @@ function ProposalEntry({
     const controller = new AbortController();
     rereading.current = controller;
     const of = onScreen.current;
-    const read = await managedClient()
-      .getReview(id, controller.signal)
-      .catch(() => null);
+    // In time as well: an orphaned merge holds Approve until this has settled.
+    const read = await withDeadline(
+      (signal) => managedClient().getReview(id, signal),
+      { signal: controller.signal },
+    ).catch(() => null);
     if (controller.signal.aborted) return;
     if (!read || of === null || onScreen.current !== of) return;
     const { status } = read.value.proposal;
@@ -665,10 +724,11 @@ function ProposalEntry({
   );
   const pair = basePair && swapped ? swapPair(basePair) : basePair;
   // Until the base is read, neither comparison is shown: the other would only flash.
-  const baseWaits =
-    targetId !== null && !settled && COMPARED_KINDS.includes(kind);
-  const compared =
-    targetId !== null && basePair !== null && COMPARED_KINDS.includes(kind);
+  const comparable = targetId !== null && COMPARED_KINDS.includes(kind);
+  // Nothing is missing for a kind the History comparison does not draw.
+  const baseFailure = comparable ? unreadBase : null;
+  const baseWaits = comparable && !settled && !comparingAgain;
+  const compared = comparable && basePair !== null;
   const compare = useCompareReview({
     documentId: targetId ?? "",
     kind,
@@ -682,7 +742,34 @@ function ProposalEntry({
     onShownCharts,
   );
   // The History comparison could not be read here: show the review's own comparison.
-  const fallback = !compared || compare.result.kind === "error";
+  const comparedKind = compare.result.kind;
+  useEffect(() => {
+    if (comparedKind !== "loading") setComparingAgain(false);
+  }, [comparedKind]);
+  const fallback =
+    !compared ||
+    comparedKind === "error" ||
+    (comparingAgain && comparedKind === "loading");
+  const uncompared =
+    baseFailure ?? (compare.result.kind === "error" ? compare.result : null);
+  const comparisonRow = useRef<HTMLDivElement>(null);
+  // The two comparisons change places: a focus inside the one that leaves goes to their row.
+  const focusInRow =
+    comparisonRow.current?.contains(document.activeElement) ?? false;
+  useLayoutEffect(() => {
+    const row = comparisonRow.current;
+    if (focusInRow && row && !row.contains(document.activeElement))
+      row.focus({ preventScroll: true });
+    // Only for the change of places, with the focus as it was just before it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fallback]);
+  const compareAgain = () => {
+    setComparingAgain(true);
+    // The button leaves with its panel; the row stays whatever the answer is.
+    comparisonRow.current?.focus({ preventScroll: true });
+    if (baseFailure) rereadBase();
+    else compare.retry();
+  };
   const anchors = useMemo<ThreadAnchorOption[] | null>(() => {
     if (!targetId || !ELEMENT_KINDS.includes(kind)) return null;
     if (compare.result.kind !== "ready" || fallback) return null;
@@ -769,6 +856,18 @@ function ProposalEntry({
       ? toHash(followerRoute(kind, targetId))
       : null;
 
+  const ownComparison = (
+    <div className="flex h-[36rem] min-h-0 min-w-0 flex-col">
+      <KeepSideBySideContext.Provider value={true}>
+        <ReviewBody
+          review={review}
+          etag={etag}
+          onShownCharts={onShownCharts}
+          initialTab={lookAgain ? "submitted" : "changes"}
+        />
+      </KeepSideBySideContext.Provider>
+    </div>
+  );
   const documents = (
     <section className="flex min-w-0 flex-col gap-2">
       <h3 className="text-meta font-medium">
@@ -805,29 +904,54 @@ function ProposalEntry({
               titleAs="h3"
               title={COMPARE_BODY_LABELS.loading}
             />
-          ) : fallback ? (
-            <div className="flex h-[36rem] min-h-0 min-w-0 flex-col">
-              <KeepSideBySideContext.Provider value={true}>
-                <ReviewBody
-                  review={review}
-                  etag={etag}
-                  onShownCharts={onShownCharts}
-                  initialTab={lookAgain ? "submitted" : "changes"}
+          ) : !targetId ||
+            !comparable ||
+            !(compared || baseFailure || comparingAgain) ? (
+            ownComparison
+          ) : (
+            <div
+              ref={comparisonRow}
+              role="group"
+              aria-label={REVIEWS_MODAL_LABELS.comparison}
+              tabIndex={-1}
+              className="focus-ring-inset flex min-w-0 flex-col gap-3 rounded-sm"
+            >
+              {fallback ? (
+                <>
+                  {!uncompared ? (
+                    <StatePanel
+                      kind="loading"
+                      titleAs="h4"
+                      title={COMPARE_BODY_LABELS.loading}
+                    />
+                  ) : !comparisonAbsent(uncompared.cause) ? (
+                    <Problem
+                      titleAs="h4"
+                      title={REVIEWS_MODAL_LABELS.comparisonFailed}
+                      message={uncompared.message}
+                      retry={
+                        comparisonUnfit(uncompared.cause)
+                          ? undefined
+                          : compareAgain
+                      }
+                    />
+                  ) : null}
+                  {ownComparison}
+                </>
+              ) : (
+                <CompareReviewBody
+                  state={compare}
+                  document={{ id: targetId, kind, headRevisionId: "" }}
+                  pair={pair}
+                  canRestore={false}
+                  busy={false}
+                  onSwap={() => setSwapped((value) => !value)}
+                  onRestore={() => undefined}
+                  approvalCharts={approvalCharts}
                 />
-              </KeepSideBySideContext.Provider>
+              )}
             </div>
-          ) : targetId ? (
-            <CompareReviewBody
-              state={compare}
-              document={{ id: targetId, kind, headRevisionId: "" }}
-              pair={pair}
-              canRestore={false}
-              busy={false}
-              onSwap={() => setSwapped((value) => !value)}
-              onRestore={() => undefined}
-              approvalCharts={approvalCharts}
-            />
-          ) : null}
+          )}
         </DocumentRow>
       </ul>
     </section>
@@ -1001,11 +1125,13 @@ function ProposalEntry({
             <AlertDescription>
               {toFolder
                 ? REVIEW_LABELS.folderStaleBody
-                : mergedStale
-                  ? REDRAW_LABELS.mergedStaleBody
-                  : isPackage
-                    ? REVIEW_LABELS.packageStaleBody
-                    : REVIEW_LABELS.staleBody}
+                : mergedClashes
+                  ? REDRAW_LABELS.blocked
+                  : mergedStale
+                    ? REDRAW_LABELS.mergedStaleBody
+                    : isPackage
+                      ? REVIEW_LABELS.packageStaleBody
+                      : REVIEW_LABELS.staleBody}
             </AlertDescription>
             {reconcilable ? (
               <div className="mt-2">
@@ -1177,8 +1303,9 @@ function ProposalEntry({
             }
             onApproved={setPublished}
             merge={read}
-            onTextRefused={(lookAgain) => {
+            onTextRefused={({ digest, clashed, lookAgain }) => {
               refusedHere.current = id;
+              setClashedDigest(clashed ? digest : null);
               if (lookAgain) {
                 // Opened where they looked, without leaving the page: the focus stays with the
                 // decision block, which says what happened.

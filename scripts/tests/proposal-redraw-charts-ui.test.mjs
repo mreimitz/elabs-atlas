@@ -139,7 +139,7 @@ const mergeAnswer = (id, state, over = {}) =>
     status: "current",
     basePublicationId: null,
     currentPublicationId: null,
-    yaml: YAML,
+    yaml: null,
     exactYamlDiff: null,
     conflicts: [],
     conflictsTruncated: false,
@@ -152,13 +152,22 @@ const mergeAnswer = (id, state, over = {}) =>
     publishedTextDigest: digest(state),
     ...over,
   });
+/** The merge of a proposal that is decided or withdrawn: nothing would publish, no redraw. */
+const decidedMerge = (id) => {
+  const { redraw: _none, ...merge } = mergeAnswer(id, "a", {
+    status: "unavailable",
+    publishedTextDigest: null,
+  });
+  return valid("ProposalMerge", merge);
+};
 const conflict = () =>
   respond(409, errorBody("conflict", "Request conflicts with current state."));
 
 /**
  * The server's state: the text and the charts an approval would publish now, each by one letter.
  * An approval is checked in the real order: the tag, then the text, then the charts; a digest
- * that is not sent is not checked. `hold.merge`/`hold.charts` may answer a read instead.
+ * that is not sent is not checked. Once it is no longer submitted its charts are a 404, and once
+ * it is decided or withdrawn its merge has no redraw (`proposalCharts`, `mergePreview`). `hold.merge`/`hold.charts` may answer a read instead.
  */
 function atlas(given = {}) {
   const state = {
@@ -218,14 +227,21 @@ function atlas(given = {}) {
       reads.merge += 1;
       return (
         state.hold.merge?.(reads.merge) ??
-        respond(200, mergeAnswer(id, state.text))
+        respond(
+          200,
+          ["submitted", "changes-requested"].includes(state.status)
+            ? mergeAnswer(id, state.text)
+            : decidedMerge(id),
+        )
       );
     }
     if (what === "charts") {
       reads.charts += 1;
       return (
         state.hold.charts?.(reads.charts) ??
-        respond(200, chartsAnswer(state.charts))
+        (state.status === "submitted"
+          ? respond(200, chartsAnswer(state.charts))
+          : respond(404, errorBody("not-found")))
       );
     }
     if (what === "approve") {
@@ -549,11 +565,131 @@ test(
       state.charts = "c";
       await approve();
       await until(() => says(L.approveWithout), "what it means");
+      assert.equal(text("reviews-redraw-changed"), REDRAW_LABELS.checkAgain);
       await approve();
       assert.deepEqual(named(sent), [
         [digest("a"), digest("a")],
         [digest("a"), undefined],
       ]);
+    });
+  },
+);
+
+test(
+  "a changed text beside charts that cannot be read asks only for the text to be read",
+  LIMIT,
+  async () => {
+    const { state } = atlas({
+      hold: {
+        charts: (n) =>
+          n > 1 ? respond(503, errorBody("store-unavailable")) : undefined,
+      },
+    });
+    await shown(async () => {
+      await seeChart();
+      state.text = "b";
+      await approve();
+      await until(() => says(L.approveWithout), "the charts have failed");
+      assert.equal(text("reviews-redraw-changed"), REDRAW_LABELS.changed);
+    });
+  },
+);
+
+test(
+  "the same text and charts refused twice cannot go through; other charts start the count again",
+  LIMIT,
+  async () => {
+    const { state, sent } = atlas({ refuses: conflict });
+    await shown(async () => {
+      await seeChart();
+      const refusedWith = async (words) => {
+        const before = sent.length;
+        await until(free, "Approve");
+        await approve();
+        await until(
+          () => text("reviews-redraw-changed") === words && free(),
+          words,
+        );
+        assert.equal(sent.length, before + 1);
+      };
+      const cannot = `${REDRAW_LABELS.refusedAgain} ${REDRAW_LABELS.otherDecisions}`;
+      await refusedWith(REDRAW_LABELS.checkChartsAgain);
+      // The charts move on after this refusal, so the next approval names others.
+      state.charts = "c";
+      await refusedWith(REDRAW_LABELS.checkChartsAgain);
+      await until(() => chartShown("c"), "the charts as they are now");
+      assert.equal(
+        text("reviews-redraw-changed"),
+        REDRAW_LABELS.checkChartsAgain,
+      );
+      await refusedWith(REDRAW_LABELS.checkChartsAgain);
+      await refusedWith(cannot);
+      assert.deepEqual(
+        sent.map((body) => body.publishedChartsDigest),
+        [digest("a"), digest("a"), digest("c"), digest("c")],
+      );
+    });
+  },
+);
+
+test(
+  "refused twice over charts that were not looked at again, the page does not say it cannot go through",
+  LIMIT,
+  async () => {
+    const held = [later(), later(), later()];
+    const { state, sent } = atlas({
+      hold: { charts: (n) => held[n - 2]?.promise },
+    });
+    await shown(async () => {
+      await seeChart();
+      state.charts = "c";
+      await approve();
+      await until(
+        () => text("reviews-redraw-changed") === REDRAW_LABELS.checkChartsAgain,
+        "the first refusal",
+      );
+      // Away before the charts have loaded: the approval names the old ones once more.
+      await openTab(REVIEW_LABELS.changes);
+      const said = new Set();
+      const watch = new window.MutationObserver(() =>
+        said.add(text("reviews-redraw-changed")),
+      );
+      watch.observe(document.body, {
+        childList: true,
+        characterData: true,
+        subtree: true,
+      });
+      await approve();
+      await until(
+        () => text("reviews-redraw-changed") === REDRAW_LABELS.notRecorded,
+        "nothing more is known while the charts load",
+      );
+      assert.equal(sent.length, 2);
+      // Away once more: the last fingerprint shown is still the refused one.
+      await openTab(REVIEW_LABELS.changes);
+      await until(
+        () => text("reviews-redraw-changed") === REDRAW_LABELS.checkChartsAgain,
+        "the charts are still to be looked at",
+      );
+      await openTab(REVIEW_LABELS.submitted);
+      await held[2].settle(respond(200, chartsAnswer("c")));
+      await until(() => chartShown("c") && free(), "the charts as they are");
+      assert.equal(
+        text("reviews-redraw-changed"),
+        REDRAW_LABELS.checkChartsAgain,
+      );
+      watch.disconnect();
+      assert.ok(
+        ![...said].some((words) => words?.includes(REDRAW_LABELS.refusedAgain)),
+        "never said on the way",
+      );
+      await approve();
+      assert.deepEqual(named(sent), [
+        [digest("a"), digest("a")],
+        [digest("a"), digest("a")],
+        [digest("a"), digest("c")],
+      ]);
+      assert.ok(!slot("reviews-redraw-changed"), "the third is accepted");
     });
   },
 );

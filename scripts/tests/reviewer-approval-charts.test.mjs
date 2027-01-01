@@ -51,6 +51,7 @@ const { ReviewBody, REVIEW_LABELS } = await load(
 );
 const { ReviewEntry } = await load("src/reviews/proposal-entry.tsx");
 const { proposalRefusal } = await load("src/reviews/decision-block.tsx");
+const { REVIEWS_MODAL_LABELS } = await load("src/reviews/reviews-model.ts");
 const { RevisionBody, REVISION_LABELS } = await load(
   "src/managed/revision-body.tsx",
 );
@@ -1703,3 +1704,316 @@ test("where the comparison is never answered after a stopped approval, the revie
     );
   });
 });
+
+// ── A comparison that could not be loaded, in the review ──────────────────────────────────
+
+/** A time limit of its own, so that a wait that never ends fails by name. */
+const LIMIT = { timeout: 60_000 };
+const SUGGESTION = {
+  targetDocumentId: DOC,
+  targetFolderId: null,
+  expectedPublicationId: PUBLICATION,
+};
+const comparisonFailed = (host) =>
+  host.textContent.includes(REVIEWS_MODAL_LABELS.comparisonFailed);
+/** The "Try again" of the comparison; the threads beside the review have one of their own. */
+const compareRetry = (host) => {
+  const row = host.querySelector(
+    `[role="group"][aria-label="${REVIEWS_MODAL_LABELS.comparison}"]`,
+  );
+  return row ? button(row, REVIEW_LABELS.retry) : undefined;
+};
+
+test(
+  "a comparison that fails or is never answered is said to be missing, over the review's own one",
+  LIMIT,
+  async () => {
+    for (const [historyCompare, why] of [
+      [
+        async () => {
+          throw new ManagedApiError(503, "service-unavailable", "No.", "r");
+        },
+        null,
+      ],
+      [() => new Promise(() => undefined), LOADER_LABELS.timedOut],
+    ])
+      await heldLimits((limits) =>
+        reviewed(
+          seen,
+          async (host, { sent }) => {
+            await until(() => limits.length > 0, "the read");
+            if (why) {
+              await until(
+                () => host.textContent.includes(COMPARE_BODY_LABELS.loading),
+                "the comparison loads",
+              );
+              await tick();
+              assert.ok(!comparisonFailed(host));
+              await expire(limits);
+            }
+            await until(() => comparisonFailed(host), "what is missing");
+            if (why) assert.ok(host.textContent.includes(why));
+            assert.ok(compareRetry(host), "Try again");
+            // The review's own comparison is there and works; Approve is as before.
+            await openTab(host, REVIEW_LABELS.submitted);
+            await until(
+              () => host.textContent.includes("Seen chart"),
+              "the chart",
+            );
+            await approveNow(host);
+            assert.equal(sent[0].publishedChartsDigest, DIGEST);
+          },
+          undefined,
+          {
+            proposal: SUGGESTION,
+            rest: { ...comparison().rest, historyCompare },
+          },
+        ),
+      );
+  },
+);
+
+test(
+  "Try again reads the comparison anew, keeps the review's own one meanwhile, and the focus",
+  LIMIT,
+  async () => {
+    const { rest } = comparison();
+    const answers = [deferred(), deferred()];
+    let asked = 0;
+    await reviewed(
+      seen,
+      async (host) => {
+        await until(() => comparisonFailed(host), "what is missing");
+        await openTab(host, REVIEW_LABELS.submitted);
+        const again = async () => {
+          const retry = compareRetry(host);
+          retry.focus();
+          await click(retry);
+          await tick();
+          assert.ok(!compareRetry(host), "the panel has left");
+          assert.ok(host.textContent.includes(COMPARE_BODY_LABELS.loading));
+          assert.ok(hasTab(host, REVIEW_LABELS.submitted), "still usable");
+          kept();
+        };
+        const kept = () =>
+          assert.equal(
+            document.activeElement?.getAttribute("aria-label"),
+            REVIEWS_MODAL_LABELS.comparison,
+            "the focus is on the row",
+          );
+        await again();
+        // It fails once more, then it is there.
+        await answers[0].settle(Promise.reject(new Error("no comparison")));
+        await until(() => compareRetry(host), "the panel again");
+        kept();
+        await again();
+        await answers[1].settle(rest.historyCompare(DOC, LIVE, REVISION));
+        await until(
+          () => hasTab(host, COMPARE_LABELS.visual),
+          "the comparison",
+        );
+        assert.ok(!comparisonFailed(host));
+        assert.equal(hasTab(host, REVIEW_LABELS.submitted), false);
+        kept();
+        assert.equal(asked, 3);
+      },
+      undefined,
+      {
+        proposal: SUGGESTION,
+        rest: {
+          ...rest,
+          historyCompare: async () => {
+            asked += 1;
+            if (asked === 1) throw new Error("no comparison");
+            return answers[asked - 2].promise;
+          },
+        },
+      },
+    );
+  },
+);
+
+test(
+  "where the document does not hold both versions, or none is published, nothing is said to be missing",
+  LIMIT,
+  async () => {
+    const refused = {
+      proposal: SUGGESTION,
+      rest: {
+        ...comparison().rest,
+        historyCompare: async () => {
+          throw new ManagedApiError(404, "not-found", "Not found.", "r");
+        },
+      },
+    };
+    for (const given of [refused, {}])
+      await reviewed(
+        seen,
+        async (host) => {
+          await until(
+            () => hasTab(host, REVIEW_LABELS.submitted),
+            "the review's own comparison",
+          );
+          assert.ok(!comparisonFailed(host));
+          assert.ok(!compareRetry(host));
+        },
+        undefined,
+        given,
+      );
+  },
+);
+
+test(
+  "a comparison that arrives takes over a focus inside the one it replaces, and no other",
+  LIMIT,
+  async () => {
+    const { rest } = comparison();
+    for (const inside of [true, false]) {
+      const second = deferred();
+      let asked = 0;
+      await reviewed(
+        seen,
+        async (host) => {
+          await until(() => compareRetry(host), "the panel");
+          await click(compareRetry(host));
+          await tick();
+          const own = [...host.querySelectorAll('[role="tab"]')].find(
+            (tab) => tab.textContent === REVIEW_LABELS.changes,
+          );
+          const note = host.querySelector("textarea");
+          await act(async () => (inside ? own : note).focus());
+          await second.settle(rest.historyCompare(DOC, LIVE, REVISION));
+          await until(
+            () => hasTab(host, COMPARE_LABELS.visual),
+            "the comparison",
+          );
+          const active = document.activeElement;
+          if (inside)
+            assert.equal(
+              active?.getAttribute("aria-label"),
+              REVIEWS_MODAL_LABELS.comparison,
+              "on the row",
+            );
+          else assert.ok(active === note, "left where it was");
+        },
+        undefined,
+        {
+          proposal: SUGGESTION,
+          rest: {
+            ...rest,
+            historyCompare: async () => {
+              asked += 1;
+              if (asked === 1) throw new Error("no comparison");
+              return second.promise;
+            },
+          },
+        },
+      );
+    }
+  },
+);
+
+test(
+  "a comparison the server cannot make is said to be missing, without a second try",
+  LIMIT,
+  async () => {
+    for (const status of [400, 422])
+      await reviewed(
+        seen,
+        async (host) => {
+          await until(() => comparisonFailed(host), "what is missing");
+          assert.ok(!compareRetry(host), "no Try again");
+          assert.ok(hasTab(host, REVIEW_LABELS.submitted), "the own one");
+        },
+        undefined,
+        {
+          proposal: SUGGESTION,
+          rest: {
+            ...comparison().rest,
+            historyCompare: async () => {
+              throw new ManagedApiError(status, "invalid-request", "No.", "r");
+            },
+          },
+        },
+      );
+  },
+);
+
+test(
+  "a kind without that comparison says nothing when the published version cannot be read",
+  LIMIT,
+  async () => {
+    let asked = 0;
+    await reviewed(
+      seen,
+      async (host) => {
+        await until(() => asked > 0, "the read of the published version");
+        await tick();
+        await until(
+          () => hasTab(host, REVIEW_LABELS.submitted),
+          "the review's own comparison",
+        );
+        assert.ok(!comparisonFailed(host));
+        assert.ok(!compareRetry(host), "no Try again");
+        assert.ok(!host.textContent.includes(COMPARE_BODY_LABELS.loading));
+      },
+      undefined,
+      {
+        proposal: { ...SUGGESTION, kind: "story" },
+        rest: {
+          ...comparison().rest,
+          getPublication: async () => {
+            asked += 1;
+            throw new ManagedApiError(503, "store-unavailable", "No.", "r");
+          },
+        },
+      },
+    );
+  },
+);
+
+test(
+  "a published version that cannot be read is a missing comparison too, and can be tried again",
+  LIMIT,
+  async () => {
+    const { rest } = comparison();
+    const second = deferred();
+    let asked = 0;
+    await reviewed(
+      seen,
+      async (host) => {
+        await until(() => compareRetry(host), "the panel");
+        assert.ok(comparisonFailed(host));
+        assert.ok(hasTab(host, REVIEW_LABELS.submitted), "the own one");
+        await click(compareRetry(host));
+        await tick();
+        assert.ok(!comparisonFailed(host));
+        assert.ok(hasTab(host, REVIEW_LABELS.submitted), "still usable");
+        assert.equal(
+          document.activeElement?.getAttribute("aria-label"),
+          REVIEWS_MODAL_LABELS.comparison,
+          "the focus is on the row",
+        );
+        await second.settle(rest.getPublication());
+        await until(
+          () => hasTab(host, COMPARE_LABELS.visual),
+          "the comparison",
+        );
+        assert.equal(asked, 2);
+      },
+      undefined,
+      {
+        proposal: SUGGESTION,
+        rest: {
+          ...rest,
+          getPublication: async () => {
+            asked += 1;
+            if (asked === 1)
+              throw new ManagedApiError(503, "store-unavailable", "No.", "r");
+            return second.promise;
+          },
+        },
+      },
+    );
+  },
+);

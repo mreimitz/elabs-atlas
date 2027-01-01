@@ -7,7 +7,6 @@ import { StatePanel, Text } from "@elabs-ai/components-ui";
 import { exactDiffTexts } from "../managed/exact-diff";
 import { isMarkdownDiff } from "../managed/markdown-source";
 import { YamlDiff } from "../managed/yaml-diff";
-import { redrawWaiting } from "./decision-block";
 import { REDRAW_LABELS } from "./reviews-model";
 import { publishedText, type MergeRead } from "./use-proposal-merge";
 
@@ -42,7 +41,8 @@ export function RedrawnText({
     )
       heading.current?.focus();
   }, [retried, read.status]);
-  // A retry that ends without a text keeps the heading it gave the focus to, with the reason.
+  // A retry that ends without a text keeps the heading it gave the focus to. The reason
+  // stands once, beside Approve.
   if (read.status === "ready" && !shown && !retried) return null;
   const merged = read.status === "ready" && read.merge.status === "merged";
   const differs = merged
@@ -67,11 +67,7 @@ export function RedrawnText({
         <StatePanel kind="loading" title={REDRAW_LABELS.reading} />
       ) : read.status === "failed" ? (
         problem
-      ) : !shown ? (
-        <Text variant="meta" tone="muted">
-          {redrawWaiting(read)}
-        </Text>
-      ) : (
+      ) : !shown ? null : (
         <>
           {diff === "" ? (
             <Text variant="meta" tone="muted">

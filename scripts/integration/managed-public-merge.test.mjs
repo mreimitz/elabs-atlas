@@ -1144,8 +1144,6 @@ test("Public suggestions merge on PostgreSQL: an approval keeps the owner's late
         "the comment dropped": (text) => edit(text, "# draft look\n", ""),
         "another design": (text) =>
           edit(text, "design: plain", "design: whitepaper"),
-        "the design twice": (text) =>
-          edit(text, "design: plain\n", "design: plain\ndesign: plain\n"),
         "no design": (text) => edit(text, "design: plain\n", ""),
         "a version pin added": (text) =>
           edit(
@@ -1161,6 +1159,16 @@ test("Public suggestions merge on PostgreSQL: an approval keeps the owner's late
           edit(text, "# draft look\n", "brand: off # draft look\n"),
         "the submitted text itself": () => OFF,
       };
+      // Front matter that names a key twice cannot be read, so nobody knows its brand line: the
+      // service's rule refuses it whatever the settings say, and the database is never asked.
+      const designTwice = (text) =>
+        edit(text, "design: plain\n", "design: plain\ndesign: plain\n");
+      const refusedByRule = (error, what) => {
+        const refusal = `${what}: refused with ${causesOf(error)}`;
+        assert.equal(error.code, "invalid-input", refusal);
+        assert.equal(error.rule, "off-brand-public", refusal);
+        return true;
+      };
       const refuses = async (what, change, refused) => {
         await assert.rejects(
           approveAs(appendingAsBob(doc.id, change), proposal),
@@ -1175,18 +1183,19 @@ test("Public suggestions merge on PostgreSQL: an approval keeps the owner's late
       for (const [what, change] of Object.entries(changes))
         await refuses(what, change, refusedByDatabase);
       for (const [what, change] of Object.entries(offBrand))
-        await refuses(what, change, (error) => {
-          const refusal = `${what}: refused with ${causesOf(error)}`;
-          assert.equal(error.code, "invalid-input", refusal);
-          assert.equal(error.rule, "off-brand-public", refusal);
-          return true;
-        });
+        await refuses(what, change, refusedByRule);
+      await refuses("the design twice", designTwice, refusedByRule);
       // Where off brand is allowed in Public that rule is silent, and the database refuses them
       // too: the proposal asked for the redraw.
       await allowInPublic(true);
       try {
         for (const [what, change] of Object.entries(offBrand))
           await refuses(what, change, refusedByDatabase);
+        await refuses(
+          "the design twice, off brand allowed",
+          designTwice,
+          refusedByRule,
+        );
       } finally {
         await allowInPublic(false);
       }

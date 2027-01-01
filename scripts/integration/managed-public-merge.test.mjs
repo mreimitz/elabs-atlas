@@ -860,9 +860,22 @@ test("Public suggestions merge on PostgreSQL: an approval keeps the owner's late
       idempotencyKey: randomUUID(),
       requestId: randomUUID(),
     });
-  /** The database's approval check (`check_review_publication`) refused it, nothing before it. */
-  const refusedByDatabase = (error) => {
-    assert.equal(error.code, "invalid-input");
+  /** The code, rule and message of an error and of every cause below it. */
+  const causesOf = (error) => {
+    const chain = [];
+    for (let e = error; e && chain.length < 8; e = e.cause)
+      chain.push(
+        [e.code ?? e.name, e.rule, e.message].filter(Boolean).join(": "),
+      );
+    return chain.join(" <- ");
+  };
+  /**
+   * The database's approval check (`check_review_publication`) refused `what`, nothing before
+   * it. A failure names what was refused, and by what.
+   */
+  const refusedByDatabase = (error, what = "the approval") => {
+    const refusal = `${what}: refused with ${causesOf(error)}`;
+    assert.equal(error.code, "invalid-input", refusal);
     let cause = error.cause;
     while (
       cause &&
@@ -874,7 +887,7 @@ test("Public suggestions merge on PostgreSQL: an approval keeps the owner's late
       )
     )
       cause = cause.cause;
-    assert.ok(cause, "the database's approval check refused it");
+    assert.ok(cause, `${refusal}; expected the database's approval check`);
     return true;
   };
 
@@ -1129,8 +1142,6 @@ test("Public suggestions merge on PostgreSQL: an approval keeps the owner's late
           edit(text, "title: Look notes", "title: Look note"),
         "a line more": (text) => `${text}\n`,
         "the comment dropped": (text) => edit(text, "# draft look\n", ""),
-        "brand: off left in": (text) =>
-          edit(text, "# draft look\n", "brand: off # draft look\n"),
         "another design": (text) =>
           edit(text, "design: plain", "design: whitepaper"),
         "the design twice": (text) =>
@@ -1142,19 +1153,42 @@ test("Public suggestions merge on PostgreSQL: an approval keeps the owner's late
             "design: plain\n",
             'design: plain\ndesign-version: "1.0.0"\n',
           ),
+      };
+      // These two are off brand. While the workspace keeps that out of Public, the service's own
+      // rule refuses them over the text it is about to publish, before the database is asked.
+      const offBrand = {
+        "brand: off left in": (text) =>
+          edit(text, "# draft look\n", "brand: off # draft look\n"),
         "the submitted text itself": () => OFF,
       };
-      for (const [what, change] of Object.entries(changes)) {
+      const refuses = async (what, change, refused) => {
         await assert.rejects(
           approveAs(appendingAsBob(doc.id, change), proposal),
-          refusedByDatabase,
-          what,
+          (error) => refused(error, what),
         );
         assert.deepEqual(
           { row: await row(doc.id), counts: await counts(doc.id) },
           before,
           what,
         );
+      };
+      for (const [what, change] of Object.entries(changes))
+        await refuses(what, change, refusedByDatabase);
+      for (const [what, change] of Object.entries(offBrand))
+        await refuses(what, change, (error) => {
+          const refusal = `${what}: refused with ${causesOf(error)}`;
+          assert.equal(error.code, "invalid-input", refusal);
+          assert.equal(error.rule, "off-brand-public", refusal);
+          return true;
+        });
+      // Where off brand is allowed in Public that rule is silent, and the database refuses them
+      // too: the proposal asked for the redraw.
+      await allowInPublic(true);
+      try {
+        for (const [what, change] of Object.entries(offBrand))
+          await refuses(what, change, refusedByDatabase);
+      } finally {
+        await allowInPublic(false);
       }
       // The control, untampered: the redrawn text is Public, and Bob's own copy is as it was.
       const approved = await approve(erin, proposal);
@@ -1714,8 +1748,10 @@ test("Public suggestions merge on PostgreSQL: an approval keeps the owner's late
   await t.test(
     "DG-610: the database takes no redraw of a document published onto itself",
     async () => {
-      // The document takes a draft part along, so its approval stores a revision of its own
-      // (`approved_revision_id`), which names the design: only that it is its own target is wrong.
+      // The document pins a draft part that is published before it, so its approval pins that
+      // publication and stores a revision of its own (`approved_revision_id`), which names the
+      // design: only that it is its own target is wrong. A team folder's draft is not taken
+      // along: the approval refuses it (`dependency-unpublished`) before the database is asked.
       const part = await createHttp(
         bob,
         lab.id,
@@ -1725,11 +1761,20 @@ test("Public suggestions merge on PostgreSQL: an approval keeps the owner's late
       );
       const text = `${ON_BRAND}\n::diagram{ref=ws/${part.id}}\n`;
       const doc = await createHttp(bob, lab.id, "Self redraw", "doc", text);
-      const sent = await submit(bob, doc.id, {
-        targetDocumentId: doc.id,
-        expectedPublicationId: null,
-      });
-      assert.equal(sent.status, 201, sent.body);
+      const ontoItself = async (id) => {
+        const sent = await submit(bob, id, {
+          targetDocumentId: id,
+          expectedPublicationId: null,
+        });
+        assert.equal(sent.status, 201, sent.body);
+        return sent;
+      };
+      const partApproved = await approve(
+        erin,
+        (await ontoItself(part.id)).json,
+      );
+      assert.equal(partApproved.status, 201, partApproved.body);
+      const sent = await ontoItself(doc.id);
       assert.equal(await redrawOf(sent.json.id), null);
       const before = await stateOf(doc.id, sent.json.id);
       await redrawnInSql(sent.json.id, "plain", () =>

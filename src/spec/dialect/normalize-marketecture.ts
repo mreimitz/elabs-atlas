@@ -238,6 +238,21 @@ const LAYER_LIKE_ROLES: ReadonlySet<string> = new Set([
 /** Types whose children are not one flex row a cell can start: a grid's tracks, a hub's centre. */
 const NO_TITLE_CELL_TYPES: ReadonlySet<string> = new Set(["grid", "hub"]);
 
+/** Whether a region runs left to right, so that a title cell can start it. */
+export function takesTitleCell(
+  type: unknown,
+  role: unknown,
+  direction: unknown,
+): boolean {
+  return (
+    typeof type === "string" &&
+    !NO_TITLE_CELL_TYPES.has(type) &&
+    direction !== "column" &&
+    (TITLE_CELL_TYPES.has(type) ||
+      (typeof role === "string" && LAYER_LIKE_ROLES.has(role)))
+  );
+}
+
 /**
  * DG-417 (RS-36 A7): the sheet key's entries from `legend` (`auto`: every fill, then outline,
  * in first-use order over `regions`, read depth first in document order; a map: its entries
@@ -506,12 +521,7 @@ export function normalizeMarketecture(
     const titleFill = readFill(pick<string>(entry, "titleFill", found)); // DG-610
     let titleCell = false;
     if (placement === "cell") {
-      const horizontal =
-        !NO_TITLE_CELL_TYPES.has(type) &&
-        direction !== "column" &&
-        (TITLE_CELL_TYPES.has(type) ||
-          (role !== undefined && LAYER_LIKE_ROLES.has(role)));
-      if (!horizontal)
+      if (!takesTitleCell(type, role, direction))
         issues.push(
           issue(
             "bad-region",

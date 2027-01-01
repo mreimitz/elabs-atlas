@@ -112172,7 +112172,7 @@ function walkSteps(origin) {
       }
     }),
     // DG-610: the switch that takes a diagram off brand, and custom fills as drawn and published.
-    admin(brandSwitch),
+    admin(brandSwitch, starter),
     // DG-547: the move into theme packages, and a package's next version, in what people read.
     step(designPackageWalk, async (w) => {
       await w.ensureStarterContent();

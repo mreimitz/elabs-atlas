@@ -254,6 +254,11 @@ becomes one line; the two tabs share the width; the scene grid has two columns.
 3. Put each next to its `target-*.png`. Position, size, spacing, weight and state must match.
    A reviewer who was not the builder signs this off by looking, not by counting controls.
 
+## Element dialog: the Fill colour (DG-610, 2027-01-01)
+
+`target-29-element-fill.png` (source `.svg`): the last field of the element dialog's Appearance
+tab, on brand, off brand and with a custom colour. Its colours are examples.
+
 ## Not designed here
 
 Section boundaries on a route's line, moving scenes between sections, selecting several scenes,

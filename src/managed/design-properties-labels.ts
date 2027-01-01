@@ -17,7 +17,7 @@ export const DESIGN_PROPERTIES_LABELS = {
     allow: (system: string | null) =>
       `Allow colours outside ${system ?? "the design system"}`,
     darkMode:
-      "A custom colour is written in the source as a box's fill. It does not change in dark mode.",
+      "Give a box a custom colour in its edit window, under Appearance, or in the source. It does not change in dark mode.",
     stateOff: (noun: string, system: string | null) =>
       `This ${noun} is off brand: colours outside ${system ?? "the design system"} are allowed.`,
     stateOn: (noun: string, system: string | null) =>

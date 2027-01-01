@@ -5,7 +5,9 @@
  * fill removed the switch goes back and the text is the one the diagram started with.
  *
  * Then an off-brand diagram with a custom fill on a zone and on a node: the canvas draws those
- * fills in the light and in the dark theme, and so does its published version.
+ * fills in the light and in the dark theme, and so does its published version. That diagram is
+ * drawn with a published design system of the starter content, and the switch and the header chip
+ * carry its name.
  */
 import { randomUUID } from "node:crypto";
 import { expect } from "@playwright/test";
@@ -40,6 +42,7 @@ const FILLS_YAML = [
   "",
 ].join("\n");
 const ALLOW = /^Allow colours outside /;
+const TYPED = { written: "#1f5f32", drawn: "rgb(31, 95, 50)" };
 
 export async function brandSwitchWalk(origin, people, deps) {
   const theme = await deps.keepTheme(people.admin);
@@ -217,6 +220,25 @@ async function switchPart(
   );
 }
 
+/**
+ * A published design system a diagram can choose by name (`theme: <name>`): one whose theme is
+ * named like it, the default one first. The step runs with the starter content added.
+ */
+async function publishedSystem(admin, api) {
+  const list = await api(admin, "GET", "/api/v1/design-systems");
+  const systems = (list.body?.systems ?? [])
+    .filter((system) => system.id !== "base" && system.publicationId)
+    .sort((a, b) => Number(b.isDefault) - Number(a.isDefault));
+  for (const system of systems) {
+    const full = await api(admin, "GET", `/api/v1/design-systems/${system.id}`);
+    const named = (full.body?.members ?? []).some(
+      (member) => member.kind === "theme" && member.name === system.name,
+    );
+    if (named) return system;
+  }
+  return null;
+}
+
 async function fillPart(
   origin,
   { admin, adminName },
@@ -228,17 +250,30 @@ async function fillPart(
     personalRootId,
     preferTheme,
     appliedTheme,
+    headOf,
+    fileMenu,
     VIEWPORT,
     LIGHT,
     DARK,
   },
 ) {
   const who = `${adminName}: custom fills off brand`;
+  const system = await publishedSystem(admin, api);
+  check(
+    `Setup: ${who} has a published design system`,
+    system !== null,
+    "none after the starter content",
+  );
+  if (system === null) return;
+  const source = FILLS_YAML.replace(
+    "brand: off\n",
+    `brand: off\ntheme: ${system.name}\n`,
+  );
   const made = await api(admin, "POST", "/api/v1/documents", {
     folderId: await personalRootId(admin),
     title: "Brand fills",
     kind: "diagram",
-    yaml: FILLS_YAML,
+    yaml: source,
     schemaVersion: "1",
     dependencySelections: [],
   });
@@ -276,6 +311,29 @@ async function fillPart(
 
   await admin.setViewportSize(VIEWPORT);
   await drawnAt(`${origin}/#m/doc/${id}`, "the canvas");
+  await verify(`${who}: the header chip names ${system.label}`, () =>
+    expect(admin.locator('[data-slot="off-brand-badge"]')).toHaveText(
+      `${system.label} · off brand`,
+      { timeout: 30000 },
+    ),
+  );
+  await admin.locator('[data-slot="managed-document-edit"]').click();
+  await expect(
+    admin.getByRole("button", { name: "Done", exact: true }),
+  ).toBeVisible({ timeout: 30000 });
+  await fileMenu(admin, "Properties…");
+  const window_ = admin.locator('[data-slot="document-properties"]');
+  await verify(`${who}: the switch names ${system.label}`, () =>
+    expect(
+      window_.getByRole("switch", {
+        name: `Allow colours outside ${system.label}`,
+        exact: true,
+      }),
+    ).toBeVisible({ timeout: 30000 }),
+  );
+  await shot(admin, "brand-switch-system-named");
+  await admin.keyboard.press("Escape");
+  await expect(window_).toHaveCount(0);
 
   // Published from the Personal folder: Public refuses off-brand assets unless a setting says so.
   const proposal = await api(admin, "POST", "/api/v1/proposals", {
@@ -310,4 +368,93 @@ async function fillPart(
   );
   if (typeof publicationId !== "string") return;
   await drawnAt(`${origin}/#m/pub/${publicationId}`, "the published version");
+
+  // The element dialog's fill colour control, by keyboard (DG-610 B6).
+  const modal = admin.locator('[data-slot="element-edit"]');
+  const fill = modal.locator('[data-slot="element-edit-field-fill"]');
+  const list = fill.getByRole("combobox");
+  const hex = fill.locator("[data-colour-custom] input");
+  const card = admin
+    .locator('.react-flow__node[data-id="card"] [data-slot="arch-service"]')
+    .filter({ visible: true })
+    .first();
+  const openDialog = async () => {
+    await card.click({ button: "right" });
+    await admin.locator('[data-menu-entry="edit-element"]').click();
+    await expect(modal).toBeVisible({ timeout: 30000 });
+    await modal.getByRole("tab", { name: "Appearance" }).click();
+  };
+  /** Open the list and take its first ("Home") or last ("End") entry. */
+  const take = async (end) => {
+    await list.focus();
+    await admin.keyboard.press("Enter");
+    await expect(admin.getByRole("listbox")).toBeVisible();
+    await admin.keyboard.press(end);
+    await admin.keyboard.press("Enter");
+  };
+  const save = async () => {
+    await modal.locator('[data-slot="element-edit-save"]').click();
+    await expect(modal).toHaveCount(0);
+  };
+  const stored = async () => (await headOf(admin, id)).yaml;
+  for (const scheme of [LIGHT, DARK]) {
+    // A theme preference applies on the next load.
+    await preferTheme(admin, scheme);
+    await admin.goto(`${origin}/#m/doc/${id}`, {
+      waitUntil: "domcontentloaded",
+    });
+    await admin.reload({ waitUntil: "domcontentloaded" });
+    await admin.locator('[data-slot="managed-document-edit"]').click();
+    await expect(card).toBeVisible({ timeout: 60000 });
+    await verify(`${who}: the editor is in ${scheme}`, async () =>
+      expect(await appliedTheme(admin)).toBe(scheme),
+    );
+    await openDialog();
+    await list.click();
+    await verify(`${who}: the list shows swatches in ${scheme}`, async () => {
+      await expect(
+        admin.getByRole("option", { name: "Accent", exact: true }),
+      ).toBeVisible();
+      await expect(
+        admin.getByRole("option").locator("[data-colour-swatch]").first(),
+      ).toBeVisible();
+    });
+    await shot(admin, `brand-fill-control-${scheme}`);
+    await admin.keyboard.press("Escape");
+    await admin.keyboard.press("Escape");
+    await expect(modal).toHaveCount(0);
+  }
+  await openDialog();
+  await take("Home");
+  await take("End");
+  await verify(`${who}: Custom colour brings the colour back`, () =>
+    expect(hex).toHaveValue(NODE_FILL.written),
+  );
+  await hex.fill(TYPED.written);
+  await save();
+  await verify(`${who}: a typed colour is drawn and stored`, async () => {
+    await expect(card).toHaveCSS("background-color", TYPED.drawn);
+    await expect.poll(stored, { timeout: 30000 }).toContain(TYPED.written);
+  });
+  // The canvas is its own tab at 390 px, and the dialog closes when the window gets that narrow.
+  await admin.setViewportSize(PHONE);
+  await admin.getByRole("tab", { name: "Canvas" }).click();
+  await expect(card).toBeVisible({ timeout: 30000 });
+  await openDialog();
+  await verify(`${who}: at 390 px no colour list`, async () => {
+    await expect(modal).toBeVisible();
+    await expect(fill).toHaveCount(0);
+  });
+  await shot(admin, "brand-fill-control-phone");
+  await modal.locator('[data-slot="element-edit-cancel"]').click();
+  await expect(modal).toHaveCount(0);
+  await admin.setViewportSize(VIEWPORT);
+  await expect(card).toBeVisible({ timeout: 30000 });
+  await openDialog();
+  // Back to the colour the diagram had.
+  await hex.fill(NODE_FILL.written);
+  await save();
+  await verify(`${who}: the colour it had is written back`, () =>
+    expect.poll(stored, { timeout: 30000 }).toBe(source),
+  );
 }

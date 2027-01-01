@@ -45,6 +45,9 @@ import {
   UNSET,
   type AtlasFormSpec,
 } from "../spec/dialect/form-spec";
+import { COLOUR_KEYS, parseCustomColour } from "../spec/brand-rules.mjs";
+import { FILL_NAMES } from "../spec/dialect/fill-names";
+import { takesTitleCell } from "../spec/dialect/normalize-marketecture";
 import {
   applyErdDelete,
   planErdDelete,
@@ -155,6 +158,16 @@ export const EDIT_TABS: readonly EditTab[] = [
 
 /** Every visible string of the modal, in one place (`conventions/i18n-strings`). */
 export const ELEMENT_EDIT_LABELS = {
+  // DG-610: the fill colour control.
+  fillCustom: "Custom colour",
+  fillCustomNote: "Stays the same in dark mode.",
+  fillValue: (label: string) => `${label}, colour value`,
+  fillEmpty: "(empty)",
+  fillUnreadable: "This is not a colour Atlas reads. Write it like #1f5f32.",
+  fillNotWritten:
+    'No colour is written here. In the source a colour needs quotes, like "#1f5f32".',
+  fillOnBrand:
+    "The diagram is on brand, so this colour is not used. Choose a name from the list: with this colour the diagram cannot be shared or published.",
   // DG-164 S4: the right-click entries are named by the diagram tool table (`shell/diagram-tools.ts`).
   addNodeTitle: "Add a node",
   blankNode: "Blank node",
@@ -307,7 +320,8 @@ export type FieldControl =
   | "icon"
   | "focal"
   // DG-286 M6a: the element's `links` list (staged as `encodeLinks`).
-  | "links";
+  | "links"
+  | "fill";
 
 export interface FieldOption {
   value: string;
@@ -381,6 +395,24 @@ const LINKS_FIELD: EditField = {
   help: "What opens from this element, in the order readers see it.",
   control: "links",
 };
+
+// DG-610: the theme fill of a box, or off brand a custom colour; the last list of Appearance.
+const FILL_EDIT: EditField = {
+  key: "fill",
+  tab: "appearance",
+  label: "Fill",
+  control: "fill",
+};
+/** Whether a region draws a title cell (DG-417), from its staged values. */
+function titleCellDrawn(values: FormValues): boolean {
+  const { title, titlePlacement, type, role, direction } = values;
+  return (
+    titlePlacement === "cell" &&
+    takesTitleCell(type, role, direction) &&
+    typeof title === "string" &&
+    title.trim() !== ""
+  );
+}
 
 const NODE_FIELDS: readonly EditField[] = [
   { key: "title", tab: "content", label: "Title", control: "text" },
@@ -510,6 +542,7 @@ const NODE_FIELDS: readonly EditField[] = [
     control: "select",
     options: options(AUDIENCE_LABELS),
   },
+  FILL_EDIT,
 ];
 
 const ZONE_FIELDS: readonly EditField[] = [
@@ -707,6 +740,7 @@ const ZONE_FIELDS: readonly EditField[] = [
     control: "select",
     options: options(AUDIENCE_LABELS),
   },
+  FILL_EDIT,
 ];
 
 const FLOW_FIELDS: readonly EditField[] = [
@@ -1228,6 +1262,14 @@ const REGION_FIELDS: readonly EditField[] = [
     options: options({ chevron: "Chevron" }),
     visible: (values) => values.type === "row" && values.direction !== "column",
   },
+  FILL_EDIT,
+  {
+    key: "titleFill",
+    tab: "appearance",
+    label: "Title fill",
+    control: "fill",
+    visible: titleCellDrawn,
+  },
 ];
 
 const TILE_FIELDS: readonly EditField[] = [
@@ -1273,6 +1315,7 @@ const TILE_FIELDS: readonly EditField[] = [
     help: "The picture this element is drawn with. Its exact key is on the Technical tab.",
     control: "icon",
   },
+  FILL_EDIT,
 ];
 
 const CAPTION_FIELDS: readonly EditField[] = [
@@ -2015,6 +2058,15 @@ export function openEditSession(
   // one, and the patch writes it (concept §7.3).
   if (carriesReference(entry.kind) && typeof written.ref === "string")
     values.ref = written.ref;
+  // DG-610: a colour key that holds no text (`fill: #1f5f32` unquoted reads as nothing) is
+  // staged as what it reads as, so it is never shown as "Not set".
+  for (const key of COLOUR_KEYS) {
+    if (!fieldKeys(entry.kind).has(key) || !(key in written)) continue;
+    const value = written[key];
+    if (typeof value === "string" && value !== "") continue;
+    values[key] =
+      value === null || value === "" ? L.fillEmpty : JSON.stringify(value);
+  }
   // DG-286 M6a: the links list is staged as text (a form value holds no objects).
   if (fieldKeys(entry.kind).has("links")) {
     const links = readLinks(written.links);
@@ -2069,6 +2121,9 @@ export function elementPatch(
   if (session.kind === "diagram") return {};
   const allowed = fieldKeys(session.kind);
   if (carriesReference(session.kind)) allowed.add("ref");
+  // DG-610: a title fill no cell shows is left as it is written.
+  if (session.kind === "region" && !titleCellDrawn(staged))
+    allowed.delete("titleFill");
   const after: FormValues = {};
   for (const [key, value] of Object.entries(staged)) {
     if (allowed.has(key)) after[key] = value;
@@ -2437,6 +2492,37 @@ export function fieldProblems(
           : "style.technical"
         : name;
     if (keys.has(field)) out[field] = L.invalid;
+  }
+  return out;
+}
+
+/** DG-610: why a colour key's value is not drawn, or undefined when it is. */
+export function fillProblem(
+  value: FormValue | undefined,
+  offBrand: boolean,
+): string | undefined {
+  if (typeof value !== "string" || value === UNSET) return undefined;
+  if ((FILL_NAMES as readonly string[]).includes(value)) return undefined;
+  if (value === L.fillEmpty) return L.fillNotWritten;
+  if (!parseCustomColour(value)) return L.fillUnreadable;
+  return offBrand ? undefined : L.fillOnBrand;
+}
+
+/** The colour keys whose newly staged value is refused: these block Save. */
+export function fillProblems(
+  session: EditSession,
+  staged: FormValues,
+  offBrand: boolean,
+): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (session.kind === "diagram") return out;
+  for (const key of COLOUR_KEYS) {
+    if (!fieldKeys(session.kind).has(key)) continue;
+    if (key === "titleFill" && !titleCellDrawn(staged)) continue;
+    // As written, not `differs`: an emptied custom field is not "Not set".
+    if (staged[key] === session.values[key]) continue;
+    const problem = fillProblem(staged[key], offBrand);
+    if (problem) out[key] = problem;
   }
   return out;
 }
@@ -3169,6 +3255,8 @@ export function previewText(
     "theme",
     "style",
     "styles",
+    // DG-610: without it a custom colour is not drawn.
+    "brand",
   ]) {
     if (key in raw) root[key] = raw[key];
   }

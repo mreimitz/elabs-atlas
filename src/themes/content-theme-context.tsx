@@ -41,6 +41,18 @@ const DrawnSchemeContext = createContext<"light" | "dark" | null>(null);
 export const useContentTheme = () => useContext(ContentThemeContext);
 
 /**
+ * DG-610: the custom properties the nearest scope paints and their scheme, as values: for what
+ * is drawn outside the scope's element (a portal) and shows its colours. Outside a scope, the
+ * corporate fallback's light ones.
+ */
+export function useContentPaint() {
+  const theme = useContentTheme();
+  const drawn = useContext(ContentSchemeContext);
+  const scheme = theme ? drawn : "light";
+  return { scheme, properties: contentThemeRoot(scheme, theme).style };
+}
+
+/**
  * DG-415 (RS-36 A1): the ink custom property (`var(--atlas-brand-brand-ink-…)`) that reads best
  * on a box filled with `fill` (`--atlas-brand-<group>-<role>`, or a custom `#rrggbb(aa)`), from
  * the values the nearest scope paints. Outside a scope the pack's `theme/themes.css` paints the

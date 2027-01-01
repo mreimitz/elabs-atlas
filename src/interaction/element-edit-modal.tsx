@@ -80,8 +80,12 @@ import {
   ReferencePickerDialog,
 } from "../managed/reference-picker/reference-picker-dialog";
 import { CatalogChooser } from "../managed/reference-picker/catalog-chooser";
+import { useDrawingSystemLabel } from "../managed/brand-switch";
+import { DESIGN_PROPERTIES_LABELS } from "../managed/design-properties-labels";
+import { useShownManagedDocument } from "../managed/document-store";
 import { ArchMark } from "../nodes/arch-mark";
 import { LiveCanvas } from "../panes/live-view";
+import { ColourChoiceField } from "../shell/colour-choice-field";
 import { DialogShell } from "../shell/dialog-shell";
 import {
   ELEMENT_EDIT_BODY_CLASS,
@@ -95,6 +99,17 @@ import {
 } from "../shell/dialog-sizes";
 import { useLens } from "../shell/lens-store";
 import { openDoc } from "../shell/mode-store";
+import {
+  COLOUR_KEYS,
+  canonicalColour,
+  parseCustomColour,
+  readBrand,
+} from "../spec/brand-rules.mjs";
+import {
+  FILL_LABEL,
+  FILL_NAMES,
+  fillProperty,
+} from "../spec/dialect/fill-names";
 import { UNSET } from "../spec/dialect/form-spec";
 import { catalogNameOf } from "../spec/dialect/ids";
 import { parseArchYaml } from "../spec/dialect/parse";
@@ -119,6 +134,8 @@ import {
 import { currentDocumentCatalog } from "../state/document-catalog";
 import { managedDocumentId } from "../state/managed-path";
 import { editAccessStore, editRevokedReason } from "../state/edit-access";
+import { useContentPaint } from "../themes/content-theme-context";
+import { resolveColourValue } from "../themes/fill-ink";
 import {
   ELEMENT_EDIT_LABELS as L,
   FRAGMENT_TYPE_LABELS,
@@ -164,6 +181,8 @@ import {
   type IdentityRow,
   type NewNodePlan,
   type SuppliedValues,
+  fillProblem,
+  fillProblems,
 } from "../state/element-edit";
 import { VisualLiveCanvas } from "../visual/visual-live-canvas";
 import { clientToSheet } from "./area-marquee";
@@ -799,6 +818,13 @@ function NewNodeDialog({
   );
 }
 
+const EDIT_KINDS_WITH_FILL: ReadonlySet<EditKind> = new Set([
+  "node",
+  "zone",
+  "region",
+  "tile",
+]);
+
 // ── The modal ───────────────────────────────────────────────────────────────────────────────
 
 function EditModal({
@@ -831,9 +857,6 @@ function EditModal({
   const [typed, setTyped] = useState<Record<string, string>>({});
   const [saveProblem, setSaveProblem] = useState<"failed" | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
-  const tabs = visibleTabs(session.kind, staged, session.omit);
-  const [tab, setTab] = useState<EditTab>(tabs[0] ?? "content");
-  const shownTab = tabs.includes(tab) ? tab : (tabs[0] ?? "content");
   const liveText = useDiagram((s) => s.compiledText);
   const liveCompiled = useDiagram((s) => s.compiled);
   // DG-524: the edited document, so the identity search leaves out it and what includes it.
@@ -853,6 +876,29 @@ function EditModal({
   const lens = useLens((s) => s.target);
   const phone = usePhone();
   const revoked = useRevoked();
+  // DG-610: only `brand: off` allows a custom colour. No colour control on a phone.
+  const offBrand = useMemo(
+    () => readBrand(parseArchYaml(compiledText).raw).state === "off",
+    [compiledText],
+  );
+  const omit = useMemo(
+    () =>
+      phone ? new Set([...(session.omit ?? []), ...COLOUR_KEYS]) : session.omit,
+    [phone, session.omit],
+  );
+
+  // DG-610: the design system the explanation names, read only where a colour list shows.
+  const folderId = useShownManagedDocument(useDiagram((s) => s.path))?.document
+    .folderId;
+  const system = useDrawingSystemLabel(
+    compiledText,
+    "theme",
+    folderId ?? "",
+    !phone && !offBrand && EDIT_KINDS_WITH_FILL.has(session.kind),
+  );
+  const tabs = visibleTabs(session.kind, staged, omit);
+  const [tab, setTab] = useState<EditTab>(tabs[0] ?? "content");
+  const shownTab = tabs.includes(tab) ? tab : (tabs[0] ?? "content");
 
   const state = sessionState(compiledText, compiled, session);
   const dirty = isDirty(session, staged);
@@ -868,13 +914,14 @@ function EditModal({
       const problem = text === undefined ? null : integerProblem(field, text);
       if (problem) out[field.key] = problem;
     }
+    Object.assign(out, fillProblems(session, deferred, offBrand));
     return out;
-  }, [compiledText, compiled, session, deferred, typed, state]);
+  }, [compiledText, compiled, session, deferred, typed, state, offBrand]);
   const invalid = Object.keys(problems).length > 0;
   // DG-285: Save stays disabled while a value is wrong; the tab that holds it says so.
   const problemTabs = new Set(
     tabs.filter((which) =>
-      tabFields(session.kind, which, staged, session.omit).some(
+      tabFields(session.kind, which, staged, omit).some(
         (field) => problems[field.key] !== undefined,
       ),
     ),
@@ -1008,28 +1055,43 @@ function EditModal({
   const blocked = state !== "current" || revoked !== null;
 
   const fieldsFor = (which: EditTab) =>
-    tabFields(session.kind, which, staged, session.omit).map((field) => (
-      <EditFieldView
-        key={field.key}
-        kind={session.kind}
-        field={field}
-        value={staged[field.key]}
-        typed={typed[field.key]}
-        problem={problems[field.key]}
-        inherited={session.inherited.has(field.key)}
-        supplied={supplied?.[field.key]}
-        disabled={
-          blocked || (field.key === "legend" && session.legendCustom === true)
-        }
-        help={
-          field.key === "legend" && session.legendCustom
-            ? L.legendCustom
-            : undefined
-        }
-        onType={(text) => setTyped((now) => ({ ...now, [field.key]: text }))}
-        onChange={(value) => set(field.key, value)}
-      />
-    ));
+    tabFields(session.kind, which, staged, omit).map((field) =>
+      field.control === "fill" ? (
+        <FillField
+          key={field.key}
+          field={field}
+          value={staged[field.key]}
+          offBrand={offBrand}
+          system={system}
+          problem={
+            problems[field.key] ?? fillProblem(staged[field.key], offBrand)
+          }
+          disabled={blocked}
+          onChange={(value) => set(field.key, value)}
+        />
+      ) : (
+        <EditFieldView
+          key={field.key}
+          kind={session.kind}
+          field={field}
+          value={staged[field.key]}
+          typed={typed[field.key]}
+          problem={problems[field.key]}
+          inherited={session.inherited.has(field.key)}
+          supplied={supplied?.[field.key]}
+          disabled={
+            blocked || (field.key === "legend" && session.legendCustom === true)
+          }
+          help={
+            field.key === "legend" && session.legendCustom
+              ? L.legendCustom
+              : undefined
+          }
+          onType={(text) => setTyped((now) => ({ ...now, [field.key]: text }))}
+          onChange={(value) => set(field.key, value)}
+        />
+      ),
+    );
 
   const preview = (
     <ElementPreview
@@ -1547,6 +1609,65 @@ function EditFieldView({
       {problem ? <FieldError role="alert">{problem}</FieldError> : null}
       {description ? <FieldDescription>{description}</FieldDescription> : null}
     </FieldRoot>
+  );
+}
+
+// DG-610: a colour key's list, with swatches in the colours the diagram is drawn in.
+function FillField({
+  field,
+  value,
+  offBrand,
+  system,
+  problem,
+  disabled,
+  onChange,
+}: {
+  field: EditField;
+  value: FormValue | undefined;
+  offBrand: boolean;
+  system: string | null;
+  problem: string | undefined;
+  disabled: boolean;
+  onChange: (value: FormValue) => void;
+}) {
+  // The list is a portal outside the canvas, so the theme's colours are resolved here, not
+  // read from the custom properties around it.
+  const { scheme, properties } = useContentPaint();
+  const names = FILL_NAMES.map((name) => {
+    // Every name of the list has its label and property.
+    const property = fillProperty(name) as string;
+    return {
+      value: name,
+      label: FILL_LABEL[name] as string,
+      colour:
+        resolveColourValue(properties[property], properties, scheme) ??
+        `var(${property})`,
+    };
+  });
+  const written = typeof value === "string" && value !== UNSET ? value : null;
+  const custom = written === null ? null : parseCustomColour(written);
+  const allow = DESIGN_PROPERTIES_LABELS.brand.allow(system);
+  return (
+    <ColourChoiceField
+      slot={`element-edit-field-${field.key}`}
+      label={field.label}
+      value={written}
+      names={names}
+      allowCustom={offBrand}
+      customColour={custom ? canonicalColour(custom) : undefined}
+      unsetLabel={L.notSet}
+      customLabel={L.fillCustom}
+      customNote={L.fillCustomNote}
+      valueLabel={L.fillValue(field.label)}
+      explanation={
+        offBrand
+          ? undefined
+          : `Only the colours of ${system ?? "the design system"}. To use others, turn on "${allow}" in Properties › Design.`
+      }
+      problem={problem}
+      disabled={disabled}
+      onChange={(next) => onChange(next ?? UNSET)}
+    />
   );
 }
 

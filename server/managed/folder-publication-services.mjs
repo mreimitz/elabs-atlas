@@ -43,6 +43,7 @@ import { requireYamlBounds, YAML_SOURCE_FORMATS } from "./safe-yaml.mjs";
 import { mayBelong, mayOwnCharts, OWNED_KIND } from "./owned-charts.mjs";
 import { holdingTables, showingTables } from "./chart-table-guard.mjs";
 import { BRAND_KINDS, brandFacts } from "./brand-mode.mjs";
+import { boardIds, lockWithCharts } from "./board-locks.mjs";
 import { publicBrandCheck, withoutText } from "./brand-public.mjs";
 import {
   placementIndex,
@@ -1962,7 +1963,17 @@ export function createFolderPublicationServices(config) {
           .map((i) => i.publicDocumentId),
       ]),
     ].sort();
-    await tx.documents.lockIds(lockIds);
+    await lockWithCharts(
+      tx,
+      boardIds(
+        batchItems.flatMap(({ kind, action, ...i }) => [
+          { kind, id: i.sourceDocumentId },
+          ...(action === "create" ? [] : [{ kind, id: i.publicDocumentId }]),
+        ]),
+      ),
+      lockIds,
+      (ids) => tx.documents.lockIds(ids),
+    );
     await c.refresh(tx, actor, state);
     const budget = { ...state.readBudget };
     // Folders: the destination is live and in Public; an existing copy, or

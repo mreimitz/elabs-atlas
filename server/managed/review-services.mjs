@@ -86,6 +86,7 @@ import {
   storedPastBound,
   wantedChartRevision,
 } from "./approval-charts.mjs";
+import { boardIds, lockWithCharts } from "./board-locks.mjs";
 import {
   chartLook,
   chartPage,
@@ -638,6 +639,14 @@ export function createReviewServices(config) {
     await c.refresh(tx, actor, state);
     return ordered;
   }
+  /** `lock` for what publishes `documents` (rows by ID): every board's charts too. */
+  const lockPublished = (tx, actor, state, documents, more = [], proposalId) =>
+    lockWithCharts(
+      tx,
+      boardIds(Object.values(documents)),
+      [...Object.keys(documents), ...more],
+      (ids) => lock(tx, actor, state, ids, proposalId),
+    );
   /**
    * `lock` for a function a look runs too (DG-557, `chartLook`): a look locks
    * nothing and only notes what the approval would.
@@ -2851,7 +2860,7 @@ export function createReviewServices(config) {
         proposal.id,
         "publication.approve",
       );
-      const ids = await lock(tx, actor, state, Object.keys(initial.documents));
+      const ids = await lockPublished(tx, actor, state, initial.documents);
       const f = await structuralProposal(
           tx,
           actor,
@@ -3032,7 +3041,7 @@ export function createReviewServices(config) {
         proposal.id,
         "publication.approve",
       );
-      const ids = await lock(tx, actor, state, Object.keys(initial.documents));
+      const ids = await lockPublished(tx, actor, state, initial.documents);
       const f = await structuralProposal(
           tx,
           actor,
@@ -4248,7 +4257,12 @@ export function createReviewServices(config) {
   async function publishHeadIn(tx, actor, state, run, documentId) {
     if (!oneMore(run)) return null;
     return ownAllowance(state, async () => {
-      await hold(tx, actor, state, run.look, [documentId]);
+      await lockWithCharts(
+        tx,
+        boardIds([await tx.documents.get(documentId)]),
+        [documentId],
+        (ids) => hold(tx, actor, state, run.look, ids),
+      );
       const d = await tx.documents.get(documentId);
       const head = await tx.revisions.get(d.headRevisionId);
       // DG-443: a head past its kind's YAML bound is refused (422, the bound's
@@ -4290,7 +4304,7 @@ export function createReviewServices(config) {
         proposal.id,
         "publication.approve",
       );
-      const ids = await lock(tx, actor, state, Object.keys(initial.documents));
+      const ids = await lockPublished(tx, actor, state, initial.documents);
       const f = await structuralProposal(
           tx,
           actor,
@@ -6987,14 +7001,12 @@ export function createReviewServices(config) {
     const members = packageProposal
       ? await tx.designRecords.proposalMembers(proposalId)
       : [];
-    const ids = await lock(
+    const ids = await lockPublished(
       tx,
       actor,
       state,
-      [
-        ...Object.keys(initial.documents),
-        ...members.flatMap((m) => [m.memberDocumentId, m.submittedDocumentId]),
-      ],
+      initial.documents,
+      members.flatMap((m) => [m.memberDocumentId, m.submittedDocumentId]),
       proposalId,
     );
     await tx.idempotency.lockOnly(identity);

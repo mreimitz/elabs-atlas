@@ -1887,6 +1887,75 @@ test("DG-574 on PostgreSQL: charts that belong to a document", async (t) => {
     },
   );
 
+  await t.test(
+    "DG-557: an approval of a board and a save of its chart at the same moment do not wait for each other",
+    async () => {
+      // The save locks its chart before the board: the chart's ID sorts first.
+      let board, chart;
+      do {
+        board = await create(
+          bob,
+          plans,
+          "Busy board",
+          "whiteboard",
+          boardText(),
+        );
+        chart = await own(bob, board, "Busy chart");
+      } while (chart > board);
+      await save(bob, board, boardText(chart));
+      const proposal = await propose(bob, board);
+      const waiting = async (n) => {
+        for (const end = Date.now() + 1500; Date.now() < end;) {
+          const { rows } = await db.query(
+            "SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock' AND pid<>pg_backend_pid()",
+          );
+          if (rows[0].n >= n) return;
+          await new Promise((resolve) => setTimeout(resolve, 10));
+        }
+        assert.fail(`no ${n} transactions wait for a lock`);
+      };
+      /** PostgreSQL's own code for what ended it, or null. */
+      const databaseCode = ({ reason }) => {
+        for (let e = reason; e; e = e.cause)
+          if (/^[0-9A-Z]{5}$/.test(e.code ?? "")) return e.code;
+        return null;
+      };
+      // A third connection holds the board until the approval waits for it, and the save
+      // behind it. Then both go on.
+      const gate = new pg.Client({ connectionString: url.href });
+      await gate.connect();
+      let ended;
+      try {
+        await gate.query("BEGIN");
+        await gate.query("SELECT id FROM documents WHERE id=$1 FOR UPDATE", [
+          board,
+        ]);
+        const approval = approve(proposal);
+        approval.catch(() => {});
+        await waiting(1);
+        const saved = save(bob, chart, chartText(290));
+        saved.catch(() => {});
+        await waiting(2);
+        await gate.query("COMMIT");
+        ended = await Promise.allSettled([approval, saved]);
+      } finally {
+        await gate.end();
+      }
+      // With the board locked first and the chart later, one of them ends with 40P01.
+      assert.deepEqual(ended.map(databaseCode), [null, null]);
+      assert.equal(ended[0].status, "fulfilled", String(ended[0].reason));
+      assert.ok((await row(board)).publication_id);
+      // The save came second: the approval raised the chart's version, which the save's ETag
+      // names, and that is compared before its head (`requireIfMatch`).
+      assert.equal(ended[1].status, "rejected");
+      assert.equal(
+        ended[1].reason.code,
+        "precondition-failed",
+        String(ended[1].reason),
+      );
+    },
+  );
+
   const planOf = async (folderId, body = {}) =>
     ok(
       await http(carol, "POST", `/api/v1/folders/${folderId}/publish-preview`, {

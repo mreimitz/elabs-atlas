@@ -3,6 +3,7 @@
 ## 2027-01-01
 
 * **Create from a template**: a document, story or whiteboard is made from a template by its ID; the server copies the template's own charts in the same transaction (API 1.161.0, MCP 5.65.0). Limits: `{{title}}` inside a chart's own text is not filled, and a template over 65,536 bytes that holds `{{title}}` is refused in the browser too.
+* **A reviewer reads the charts an approval publishes**: a reviewer and the author can read each chart a proposal's approval publishes, and an approval can name the ones that were shown (`publishedChartsDigest`). A whiteboard that shows a broken chart of its own, or one in the Trash, is no longer approved. Publishing a folder again no longer makes an unpublished draft of a Public whiteboard's chart visible. Known gap: an approval of a folder publication takes no such fingerprint, so a chart that changes between the read and the approval is not noticed there, and `getFolderPublicationItemCharts` has no MCP tool yet; both stay open here.
 * **Publication page**: a publication and a review's published tab draw the placed charts. The published tab gains only where the page is drawn by its fallback; the reviewer's own view of placed charts is a later slice.
 
 ## 2026-12-31

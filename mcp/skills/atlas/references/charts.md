@@ -721,6 +721,8 @@ comes from your latest read or from the answer before.
 - **Propose for approval:** `proposal_submit` with the revision you saved. After the first approval,
   `write` with `reviewBasePublicationId` set to the chart's current `publicationId` and propose with
   the same ID as `expectedPublicationId`.
+- **Approve:** before approving a proposal that shows charts, read `proposal` verb `charts` and show
+  them to the person.
 - **Trash and bring back:** `diagram_trash`, then `deleted_restore` with the etag it answered.
 - **Find it again:** `list`, `find`, or `activity` verb `recent` with `kind: "chart"`.
 

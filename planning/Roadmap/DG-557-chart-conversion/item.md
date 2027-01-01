@@ -31,6 +31,7 @@ Owner decision 2026-12-05: convert all once, so one format and one editor remain
 ## Open checks
 
 - Removing the old forms (the last two milestones) starts only when all three hold (lead call 2026-12-20): the owner has accepted milestone 2 in pilot acceptance (DG-456); the conversion runs by default in the upgrade path, not only behind its switch; and one release has shipped the conversion before the release that removes the old forms.
+- The charts of one document of a folder publication (`getFolderPublicationItemCharts`) have no MCP tool yet; an assistant reads a single proposal's charts with `proposal` verb `charts`.
 - Milestone 2: the owner compares old and new drawings of real documents with the compare page (`scripts/chart-conversion-compare.mjs`) and answers per chart.
 
 ## Dependencies

@@ -506,6 +506,7 @@ import { runWhiteboardWalkthroughWalk } from "./helpers/whiteboard-walkthrough-w
 import { runWhiteboardJourneyWalk } from "./helpers/whiteboard-journey-walk.mjs";
 import { runWhiteboardAccessWalk } from "./helpers/whiteboard-access-walk.mjs";
 import { runChartExportWalk } from "./helpers/chart-export-walk.mjs";
+import { redrawApprovalWalk } from "./helpers/redraw-approval-walk.mjs";
 import { releaseDesignText } from "./helpers/release-design.mjs";
 import { layeredWorkspace } from "./helpers/layered-workspace.mjs";
 import {
@@ -111142,6 +111143,22 @@ function walkSteps(origin) {
         ...(await chris(w)),
       }),
     ),
+    // DG-610: an approver reads the redrawn text of a diagram before approving it.
+    step(redrawApprovalWalk, async (w) => {
+      await w.ensureStarterContent();
+      return redrawApprovalWalk(origin, {
+        ...(await author(w)),
+        ...(await w.admin()),
+        api,
+        headOf,
+        check,
+        verify,
+        shot,
+        desktop: VIEWPORT,
+        phone: PHONE,
+        routedFailureHeader: ROUTED_FAILURE_HEADER,
+      });
+    }),
     // Step 21f (DG-131): a folder import reviews a broken reference and links its two files.
     admin(folderImportWalk),
     // Step 21f2 (DG-201): a Markdown folder is imported, its links open, a re-import updates one;

@@ -549,40 +549,90 @@ function readsPersonalDrafts(ctx, value) {
   return value.role === "reader" && personalBoundary(ctx, value.boundaryId);
 }
 /**
- * The principals who read other people's shared drafts of `doc` when it lies in `folderId`, by the
- * grants in force there (`folderRole`, `readsDrafts`): in Public, the Catalog and Design its
- * co-owners and named design owners alone; elsewhere contributors and co-owners, in a Personal
- * area its readers too, and whoever holds a grant on the document itself, unless `ownGrants` is
- * false. The actor, whose groups and administrator evidence are known, is named too. Other
- * administrators are not known here. Unlike a single read, which then keeps the published-only
- * rule, a missing fact about the area or the document's grants denies here.
+ * The grants in force in a folder, as `folderRole` counts them for one actor: `principals` by key,
+ * each with the role it has there. In a curated area (Public, the Catalog, Design) a grant to
+ * anyone but a co-owner or a named design owner counts as reading at most. The actor, whose groups
+ * and administrator evidence are known, is named with their own role; other administrators are not
+ * known here. `lowered` holds the stored co-owner grants that count as reading at most.
  */
-function draftReaders(ctx, doc, folderId, ownGrants = true) {
+function grantsInForce(ctx, folderId) {
   const { principals, boundaryId, ordinaryOwners, designOwners } =
     folderPrincipals(ctx, folderId);
+  const curated = publicArea(ctx, boundaryId),
+    inForce = new Map(),
+    lowered = new Map();
+  const count = (principal, role) => {
+    const key = principalKey(principal);
+    if (roles.indexOf(role) > roles.indexOf(inForce.get(key)?.role))
+      inForce.set(key, { ...principal, role });
+  };
+  for (const [key, principal] of principals) {
+    const { type, objectId, role } = principal,
+      owns =
+        type === "user" &&
+        (ordinaryOwners.has(objectId) || designOwners.has(objectId));
+    count(principal, !curated ? role : owns ? "folder-owner" : "reader");
+    if (curated && !owns && role === "folder-owner")
+      lowered.set(key, principal);
+  }
+  count(
+    {
+      tenantId: ctx.facts.tenantId,
+      type: "user",
+      objectId: ctx.actor.objectId,
+    },
+    folderRole(ctx, folderId).role,
+  );
+  return { principals: inForce, boundaryId, curated, lowered };
+}
+/**
+ * The principals who read other people's shared drafts of `doc` when it lies in `folderId`, by the
+ * grants in force there (`grantsInForce`, `readsDrafts`): in Public, the Catalog and Design its
+ * co-owners and named design owners alone; elsewhere contributors and co-owners, in a Personal
+ * area its readers too, and whoever holds a grant on the document itself, unless `ownGrants` is
+ * false. Unlike a single read, which then keeps the published-only rule, a missing fact about the
+ * area or the document's grants denies here.
+ */
+function draftReaders(ctx, doc, folderId, ownGrants = true) {
+  const { principals, boundaryId } = grantsInForce(ctx, folderId);
   if (record(ctx, "folders", boundaryId).parentId !== null)
     personalArea(ctx, boundaryId);
-  const contributes = (role) =>
-      roles.indexOf(role) >= roles.indexOf("contributor"),
-    person = (objectId) =>
-      principalKey({ tenantId: ctx.facts.tenantId, type: "user", objectId });
   const readers = new Set();
-  if (contributes(folderRole(ctx, folderId).role))
-    readers.add(person(ctx.actor.objectId));
-  if (publicArea(ctx, boundaryId)) {
-    for (const objectId of [...ordinaryOwners, ...designOwners])
-      readers.add(person(objectId));
-    return readers;
-  }
   for (const [key, { role }] of principals)
-    if (contributes(role) || readsPersonalDrafts(ctx, { role, boundaryId }))
+    if (
+      roles.indexOf(role) >= roles.indexOf("contributor") ||
+      readsPersonalDrafts(ctx, { role, boundaryId })
+    )
       readers.add(key);
-  if (ownGrants && assetGrantable(ctx, doc, boundaryId)) {
-    requireFact(own(collection(ctx, "assetGrants"), topmost(ctx, doc).id));
-    for (const { principal } of assetGrantsOf(ctx, doc))
+  if (ownGrants)
+    for (const { principal } of ownGrantsInForce(ctx, doc, boundaryId))
       readers.add(principalKey(principal));
-  }
   return readers;
+}
+/**
+ * The grants on `doc` itself that count inside the access boundary `boundaryId`: none in a curated
+ * area. Facts that do not say what they are deny.
+ */
+function ownGrantsInForce(ctx, doc, boundaryId) {
+  if (!assetGrantable(ctx, doc, boundaryId)) return [];
+  requireFact(own(collection(ctx, "assetGrants"), topmost(ctx, doc).id));
+  return assetGrantsOf(ctx, doc);
+}
+/**
+ * Who reads or edits in a place (`at`, from `grantsInForce`), by the grants in force there: the
+ * folder's, and those on `doc` itself when one is named (an own grant counts as in
+ * `documentAccess`).
+ */
+function accessIn(ctx, at, doc = null) {
+  const counted = new Map(at.principals);
+  if (doc === null) return counted;
+  for (const { principal, role } of ownGrantsInForce(ctx, doc, at.boundaryId)) {
+    const key = principalKey(principal),
+      counts = role === "reader" ? "reader" : "contributor";
+    if (roles.indexOf(counts) > roles.indexOf(counted.get(key)?.role))
+      counted.set(key, { ...principal, role: counts });
+  }
+  return counted;
 }
 /** Whether the walk from a folder to its access boundary is longer than the depth limit. */
 function tooDeep(ctx, folderId) {
@@ -3613,15 +3663,47 @@ export function evaluatePolicy({
         const privateOnly =
           resource.kind === "document" && moved.visibility === "private";
         if (privateOnly) requireFact(moved.authorId === actor.id, "forbidden");
-        for (const [beforeId, afterId] of privateOnly ? [] : changedFolders) {
-          const before = folderPrincipals(ctx, beforeId).principals;
-          const after = folderPrincipals(predicted, afterId).principals;
+        const addGained = (before, after, everyone) => {
           for (const [key, principal] of after)
             if (
-              rank(principal) > rank(before.get(key)) &&
+              rank(principal) >
+                Math.max(rank(before.get(key)), rank(before.get(everyone))) &&
               rank(principal) > rank(gained.get(key))
             )
               gained.set(key, principal);
+        };
+        for (const [beforeId, afterId] of privateOnly ? [] : changedFolders) {
+          const from = grantsInForce(ctx, beforeId),
+            to = grantsInForce(predicted, afterId);
+          // Between ordinary folders every grant on a folder counts on both sides, and a
+          // document's own sharing goes with it unchanged.
+          if (!from.curated && !to.curated) {
+            addGained(
+              folderPrincipals(ctx, beforeId).principals,
+              folderPrincipals(predicted, afterId).principals,
+            );
+            continue;
+          }
+          // Into or out of Public, the Catalog or Design a grant may begin to count, and everyone
+          // signed in may have read there already. What is moved is compared as a whole: a folder
+          // for itself and for each living file with sharing of its own, a file with its sharing.
+          const everyone = principalKey(everyoneSignedIn(ctx.facts.tenantId)),
+            shared = docs.filter(
+              (doc) =>
+                doc.folderId === beforeId &&
+                doc.visibility === "shared" &&
+                parentOf(doc) === null,
+            );
+          for (const doc of resource.kind === "document"
+            ? [moved]
+            : [null, ...shared]) {
+            const before = accessIn(ctx, from, doc);
+            addGained(before, accessIn(predicted, to, doc), everyone);
+            // Entering the area, a co-owner named on its root or a fixed folder is counted as one:
+            // an administrator does own what lies there, and who is one is not known here, so the
+            // mover is asked about them rather than never told.
+            if (!from.curated) addGained(before, to.lowered, everyone);
+          }
         }
         // Unpublished drafts of other people are never exposed: a reader
         // and a contributor are both positive read principals, but only the

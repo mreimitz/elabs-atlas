@@ -265,8 +265,10 @@ function moveWorld(fill, { own = {}, ...options } = {}) {
       query: async (sql, [ids, folderIds, kinds]) => {
         if (sql.startsWith("WITH RECURSIVE trashed")) {
           statements.push(["trashed", ids.length]);
-          const rows = [];
+          const [, most, count] = [ids, folderIds, kinds],
+            rows = [];
           const below = (parents, depth) => {
+            if (depth > most + 1) return;
             const found = Object.values(facts.folders).filter(
               (x) => parents.includes(x.parentId) && x.deletedAt != null,
             );
@@ -279,7 +281,7 @@ function moveWorld(fill, { own = {}, ...options } = {}) {
               );
           };
           below(ids, 1);
-          return { rows };
+          return { rows: rows.slice(0, count) };
         }
         if (sql.startsWith("SELECT folder_id,title FROM documents")) {
           const p = packages[ids];
@@ -943,6 +945,34 @@ test("more folders in the Trash than a living tree may have is a read budget, ne
   const { error } = await w.preview(w.folder);
   assert.equal(error?.code, "read-budget-exceeded", told(error));
   assert.deepEqual(wrote(w), []);
+});
+
+test("folders in the Trash nested deeper than a living tree may be do not stop the move, and are checked", async () => {
+  /** `depth` folders in the Trash, each in the one before; `fill` gets the lowest. */
+  const nested = (depth, fill = () => {}) =>
+    moveWorld((world) => {
+      let at = world.moved;
+      for (let n = 0; n < depth; n++) at = world.trashedFolder(at);
+      assert.ok(world.facts.limits.maxFolderDepth < depth);
+      fill(world, at);
+    });
+  for (const depth of [30, 256]) {
+    const w = nested(depth);
+    await assertMoves(w, w.folder);
+  }
+  // What lies that deep is checked as ever; that the mover sees it cannot be decided there, so
+  // the refusal names nothing.
+  const off = nested(30, ({ document }, folderId) =>
+    document("Off", { ...trashedOff, folderId }),
+  );
+  for (const run of [off.preview, off.commit])
+    assertRefused(off, await run(off.folder), "public-move-refused", undefined);
+  assert.deepEqual(wrote(off), []);
+  // No statement walks without an end.
+  const endless = nested(257);
+  const { error } = await endless.preview(endless.folder);
+  assert.equal(error?.code, "read-budget-exceeded", told(error));
+  assert.deepEqual(wrote(endless), []);
 });
 
 test("a folder in the Trash by itself, inside a folder trashed later, is asked under its own Trash entry", async () => {

@@ -49,7 +49,8 @@ const TRASHED_FOLDERS =
 /**
  * Dana owns Team, Box in it, Inner in Box, and two more roots: Same (the people of Team) and Wide
  * (Erin as well, a contributor, so a reader of drafts). `files` maps a name to its document:
- * `{ folder, by, deletedAt, visibility, kind, pins }`, by default Dana's own shared draft in Box.
+ * `{ folder, by, deletedAt, visibility, kind, pins, published }`, by default Dana's own shared
+ * draft in Box; `published` when its one version is published.
  * `folders` adds or replaces folders: `{ parent, restricted, personal, grants, deletedAt }`, with
  * `grants` a map of person to role, `personal` for the root of Dana's Personal area and `slot` for
  * the root of Public. A document's `grants` are its own sharing, a map of person to role, and
@@ -60,7 +61,7 @@ function world(
   files,
   { limits = LIMITS, folders = {}, mover = "dana", administrator = false } = {},
 ) {
-  const rows = { folders: {}, documents: {}, revisions: {} };
+  const rows = { folders: {}, documents: {}, revisions: {}, publications: {} };
   const person = (id) => ({
     id: uid(id),
     tenantId: TENANT,
@@ -133,7 +134,7 @@ function world(
       authorId: uid(by),
       author: person(by),
       headRevisionId: revisionId,
-      publicationId: null,
+      publicationId: file.published ? uid(`${name} publication`) : null,
       lineage: null,
       parentDocumentId: file.parent ? uid(file.parent) : null,
       assetGrants: Object.entries(file.grants ?? {}).map(([who, role]) =>
@@ -144,6 +145,17 @@ function world(
       createdAt: DELETED,
       updatedAt: DELETED,
     };
+    if (file.published)
+      rows.publications[uid(`${name} publication`)] = {
+        id: uid(`${name} publication`),
+        documentId: id,
+        revisionDocumentId: id,
+        revisionId,
+        proposalId: uid(`${name} proposal`),
+        authorId: uid(by),
+        author: person(by),
+        approver: person("dana"),
+      };
     const contentHash = `sha256:${createHash("sha256").update(YAML).digest("hex")}`;
     rows.revisions[revisionId] = {
       id: revisionId,
@@ -258,6 +270,8 @@ function world(
       };
     },
   }).readModels;
+  const publications = (which) =>
+    Object.values(rows.publications).filter(which);
   const reads = {
     metadataConsumption: () => ({ headers: "0", total: "0" }),
     subjects: {
@@ -320,8 +334,35 @@ function world(
       }),
     },
     publications: {
-      findExactRevisionAuthority: async () => ({ items: [], exhausted: true }),
-      listCompleteTargetPublicationIds: async () => [],
+      findExactRevisionAuthority: async ({ revisionId }) => ({
+        items: publications((p) => p.revisionId === revisionId),
+        exhausted: true,
+      }),
+      listCompleteTargetPublicationIds: async ({ documentId }) =>
+        publications((p) => p.documentId === documentId).map(({ id }) => id),
+      getProjectionRecord: async ({ id }) =>
+        structuredClone(rows.publications[id]),
+    },
+    proposals: {
+      // The approved proposal each publication came from.
+      getProjectionRecord: async ({ id }) => {
+        const [p] = publications((each) => each.proposalId === id);
+        return structuredClone({
+          id,
+          status: "approved",
+          targetDocumentId: p.documentId,
+          targetFolderId: null,
+          submittedDocumentId: p.documentId,
+          submittedRevisionId: p.revisionId,
+          createdDocumentId: null,
+          createdRevisionId: null,
+          approvedRevisionId: null,
+          expectedPublicationId: null,
+          authorId: p.authorId,
+          author: p.author,
+          decisionActor: p.approver,
+        });
+      },
     },
   };
   // structuredClone makes a Buffer a Uint8Array.
@@ -409,20 +450,28 @@ function world(
   return {
     rows,
     moved,
-    decide: (facts, to = "Same") =>
+    decide: (
+      facts,
+      to = "Same",
+      { resource = { kind: "folder", id: uid("Box") }, ...operation } = {},
+    ) =>
       evaluatePolicy({
         facts,
         actor,
         now: NOW,
         action: "resource.move",
-        resource: { kind: "folder", id: uid("Box") },
-        operation: { movePhase: "preview", destinationFolderId: uid(to) },
+        resource,
+        operation: {
+          movePhase: "preview",
+          destinationFolderId: uid(to),
+          ...operation,
+        },
       }),
-    facts: (to = "Same") =>
+    facts: (to = "Same", resource = { kind: "folder", id: uid("Box") }) =>
       loader.load(w.tx, {
         actor,
         action: "resource.move",
-        resource: { kind: "folder", id: uid("Box") },
+        resource,
         operation: { movePhase: "preview", destinationFolderId: uid(to) },
         now: NOW,
       }),
@@ -946,6 +995,17 @@ const inPublic = (box = {}, { root = {}, ...more } = {}) => ({
   Old: TRASHED,
   ...more,
 });
+/** The same with Box in a hidden folder of Public, which only the people `who` read. */
+const hidden = (who = {}, more = {}) =>
+  inPublic(
+    {},
+    {
+      Hidden: { parent: "Team", restricted: true, grants: who },
+      Box: { parent: "Hidden" },
+      Hall: {},
+      ...more,
+    },
+  );
 /** Neither asked about drafts nor blocked. */
 async function assertQuiet(w, to = "Same") {
   const answer = await assertMoves(w, to);
@@ -1209,4 +1269,314 @@ test("an administrator who moves a folder out of Public read its drafts there al
   await assertQuiet(make("bob", true), "Hall");
   // Whoever is none may not move it at all.
   await assertRefused(make("bob", false), "not-found", "Hall");
+});
+
+/**
+ * Who gains access by the move, as the decision names them: `{ person: role }`. It allows the move
+ * only with the acknowledgement, and no draft is opened by it.
+ */
+async function assertDecided(w, to, who, resource) {
+  const facts = await w.facts(to, resource),
+    { exposure } = w.decide(facts, to, { resource });
+  assert.deepEqual(
+    exposure.gained,
+    Object.entries(who)
+      .map(([name, role]) => ({
+        type:
+          { group: "group", everyone: "everyone-signed-in" }[name] ?? "user",
+        objectId: name === "everyone" ? TENANT : uid(`entra-${name}`),
+        role,
+      }))
+      .sort((a, b) =>
+        JSON.stringify([TENANT, a.type, a.objectId]) <
+        JSON.stringify([TENANT, b.type, b.objectId])
+          ? -1
+          : 1,
+      ),
+  );
+  const asks = Object.keys(who).length > 0;
+  assert.equal(exposure.broadensAccess, asks);
+  assert.equal(exposure.blockedRestrictedHistory, false);
+  assert.equal(exposure.opensDrafts, false);
+  const { kind, id } = resource ?? { kind: "folder", id: uid("Box") },
+    row = kind === "folder" ? facts.folders[id] : facts.documents[id],
+    commit = (acknowledgeExposure) =>
+      w.decide(facts, to, {
+        resource: { kind, id },
+        movePhase: "commit",
+        acknowledgeExposure,
+        preview: {
+          actorId: uid("dana"),
+          policyVersion: facts.policyVersion,
+          resourceId: id,
+          resourceKind: kind,
+          resourceVersion: row.version,
+          destinationFolderId: uid(to),
+          destinationVersion: facts.folders[uid(to)].version,
+          complete: true,
+          expiresAt: NOW + 1000,
+        },
+      });
+  assert.equal(commit(true).allowed, true);
+  assert.equal(commit(false).allowed, !asks);
+  if (asks) assert.equal(commit(false).code, "exposure-unacknowledged");
+}
+/** The same through the services, whose answer names nobody; a folder is then moved. */
+async function assertGains(w, to, who, resource) {
+  await assertDecided(w, to, who, resource);
+  const asks = Object.keys(who).length > 0;
+  const { value, error } = await w.preview(to, resource);
+  assert.ok(value, told(error));
+  assert.equal(value.broadensAccess, asks);
+  assert.equal(value.blockedRestrictedHistory, false);
+  assert.ok(!Object.hasOwn(value, "opensDrafts"));
+  assert.ok(!Object.hasOwn(value, "gained"));
+  if (resource?.kind === "document") return;
+  if (asks) {
+    const refused = await w.commit(value, to, false);
+    assert.equal(refused.error?.code, "conflict", told(refused.error));
+    assert.equal(refused.error.rule, undefined);
+    assert.deepEqual(w.moved, []);
+  }
+  const done = await w.commit(value, to, asks);
+  assert.deepEqual(w.moved, [[uid("Box"), uid(to)]], told(done.error));
+}
+const PUBLISHED = { Plan: { published: true } };
+
+const document = (name) => ({ kind: "document", id: uid(name) });
+
+test("a folder role that sleeps in Public and counts in the new place is gained by the move", async () => {
+  // Erin's grant is on the folder itself and travels with it.
+  for (const slot of ["public-root", "catalog-root", "design-root"])
+    for (const who of ["erin", "group"]) {
+      const { Team, ...rest } = inPublic(
+        { [who]: "contributor" },
+        { Hall: {} },
+      );
+      const folders = { Team: { ...Team, slot }, ...rest };
+      await assertGains(world(PUBLISHED, { folders }), "Hall", {
+        [who]: "contributor",
+      });
+    }
+  // A co-owner named on the root is none either, until the new place names them.
+  const folders = inPublic(
+    {},
+    {
+      root: { erin: "folder-owner" },
+      Hall: { grants: { erin: "contributor" } },
+    },
+  );
+  await assertGains(world(PUBLISHED, { folders }), "Hall", {
+    erin: "contributor",
+  });
+  await assertGains(
+    world(PUBLISHED, { folders }),
+    "Hall",
+    { erin: "contributor" },
+    document("Plan"),
+  );
+});
+
+test("a document's own sharing counts again for somebody who could not read the hidden folder in Public", async () => {
+  for (const [role, gained] of [
+    ["reader", "reader"],
+    ["contributor", "contributor"],
+    ["co-owner", "contributor"],
+  ])
+    for (const resource of [undefined, document("Plan")])
+      await assertGains(
+        world(
+          { Plan: { published: true, grants: { erin: role } } },
+          { folders: hidden() },
+        ),
+        "Hall",
+        { erin: gained },
+        resource,
+      );
+  // In a folder below it, shared with everyone, and edited by who only read before.
+  for (const [file, who, now] of [
+    [{ folder: "Inner", grants: { erin: "reader" } }, {}, { erin: "reader" }],
+    [{ grants: { everyone: "reader" } }, {}, { everyone: "reader" }],
+    [
+      { grants: { erin: "contributor" } },
+      { erin: "reader" },
+      { erin: "contributor" },
+    ],
+  ])
+    await assertGains(
+      world({ Plan: { published: true, ...file } }, { folders: hidden(who) }),
+      "Hall",
+      now,
+    );
+});
+
+test("who had the same access before by a grant in force gains nothing by a move out of Public", async () => {
+  const sharedWith = (who, role) => ({
+    Plan: { published: true, grants: { [who]: role } },
+  });
+  for (const resource of [undefined, document("Plan")])
+    for (const [files, folders] of [
+      // Everyone signed in reads in Public, so Erin did.
+      [PUBLISHED, inPublic()],
+      [sharedWith("erin", "reader"), inPublic({}, { Hall: {} })],
+      [sharedWith("group", "reader"), inPublic({}, { Hall: {} })],
+      // A reader of the hidden folder reads the file by its own sharing afterwards.
+      [sharedWith("erin", "reader"), hidden({ erin: "reader" })],
+      // A co-owner of the folder stays one.
+      [
+        PUBLISHED,
+        inPublic(
+          { erin: "folder-owner" },
+          { Hall: { grants: { erin: "folder-owner" } } },
+        ),
+      ],
+      [
+        sharedWith("erin", "contributor"),
+        inPublic({ erin: "folder-owner" }, { Hall: {} }),
+      ],
+    ])
+      await assertGains(world(files, { folders }), "Hall", {}, resource);
+  // An administrator owned all of Public before they moved it.
+  const answer = await assertQuiet(
+    world(PUBLISHED, {
+      folders: inPublic({}, { Hall: { grants: { erin: "folder-owner" } } }),
+      mover: "erin",
+      administrator: true,
+    }),
+    "Hall",
+  );
+  assert.equal(answer.broadensAccess, false);
+});
+
+test("into Public and within it only the grants in force there are gained", async () => {
+  // What else entering Public asks for is in brand-move-into-public.test.mjs.
+  const folders = {
+    Hall: { slot: "public-root", grants: { everyone: "reader" } },
+    Shelf: { parent: "Hall", grants: { erin: "contributor" } },
+    Closed: { parent: "Hall", restricted: true, grants: { erin: "reader" } },
+  };
+  // Erin's contributor grant on Shelf counts as reading.
+  await assertDecided(world(PUBLISHED, { folders }), "Shelf", {
+    everyone: "reader",
+    erin: "reader",
+  });
+  await assertDecided(world(PUBLISHED, { folders }), "Closed", {
+    erin: "reader",
+  });
+  // The file was shared with her already; the folder around it was not.
+  const shared = { Plan: { published: true, grants: { erin: "reader" } } };
+  await assertDecided(
+    world(shared, { folders }),
+    "Closed",
+    {},
+    document("Plan"),
+  );
+  await assertDecided(world(shared, { folders }), "Closed", { erin: "reader" });
+  await assertDecided(
+    world(PUBLISHED, {
+      folders: inPublic(
+        {},
+        { Shelf: { parent: "Team", grants: { erin: "contributor" } } },
+      ),
+    }),
+    "Shelf",
+    {},
+  );
+});
+
+for (const [kind, resource] of [
+  ["folder", undefined],
+  ["document", document("Plan")],
+])
+  test(`a co-owner named on the root of Public is asked about when a ${kind} enters it, and only then`, async () => {
+    // Counts as reading, unless Erin is an administrator: the decision cannot know.
+    const root = {
+        slot: "public-root",
+        grants: { everyone: "reader", erin: "folder-owner" },
+      },
+      everyoneReads = { grants: { everyone: "reader" } },
+      shelf = { Hall: root, Shelf: { parent: "Hall" } };
+    await assertDecided(
+      world(PUBLISHED, { folders: { Team: everyoneReads, ...shelf } }),
+      "Shelf",
+      { erin: "folder-owner" },
+      resource,
+    );
+    // Who owned it before does not gain it.
+    await assertDecided(
+      world(PUBLISHED, {
+        folders: {
+          Team: { grants: { everyone: "reader", erin: "folder-owner" } },
+          ...shelf,
+        },
+      }),
+      "Shelf",
+      {},
+      resource,
+    );
+    // Within Public, and from the Catalog, where everyone reads too.
+    for (const folders of [
+      { Team: root, Shelf: { parent: "Team" } },
+      { Team: { slot: "catalog-root", ...everyoneReads }, ...shelf },
+    ])
+      await assertDecided(world(PUBLISHED, { folders }), "Shelf", {}, resource);
+  });
+
+test("a co-owner named on the root of Public is no reader of drafts for being asked about", async () => {
+  // Erin is asked about, and another person's draft does not block the move.
+  const everyoneReads = { everyone: "reader" };
+  const w = world(
+      { Draft: { by: "bob" } },
+      {
+        folders: {
+          Team: { grants: everyoneReads },
+          Hall: {
+            slot: "public-root",
+            grants: { ...everyoneReads, erin: "folder-owner" },
+          },
+          Shelf: { parent: "Hall" },
+        },
+      },
+    ),
+    { exposure } = w.decide(await w.facts("Shelf"), "Shelf");
+  assert.deepEqual(
+    exposure.gained.map(({ role }) => role),
+    ["folder-owner"],
+  );
+  assert.equal(exposure.blockedRestrictedHistory, false);
+  assert.equal(exposure.opensDrafts, false);
+});
+
+test("a move between ordinary folders compares the folders' own roles, as before", async () => {
+  const shared = { Plan: { published: true, grants: { erin: "contributor" } } };
+  for (const resource of [undefined, document("Plan")]) {
+    await assertGains(world(shared), "Same", {}, resource);
+    // She reads the file already; that the folder names her is asked about all the same.
+    await assertGains(world(shared), "Wide", { erin: "contributor" }, resource);
+    await assertGains(
+      world(PUBLISHED, {
+        folders: {
+          Team: { grants: { everyone: "reader" } },
+          Hall: { grants: { erin: "reader" } },
+        },
+      }),
+      "Hall",
+      { erin: "reader" },
+      resource,
+    );
+  }
+});
+
+test("a move out of Public is denied without the facts of a published file's own sharing", async () => {
+  const w = world(PUBLISHED, { folders: hidden() }),
+    facts = await w.facts("Hall");
+  assert.equal(w.decide(facts, "Hall").allowed, true);
+  for (const change of [
+    (f) => delete f.assetGrants[uid("Plan")],
+    (f) => delete f.assetGrants,
+  ]) {
+    const copy = structuredClone(facts);
+    change(copy);
+    assert.equal(w.decide(copy, "Hall").allowed, false, String(change));
+  }
 });

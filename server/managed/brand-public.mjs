@@ -306,10 +306,16 @@ export async function requireFolderSystemInPublic(
 }
 
 /**
+ * How deep folders in the Trash are followed: not the depth limit of folders, since earlier moves
+ * may have taken them below it. The same as where a move loads its facts (facts.mjs).
+ */
+const TRASH_DEPTH = 256;
+/**
  * The folders in the Trash below the live folders `folderIds`, at any depth: a Map from folder
  * ID to its Trash entry (`deleted_root_id`). They move along untouched and come back in their
  * new place, and are no part of a live subtree (read-models.mjs `walk`). One statement; more
- * than the limits of a live subtree is `read-budget-exceeded`, as it is there.
+ * folders than a live subtree may have is `read-budget-exceeded`, as it is there. So is one nested
+ * deeper than TRASH_DEPTH.
  */
 async function trashedBelow(tx, limits, folderIds) {
   const { rows } = await tx.query(
@@ -318,11 +324,11 @@ async function trashedBelow(tx, limits, folderIds) {
       UNION ALL
       SELECT f.id,f.deleted_root_id,t.depth+1 FROM folders f JOIN trashed t ON f.parent_id=t.id WHERE t.depth<=$2
     ) SELECT id,deleted_root_id,depth FROM trashed LIMIT $3`,
-    [folderIds, limits.maxFolderDepth, limits.maxClosureNodes + 1],
+    [folderIds, TRASH_DEPTH, limits.maxClosureNodes + 1],
   );
   if (
     rows.length > limits.maxClosureNodes ||
-    rows.some((row) => row.depth > limits.maxFolderDepth)
+    rows.some((row) => row.depth > TRASH_DEPTH)
   )
     throw new StoreError("read-budget-exceeded");
   return new Map(rows.map((row) => [row.id, row.deleted_root_id]));

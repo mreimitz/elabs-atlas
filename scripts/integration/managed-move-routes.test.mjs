@@ -1820,6 +1820,8 @@ test("move routes on PostgreSQL: previews, binding, exposure, history, parity, g
     },
   );
 
+  // A folder of the Owner's in Public, for the cases after the first that needs it.
+  let openShelf;
   await t.test(
     "out of Public: sharing and folder grants that slept there count before drafts open",
     async () => {
@@ -1857,6 +1859,7 @@ test("move routes on PostgreSQL: previews, binding, exposure, history, parity, g
         { policyMutation: true },
       );
       const open = await folder("Open shelf", [], { parentId: root.id });
+      openShelf = open;
       const share = async (id) => {
         const { etag } = await etagOf(`/api/v1/documents/${id}/access`);
         const text = JSON.stringify({
@@ -1976,6 +1979,45 @@ test("move routes on PostgreSQL: previews, binding, exposure, history, parity, g
       assert.equal(deleted.status, 204, deleted.body);
       await moveFolder(box.id, deep);
       await moveFolder(box.id, narrow);
+    },
+  );
+
+  await t.test(
+    "subfolders in the Trash nested deeper than folders may be do not keep their folder out of Public",
+    async () => {
+      const chain = async (name, parent, count) => {
+        const made = [];
+        for (let n = 1; n <= count; n++)
+          made.push(
+            await folder(`${name} ${n}`, [], {
+              parentId: (made.at(-1) ?? parent).id,
+            }),
+          );
+        return made;
+      };
+      const trash = async ({ id }) => {
+        const deleted = await call(port, `/api/v1/folders/${id}`, {
+          method: "DELETE",
+          headers: headers(owner, {
+            "If-Match": (await etagOf(`/api/v1/folders/${id}`)).etag,
+          }),
+        });
+        assert.equal(deleted.status, 204, deleted.body);
+      };
+      // 40 in the Trash below Carrier, which then goes to the Trash below 30 others: 71 in all.
+      const box = await folder("Bottomless box", [], { parentId: team.id });
+      const carrier = await folder("Carrier", [], { parentId: team.id });
+      const [lower] = await chain("Lower", carrier, 40);
+      await trash(lower);
+      const upper = await chain("Upper", box, 30);
+      await moveFolder(carrier.id, upper.at(-1));
+      await trash(upper[0]);
+      const { rows } = await db.query(
+        "WITH RECURSIVE t AS (SELECT id,1 AS depth FROM folders WHERE parent_id=$1 UNION ALL SELECT f.id,t.depth+1 FROM folders f JOIN t ON f.parent_id=t.id) SELECT max(depth)::int AS depth FROM t",
+        [box.id],
+      );
+      assert.equal(rows[0].depth, 71);
+      await moveFolder(box.id, openShelf, { acknowledgeExposure: true });
     },
   );
 

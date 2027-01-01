@@ -16,6 +16,7 @@ import {
   storedOtherwise,
 } from "./table-in-public.mjs";
 import {
+  asDefined,
   createColumnWalk,
   definitionsNow,
   viewConditions,
@@ -99,7 +100,7 @@ export const EXPOSURE_AUDIT_ACTION = "table.exposure.confirm";
 
 const WAYS = Object.freeze(["move", "copy"]);
 const ANSWERS = Object.freeze(["show", "leave-out", "publish"]);
-/** DG-593: a chart's copy would keep single values out of a whole table (`takesSingleValues`). */
+/** DG-593: a copy in Public would keep single values out of a whole table (`takesSingleValues`). */
 const WHOLE_TABLE_VALUE = "column-whole-table-value";
 /**
  * The sentence for it. `whole` names the column only for somebody who reads it
@@ -113,6 +114,15 @@ const wholeTableSentence = (target, key, { column, title, own }, path) => {
       ? `${column} in ${title}`
       : `${target.byKey.get(key).label} in ${target.title} is made from ${column} in ${title}, which`;
   return `${which} takes single values out of a whole table, so they would stay in the chart after their row is deleted. Use a sum, an average or a count over all rows instead, or ${path === "view" ? "choose a view that does not use it" : "leave the column out"}.`;
+};
+/**
+ * The same for what a table sent to Public takes from others: `labels` are
+ * columns of its own, `title` is its name. Of the other tables it says nothing.
+ */
+const wholeColumnsSentence = (labels, title, later) => {
+  const several = labels.length !== 1;
+  const them = several ? "them" : "it";
+  return `The ${several ? "columns" : "column"} ${listed(labels)}${title ? ` in ${title}` : ""} ${several ? "take" : "takes"} single values out of a whole table, so they would stay in Public after their row is deleted. ${later ? "This has to be sent again: use" : "Use"} a sum, an average or a count over all rows there instead, leave ${them} out, or remove ${several ? "these columns" : "this column"}.`;
 };
 /** Why a fixed copy cannot be published any more, as it is read now: the first that holds is said. */
 const RECHECKED = Object.freeze([
@@ -144,6 +154,38 @@ const meaningOf = (column) => hashOf([meaning(column), column.formula ?? null]);
 /** The same of a column that several definitions of its table say. */
 const meaningOfAll = (columns) =>
   hashOf([...new Set(columns.map(meaningOf))].sort());
+
+/**
+ * Whether one of `now`, what the definitions of a table say of a column today,
+ * takes single values out of a whole table. Where one still works it out as it
+ * was (`was`, a `meaningOf`), another one (a draft) does not count; where none
+ * does, each may be the one to come.
+ */
+const singleValuesNow = (now, was) => {
+  const same = now.filter((one) => meaningOf(one) === was);
+  return (same.length ? same : now).some(
+    ({ type, formula }) =>
+      type === "formula" && takesSingleValues(formula ?? ""),
+  );
+};
+
+/** The columns that a walk saw, `visited`, as they are kept: `[{ documentId, column, meaning }]`. */
+function usedOf(visited) {
+  const used = new Map();
+  for (const { documentId, column, seen, definitions } of visited) {
+    const at = `${documentId}/${column}`;
+    if (used.has(at)) continue;
+    const own = seen && meaningOf(seen);
+    used.set(at, {
+      documentId,
+      column,
+      meaning: definitions.some((one) => meaningOf(one) === own)
+        ? own
+        : meaningOfAll(definitions),
+    });
+  }
+  return [...used.keys()].sort().map((at) => used.get(at));
+}
 
 const listed = (names) =>
   names.length < 2
@@ -185,6 +227,7 @@ const shownBy = (documentId, sources) => [
   ]),
 ];
 
+const NO_COLUMNS = Object.freeze({ links: [], lookups: [], rollups: [] });
 const columnsOf = ({ links, lookups, rollups }) => [
   ...links,
   ...lookups,
@@ -2235,20 +2278,7 @@ export function createTablePublishing({
             path,
           );
       }
-    const used = new Map();
-    for (const { documentId, column, seen, definitions } of walk.visited()) {
-      const at = `${documentId}/${column}`;
-      if (used.has(at)) continue;
-      const own = seen && meaningOf(seen);
-      used.set(at, {
-        documentId,
-        column,
-        meaning: definitions.some((one) => meaningOf(one) === own)
-          ? own
-          : meaningOfAll(definitions),
-      });
-    }
-    return [...used.keys()].sort().map((at) => used.get(at));
+    return usedOf(walk.visited());
   }
 
   /** The columns of `target`'s own cells for the row store: as they are stored, whatever the reader's text says. */
@@ -2597,6 +2627,23 @@ export function createTablePublishing({
     };
   }
 
+  /** `definitionsNow` for one decision: each table is read once. */
+  function familiesNow(tx) {
+    const families = new Map();
+    return async (documentId) => {
+      if (!families.has(documentId))
+        families.set(
+          documentId,
+          await definitionsNow(tx, definitionOf, documentId).catch((error) => {
+            // A version that went while this asked is one nobody can read.
+            if (error?.code !== "not-found") throw error;
+            return { tables: [], readable: [] };
+          }),
+        );
+      return families.get(documentId);
+    };
+  }
+
   /** What the fixed copies `storeIds` keep of how they were taken: `Map<storeId, { of, taken }>`, `taken` null when it is not whole. */
   async function keptWith(tx, storeIds) {
     if (!storeIds.length) return new Map();
@@ -2690,28 +2737,7 @@ export function createTablePublishing({
     const open = await publishedItself(tx, [
       ...new Set(whole.flatMap(({ published }) => Object.keys(published))),
     ]);
-    const families = new Map();
-    const familyOf = async (documentId) => {
-      if (!families.has(documentId))
-        families.set(
-          documentId,
-          await definitionsNow(tx, definitionOf, documentId).catch((error) => {
-            // A version that went while this asked is one nobody can read.
-            if (error?.code !== "not-found") throw error;
-            return { tables: [] };
-          }),
-        );
-      return families.get(documentId);
-    };
-    // Where a definition still works it out as it was, another one (a draft)
-    // does not count; where none does, each may be the one to come.
-    const singleValuesNow = (now, was) => {
-      const same = now.filter((one) => meaningOf(one) === was);
-      return (same.length ? same : now).some(
-        ({ type, formula }) =>
-          type === "formula" && takesSingleValues(formula ?? ""),
-      );
-    };
+    const familyOf = familiesNow(tx);
     const reasonOf = async (taken) => {
       if (!taken) return "copy-missing";
       const { used, published } = taken;
@@ -3237,6 +3263,100 @@ export function createTablePublishing({
         given.get(documentId) === "show" && answers.includes("show"),
     );
 
+  /**
+   * DG-593: what of other tables the `columns` of the sent table `node` are
+   * worked out from: `{ singles, used }`. `singles` are those columns that hold
+   * single values out of a whole table: a deleted row of it is not known to the
+   * cell that shows it, so nothing could empty that cell. The walk is the one
+   * charts ask (`createColumnWalk`). It starts at the table as it is sent, so a
+   * formula of its own counts only where another table reads it: its own are
+   * worked out when somebody reads it, never copied. `used`, by label, is kept
+   * for the approval (`wholeAtApproval`).
+   */
+  async function wholeIn(tx, graph, node, columns) {
+    const walk = await createColumnWalk(tx, graph, node, definitionOf, {
+      asSent: true,
+    });
+    const singles = [];
+    const used = [];
+    for (const { key, label } of columns) {
+      if (await walk.singlesIn(key)) singles.push(label);
+      // The first is the column itself, which is no formula.
+      used.push({ label, used: usedOf(walk.visited(key).slice(1)) });
+    }
+    return { singles, used };
+  }
+
+  /**
+   * DG-593: asks again, when request `proposalId` is approved, what `wholeIn`
+   * asked when it was sent, for each of its tables: a formula may have changed
+   * since. A request sent before this was asked kept no list (`used`), so its
+   * text is followed through the definitions the tables have today. Refused, the
+   * request stays as it is, and its author has to send it again. Nobody's right
+   * is asked, and only columns of the table sent are named.
+   */
+  async function wholeAtApproval(tx, { proposalId, answers }) {
+    const familyOf = familiesNow(tx);
+    const entries = answers.tables
+      ? Object.entries(answers.tables)
+      : [[null, answers]];
+    for (const [id, entry] of entries) {
+      const shown = Object.entries(entry.sources ?? {}).flatMap(
+        ([documentId, answer]) => (answer === "show" ? [documentId] : []),
+      );
+      if (!shown.length) continue;
+      const labels = [];
+      if (entry.used)
+        for (const { label, used } of entry.used) {
+          for (const { documentId, column, meaning: was } of used) {
+            const now = (await familyOf(documentId)).readable.flatMap(
+              ({ columns }) => columns.filter(({ key }) => key === column),
+            );
+            if (!singleValuesNow(now, was)) continue;
+            labels.push(label);
+            break;
+          }
+        }
+      else {
+        const sent = await sentText(tx, { proposalId, id, entry });
+        if (!sent) continue;
+        const sources = sourcesOf(sent.table, await ownNames(tx, sent.d));
+        const walk = await createColumnWalk(
+          tx,
+          null,
+          asDefined(sent.d.id, sent.table),
+          definitionOf,
+          { asSent: true },
+        );
+        for (const documentId of shown)
+          for (const { key, label } of columnsOf(
+            sources.get(documentId) ?? NO_COLUMNS,
+          ))
+            if (await walk.singlesIn(key)) labels.push(label);
+      }
+      if (labels.length)
+        throw refuse(
+          WHOLE_TABLE_VALUE,
+          wholeColumnsSentence(labels, entry.title, true),
+          null,
+        );
+    }
+  }
+
+  /** The table `id` of request `proposalId` as it was sent (null: the one document sent): `{ d, table }`, or null. */
+  async function sentText(tx, { proposalId, id, entry }) {
+    const { rows } = await tx.query(
+      `SELECT d.id, d.published_as, COALESCE($3::uuid, p.submitted_revision_id) AS revision_id
+         FROM proposals p JOIN documents d ON d.id=COALESCE($2::uuid, p.submitted_document_id)
+        WHERE p.id=$1::uuid`,
+      [proposalId, id, id === null ? null : (entry.revisionId ?? null)],
+    );
+    if (!rows.length) return null;
+    const [{ id: documentId, published_as: publishedAs, revision_id }] = rows;
+    const read = await definitionOf(tx, revision_id, documentId);
+    return read && { d: { id: documentId, publishedAs }, table: read.table };
+  }
+
   /** The stores behind all that the copies of one table of a request take (`storesBehind`). */
   async function sourcesRead(tx, { graph, node, asked }, given) {
     const all = [];
@@ -3331,6 +3451,15 @@ export function createTablePublishing({
       ? await removedFor(tx, asking, given, held)
       : null;
     await allThere(tx, stores, held, () => removed);
+    const taken = showing.flatMap(({ columns }) => columnsOf(columns));
+    const { singles, used } = taken.length
+      ? await wholeIn(tx, graph, node, taken)
+      : { singles: [], used: [] };
+    if (singles.length)
+      throw refuse(
+        WHOLE_TABLE_VALUE,
+        wholeColumnsSentence(singles, d.title, false),
+      );
     if (chosen === "copy") {
       // Only now, with the store held: no type can change after this.
       await fitsRows(tx, { d, table: read.table, store, behind, names });
@@ -3455,6 +3584,8 @@ export function createTablePublishing({
       sources,
       ...(Object.keys(notes).length ? { notes } : {}),
     };
+    // Kept on the server alone, as the two below.
+    if (used.length) entry.used = used;
     const whileOpen = new Set(showing.flatMap((one) => one.whileOpen));
     if (whileOpen.size) entry.whileOpen = [...whileOpen];
     const relied = Object.assign(
@@ -3587,6 +3718,9 @@ export function createTablePublishing({
    * before the store, and the copies of a request are made when it is sent.
    * The published tables whose values count as today's are documents as well,
    * so they come first (`stillOpen` asks about them again).
+   *
+   * Nothing is written yet here, so this is where it is asked again whether a
+   * copy would keep single values out of a whole table (`wholeAtApproval`).
    */
   async function holdAll(tx, { proposalId, answers, documents }) {
     const tables = answers.tables ?? {};
@@ -3598,6 +3732,7 @@ export function createTablePublishing({
         ),
       ),
     );
+    await wholeAtApproval(tx, { proposalId, answers });
     const { rows } = await tx.query(
       `WITH RECURSIVE places AS (
          SELECT unnest($2::uuid[]) AS id
@@ -3840,8 +3975,9 @@ export function createTablePublishing({
    * them is not asked: their link stands, and Public does not show it. So it is
    * when any column of the copy reads a table they may not show by now, when
    * its values today are of another day than the copy's, which names one, and
-   * when one is made from a fixed copy whose table is gone for good: no delete
-   * there could reach what is added.
+   * when one is made from a fixed copy whose table is gone for good, or holds
+   * single values out of a whole table: no delete there could reach what is
+   * added.
    * There is no approval after this, so what counts as published now
    * (`publishedValues`) is decided with those documents held: until the row is
    * saved none is published again or deleted, and the policy lock every
@@ -3925,7 +4061,12 @@ export function createTablePublishing({
         keep: confirm === true,
       });
       const stores = await storesBehind(tx, graph, target, filled);
+      // A cell added now would be one that no delete empties.
+      const walk = await createColumnWalk(tx, graph, target, definitionOf);
+      let whole = false;
+      for (const key of filled) whole ||= await walk.singlesIn(key);
       if (
+        !whole &&
         !barred.length &&
         (await storesThere(tx, stores.held)) &&
         // The day the copy was given, none where it was taken from live values.

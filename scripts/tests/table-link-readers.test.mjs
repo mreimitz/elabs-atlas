@@ -5,7 +5,8 @@
 // it is added with its reason.
 // It checks mentions and kind checks only: how often each one names the table, and that a reader
 // marked KNOWS without a reason asks for the kind. Whether a reason given here is true, for OWN as
-// well, it cannot see: what the readers do is proven in table-cell-origins.test.mjs.
+// well, it cannot see. What a reader does is proven in table-cell-origins.test.mjs only for those
+// that skip origins.
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";

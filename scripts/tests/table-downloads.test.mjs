@@ -934,6 +934,37 @@ test("a definition that cannot be read keeps its columns out, with a reason of i
   assert.deepEqual(omittedOf(broken), { Name: "unreadable" });
 });
 
+// A guard: a file has no rule for values out of a whole table, and the reason stays what it was.
+test("a formula over all rows changes no reason why a column stays out", async () => {
+  const columns = [
+    "key: no, label: Job, type: text",
+    "key: days, label: Days, type: number",
+    'key: best, label: Best, type: formula, formula: "MAX(ALLROWS({days}))", internal: true',
+    'key: far, label: Far, type: formula, formula: "{best} + MAX(ALLROWS({days}))"',
+    'key: free, label: Free, type: formula, formula: "MAX(ALLROWS({days}))"',
+  ];
+  const plan = async (more) => {
+    const w = world(() => ({
+      work: { title: "Work", text: tableText("Work", columns), ...more },
+    }));
+    return (await w.plan("bob", "work", BODY)).tables[0];
+  };
+  const read = await plan({});
+  assert.deepEqual(labels(read), ["Job", "Days", "Free"]);
+  assert.deepEqual(omittedOf(read), {
+    Best: "internal",
+    Far: "worked-out: Best",
+  });
+  const unread = await plan({ published: "table: [" });
+  assert.deepEqual(unread.columns, []);
+  assert.deepEqual(
+    omittedOf(unread),
+    Object.fromEntries(
+      ["Job", "Days", "Best", "Far", "Free"].map((one) => [one, "unreadable"]),
+    ),
+  );
+});
+
 test("a colour rule on a column that stays out is left out and named", async () => {
   const w = supplied({
     options: {

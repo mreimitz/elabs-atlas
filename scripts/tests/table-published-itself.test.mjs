@@ -1017,3 +1017,46 @@ test("a text that does not fit the fixed copy shown is refused when it is sent a
   await asks(approve, { target: SHOWN, names, sent: true, tx: answered });
   assert.deepEqual(order, ["shown"]);
 });
+
+// Reverts: without the check for single values in `exposed` the row is asked about, and joins the
+// copy with the yes.
+test("a further row does not join a copy with single values out of a whole table", async () => {
+  for (const [name, confirm, code] of [
+    ["SUM", undefined, "needs-confirmation"],
+    ["MAX", undefined, undefined],
+    ["MAX", true, undefined],
+  ]) {
+    const { publishing, tx, asked } = world({
+      source: OWN,
+      now: [
+        column("title", "text"),
+        link("sup", OWN),
+        column("n", "number"),
+        column("tag", "formula", { formula: `${name}(ALLROWS({n}))` }),
+      ],
+    });
+    let error = null;
+    await publishing
+      .exposed(
+        tx,
+        { id: ME },
+        {},
+        {
+          d: { id: TOP, publishedAs: id("b") },
+          storeId: id(9),
+          rows: [{ id: ROW, cells: { line: [{ id: ROW }] } }],
+          held: () => [],
+          confirm,
+          requestId: id(9),
+        },
+      )
+      .catch((thrown) => {
+        error = thrown;
+      });
+    assert.equal(error?.code, code, String(error?.stack));
+    assert.deepEqual(
+      asked.filter((sql) => /^(INSERT|UPDATE)/.test(sql.trim())),
+      [],
+    );
+  }
+});

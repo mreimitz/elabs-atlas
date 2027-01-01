@@ -8357,4 +8357,570 @@ test("DG-588 a table published to Public with its rows", async (t) => {
       }
     },
   );
+
+  // DG-593: a formula over all rows of a table (ALLROWS) names none of the rows it read, so what a
+  // published table takes of other tables may use it only inside SUM, AVERAGE or COUNT.
+  // Reverts in table-publishing.mjs, each alone; what is not named stays green:
+  //   1. `takeTable`: `if (singles.length)` becomes `if (false)`. The four cases "is refused",
+  //      "stays until it is published again", "reads back its own version" and "an assistant is
+  //      told the same" fail.
+  //   2. `holdAll`: without the line `await wholeAtApproval(tx, { proposalId, answers });` the
+  //      three cases "an approval of a request" and "an approver who may not open" fail.
+  //   3. `wholeAtApproval`: `if (!shown.length) continue;` becomes
+  //      `if (!shown.length || !entry.used) continue;`. The two "from before the check" fail.
+  //   4. `exposed`: without the line `!whole &&` the case "a further row" fails.
+  //   5. `takeTable`: `const taken = showing.flatMap(({ columns }) => columnsOf(columns));` becomes
+  //      `const taken = read.table.columns;`. Both cases "a table's own largest value" fail, and
+  //      the two with the table's own version in Public, which cannot be published first.
+  const WHOLE = "column-whole-table-value";
+  const LARGEST_PAY = "MAX(ALLROWS({pay}))";
+  const SUM_OF_PAY = "SUM(ALLROWS({pay}))";
+  const TOP_PAY =
+    "key: top, label: Top pay, type: lookup, via: lead, column: best";
+  /** Staff with a column Best worked out by `formula`; a team led by Ann, with `more` columns. */
+  const paid = async (title, formula, ...more) => {
+    const staff = await table(
+      `${title} staff`,
+      definition(`${title} staff`, "person", [
+        "key: name, label: Name, type: text",
+        "key: pay, label: Pay, type: number",
+        `key: best, label: Best, type: formula, formula: "${formula}"`,
+      ]),
+    );
+    const [ann, bob] = await add(staff, [
+      { name: "Ann", pay: 7001 },
+      { name: "Bob", pay: 9003 },
+    ]);
+    const teams = await table(
+      `${title} teams`,
+      definition(`${title} teams`, "team", [
+        "key: name, label: Name, type: text",
+        `key: lead, label: Lead, type: link, table: ws/${staff}`,
+        ...more,
+      ]),
+    );
+    await add(teams, [{ name: "North", lead: [{ id: ann }] }]);
+    return { staff, bob, teams };
+  };
+  const reformed = async (id, from, to) => {
+    const now = await text(id);
+    assert.ok(now.includes(from), now);
+    await w.save(author, id, now.replace(from, to));
+  };
+  /** Sent with every source shown it is refused by its column `label`; nothing is copied. */
+  const notTaken = async (id, label, others = [], answers = {}) => {
+    const before = await copiesOf(id);
+    const res = await submit(id, { ...answers, ...(await showAll(id)) });
+    refused(res, WHOLE, [
+      `The column ${label} in `,
+      "Use a sum, an average or a count over all rows there instead",
+    ]);
+    for (const other of others) assert.ok(!res.body.includes(other), res.body);
+    assert.deepEqual(await copiesOf(id), before);
+  };
+
+  await t.test(
+    "a looked-up value out of a whole table is refused, a sum, an average and a count go to Public",
+    async () => {
+      const { staff, teams } = await paid("Whole lookup", LARGEST_PAY, TOP_PAY);
+      await notTaken(teams, "Top pay", ["Whole lookup staff", staff]);
+      let last = LARGEST_PAY;
+      for (const [name, value] of [
+        ["SUM", 16004],
+        ["AVERAGE", 8002],
+        ["COUNT", 2],
+      ]) {
+        const next = `${name}(ALLROWS({pay}))`;
+        await reformed(staff, last, next);
+        last = next;
+        const shown = await publish(teams, {
+          rows: "copy",
+          ...(await showAll(teams)),
+        });
+        assert.equal((await cells(shown, eva))[0].top, value, name);
+      }
+    },
+  );
+
+  await t.test(
+    "a linked row's name out of a whole table is refused",
+    async () => {
+      // Without a plain column its rows are named by what they work out.
+      const { staff, bob } = await paid("Whole name", LARGEST_PAY);
+      const ranks = await table(
+        "Whole name ranks",
+        definition("Whole name ranks", "rank", [
+          `key: who, label: Who, type: link, table: ws/${staff}`,
+          "key: seen, label: Seen, type: lookup, via: who, column: best",
+          'key: called, label: Called, type: formula, formula: "{seen} * 1"',
+        ]),
+      );
+      const [rank] = await add(ranks, [{ who: [{ id: bob }] }]);
+      const teams = await table(
+        "Whole name crews",
+        definition("Whole name crews", "team", [
+          "key: name, label: Name, type: text",
+          `key: lead, label: Lead, type: link, table: ws/${ranks}`,
+        ]),
+      );
+      await add(teams, [{ name: "North", lead: [{ id: rank }] }]);
+      await notTaken(teams, "Lead", ["Whole name ranks"]);
+    },
+  );
+
+  await t.test(
+    "a total of values out of a whole table is refused",
+    async () => {
+      const { staff, teams } = await paid("Whole total", LARGEST_PAY);
+      await withColumns(
+        staff,
+        `key: team, label: Team, type: link, table: ws/${teams}`,
+      );
+      await withColumns(
+        teams,
+        `key: sum, label: Sum of best, type: rollup, table: ws/${staff}, link: team, column: best, agg: sum`,
+      );
+      await notTaken(teams, "Sum of best", ["Whole total staff"]);
+    },
+  );
+
+  await t.test(
+    "a value out of a whole table further away is refused through the table between",
+    async () => {
+      const { teams } = await paid("Whole middle", LARGEST_PAY, TOP_PAY);
+      const visits = await table(
+        "Whole middle visits",
+        definition("Whole middle visits", "visit", [
+          "key: no, label: Visit, type: text",
+          `key: team, label: Team, type: link, table: ws/${teams}`,
+          "key: seen, label: Seen, type: lookup, via: team, column: top",
+        ]),
+      );
+      await add(visits, [{ no: "V1", team: "North" }]);
+      await notTaken(visits, "Seen", [
+        "Whole middle teams",
+        "Whole middle staff",
+        "Top pay",
+      ]);
+    },
+  );
+
+  for (const [when, before] of [
+    ["sent now", false],
+    ["from before the check", true],
+  ])
+    await t.test(
+      `an approval of a request ${when} asks again for values out of a whole table`,
+      async () => {
+        const title = `Whole approval ${before}`;
+        const { staff, teams } = await paid(title, SUM_OF_PAY, TOP_PAY);
+        const proposal = ok(await submit(teams, await showAll(teams)), 201);
+        if (before) {
+          const { rowCount } = await w.db.query(
+            "UPDATE table_publication_answers SET answers=answers - 'used' WHERE proposal_id=$1 AND answers ? 'used'",
+            [proposal.id],
+          );
+          assert.equal(rowCount, 1);
+        }
+        const copies = await copiesOf(teams);
+        await reformed(staff, SUM_OF_PAY, LARGEST_PAY);
+        const res = await w.approve(erin, proposal);
+        refused(res, WHOLE, [
+          "The column Top pay takes single values",
+          "This has to be sent again",
+        ]);
+        for (const word of [staff, `${title} staff`])
+          assert.ok(!res.body.includes(word), res.body);
+        // Nothing went to Public, and the request still waits with its copies.
+        assert.equal(await publishedAs(teams), null);
+        assert.deepEqual(await copiesOf(teams), copies);
+        // With the sum again it is approved as it was sent.
+        await reformed(staff, LARGEST_PAY, SUM_OF_PAY);
+        await approve(proposal);
+        const [row] = await cells(await publishedAs(teams), eva);
+        assert.equal(row.top, 16004);
+      },
+    );
+
+  // A guard: what the approval says is read by somebody who may open none of the other tables.
+  await t.test(
+    "an approver who may not open the tables further away reads only the column sent",
+    async () => {
+      const { staff, teams } = await paid("Whole far", SUM_OF_PAY, TOP_PAY);
+      const visits = await table(
+        "Whole far visits",
+        definition("Whole far visits", "visit", [
+          "key: no, label: Visit, type: text",
+          `key: team, label: Team, type: link, table: ws/${teams}`,
+          "key: seen, label: Seen, type: lookup, via: team, column: top",
+        ]),
+      );
+      await add(visits, [{ no: "V1", team: "North" }]);
+      const proposal = ok(await submit(visits, await showAll(visits)), 201);
+      for (const other of [staff, teams])
+        assert.equal(
+          (await send(erin, "GET", `/api/v1/documents/${other}`)).status,
+          404,
+        );
+      await reformed(staff, SUM_OF_PAY, LARGEST_PAY);
+      const res = await w.approve(erin, proposal);
+      refused(res, WHOLE, [
+        "The column Seen takes single values",
+        "This has to be sent again",
+      ]);
+      for (const word of [
+        staff,
+        teams,
+        "Whole far staff",
+        "Whole far teams",
+        "Top pay",
+        "Best",
+      ])
+        assert.ok(!res.body.includes(word), `${word}: ${res.body}`);
+      assert.equal(await publishedAs(visits), null);
+    },
+  );
+
+  /**
+   * Staff in Public whose Twice is the largest pay, by way of Best. Teams in Public look it up
+   * there, and the author's own visits look that up in the teams, with a column Seen worked out by
+   * `seen`. The next version of the staff has no Best, its Twice is a sum, and it looks up Seen.
+   * With `straight` the visits look it up in the author's own staff, with no teams between.
+   */
+  const roundAbout = async (title, seen, straight = false) => {
+    const best = `  - { key: best, label: Best, type: formula, formula: "${LARGEST_PAY}" }\n`;
+    const staff = await table(
+      `${title} staff`,
+      definition(`${title} staff`, "person", [
+        "key: name, label: Name, type: text",
+        "key: pay, label: Pay, type: number",
+        `key: best, label: Best, type: formula, formula: "${LARGEST_PAY}"`,
+        'key: twice, label: Twice, type: formula, formula: "{best} * 1"',
+      ]),
+    );
+    await add(staff, [
+      { name: "Ann", pay: 7001 },
+      { name: "Bob", pay: 9003 },
+    ]);
+    const shown = await publish(staff, { rows: "move" });
+    const teams = await table(
+      `${title} teams`,
+      definition(`${title} teams`, "team", [
+        "key: name, label: Name, type: text",
+        `key: lead, label: Lead, type: link, table: ws/${shown}`,
+        "key: top, label: Top pay, type: lookup, via: lead, column: twice",
+      ]),
+    );
+    await add(teams, [{ name: "North", lead: "Ann" }]);
+    const shownTeams = await publish(teams, { rows: "move" });
+    const visits = await table(
+      `${title} visits`,
+      definition(`${title} visits`, "visit", [
+        "key: no, label: Visit, type: text",
+        `key: from, label: From, type: link, table: ws/${straight ? staff : shownTeams}`,
+        `key: top, label: Top, type: lookup, via: from, column: ${straight ? "twice" : "top"}`,
+        `key: seen, label: Seen, type: formula, formula: "${seen}"`,
+      ]),
+    );
+    await add(visits, [{ no: "V1", from: straight ? "Ann" : "North" }]);
+    await reformed(staff, "{best} * 1", SUM_OF_PAY);
+    await reformed(staff, best, "");
+    await withColumns(
+      staff,
+      `key: visit, label: Visit, type: link, table: ws/${visits}`,
+      "key: far, label: Far, type: lookup, via: visit, column: seen",
+    );
+    const ann = (await read(staff)).rows.find(
+      (row) => row.cells.name === "Ann",
+    );
+    ok(await change(staff, ann.id, { visit: "V1" }));
+    /** What Public has: the publication, the requests and the rows, as Eva reads them. */
+    const inPublic = async () => ({
+      publication: (
+        await w.db.query("SELECT publication_id FROM documents WHERE id=$1", [
+          shown,
+        ])
+      ).rows[0].publication_id,
+      requests: (
+        await w.db.query(
+          "SELECT id FROM proposals WHERE submitted_document_id=$1 ORDER BY id",
+          [staff],
+        )
+      ).rows,
+      rows: await cells(shown, eva),
+      copies: await copiesOf(shown),
+    });
+    return { staff, shown, visits, inPublic };
+  };
+
+  // Revert, in table-internal-columns.mjs, `scopeOf` inside `createColumnWalk`:
+  //   const sent = node ? isSent(node) : from === topScope;
+  // becomes
+  //   const sent = true;
+  // Then the text sent is followed where the one in Public is read, and the request is taken.
+  await t.test(
+    "a table that reads back its own version in Public takes no largest value out of it",
+    async () => {
+      const { staff, inPublic } = await roundAbout("Whole round", "{top} * 1");
+      // The largest pay really comes back, not the sum its next version works out.
+      const [ann] = await cells(staff);
+      assert.equal(ann.far, 9003);
+      assert.equal(ann.twice, 16004);
+      const before = await inPublic();
+      assert.equal(before.requests.length, 1);
+      await notTaken(staff, "Far", ["Whole round teams", "Whole round visits"]);
+      assert.deepEqual(await inPublic(), before);
+    },
+  );
+
+  // The same revert. Only a request from before the check can meet this at its approval: what a
+  // newer one read of its own version in Public cannot change while it waits. The old one did not
+  // keep which version the visits read, so the one in Public counts as well.
+  await t.test(
+    "an approval of a request from before the check follows the table's own version in Public",
+    async () => {
+      const { staff, shown, visits, inPublic } = await roundAbout(
+        "Whole late",
+        "1 + 1",
+        true,
+      );
+      const proposal = ok(await submit(staff, await showAll(staff)), 201);
+      const { rowCount } = await w.db.query(
+        "UPDATE table_publication_answers SET answers=answers - 'used' WHERE proposal_id=$1 AND answers ? 'used'",
+        [proposal.id],
+      );
+      assert.equal(rowCount, 1);
+      await reformed(visits, "1 + 1", "{top} * 1");
+      const before = await inPublic();
+      const res = await w.approve(erin, proposal);
+      refused(res, WHOLE, [
+        "The column Far takes single values",
+        "This has to be sent again",
+      ]);
+      assert.deepEqual(await inPublic(), before);
+      // Harmless again it is approved as it was sent.
+      await reformed(visits, "{top} * 1", "1 + 1");
+      await approve(proposal);
+      assert.equal((await cells(shown, eva))[0].far, 2);
+    },
+  );
+
+  // It is worked out from the rows there are, in a fixed copy too.
+  for (const rows of ["move", "copy"])
+    await t.test(
+      `a table's own largest value leaves Public with its row (${rows})`,
+      async () => {
+        const { staff, bob } = await paid(`Whole own ${rows}`, LARGEST_PAY);
+        const shown = await publish(staff, { rows });
+        const best = async () =>
+          (await cells(shown, eva)).map((row) => row.best);
+        assert.deepEqual(await best(), [9003, 9003]);
+        const { rows: kept } = await w.db.query(
+          "SELECT r.cells FROM table_rows r JOIN table_stores s ON s.id=r.store_id WHERE s.shown_in=$1 OR s.document_id=ANY($2::uuid[])",
+          [shown, [shown, staff]],
+        );
+        // The table's two rows, and in a fixed copy the same two again.
+        assert.equal(kept.length, rows === "copy" ? 4 : 2);
+        for (const { cells: stored } of kept)
+          assert.ok(!Object.hasOwn(stored, "best"));
+        await removeRow(staff, bob);
+        assert.deepEqual(await best(), [7001]);
+      },
+    );
+
+  await t.test(
+    "what was in Public before the check stays until it is published again with a sum",
+    async () => {
+      const copy = { rows: "copy" };
+      const { staff, bob, teams } = await paid(
+        "Whole before",
+        SUM_OF_PAY,
+        TOP_PAY,
+      );
+      const again = async () =>
+        publish(teams, { ...copy, ...(await showAll(teams)) });
+      const shown = await again();
+      // As a copy from before the check holds it.
+      await reformed(staff, SUM_OF_PAY, LARGEST_PAY);
+      const { rowCount } = await w.db.query(
+        "UPDATE table_rows r SET cells=jsonb_set(r.cells, '{best}', '9003') FROM table_stores s WHERE s.id=r.store_id AND s.shown_in=$1 AND s.kind='source'",
+        [shown],
+      );
+      assert.equal(rowCount, 1);
+      const top = async () => (await cells(shown, eva))[0].top;
+      await removeRow(staff, bob);
+      assert.equal(await top(), 9003);
+      await notTaken(teams, "Top pay", [], copy);
+      assert.equal(await top(), 9003);
+      await reformed(staff, LARGEST_PAY, SUM_OF_PAY);
+      assert.equal(await again(), shown);
+      assert.equal(await top(), 7001);
+    },
+  );
+
+  await t.test(
+    "a further row does not join a copy with values out of a whole table",
+    async () => {
+      const { staff, bob, teams } = await paid(
+        "Whole further",
+        SUM_OF_PAY,
+        TOP_PAY,
+      );
+      const shown = await publish(teams, {
+        rows: "move",
+        ...(await showAll(teams)),
+      });
+      const further = (extra = {}) =>
+        send(author, "POST", rowsPath(teams), {
+          rows: [{ cells: { name: "South", lead: [{ id: bob }] } }],
+          ...extra,
+        });
+      const first = await further();
+      assert.equal(first.status, 409, first.body);
+      assert.equal(first.json.code, "needs-confirmation");
+      await reformed(staff, SUM_OF_PAY, LARGEST_PAY);
+      for (const extra of [{}, { confirm: true }])
+        ok(await further(extra), 201);
+      const res = await page(shown, eva);
+      assert.ok(!res.body.includes("Bob"), res.body);
+      assert.deepEqual(
+        res.json.rows.map((row) => row.cells.top),
+        [16004, undefined, undefined],
+      );
+    },
+  );
+
+  /** A call of the tool `name` by the author's assistant: the raw answer. */
+  const assistant = (name, args) => {
+    const body = JSON.stringify({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "tools/call",
+      params: { name, arguments: args },
+    });
+    return call(w.port, MCP_PATH, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${authorsKey}`,
+        "Content-Type": "application/json",
+        Accept: "application/json, text/event-stream",
+        "Content-Length": String(Buffer.byteLength(body)),
+        "Atlas-Tool-Groups": "documents",
+      },
+      body,
+    });
+  };
+  const askedToShow = async (id) => ({
+    targetFolderId: toFolder,
+    submittedDocumentId: id,
+    submittedRevisionId: (await head(id)).headRevisionId,
+    expectedPublicationId: null,
+    ...(await showAll(id)),
+  });
+  /** `answered`, `[what, the answer, a word it holds]`, tell nothing of the columns request `id` read. */
+  const keptToItself = async (id, answered) => {
+    const { rows } = await w.db.query(
+      "SELECT answers->'used' AS used FROM table_publication_answers WHERE proposal_id=$1",
+      [id],
+    );
+    const kept = rows.flatMap(({ used }) => used).flatMap(({ used }) => used);
+    assert.ok(kept.length, "the request kept what it read");
+    for (const [what, res, holdsIt] of answered) {
+      assert.ok([200, 201].includes(res.status), `${what}: ${res.body}`);
+      assert.notEqual(res.json.result?.isError, true, `${what}: ${res.body}`);
+      assert.ok(res.body.includes(holdsIt), `${what}: ${res.body}`);
+      // An assistant's answer is text within JSON.
+      assert.doesNotMatch(res.body, /\\?"(?:used|meaning)\\?":/, what);
+      for (const { meaning } of kept) {
+        assert.match(meaning, /^[0-9a-f]{64}$/);
+        assert.ok(!res.body.includes(meaning), `${what}: ${res.body}`);
+      }
+    }
+  };
+
+  // Guards: the columns a request read, in tables its reader may not open, stay with the server.
+  await t.test(
+    "no answer in the browser tells which columns a request read",
+    async () => {
+      const { teams } = await paid("Whole kept", SUM_OF_PAY, TOP_PAY);
+      const got = (path, who = author) => send(who, "GET", `/api/v1/${path}`);
+      const plan = await got(`tables/${teams}/publish-plan`);
+      const sent = await submit(teams, await showAll(teams));
+      const { id } = ok(sent, 201);
+      await keptToItself(id, [
+        ["the plan", plan, "Top pay"],
+        ["the answer to sending", sent, id],
+        ["the request", await got(`proposals/${id}`), id],
+        ["the request, its approver", await got(`proposals/${id}`, erin), id],
+        [
+          "its tables",
+          await got(`proposals/${id}/table`, erin),
+          "Whole kept staff",
+        ],
+        ["the history", await got(`documents/${teams}/history`), "items"],
+      ]);
+      await approve(sent.json);
+      const shown = await publishedAs(teams);
+      await keptToItself(id, [
+        ["the request, approved", await got(`proposals/${id}`), id],
+        ["its history then", await got(`documents/${teams}/history`), "items"],
+        [
+          "the publication",
+          await got(`documents/${shown}/published`, eva),
+          "Top pay",
+        ],
+        ["its rows", await page(shown, eva), "16004"],
+      ]);
+    },
+  );
+
+  await t.test(
+    "no answer to an assistant tells which columns a request read",
+    async () => {
+      const { teams } = await paid("Whole told of", SUM_OF_PAY, TOP_PAY);
+      const sent = await assistant("proposal_submit", await askedToShow(teams));
+      assert.notEqual(ok(sent).result.isError, true, sent.body);
+      const { rows } = await w.db.query(
+        "SELECT id FROM proposals WHERE submitted_document_id=$1",
+        [teams],
+      );
+      assert.equal(rows.length, 1);
+      const [{ id }] = rows;
+      await keptToItself(id, [
+        ["the answer to sending", sent, id],
+        [
+          "the request",
+          await assistant("proposal_get", { proposalId: id }),
+          id,
+        ],
+        [
+          "the versions",
+          await assistant("history_list", { documentId: teams }),
+          "items",
+        ],
+        [
+          "the history",
+          await assistant("history", { verb: "list", documentId: teams }),
+          "items",
+        ],
+      ]);
+    },
+  );
+
+  await t.test("an assistant is told the same", async () => {
+    const { teams } = await paid("Whole told", LARGEST_PAY, TOP_PAY);
+    const res = await assistant("proposal_submit", await askedToShow(teams));
+    // A tool answers the sentence, not the code of the problem.
+    const { result } = ok(res);
+    assert.equal(result.isError, true, res.body);
+    const { issues } = JSON.parse(result.content[0].text);
+    assert.equal(issues.length, 1, res.body);
+    for (const word of [
+      "The column Top pay in Whole told teams takes single values",
+      "Use a sum, an average or a count over all rows there instead",
+    ])
+      assert.ok(issues[0].includes(word), issues[0]);
+    assert.ok(!res.body.includes("Whole told staff"), res.body);
+    assert.deepEqual(await copiesOf(teams), []);
+  });
 });

@@ -3,6 +3,7 @@
 // the copy does not hold, and no values of different days under one day. Against a database that only answers; the proof on PostgreSQL is
 // scripts/integration/managed-table-publishing.test.mjs ("read from a fixed copy").
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import test from "node:test";
 import { createTableGraph } from "../../server/managed/table-links.mjs";
 import {
@@ -123,7 +124,7 @@ function read(columns, jobs = COPY, top = {}, others = {}, tx = {}) {
         : {
             documentId,
             table: TABLES[documentId],
-            title: TABLES[documentId].title,
+            title: TABLES[documentId]?.title,
             storeId: storeIn[documentId] ?? (jobs.copied ? "copy" : "jobs"),
             linkStoreId: storeIn[documentId] ?? "jobs",
             ...(documentId === JOBS ? jobs : others[documentId]),
@@ -224,7 +225,8 @@ const SENT = { ...WRITES, "SELECT DISTINCT k.target_row_id": [] };
  * Public with it. `texts` are the columns of Orders by revision id, where they differ. Rows
  * in `says` may be a function of the statements so far. `defined` are the tables a definition is
  * asked for by their id: their columns, or null for one that cannot be read. `origins` are the
- * stores that the cells of a copy were worked out with, by the copy's store.
+ * stores that the cells of a copy were worked out with, by the copy's store. `aliases` are the
+ * other documents that are Orders.
  */
 function service(
   columns,
@@ -244,6 +246,7 @@ function service(
     texts = {},
     defined = {},
     origins = {},
+    aliases = [],
   } = {},
 ) {
   const log = [];
@@ -386,7 +389,9 @@ function service(
         of.table.columns,
         jobs,
         tables.get(of.d.id)?.top ??
-          (held ? { copied: true, asOf: store.asOf, shown: held } : {}),
+          (held
+            ? { copied: true, asOf: store.asOf, shown: held, aliases }
+            : { aliases }),
         others,
         tx,
       ),
@@ -863,7 +868,7 @@ test("a request is approved only while the table behind the copy is still in Pub
   const notes = { [HOURS]: [{ message: "Left empty." }] };
   const entry = { ...answers, rows: "copy", days: { [HOURS]: DAY }, notes };
   await handedOver(made, entry);
-  const { whileOpen: _whileOpen, ...kept } = entry;
+  const { whileOpen: _whileOpen, used: _used, ...kept } = entry;
   assert.deepEqual(made.written().answers, kept);
   const gone = service(BEHIND_HOURS, COPY, SENT);
   await assert.rejects(handedOver(gone, entry), (error) => {
@@ -2076,6 +2081,99 @@ test("only the formula a table is read with counts, not another version of it", 
   await takeView(made, ["best"]);
 });
 
+/** What `used` keeps of a column: a hash of what it says, its formula too. */
+const digest = (value) =>
+  createHash("sha256").update(JSON.stringify(value)).digest("hex");
+const saidBy = ({
+  type,
+  table,
+  link,
+  via,
+  column,
+  agg,
+  where,
+  many,
+  formula,
+}) =>
+  digest([
+    JSON.stringify([type, table, link, via, column, agg, where, many === true]),
+    formula ?? null,
+  ]);
+
+// Reverts: with the last visit first in `visited` the meaning kept is the one of every definition.
+test("a column reached in two ways is kept as it was read", async () => {
+  // Its draft reads the same rate through a link that the text read does not have.
+  const late = [
+    link("other", FIRMS),
+    lookup("late", "other", "rate"),
+    formula("seen", "{late} + 0"),
+  ];
+  const seen = lookup("seen", "firm", "rate");
+  const used = async (draft) => {
+    const made = withWhole({
+      jobs: [seen],
+      defined: {
+        ...DEFINED,
+        [JOBS]: [...VIEWED.table.columns, ...draft],
+        // A draft of Firms says something else of it.
+        [FIRMS]: [...TABLES[FIRMS].columns, formula("rate", "1 + 1")],
+      },
+    });
+    await takeView(made, ["seen"]);
+    return made.written().stores[0].shown.taken.used;
+  };
+  const rateIn = (kept) =>
+    kept
+      .filter(({ documentId }) => documentId === FIRMS)
+      .filter(({ column }) => column === "rate")
+      .map(({ meaning }) => meaning);
+  const both = await used(late);
+  // It was reached both ways.
+  assert.ok(both.some(({ column }) => column === "late"));
+  assert.deepEqual(rateIn(both), [saidBy(number("rate"))]);
+  assert.deepEqual(rateIn(await used([seen])), rateIn(both));
+});
+
+// Guards: a column that is only for us, or that cannot be read, is refused as that, whatever its
+// formula takes.
+test("a column only for us is refused as one, also where it takes single values of a whole table", async () => {
+  const best = formula("best", "MAX(ALLROWS({days}))");
+  const far = formula("far", "{best} + 1");
+  const jobs = [{ ...best, internal: true }, far];
+  const behind = [
+    { ...formula("mid", "{days} + 1"), internal: true },
+    formula("far", "{mid} + MAX(ALLROWS({days}))"),
+  ];
+  const top = formula("top", "MAX(ALLROWS({rate}))");
+  const unread = (of) => ({ defined: { ...DEFINED, [of]: null } });
+  for (const [said, given, column] of [
+    ["itself", { jobs }, "best"],
+    ["what it is made from", { jobs }, "far"],
+    ["whole itself, made from one only for us", { jobs: behind }, "far"],
+    ["it cannot be read", { jobs: [best], ...unread(JOBS) }, "best"],
+    [
+      "the other table cannot be read",
+      { jobs: [lookup("seen", "firm", "top")], firms: [top], ...unread(FIRMS) },
+      "seen",
+    ],
+  ]) {
+    const made = withWhole(given);
+    await assert.rejects(
+      takeView(made, [column]),
+      (error) => {
+        assert.deepEqual(
+          error.storyProblems?.map(({ code }) => code),
+          ["column-internal"],
+          said,
+        );
+        return true;
+      },
+      said,
+    );
+    assert.ok(!made.log.some(([sql]) => WRITTEN.test(sql)), said);
+  }
+});
+
 test("a formula between two others that is only for us is seen", async () => {
   const jobs = [
     { ...formula("mid", "{days} + 1"), internal: true },
@@ -2451,6 +2549,17 @@ test("a chart's copy is published only while everything it used is as it was", a
     (await recheck(far, now(other, more[1]))).code,
     "column-changed",
   );
+  // What a copy kept before the walk went on behind what it refuses has the same form. A guard.
+  const older = [
+    ...["cost", "days", "firm", "rate", "twice"].map((key) => [JOBS, key]),
+    [FIRMS, "rate"],
+  ].map(([documentId, column]) => ({
+    documentId,
+    column,
+    meaning: saidBy(DEFINED[documentId].find(({ key }) => key === column)),
+  }));
+  assert.equal((await recheck({ ...kept, used: older })).code, null);
+  assert.deepEqual(kept.used, older);
   // Another name is no other column.
   const named = firms(rate((column) => [{ ...column, label: "Price" }]));
   assert.equal((await recheck(kept, named)).code, null);
@@ -2785,10 +2894,10 @@ test("a request refused for its answers holds no table", async () => {
 test("values of a copy whose table was deleted for good are refused by the author's own column", async () => {
   const firms = { ...COPY, storeId: "firms shown", linkStoreId: "firms" };
   const hours = { ...COPY, storeId: "hours shown", linkStoreId: "hours" };
-  const removing = (columns, others, missing, named) =>
+  const removing = (columns, others, missing, named, jobs = {}) =>
     service(
       columns,
-      {},
+      jobs,
       {
         "AS id FROM table_stores": named.map((one) => ({ id: one })),
         ...SENT,
@@ -2822,6 +2931,26 @@ test("values of a copy whose table was deleted for good are refused by the autho
     assert.equal(said.code, "source-removed", agg);
     assert.match(said.message, /The column Most is made/, agg);
   }
+  // A link shows its rows by name, and here that name is made from it.
+  // Reverts: with `key` for `key ?? (await graph.nameKeyOf(from))` in `removedFor` none is named.
+  const named = {
+    title: "Jobs",
+    columns: [
+      link("firm", FIRMS),
+      lookup("rate", "firm", "rate"),
+      formula("called", "{rate} * 2"),
+    ],
+  };
+  const linked = removing(
+    [text("no"), { ...link("job", JOBS), label: "Job" }],
+    ...gone.slice(1),
+    ["firms"],
+    { table: named },
+  );
+  const [byName, ...more] = await refusedWith(linked, show(JOBS));
+  assert.deepEqual(more, []);
+  assert.equal(byName.code, "source-removed");
+  assert.match(byName.message, /The column Job is made from a fixed copy/);
   // Nobody says it is gone for good: the request can be sent again.
   const again = removing(...gone, []);
   await assert.rejects(send(again, show(JOBS)), {
@@ -2912,4 +3041,419 @@ test("where no column can be told any more the refusal names none", async () => 
     problem.message,
     "sourceAnswers: Some columns are made from a fixed copy, and the table it was copied from has been deleted for good. Nothing new of them can go to Public. Leave them out, or remove these columns.",
   );
+});
+
+/** The draft of a table and an older text of it, for the definitions it has beside the one read. */
+const ELSEWHERE = id(6);
+/**
+ * Orders over `columns`, sent to Public. Jobs and Firms have `jobs` and `firms` as well, both as
+ * they are read and as they are defined; `beside` are more definitions, by table: its columns, or
+ * null for one that cannot be read.
+ */
+function wholeIn(columns, { jobs = [], firms = [], beside = {}, ...options }) {
+  const own = [...TABLES[JOBS].columns, ...jobs];
+  const theirs = [...TABLES[FIRMS].columns, ...firms];
+  const defined = {
+    [JOBS]: own,
+    [FIRMS]: theirs,
+    [HOURS]: TABLES[HOURS].columns,
+    [ELSEWHERE]: Object.values(beside)[0],
+  };
+  const version = (of, document) => ({
+    document_id: of,
+    revision_id: id(8),
+    revision_document_id: document,
+  });
+  return service(
+    columns,
+    { table: { ...TABLES[JOBS], columns: own } },
+    {
+      ...SENT,
+      "WITH root AS": (log) => {
+        const [of] = log.at(-1)[1];
+        return [
+          version(of, of),
+          ...(Object.hasOwn(beside, of) ? [version(of, ELSEWHERE)] : []),
+        ];
+      },
+    },
+    {
+      defined,
+      others: { [FIRMS]: { table: { ...TABLES[FIRMS], columns: theirs } } },
+      ...options,
+    },
+  );
+}
+const LARGEST = formula("best", "MAX(ALLROWS({days}))");
+const labelled = (columns) =>
+  columns.map((column) =>
+    column.key === "shown" ? { ...column, label: "Top" } : column,
+  );
+async function notWhole(columns, given, sources = show(JOBS)) {
+  const made = wholeIn(labelled(columns), given);
+  const [problem, ...others] = await refusedWith(made, sources);
+  assert.deepEqual(others, []);
+  assert.equal(problem.code, WHOLE_VALUE);
+  assert.ok(!made.log.some(([sql]) => WRITTEN.test(sql)));
+  return problem.message;
+}
+
+// Reverts: without the check in `takeTable` each of them is published.
+test("what a published table takes of others holds no single values out of a whole table", async () => {
+  const message = await notWhole(through("best"), { jobs: [LARGEST] });
+  assert.equal(
+    message,
+    "sourceAnswers: The column Top in Orders takes single values out of a whole table, so they would stay in Public after their row is deleted. Use a sum, an average or a count over all rows there instead, leave it out, or remove this column.",
+  );
+  const sum = (column, more = {}) => [
+    text("no"),
+    { ...total("shown", JOBS, "order", column), ...more },
+  ];
+  const top = formula("top", "MAX(ALLROWS({rate}))");
+  const far = { jobs: [LARGEST, formula("far", "{best} + 1")] };
+  const middle = { firms: [top], jobs: [lookup("seen", "firm", "top")] };
+  for (const [said, columns, given] of [
+    ["a total", sum("best"), { jobs: [LARGEST] }],
+    [
+      "the rows a total counts",
+      sum("days", { where: { key: "best", is: "9" } }),
+      { jobs: [LARGEST] },
+    ],
+    ["a column made from it", through("far"), far],
+    ["a total of one made from it", sum("far"), far],
+    ["a table further away", through("seen"), middle],
+    ["a total of a table further away", sum("seen"), middle],
+    [
+      "a column that is only for us",
+      through("best"),
+      { jobs: [{ ...LARGEST, internal: true }] },
+    ],
+  ])
+    assert.match(
+      await notWhole(columns, given),
+      /^sourceAnswers: The column Top in Orders takes [^J]*$/,
+      said,
+    );
+  // Left out, nothing of it is copied.
+  const out = wholeIn(through("best"), { jobs: [LARGEST] });
+  await send(out, [{ source: JOBS, answer: "leave-out" }]);
+  assert.equal(out.written().answers.sources[JOBS], "leave-out");
+});
+
+test("the name of a linked row is no single value out of a whole table either", async () => {
+  const named = (written) => ({
+    defined: { [JOBS]: [formula("name", written)] },
+    jobs: [],
+  });
+  const columns = [text("no"), { ...link("job", JOBS), label: "Top" }];
+  const made = (written) => {
+    const table = { title: "Jobs", columns: [formula("name", written)] };
+    return service(columns, { table }, SENT, named(written));
+  };
+  const [problem] = await refusedWith(made('MAX(ALLROWS("a"))'), show(JOBS));
+  assert.equal(problem.code, WHOLE_VALUE);
+  assert.match(problem.message, /The column Top in Orders/);
+  await send(made("SUM(ALLROWS(1))"), show(JOBS));
+});
+
+// Reverts: with `asSent` gone the older text of Orders counts; with every formula asked from the
+// sent table's own columns on, its own is refused.
+test("a sum, an average, a count and the table's own formulas go to Public", async () => {
+  const fine = ["SUM", "AVERAGE", "COUNT"].map((name) =>
+    formula(name, `${name}(ALLROWS({days}))`),
+  );
+  for (const { key } of fine)
+    await send(wholeIn(through(key), { jobs: fine }), show(JOBS));
+  // Its own is worked out when somebody reads it: nothing of it is copied.
+  const own = formula("own", "MAX(ALLROWS({shown}))");
+  const made = wholeIn([...through("days"), own], {});
+  await send(made, show(JOBS));
+  const { shown } = made.written().stores.find(({ shown }) => shown?.columns);
+  assert.deepEqual(
+    shown.columns.map(({ key }) => key),
+    ["no", "days"],
+  );
+  // Read back from another table it is copied like any other.
+  const back = { jobs: [lookup("back", "order", "best")] };
+  assert.match(
+    await notWhole([...through("back"), number("days"), LARGEST], back),
+    /The column Top in Orders/,
+  );
+  // The text in Public that this one replaces does not stand in its way.
+  const older = { [ORDERS]: through("best") };
+  const jobs = [LARGEST];
+  await send(wholeIn(through("days"), { jobs, beside: older }), show(JOBS));
+});
+
+// Reverts: where the walk ends at a table with a version that cannot be read, as it did before, both
+// go to Public. For a request from before the check see the next test.
+test("a version of a table that cannot be read hides no such formula", async () => {
+  await notWhole(through("best"), {
+    jobs: [LARGEST],
+    beside: { [JOBS]: null },
+  });
+  await notWhole(through("seen"), {
+    firms: [formula("top", "MAX(ALLROWS({rate}))")],
+    jobs: [lookup("seen", "firm", "top")],
+    beside: { [FIRMS]: null },
+  });
+});
+
+/** The approval of a request for Orders that kept `kept`, where the tables are `given`. */
+const approving = (kept, given) => approvedIn(wholeIn([], given), kept);
+async function approvedIn(made, kept) {
+  const query = made.tx.query;
+  made.tx.query = async (sql, values) => {
+    if (sql.includes("p.submitted_revision_id"))
+      return {
+        rows: [
+          { id: ORDERS, published_as: null, revision_id: "the text sent" },
+        ],
+      };
+    if (sql.includes("WITH RECURSIVE places")) return { rows: [] };
+    return query(sql, values);
+  };
+  await made.publishing.holdAll(made.tx, {
+    proposalId: id(4),
+    answers: kept,
+    documents: [ORDERS],
+  });
+}
+
+// Reverts: without `wholeAtApproval` in `holdAll` all are approved; without what the request kept
+// (`used`) somebody's draft stands in the way; without the way for none an old one is approved.
+test("an approval asks again whether a copy holds single values out of a whole table", async () => {
+  const sum = formula("best", "SUM(ALLROWS({days}))");
+  const sent = wholeIn(labelled(through("best")), { jobs: [sum] });
+  await send(sent, show(JOBS));
+  const { answers } = sent.written();
+  assert.deepEqual(
+    answers.used.map(({ label, used }) => [
+      label,
+      used.map(({ column }) => column),
+    ]),
+    [
+      ["job", ["no"]],
+      ["Top", ["job", "best", "days"]],
+    ],
+  );
+  const { used: _used, ...old } = answers;
+  const approve = approving;
+  const text_ = { texts: { "the text sent": labelled(through("best")) } };
+  const refused = async (kept, given) => {
+    let found;
+    await assert.rejects(approve(kept, given), (error) => {
+      found = error.storyProblems;
+      return Boolean(found);
+    });
+    assert.deepEqual(
+      found.map(({ code }) => code),
+      [WHOLE_VALUE],
+    );
+    return found[0].message;
+  };
+  const words =
+    /^The column Top takes single values .* This has to be sent again: use a sum/;
+  for (const kept of [answers, old]) {
+    await approve(kept, { jobs: [sum], ...text_ });
+    assert.match(await refused(kept, { jobs: [LARGEST], ...text_ }), words);
+  }
+  // While a version of it is as it was, another one does not count. An old request kept no way to
+  // tell which one it read, so there each counts.
+  const draft = {
+    jobs: [sum],
+    beside: { [JOBS]: [...TABLES[JOBS].columns, LARGEST] },
+    ...text_,
+  };
+  await approve(answers, draft);
+  assert.match(await refused(old, draft), words);
+  // Nor does a version that cannot be read hide it. Reverts: `tables` for `readable` in the walk.
+  const unread = { jobs: [LARGEST], beside: { [JOBS]: null }, ...text_ };
+  assert.match(await refused(old, unread), words);
+  // Of a workbook, the table is named as well; left out, nothing is asked.
+  const book = (entry) => ({
+    tables: { [ORDERS]: { title: "Tab", ...entry } },
+    order: [ORDERS],
+  });
+  assert.match(
+    await refused(book(answers), { jobs: [LARGEST] }),
+    /^The column Top in Tab takes/,
+  );
+  await approve(book({ ...old, sources: { [JOBS]: "leave-out" } }), {
+    jobs: [LARGEST],
+    ...text_,
+  });
+  await approve(book({ carries: true }), { jobs: [LARGEST] });
+});
+
+// Guards: a request from before the check has no graph, and nothing may ask one.
+test("an old request is asked by the definitions alone, of a link's names and a total's condition too", async () => {
+  const name = (written) => ({
+    defined: { [JOBS]: [formula("name", written)] },
+  });
+  const counted = {
+    ...total("shown", JOBS, "order", "days"),
+    label: "Top",
+    where: { key: "best", is: "9" },
+  };
+  const sum = formula("best", "SUM(ALLROWS({days}))");
+  for (const [said, column, bad, good] of [
+    [
+      "a link",
+      { ...link("job", JOBS), label: "Top" },
+      name('MAX(ALLROWS("a"))'),
+      name("SUM(ALLROWS(1))"),
+    ],
+    ["a total", counted, { jobs: [LARGEST] }, { jobs: [sum] }],
+  ]) {
+    const texts = { texts: { "the text sent": [text("no"), column] } };
+    const old = { sources: { [JOBS]: "show" } };
+    await assert.rejects(approving(old, { ...bad, ...texts }), (error) => {
+      if (!error.storyProblems) throw error;
+      const [problem, ...more] = error.storyProblems;
+      assert.deepEqual(more, [], said);
+      assert.equal(problem.code, WHOLE_VALUE, said);
+      assert.match(problem.message, /^The column Top takes/, said);
+      return true;
+    });
+    await approving(old, { ...good, ...texts });
+  }
+});
+
+/** The place of Orders in Public. */
+const PLACE = "d0000000-0000-4000-8000-000000000000";
+/**
+ * Orders are in Public with the columns `before`, Firms there look up their column y, by the
+ * table `ref`, and the author's own Jobs look that up in Firms. Now Orders with the columns `sent`
+ * are sent, which look it up in Jobs. With `held` Jobs are a fixed copy that holds this of Firms.
+ */
+function roundAbout({ before, sent, ref = ORDERS, held = null, old = false }) {
+  const columns = [
+    text("no"),
+    number("days"),
+    ...sent,
+    link("job", JOBS),
+    { ...lookup("shown", "job", "seen"), label: "Top" },
+  ];
+  const jobs = [...TABLES[JOBS].columns, lookup("seen", "firm", "y")];
+  const firms = [text("name"), link("order", ref), lookup("y", "order", "y")];
+  const inPublic = [text("no"), number("days"), ...before];
+  const version = (of) => ({
+    document_id: of,
+    revision_id: id(8),
+    revision_document_id: of,
+  });
+  const nothing = { sources: new Map(), numbers: null, leftOut: new Set() };
+  const place = {
+    documentId: PLACE,
+    table: { title: "Orders", columns: inPublic },
+    shown: nothing,
+  };
+  const orders = [ORDERS, PLACE];
+  return service(
+    columns,
+    {
+      table: { ...TABLES[JOBS], columns: jobs },
+      ...(held
+        ? { ...COPY, shown: { ...nothing, sources: new Map([[FIRMS, held]]) } }
+        : {}),
+    },
+    {
+      ...SENT,
+      "WITH root AS": (log) => {
+        const [of] = log.at(-1)[1];
+        return (orders.includes(of) ? orders : [of]).map(version);
+      },
+    },
+    {
+      defined: {
+        [ORDERS]: columns,
+        [PLACE]: inPublic,
+        [JOBS]: jobs,
+        [FIRMS]: firms,
+      },
+      others: {
+        [FIRMS]: {
+          table: { title: "Firms", columns: firms },
+          shown: nothing,
+        },
+        [ORDERS]: place,
+        [PLACE]: place,
+      },
+      open: [FIRMS, PLACE],
+      texts: { "the text sent": columns },
+      ...(old ? {} : { aliases: [PLACE] }),
+    },
+  );
+}
+const ONCE = formula("y", "{z} * 1");
+const over = (name, key = "y") => formula(key, `${name}(ALLROWS({days}))`);
+
+// Revert: with `const sent = true;` in `scopeOf` the text sent is followed where the older one in
+// Public is read.
+test("a table that reads back its own older text in Public takes no single values out of it", async (t) => {
+  const before = [over("MAX", "z"), ONCE];
+  const held = {
+    table: { title: "Firms", columns: [text("name"), number("y")] },
+    storeId: "held",
+    linkStoreId: "firms",
+    asOf: DAY,
+  };
+  const fine = [over("SUM", "z"), ONCE];
+  for (const [said, sent] of [
+    ["another formula", [over("SUM")]],
+    ["no such column any more", []],
+  ])
+    for (const given of [
+      { ref: ORDERS },
+      { ref: PLACE },
+      // Values alone: each definition of today counts.
+      { ref: ORDERS, held },
+      { ref: PLACE, held },
+    ]) {
+      const by = given.ref === PLACE ? "its place" : "its draft";
+      const at = `${said}, by ${by}${given.held ? ", out of a fixed copy" : ""}`;
+      await t.test(`${at}: refused`, async () => {
+        const made = roundAbout({ before, sent, ...given });
+        const problems = await refusedWith(made, show(JOBS));
+        assert.deepEqual(
+          problems.map(({ code }) => code),
+          [WHOLE_VALUE],
+        );
+        assert.match(problems[0].message, /The column Top in Orders takes/);
+        assert.ok(!made.log.some(([sql]) => WRITTEN.test(sql)));
+      });
+      // With a sum there it goes to Public, and the approval knows of it.
+      await t.test(`${at}: kept`, async () => {
+        const good = roundAbout({ before: fine, sent, ...given });
+        await send(good, show(JOBS));
+        const { used } = good
+          .written()
+          .answers.used.find(({ label }) => label === "Top");
+        assert.deepEqual(
+          used.filter(({ column }) => column === "z"),
+          [
+            {
+              documentId: given.held ? ORDERS : PLACE,
+              column: "z",
+              meaning: given.held ? digest([saidBy(fine[0])]) : saidBy(fine[0]),
+            },
+          ],
+        );
+      });
+    }
+  // A request from before the check kept nothing of this.
+  const old = { sources: { [JOBS]: "show" } };
+  const waiting = { sent: [over("SUM")], old: true };
+  for (const [by, ref] of [
+    ["its draft", ORDERS],
+    ["its place", PLACE],
+  ])
+    await t.test(`a request from before the check, by ${by}`, async () => {
+      await assert.rejects(
+        approvedIn(roundAbout({ before, ref, ...waiting }), old),
+        ({ storyProblems }) => storyProblems?.[0].code === WHOLE_VALUE,
+      );
+      await approvedIn(roundAbout({ before: fine, ref, ...waiting }), old);
+    });
 });

@@ -220,19 +220,19 @@ test("DG-323: the release seeds the corporate theme, both document designs and t
     publish,
   } = await tenant(t);
   // The release content, staged by the managed build; the corporate story design is
-  // published first, as the starter seed does.
+  // published first, in Design › Story designs, where the starter run puts it.
   const out = join(dir, "starter-content");
   await stageStarterContent({ from: repoRoot, outDir: out });
   const designs = await readStarterDesigns(out);
   assert.equal(designs.files.length, 3);
-  const publicArea = await folders.ensurePublicArea({
+  const designArea = await folders.ensureDesignArea({
     actor: erin,
     requestId: requestId(),
   });
   const storyDesign = (
     await content.createTemplate({
       actor: erin,
-      folderId: publicArea.children["public-templates"].id,
+      folderId: designArea.children["design-stories"].id,
       title: "corporate",
       manifest: await readFile(
         join(out, "templates/corporate.story-template.yaml"),
@@ -437,6 +437,137 @@ test("DG-323: the release seeds the corporate theme, both document designs and t
   assert.deepEqual(packagedResolution.theme, resolution.theme);
   assert.deepEqual(packagedResolution.effective, resolution.effective);
   assert.equal(packagedResolution.design?.version, resolution.design?.version);
+});
+
+// DG-682: a default counts only in the Design area, so the seed records none that lies elsewhere,
+// whoever published it there: it is `waiting`, and recorded once a design of the name counts.
+test("DG-682: the release records no first default for a story design outside the Design area", async (t) => {
+  const {
+    store,
+    db,
+    dir,
+    erin,
+    directory,
+    administratorEvidence,
+    folders,
+    content,
+    requestId,
+    publish,
+  } = await tenant(t);
+  const out = join(dir, "starter-content");
+  await stageStarterContent({ from: repoRoot, outDir: out });
+  const designs = await readStarterDesigns(out);
+  const manifest = await readFile(
+    join(out, "templates/corporate.story-template.yaml"),
+    "utf8",
+  );
+  const create = async (folderId) => {
+    const doc = (
+      await content.createTemplate({
+        actor: erin,
+        folderId,
+        title: "corporate",
+        manifest,
+        requestId: requestId(),
+      })
+    ).value;
+    await publish(doc);
+    return doc;
+  };
+  const publicArea = await folders.ensurePublicArea({
+    actor: erin,
+    requestId: requestId(),
+  });
+  const outside = await create(publicArea.children["public-templates"].id);
+  // The starter found that design by its title and recorded it as delivered: not its own.
+  await db.query(
+    "INSERT INTO starter_deliveries(tenant_id,item_key,state,outcome,document_id,delivered_at) VALUES($1,'templates/corporate.story-template.yaml','delivered','existing',$2,clock_timestamp())",
+    [tenantId, outside.id],
+  );
+  const seed = () =>
+    seedStarterDesigns({
+      store,
+      tenantId,
+      directory,
+      administratorEvidence,
+      actor: erin,
+      designs,
+    });
+  const rows = async () =>
+    (
+      await db.query(
+        "SELECT (SELECT array_agg(document_id) FROM design_defaults WHERE kind='story-template') AS documents,(SELECT count(*)::int FROM audit WHERE action=$1 AND details->>'kind'='story-template') AS audits",
+        [DESIGN_DEFAULT_SEED_AUDIT_ACTION],
+      )
+    ).rows[0];
+  const counting = () =>
+    store.read(
+      async (tx) =>
+        (await tx.designRecords.defaults(tenantId))["story-template"],
+    );
+  assert.deepEqual((await seed()).defaults, {
+    theme: "recorded",
+    "document-design": "recorded",
+    "story-template": "waiting",
+  });
+  assert.deepEqual(await rows(), { documents: null, audits: 0 });
+  assert.equal(await counting(), null);
+  // The next start tries again and still records nothing.
+  assert.deepEqual((await seed()).defaults, { "story-template": "waiting" });
+  assert.deepEqual(await rows(), { documents: null, audits: 0 });
+
+  // A design of the name inside the area is recorded, though the one outside is older.
+  const designArea = await folders.ensureDesignArea({
+    actor: erin,
+    requestId: requestId(),
+  });
+  const inside = await create(designArea.children["design-stories"].id);
+  assert.deepEqual((await seed()).defaults, { "story-template": "recorded" });
+  assert.deepEqual(await rows(), { documents: [inside.id], audits: 1 });
+  assert.equal(await counting(), inside.id);
+  assert.deepEqual((await seed()).defaults, {});
+});
+
+// DG-682: the starter's own story design, still in Public › Templates from before DG-323, counts
+// there until its move, so the seed records it where it lies.
+test("DG-682: the release records the starter's own story design while it awaits its move", async (t) => {
+  const s = await tenant(t);
+  const out = join(s.dir, "starter-content");
+  await stageStarterContent({ from: repoRoot, outDir: out });
+  const publicArea = await s.folders.ensurePublicArea({
+    actor: s.erin,
+    requestId: s.requestId(),
+  });
+  const own = (
+    await s.content.createTemplate({
+      actor: s.erin,
+      folderId: publicArea.children["public-templates"].id,
+      title: "corporate",
+      manifest: await readFile(
+        join(out, "templates/corporate.story-template.yaml"),
+        "utf8",
+      ),
+      requestId: s.requestId(),
+    })
+  ).value;
+  await s.publish(own);
+  await s.db.query(
+    "INSERT INTO starter_deliveries(tenant_id,item_key,state,outcome,document_id,delivered_at) VALUES($1,'templates/corporate.story-template.yaml','delivered','published',$2,clock_timestamp())",
+    [tenantId, own.id],
+  );
+  const seeded = await seedStarterDesigns({
+    store: s.store,
+    tenantId,
+    directory: s.directory,
+    administratorEvidence: s.administratorEvidence,
+    actor: s.erin,
+    designs: await readStarterDesigns(out),
+  });
+  assert.equal(seeded.defaults["story-template"], "recorded");
+  const defaults = await s.store.read((tx) =>
+    tx.designRecords.defaults(tenantId),
+  );
+  assert.equal(defaults["story-template"], own.id);
 });
 
 // DG-323 A2, fresh-tenant order: the initial starter run publishes the shipped theme and document

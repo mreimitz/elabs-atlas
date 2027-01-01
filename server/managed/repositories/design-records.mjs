@@ -471,15 +471,17 @@ export function designRecordRepositories(tx) {
         );
       },
       /**
-       * DG-323: writes the tenant's first default of `kind` (document `documentId`, chosen by
-       * `actorId` in `requestId`) unless that kind already has a row. The kind's check and
-       * insert are serialized by an advisory lock until the transaction ends, so two
-       * processes seeding at once write one row. Returns whether it wrote one.
+       * DG-323: writes the tenant's first default of `kind` (chosen by `actorId` in `requestId`)
+       * unless that kind already has a row: the first of `documentIds` that is live and lies where
+       * a default counts (`whereDefaultsCount`, DG-682), so the seed never records a default that
+       * does not apply. The kind's check and insert are serialized by an advisory lock until the
+       * transaction ends, so two processes seeding at once write one row. Returns the document id
+       * written, or null: the kind has a row, or none of `documentIds` counts.
        */
       async insertFirstDefault({
         tenantId,
         kind,
-        documentId,
+        documentIds,
         actorId,
         requestId,
       }) {
@@ -496,10 +498,10 @@ export function designRecordRepositories(tx) {
           [`default:${kind}`],
         );
         const result = await tx.query(
-          "INSERT INTO design_defaults(id,tenant_id,kind,document_id,actor_id,request_id) SELECT gen_random_uuid(),$1,$2,$3,$4,$5 WHERE NOT EXISTS (SELECT 1 FROM design_defaults WHERE tenant_id=$1 AND kind=$2)",
-          [uuid(tenantId), kind, uuid(documentId), uuid(actorId), requestId],
+          `${WITH_DESIGN_AREA} INSERT INTO design_defaults(id,tenant_id,kind,document_id,actor_id,request_id) SELECT gen_random_uuid(),$1::uuid,$2::text,d.id,$4::uuid,$5::text FROM documents d WHERE d.id=ANY($3::uuid[]) AND d.kind=$2 AND d.deleted_at IS NULL AND ${whereDefaultsCount("$1")} AND NOT EXISTS (SELECT 1 FROM design_defaults WHERE tenant_id=$1 AND kind=$2) ORDER BY array_position($3::uuid[],d.id) LIMIT 1 RETURNING document_id`,
+          [uuid(tenantId), kind, ids(documentIds), uuid(actorId), requestId],
         );
-        return result.rowCount === 1;
+        return result.rows[0]?.document_id ?? null;
       },
       /**
        * DG-325: the current publications of the live documents of `kind` inside the Design

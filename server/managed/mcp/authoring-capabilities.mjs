@@ -143,7 +143,8 @@ import { inputObject } from "./schemas.mjs";
 // 5.67.0 (API contract 1.163.0): DG-610 (proposal_submit takes redraw; proposal_get, proposal_review and proposal_merge answer the design the Public copy is redrawn with; proposal_merge answers publishedTextDigest and proposal_approve takes it).
 // 5.68.0 (API contract 1.164.0): DG-590, DG-593 (my answers say how long a deleted one is kept, publish plans carry notes).
 // 5.69.0 (API contract 1.165.0): DG-591 (download plans, the download switch and the erased count).
-export const MCP_CONTRACT_VERSION = "5.69.0";
+// 5.70.0 (API contract 1.166.0): DG-593 (a copied table's day on the publish plan).
+export const MCP_CONTRACT_VERSION = "5.70.0";
 export const AUTHORING_CAPABILITIES_VERSION = "1.0.0";
 const categories = ["tool", "kind", "schema", "recipe", "profile", "playback"];
 const identifier = { type: "string", minLength: 1, maxLength: 128 };

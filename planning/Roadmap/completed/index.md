@@ -552,9 +552,12 @@
 * [Database roles on Neon: plaintext password literal](DG-649-neon-db-roles-plaintext/) - Browse database roles on neon: plaintext password literal.
 * [Data lifecycle, deletion recovery, and approved retention](DG-65-data-classification-retention/) - Browse data lifecycle, deletion recovery, and approved retention.
 * [Owner sign-in form hidden until asked for](DG-650-owner-sign-in-hidden/) - Browse owner sign-in form hidden until asked for.
+* [Slide layouts from an imported PowerPoint master](DG-652-design-import-slide-layouts/) - Browse slide layouts from an imported powerpoint master.
 * [One face for every person](DG-664-one-face-for-every-person/) - Browse one face for every person.
+* [Name, card and people list](DG-665-person-name-card-people-list/) - Browse name, card and people list.
 * [Move a folder that has a file in the Trash](DG-673-move-folder-with-trashed-file/) - Browse move a folder that has a file in the trash.
 * [Shell polish: one title on screen, title block at reading size with description, examples carry descriptions](DG-68-shell-polish-title/) - Browse shell polish: one title on screen, title block at reading size with description, examples carry descriptions.
+* [Default design stays inside the Design area](DG-682-default-design-inside-design-area/) - Browse default design stays inside the design area.
 * [catalog_update creates entries that have no icon (and new vendors) — the MCP can extend the catalog, not only fill it](DG-69-catalog-update-new-entries/) - Browse catalog_update creates entries that have no icon (and new vendors) — the mcp can extend the catalog, not only fill it.
 * [Live view URL: a chrome-less, read-only `#v/<path>` that redraws as the MCP session writes — returned by every writing tool](DG-70-live-view-url/) - Browse live view url: a chrome-less, read-only `#v/<path>` that redraws as the mcp session writes — returned by every writing tool.
 * [Managed platform decisions, permission matrix, and API contracts](DG-71-platform-decisions-contracts/) - Browse managed platform decisions, permission matrix, and api contracts.

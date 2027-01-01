@@ -3,11 +3,11 @@ type: "Roadmap Item"
 title: "Person facts: role, team, local time, account state"
 description: "A card says who a person is: role and team, their local time, whether they are invited, suspended or gone, and it can open a message to them in the installation's chat product."
 tags: ["roadmap", "DG-666"]
-timestamp: "2026-12-31T17:01:00Z"
+timestamp: "2027-01-01T18:34:49Z"
 status: "planned"
-milestone: "R3-A"
 depends_on: ["DG-663", "DG-665"]
 mcp: "in-item"
+milestone: "R3-A"
 ---
 
 # Person facts: role, team, local time, account state
@@ -18,7 +18,7 @@ A card says who a person is: role and team, their local time, whether they are i
 
 ## Why it matters
 
-Atlas holds an id, a name and an optional picture for a person ([status note](/Research/RS-17-collaboration-comments-history-reviews-views/notes/2026-12-31-people-components-status.md), "What a person is"). The card of [DG-665](/Roadmap/DG-665-person-name-card-people-list/item.md) can say where a face is shown but not who the person is. Owner decision P4 of 2026-12-31 adds messaging from the card.
+Atlas holds an id, a name and an optional picture for a person ([status note](/Research/RS-17-collaboration-comments-history-reviews-views/notes/2026-12-31-people-components-status.md), "What a person is"). The card of [DG-665](/Roadmap/completed/DG-665-person-name-card-people-list/item.md) can say where a face is shown but not who the person is. Owner decision P4 of 2026-12-31 adds messaging from the card.
 
 ## Milestones
 
@@ -52,7 +52,7 @@ Out: status ([DG-667](/Roadmap/DG-667-status-active-or-out/item.md)); the profil
 
 **Size:** M: one to two weeks.
 
-**Needs:** [DG-663](/Roadmap/DG-663-people-parts-contract/item.md), [DG-665](/Roadmap/DG-665-person-name-card-people-list/item.md).
+**Needs:** [DG-663](/Roadmap/DG-663-people-parts-contract/item.md), [DG-665](/Roadmap/completed/DG-665-person-name-card-people-list/item.md).
 
 **Needed by:** [DG-671](/Roadmap/DG-671-profile-panel/item.md).
 

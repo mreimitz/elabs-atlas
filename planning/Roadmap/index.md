@@ -57,7 +57,6 @@
 * [Two-week trial of the project picture](DG-647-project-picture-trial/) - Browse two-week trial of the project picture.
 * [Atlas Sites: websites composed from owned assets and approved blocks](DG-648-atlas-sites/) - Browse atlas sites: websites composed from owned assets and approved blocks.
 * [Design system import of files over 5 MiB](DG-651-design-import-large-files/) - Browse design system import of files over 5 mib.
-* [Slide layouts from an imported PowerPoint master](DG-652-design-import-slide-layouts/) - Browse slide layouts from an imported powerpoint master.
 * [Count how often the draft lock gets in the way](DG-653-draft-lock-counters/) - Browse count how often the draft lock gets in the way.
 * [More than one app replica: Redis and limits counted once](DG-654-redis-and-shared-limits/) - Browse more than one app replica: redis and limits counted once.
 * [Live editing spike A: live text between replicas](DG-655-live-spike-text-relay/) - Browse live editing spike a: live text between replicas.
@@ -69,7 +68,6 @@
 * [Live editing for diagrams, charts, stories and whiteboards](DG-661-live-object-kinds/) - Browse live editing for diagrams, charts, stories and whiteboards.
 * [Live editing for field pages and the remaining kinds](DG-662-live-fields-remaining-kinds/) - Browse live editing for field pages and the remaining kinds.
 * [People parts: contract and design target](DG-663-people-parts-contract/) - Browse people parts: contract and design target.
-* [Name, card and people list](DG-665-person-name-card-people-list/) - Browse name, card and people list.
 * [Person facts: role, team, local time, account state](DG-666-person-facts-and-reach/) - Browse person facts: role, team, local time, account state.
 * [Status: Active or Out](DG-667-status-active-or-out/) - Browse status: active or out.
 * [Who has seen an asset](DG-668-who-has-seen-an-asset/) - Browse who has seen an asset.
@@ -85,7 +83,6 @@
 * [Shared editor parts for pages of a site](DG-679-shared-editor-parts-pages/) - Browse shared editor parts for pages of a site.
 * [Shared editor parts on canvases](DG-680-shared-editor-parts-canvases/) - Browse shared editor parts on canvases.
 * [Shared editor parts where people meet](DG-681-shared-editor-parts-people/) - Browse shared editor parts where people meet.
-* [Default design stays inside the Design area](DG-682-default-design-inside-design-area/) - Browse default design stays inside the design area.
 * [Every stale suggestion is approved as the text shown](DG-683-stale-suggestion-shown-text/) - Browse every stale suggestion is approved as the text shown.
 * [Reuse baseline: two measurements before the first slice](DG-684-reuse-baseline-measurements/) - Browse reuse baseline: two measurements before the first slice.
 * [Lineage study: the modal, the mark and the card from Atlas's own components](DG-685-lineage-study/) - Browse lineage study: the modal, the mark and the card from atlas's own components.

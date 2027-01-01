@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "One face for every person"
 description: "Every place that shows a person, an assistant or a team draws one face component in six named sizes, with the person's ink and hand and a state that never relies on colour."
 tags: ["roadmap", "DG-664"]
-timestamp: "2027-01-01T05:11:36Z"
+timestamp: "2027-01-01T18:34:50Z"
 status: "done"
 mcp: "n/a: a display component; no hosted capability changes"
 ---
@@ -39,7 +39,7 @@ The [Ink prototype](/Research/RS-17-collaboration-comments-history-reviews-views
 
 In: the face, the stack, the inks and hands, the move of every use.
 
-Out: the name and card on hover ([DG-665](/Roadmap/DG-665-person-name-card-people-list/item.md)); any server change; wiring of states that need presence ([DG-660](/Roadmap/DG-660-live-documents/item.md), [DG-672](/Roadmap/DG-672-presence-beyond-the-open-asset/item.md)); the guest mark, which is a prop without a use until Atlas shares with people outside the organization.
+Out: the name and card on hover ([DG-665](/Roadmap/completed/DG-665-person-name-card-people-list/item.md)); any server change; wiring of states that need presence ([DG-660](/Roadmap/DG-660-live-documents/item.md), [DG-672](/Roadmap/DG-672-presence-beyond-the-open-asset/item.md)); the guest mark, which is a prop without a use until Atlas shares with people outside the organization.
 
 A visible change: a person's colour may change once, because the ink now comes from eight instead of six. Comment marks follow, since they read the same function. `subjects.marker_color` stays as it is and unread. The release notes say so.
 
@@ -47,7 +47,7 @@ A visible change: a person's colour may change once, because the ink now comes f
 
 **Needs:** nothing. It can start now.
 
-**Needed by:** [DG-665](/Roadmap/DG-665-person-name-card-people-list/item.md), [DG-660](/Roadmap/DG-660-live-documents/item.md). The agent mark of [DG-635](/Roadmap/DG-635-agent-identity-keys/item.md) should be this item's assistant face when both exist.
+**Needed by:** [DG-665](/Roadmap/completed/DG-665-person-name-card-people-list/item.md), [DG-660](/Roadmap/DG-660-live-documents/item.md). The agent mark of [DG-635](/Roadmap/DG-635-agent-identity-keys/item.md) should be this item's assistant face when both exist.
 
 ## MCP
 

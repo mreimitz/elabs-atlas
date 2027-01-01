@@ -3,7 +3,7 @@ type: "Documentation"
 title: "App shell and home"
 description: "The application frame: skeleton, shell, home browser, details card and title polish."
 tags: ["documentation", "DC-04"]
-timestamp: "2027-01-01T05:11:36Z"
+timestamp: "2027-01-01T18:34:49Z"
 status: "current"
 ---
 
@@ -996,6 +996,24 @@ Completed 2027-01-01. Roadmap item: [DG-664](/Roadmap/completed/DG-664-one-face-
 - `src/shell/access-section.tsx`
 - `docs/organization-pack.md`
 - `scripts/tests/person-surfaces-avatars.test.mjs`
+
+### DG-665 — Name, card and people list
+
+Completed 2027-01-01. Roadmap item: [DG-665](/Roadmap/completed/DG-665-person-name-card-people-list/item.md).
+
+**Shipped:** A person's face is a button wherever it stands alone: hovering or focusing it unrolls the name with one line, staying, a click, a tap or Enter opens a card that knows where it is shown (Reply on a comment, Compare in history, Change role in the access list). The faces in the tab strip open one list of who has the asset open, the person editing first. On a phone an open Comments or Details panel covers the page it belongs to.
+
+**Planned vs delivered:** A face inside a row, link or menu entry stays decoration, and so do the projects list and a table's person cells, because a card there adds a Tab stop to every row (supervisor product call 2026-12-31). Crossing from one open face to the next takes 200 ms, not the prototype's 240
+
+**Known gaps:** No screen opens a card on a mention yet. Not tested on real touch, Safari, Firefox, screen readers or forced colours; the phone fixes were not seen on document, chart, table and story pages
+
+**Where the code lives:**
+
+- `src/managed/person-card.tsx`, `src/managed/person-card-store.ts` — the face as a button, the name, the one card of the page and its places
+- `src/presence/people-list.tsx` — the list of who has the asset open, behind the faces in the tab strip (`src/shell/doc-tabs.tsx`)
+- `scripts/tests/person-card*.test.mjs`, `scripts/tests/people-list.test.mjs`, `scripts/tests/person-surfaces-avatars.test.mjs` — unit cases
+- `scripts/tests/person-card-browser.mjs` — the component in a browser, both themes and edges
+
 
 ### DG-68 — Shell polish
 

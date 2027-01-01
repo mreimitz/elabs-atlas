@@ -1,5 +1,11 @@
 # Slide layouts from an imported PowerPoint master Update Log
 
+## 2027-01-01
+
+* **Proof (batch 17, 904dc2a44)**: the database suite `hosted-folder-design-systems` passes with its cases for a PowerPoint's slide layouts, a refused import, a request broken off and a window closed after the file arrived (43.8 s; the last one failed once on the test's own timing and was corrected). The gate's unit tests pass. The browser step `designImportWalk` passes on its first run (19 s): an imported layout shows its "Check this" mark, Confirm clears that one mark, Confirm all clears the rest and the package can be submitted.
+* **Not checked**: a real company PowerPoint master; the files in the tests are built by the tests.
+* **Completion**: Marked done, moved to Roadmap/completed/, documented in DC-05. 0 moved or dropped step(s) ticked. (task board waived)
+
 ## 2026-12-31
 
 * **Initialization**: Created roadmap item [item.md](item.md).

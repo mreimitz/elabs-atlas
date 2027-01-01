@@ -3,11 +3,11 @@ type: "Roadmap Item"
 title: "Status: Active or Out"
 description: "A person sets themselves Out, with an optional return date, and everyone sees it on their face; Active is the rest."
 tags: ["roadmap", "DG-667"]
-timestamp: "2026-12-31T17:01:00Z"
+timestamp: "2027-01-01T18:34:49Z"
 status: "planned"
-milestone: "R3-A"
 depends_on: ["DG-663", "DG-665"]
 mcp: "in-item"
+milestone: "R3-A"
 ---
 
 # Status: Active or Out
@@ -49,7 +49,7 @@ Out: do not disturb, a status text, status from a calendar or a chat product ([c
 
 **Size:** S: under one week.
 
-**Needs:** [DG-663](/Roadmap/DG-663-people-parts-contract/item.md), [DG-665](/Roadmap/DG-665-person-name-card-people-list/item.md).
+**Needs:** [DG-663](/Roadmap/DG-663-people-parts-contract/item.md), [DG-665](/Roadmap/completed/DG-665-person-name-card-people-list/item.md).
 
 **Needed by:** nothing.
 

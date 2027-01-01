@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Open item index"
 description: "Every open roadmap item of 1 January 2027 by deliverable: its place in the order, what it still needs, its state and its size."
 tags: ["roadmap", "plan"]
-timestamp: "2027-01-01T17:40:00Z"
+timestamp: "2027-01-01T18:34:55Z"
 status: "active"
 ---
 
@@ -30,11 +30,11 @@ Ten started items, most over half done, and five small ones: the release kit, th
 | [DG-62](../DG-62-performance-harness/item.md) | Managed workload capacity and browser performance budgets | Now | none | active, 2/6 | - |
 | [DG-625](../DG-625-design-overview-ready-under/item.md) | Design overview: ready under 1 s from fewer reads in fewer stages | Now | none | planned, 3/5 | - |
 | [DG-624](../DG-624-search-rest-under-20ms/item.md) | Search: the rest of a search under 20 ms, or a target that fits it | Now | none | planned, 0/5 | - |
-| [DG-652](../DG-652-design-import-slide-layouts/item.md) | Slide layouts from an imported PowerPoint master | Now | none | active, 1/4 | - |
+| [DG-652](../completed/DG-652-design-import-slide-layouts/item.md) | Slide layouts from an imported PowerPoint master | Now | none | done, 4/4 | - |
 | [DG-651](../DG-651-design-import-large-files/item.md) | Design system import of files over 5 MiB | Now | none | planned, 0/5 | - |
 | [DG-674](../DG-674-formulas-see-person-names/item.md) | Formulas see a person's name, not an internal id | Now | none | planned, 0/3 | - |
 | [DG-675](../DG-675-app-files-compressed-and-cached/item.md) | The app's own files are compressed and kept by the browser | Now | none | planned, 0/3 | - |
-| [DG-682](../DG-682-default-design-inside-design-area/item.md) | Default design stays inside the Design area | Now | none | planned, 0/2 | - |
+| [DG-682](../completed/DG-682-default-design-inside-design-area/item.md) | Default design stays inside the Design area | Now | none | done, 2/2 | - |
 | [DG-683](../DG-683-stale-suggestion-shown-text/item.md) | Every stale suggestion is approved as the text shown | Now | none | planned, 0/2 | - |
 
 ## 2. User tables launch (Round 1, lane A)
@@ -110,11 +110,11 @@ Counters, the whiteboard editor study, four spikes, more than one replica, the c
 | [DG-657](../DG-657-live-spike-assistant/item.md) | Live editing spike C: an assistant in a live draft | R2-C | DG-655 | planned, 0/10 | M |
 | [DG-658](../DG-658-live-spike-load/item.md) | Live editing spike D: load | R2-C | DG-655 | planned, 0/8 | M |
 | [DG-659](../DG-659-live-editing-contract/item.md) | Live editing contract, mockups and work packages | R2-C | DG-653, DG-655, DG-656, DG-657, DG-658 | planned, 0/12 | M |
-| [DG-660](../DG-660-live-documents/item.md) | Live documents: people and assistants in one draft | R2-C | DG-654, DG-659, DG-665 | planned, 0/15 | L |
+| [DG-660](../DG-660-live-documents/item.md) | Live documents: people and assistants in one draft | R2-C | DG-654, DG-659 | planned, 0/15 | L |
 | [DG-627](../DG-627-long-offline-editing-of/item.md) | Long offline editing of shared drafts | R2-C | DG-660 | planned, 0/6 | M |
 | [DG-661](../DG-661-live-object-kinds/item.md) | Live editing for diagrams, charts, stories and whiteboards | R2-C | DG-164, DG-660 | planned, 0/8 | L |
 | [DG-662](../DG-662-live-fields-remaining-kinds/item.md) | Live editing for field pages and the remaining kinds | R2-C | DG-661 | planned, 0/5 | L |
-| [DG-672](../DG-672-presence-beyond-the-open-asset/item.md) | Presence beyond the open asset | R2-C | DG-660, DG-663, DG-665 | planned, 0/8 | M |
+| [DG-672](../DG-672-presence-beyond-the-open-asset/item.md) | Presence beyond the open asset | R2-C | DG-660, DG-663 | planned, 0/8 | M |
 | [DG-530](../DG-530-real-time-asset-collaboration/item.md) | Real-time collaboration across Atlas assets | R2-C | none | active, 1/7 | - |
 
 ## 8. People in the interface (Round 3, lane A)
@@ -124,12 +124,12 @@ The contract and design target, name, card and list, then facts, status, who has
 | Item | Scope | Place | Needs | State | Size |
 | --- | --- | --- | --- | --- | --- |
 | [DG-663](../DG-663-people-parts-contract/item.md) | People parts: contract and design target | R2-A | none | planned, 0/7 | M |
-| [DG-665](../DG-665-person-name-card-people-list/item.md) | Name, card and people list | R2-A | none | planned, 0/9 | M |
-| [DG-666](../DG-666-person-facts-and-reach/item.md) | Person facts: role, team, local time, account state | R3-A | DG-663, DG-665 | planned, 0/9 | M |
-| [DG-667](../DG-667-status-active-or-out/item.md) | Status: Active or Out | R3-A | DG-663, DG-665 | planned, 0/7 | S |
-| [DG-668](../DG-668-who-has-seen-an-asset/item.md) | Who has seen an asset | R3-A | DG-663, DG-665 | planned, 0/10 | M |
-| [DG-669](../DG-669-comment-reactions-and-assignment/item.md) | Comments: reactions and assignment | R3-A | DG-663, DG-665 | planned, 0/8 | M |
-| [DG-670](../DG-670-team-mentions-grouped-notifications/item.md) | Team mentions and grouped notifications | R3-A | DG-663, DG-665 | planned, 0/7 | M |
+| [DG-665](../completed/DG-665-person-name-card-people-list/item.md) | Name, card and people list | R2-A | none | done, 9/9 | M |
+| [DG-666](../DG-666-person-facts-and-reach/item.md) | Person facts: role, team, local time, account state | R3-A | DG-663 | planned, 0/9 | M |
+| [DG-667](../DG-667-status-active-or-out/item.md) | Status: Active or Out | R3-A | DG-663 | planned, 0/7 | S |
+| [DG-668](../DG-668-who-has-seen-an-asset/item.md) | Who has seen an asset | R3-A | DG-663 | planned, 0/10 | M |
+| [DG-669](../DG-669-comment-reactions-and-assignment/item.md) | Comments: reactions and assignment | R3-A | DG-663 | planned, 0/8 | M |
+| [DG-670](../DG-670-team-mentions-grouped-notifications/item.md) | Team mentions and grouped notifications | R3-A | DG-663 | planned, 0/7 | M |
 | [DG-671](../DG-671-profile-panel/item.md) | Profile panel | R3-A | DG-666 | planned, 0/9 | M |
 
 ## 9. Projects with templates (Round 3, lane B)

@@ -3,11 +3,11 @@ type: "Roadmap Item"
 title: "Comments: reactions and assignment"
 description: "A person answers a comment with one of four reactions, and a comment can be given to one person, who finds it in What needs you."
 tags: ["roadmap", "DG-669"]
-timestamp: "2026-12-31T17:01:00Z"
+timestamp: "2027-01-01T18:34:49Z"
 status: "planned"
-milestone: "R3-A"
 depends_on: ["DG-663", "DG-665"]
 mcp: "in-item"
+milestone: "R3-A"
 ---
 
 # Comments: reactions and assignment
@@ -51,7 +51,7 @@ Out: any other reaction or an emoji picker; assignment to a team or to several p
 
 **Size:** M: one to two weeks.
 
-**Needs:** [DG-663](/Roadmap/DG-663-people-parts-contract/item.md), [DG-665](/Roadmap/DG-665-person-name-card-people-list/item.md).
+**Needs:** [DG-663](/Roadmap/DG-663-people-parts-contract/item.md), [DG-665](/Roadmap/completed/DG-665-person-name-card-people-list/item.md).
 
 **Needed by:** nothing.
 

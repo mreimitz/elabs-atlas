@@ -3,11 +3,11 @@ type: "Roadmap Item"
 title: "Presence beyond the open asset"
 description: "The tree, cards, the mention picker and comment threads show who is in an asset now and who is writing a reply."
 tags: ["roadmap", "DG-672"]
-timestamp: "2027-01-01T05:11:37Z"
+timestamp: "2027-01-01T18:34:49Z"
 status: "planned"
-milestone: "R2-C"
 depends_on: ["DG-660", "DG-663", "DG-665"]
 mcp: "in-item"
+milestone: "R2-C"
 ---
 
 # Presence beyond the open asset
@@ -50,7 +50,7 @@ Out: presence in the open asset and the states on its faces ([DG-660](/Roadmap/D
 
 **Size:** M: one to two weeks.
 
-**Needs:** [DG-660](/Roadmap/DG-660-live-documents/item.md) for the presence channel; [DG-665](/Roadmap/DG-665-person-name-card-people-list/item.md); [DG-663](/Roadmap/DG-663-people-parts-contract/item.md).
+**Needs:** [DG-660](/Roadmap/DG-660-live-documents/item.md) for the presence channel; [DG-665](/Roadmap/completed/DG-665-person-name-card-people-list/item.md); [DG-663](/Roadmap/DG-663-people-parts-contract/item.md).
 
 **Needed by:** nothing.
 

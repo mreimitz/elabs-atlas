@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "People in the interface: delivery order and dependencies"
 description: "Delivery order of DG-663 to DG-672: the contract and design target, one face for every person, the name and card, person facts, the Active or Out status, who has seen an asset, comment reactions and assignment, team mentions and grouped notifications, the profile panel, and presence beyond the open asset. The face and the card come before live documents (DG-660). Nothing is shipped."
 tags: ["roadmap", "plan"]
-timestamp: "2027-01-01T17:40:00Z"
+timestamp: "2027-01-01T18:34:50Z"
 status: "planned"
 ---
 
@@ -21,7 +21,7 @@ Research: [RS-17](/Research/RS-17-collaboration-comments-history-reviews-views/t
 | --- | --- | --- | --- | --- | --- |
 | 0 | [DG-663](/Roadmap/DG-663-people-parts-contract/item.md) Contract and design target | none | The person view, every operation and MCP verb, the open questions put to the owner, a picture per state | n/a | M |
 | 0 | [DG-664](/Roadmap/completed/DG-664-one-face-for-every-person/item.md) One face for every person | none | One face in six sizes, eight inks and four hands, every state as a shape, one stack; all 70 uses moved | n/a | M |
-| 1 | [DG-665](/Roadmap/DG-665-person-name-card-people-list/item.md) Name, card and people list | DG-664 | A face is a button: name, then a card that knows its place; the people list in the tab strip | n/a | M |
+| 1 | [DG-665](/Roadmap/completed/DG-665-person-name-card-people-list/item.md) Name, card and people list | DG-664 | A face is a button: name, then a card that knows its place; the people list in the tab strip | n/a | M |
 | 2 | [DG-666](/Roadmap/DG-666-person-facts-and-reach/item.md) Person facts | DG-663, DG-665 | Role, team, local time, account state; a message link in the card | in-item | M |
 | 2 | [DG-667](/Roadmap/DG-667-status-active-or-out/item.md) Status: Active or Out | DG-663, DG-665 | Out with a return date, on every face | in-item | S |
 | 2 | [DG-668](/Roadmap/DG-668-who-has-seen-an-asset/item.md) Who has seen an asset | DG-663, DG-665 | Names in "Seen by", a personal switch, an installation switch | in-item | M |

@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Managed platform"
 description: "What has been implemented of the managed Internal V1 platform, slice by slice, and what remains open."
 tags: ["documentation", "DC-08", "managed-platform"]
-timestamp: "2026-12-31T11:40:59Z"
+timestamp: "2027-01-01T18:34:55Z"
 status: "current"
 ---
 
@@ -3906,6 +3906,23 @@ Completed 2026-12-31. Roadmap item: [DG-650](/Roadmap/completed/DG-650-owner-sig
 **Where the code lives:**
 
 - `src/managed/sign-in/`
+
+### DG-682 — Default design stays inside the Design area
+
+Completed 2027-01-01. Roadmap item: [DG-682](/Roadmap/completed/DG-682-default-design-inside-design-area/item.md).
+
+**Shipped:** A kind's default design counts only while its design is live and inside the Design area; otherwise the newest earlier default inside it applies, or none. Every read, the operator restore and the change notice use one definition.
+
+**Planned vs delivered:** The story design the starter itself published keeps counting where it lies until the starter's own move marks it, so older installations keep saving stories that name no design
+
+**Known gaps:** An installation whose only recorded default of a kind is another design outside the Design area has no default after the upgrade: a story naming no design is refused until an administrator chooses one in Design or moves the design there; the server logs design-default-without-effect
+
+**Where the code lives:**
+
+- `server/managed/repositories/design-records.mjs` — `countingDefaults`, the one definition of a default that counts
+- `server/managed/design-resolution.mjs` — the lookups that use it
+- `scripts/integration/hosted-design-defaults.test.mjs`, `scripts/integration/managed-design-seed.test.mjs` — database cases
+
 
 ### DG-71 — Managed platform decisions, permission matrix, and API contracts
 

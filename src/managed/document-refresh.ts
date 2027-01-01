@@ -220,13 +220,14 @@ export function followManagedDocument({
   const releaseStatus = feed.onStatus((status) => {
     if (stopped) return;
     if (status.up) {
-      // Up: no timer. A stream that did not continue from this tab's last position may have
-      // missed a change: check once.
+      // Up: no timer. Check once when a change may have been missed: the stream did not continue
+      // from this tab's last position, or a check is still owed (it failed or was declined, and
+      // its timer is cleared here).
       if (!running) {
         clearTimeout(timer);
         timer = undefined;
       }
-      if (!status.resumed) void refresh();
+      if (!status.resumed || missed) void refresh();
     } else if (!running && timer === undefined)
       timer = setTimeout(() => void refresh(), DOCUMENT_STREAM_DOWN_MS);
   });

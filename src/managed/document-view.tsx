@@ -429,7 +429,8 @@ export function ManagedDocumentPage({
    * The check this document's next follower owes when it starts. DG-338: a page that started
    * from memory (DG-310) heard no change events while it was away. A follower stopped before
    * its check succeeded (the page switched between reading and editing a story) passes it on.
-   * Only the same document in the same session pays it.
+   * Only the same document in the same session pays it. Comparing the session object is enough:
+   * `SessionGate` probes once and replaces it only by the sign-in screen, which unmounts the app.
    */
   const owedCheck = useRef<{
     id: string;

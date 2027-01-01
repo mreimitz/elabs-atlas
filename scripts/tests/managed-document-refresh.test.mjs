@@ -421,6 +421,37 @@ test("the stream going down starts the thirty-second poll; coming up stops it an
   assert.equal(reads(s), 2);
 });
 
+test("a check that failed while the stream was down is made once when the stream returns resumed", async (t) => {
+  const feed = fakeFeed(false);
+  const s = setup(t, { feed });
+  const get = s.client.getDocument;
+  s.client.getDocument = async () => {
+    s.calls.push("offline");
+    throw new Error("offline");
+  };
+  const remote = s.change();
+  await advance(t, 30_000);
+  assert.deepEqual(s.calls, ["offline"], "the check fails");
+  s.client.getDocument = get;
+  // Resumed: the stream sends no event again for the change the failed check was after.
+  feed.set(true, true);
+  await advance(t, 1_000);
+  assert.equal(reads(s), 1, "checked when the stream returned");
+  assert.equal(s.shown().head.id, remote.head.id, "the change shows");
+  await advance(t, 5 * 60_000);
+  assert.equal(reads(s), 1, "exactly one check");
+});
+
+test("a stream that returns resumed with nothing missed checks nothing", async (t) => {
+  const feed = fakeFeed(false);
+  const s = setup(t, { feed });
+  await advance(t, 30_000);
+  assert.equal(reads(s), 1, "the check while down succeeds");
+  feed.set(true, true);
+  await advance(t, 5 * 60_000);
+  assert.equal(reads(s), 1);
+});
+
 test("stream up: a failed read retries from two seconds, doubling up to thirty, then stops once it succeeds", async (t) => {
   const feed = fakeFeed(true);
   const s = setup(t, { feed });

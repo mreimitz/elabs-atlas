@@ -183,6 +183,11 @@ function storyOnServer(n, { published = false } = {}) {
     manifestReads: 0,
     /** Reads of the story's head (`GET /documents/<id>`), and a promise they wait for. */
     headReads: 0,
+    /**
+     * Those of them sent with an abort signal: the page's opening read and the follower's
+     * checks. "Open in studio" asks for the same address without one.
+     */
+    signalledReads: 0,
     held: null,
     publication,
     save() {
@@ -261,6 +266,7 @@ globalThis.fetch = window.fetch = async (url, init) => {
     const [, collection, id, rest] = match;
     if (collection === "documents" && rest === "") {
       story.headReads += 1;
+      if (init?.signal) story.signalledReads += 1;
       if (story.held) await heldOrAborted(story.held, init?.signal);
     }
     const head = story.head();
@@ -375,14 +381,20 @@ async function openStoryPage(story, storyRoute, scene = EXPLORE_SCENE) {
     tree.unmount();
     host.remove();
   });
-  const page = ({ id = story.id, session, route }) =>
+  /** `away`: the page is gone (its tab shows something else); the next render mounts it. */
+  const page = ({ id = story.id, session, route, away }) =>
     h(
       GateSessionProvider,
       { value: session },
       h(
         ThemeProvider,
         { storageKey: null, motionStorageKey: null },
-        h(ManagedDocumentPage, { id, ...(route ? { storyRoute: route } : {}) }),
+        away
+          ? null
+          : h(ManagedDocumentPage, {
+              id,
+              ...(route ? { storyRoute: route } : {}),
+            }),
       ),
     );
   const reading = {
@@ -499,9 +511,12 @@ async function openFollowedStory(n) {
   return {
     story,
     reads: story.headReads,
+    /** The signalled reads so far: after the page opened, only the follower adds one. */
+    checked: story.signalledReads,
     render,
     toDocument: () => render({ route: undefined }),
     toStory: () => render({}),
+    leave: () => render({ away: true }),
     /** Holds every read of the head from now on; returns their release. */
     hold() {
       let release;
@@ -563,7 +578,7 @@ test("switching with nothing owed reads nothing", async () => {
 });
 
 test("an owed check is not carried to another session", async () => {
-  const { story, reads, render, hold } = await openFollowedStory(8);
+  const { story, reads, checked, render, hold } = await openFollowedStory(8);
   const release = hold();
   story.save();
   await changes.changed(story.id);
@@ -573,13 +588,27 @@ test("an owed check is not carried to another session", async () => {
   render({ session: other });
   release();
   await wait(500);
-  // The one read more is the page's "Open in studio", which asks once per session.
   assert.equal(
-    story.headReads,
-    reads + 2,
+    story.signalledReads,
+    checked + 1,
     "the new session's follower read nothing",
   );
   assert.equal(holdsSaved(), false);
+});
+
+test("a page shown again from memory checks the head exactly once", async () => {
+  const { story, reads, checked, leave, toStory } =
+    await openFollowedStory("b");
+  leave();
+  await wait(100);
+  // Saved while the page was away: it heard no event.
+  story.save();
+  toStory();
+  await until(() => shows("Saved market"), "the newly saved story");
+  // Longer than the first retry of a check the page could not take.
+  await wait(2500);
+  assert.equal(story.signalledReads, checked + 1, "checked exactly once");
+  assert.equal(story.headReads, reads + 1, "and the head read by nothing else");
 });
 
 test("an owed check is not carried to another document", async () => {

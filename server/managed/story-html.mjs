@@ -51,9 +51,10 @@ export const slideAllowsColours = (slide) =>
  */
 export function tagStartsOf(markdown) {
   const starts = [];
+  const codeSpanEnd = codeSpanEnds(markdown);
   for (let at = 0; at < markdown.length;) {
     if (markdown[at] === "`") {
-      at = codeSpanEnd(markdown, at);
+      at = codeSpanEnd(at);
       continue;
     }
     TAG.lastIndex = at;
@@ -64,13 +65,36 @@ export function tagStartsOf(markdown) {
   return starts;
 }
 
-/** The end of the code span, or of the backtick run that never closes, that starts at `at`. */
-function codeSpanEnd(source, at) {
-  let run = at;
-  while (source[run] === "`") run++;
-  const fence = source.slice(at, run);
-  const close = source.indexOf(fence, run);
-  return close === -1 ? run : close + fence.length;
+/**
+ * `(at) => end` for `source`: the end of the code span, or of the backtick run that never closes,
+ * that starts at `at`.
+ *
+ * DG-SLOW: a run that never closes is answered without searching the rest of the text, or a text
+ * of many such runs is read again for each. A run of `n` backticks closes only where a later run
+ * holds at least `n`, so one pass over the text keeps, for each `n`, where the last such run
+ * starts. That is a fact of this text alone: it holds at every position, and for no other text.
+ */
+export function codeSpanEnds(source) {
+  // `lastStart[n]`: where the last run of at least `n` backticks starts; found when first asked.
+  let lastStart = null;
+  return (at) => {
+    let run = at;
+    while (source[run] === "`") run++;
+    const fence = source.slice(at, run);
+    lastStart ??= lastRunStarts(source);
+    // No entry (a run longer than any) and an earlier start both mean: nothing closes it.
+    if (!(lastStart[fence.length] >= run)) return run;
+    return source.indexOf(fence, run) + fence.length;
+  };
+}
+
+function lastRunStarts(source) {
+  const starts = [];
+  for (const { 0: ticks, index } of source.matchAll(/`+/g))
+    starts[ticks.length] = index;
+  for (let n = starts.length - 2; n > 0; n--)
+    if (!(starts[n] > starts[n + 1])) starts[n] = starts[n + 1];
+  return starts;
 }
 
 export const HTML_TAGS = Object.freeze([
@@ -216,6 +240,7 @@ export function sanitizeHtml(
   } = {},
 ) {
   const colours = customColours === true;
+  const codeSpanEnd = codeSpanEnds(source);
   const problems = [];
   const elements = [];
   const open = [];
@@ -242,7 +267,7 @@ export function sanitizeHtml(
   while (at < source.length) {
     const char = source[at];
     if (markdown && char === "`") {
-      const end = codeSpanEnd(source, at);
+      const end = codeSpanEnd(at);
       // DG-610: what was removed before this run must not join it to an earlier one, or the
       // renderer would read other code spans than this pass did.
       if (colours && ticked && source[at - 1] !== "`") html += " ";

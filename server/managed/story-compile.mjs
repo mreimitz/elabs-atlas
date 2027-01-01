@@ -87,6 +87,36 @@ import {
   sectionDiagnostic,
 } from "./story-diagnostics.mjs";
 
+/**
+ * `(offset) => { row, column }` for `source`: the row (from 0) and the column (from 1) of an
+ * offset of 0 or more; one past the end counts on in the last row. DG-SLOW: the line starts are
+ * found once, at the first lookup, and each lookup is a binary search; counting from the start of
+ * the text for every finding took time in the square of the number of findings.
+ */
+export function lineLookup(source) {
+  let starts = null;
+  return (offset) => {
+    if (starts === null) {
+      starts = [0];
+      for (
+        let end = source.indexOf("\n");
+        end !== -1;
+        end = source.indexOf("\n", end + 1)
+      )
+        starts.push(end + 1);
+    }
+    // The last line that starts at or before `offset`.
+    let row = 0;
+    let after = starts.length;
+    while (after - row > 1) {
+      const middle = (row + after) >> 1;
+      if (starts[middle] <= offset) row = middle;
+      else after = middle;
+    }
+    return { row, column: offset - starts[row] + 1 };
+  };
+}
+
 /** What the references stage checks for (`options.purpose`): a save or an approval. */
 export const REFERENCE_PURPOSES = Object.freeze(["save", "approve"]);
 
@@ -1134,14 +1164,14 @@ export function compilePresentation(text, contract, resolver, options = {}) {
 
     function compileText(node, ctx) {
       const source = node.lines.map((l) => l.text).join("\n");
+      const lookUp = lineLookup(source);
       const at = (offset) => {
-        const before = source.slice(0, offset);
-        const row = (before.match(/\n/g) ?? []).length;
+        const { row, column } = lookUp(offset);
         return {
           ...where,
           region: ctx.region,
           line: node.lines[row].line,
-          column: offset - before.lastIndexOf("\n"),
+          column,
         };
       };
       if (node.fenced)

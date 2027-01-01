@@ -1799,7 +1799,7 @@ test("move routes on PostgreSQL: previews, binding, exposure, history, parity, g
       await etagOf(`/api/v1/documents/${living}`, reader);
 
       // Nothing unpublished: wider access alone. A later draft is what opens.
-      const published = await publishDocument("Own published", team.id);
+      const { id: published } = await publishDocument("Own published", team.id);
       const p = (await preview(owner, "document", published, promote.id)).json;
       assert.equal(p.broadensAccess, true);
       assert.equal(Object.hasOwn(p, "opensDrafts"), false);

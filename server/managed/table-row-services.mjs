@@ -3974,9 +3974,11 @@ export function erasable(held) {
 /**
  * What a chart's text reads from a table: `{ tableId, view, keys }`, `keys`
  * its columns without those it works out itself, and no `tableId` where the
- * text does not name one. Null for a chart that holds its own rows.
+ * text does not name one. Null for a chart that holds its own rows. The one
+ * rule for it: a table's Used in confirms its charts with it
+ * (used-in-services.mjs).
  */
-function tableReadBy(text) {
+export function tableReadBy(text) {
   const data = parseChart(text).value?.data;
   const table = data?.table;
   if (data && table === undefined) return null;

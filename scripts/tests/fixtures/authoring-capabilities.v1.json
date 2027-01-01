@@ -1446,7 +1446,7 @@
       "write": true,
       "maxBodyBytes": 16384,
       "cost": 1,
-      "inputSchemaHash": "690150470accf25b619bf22b8f072978b1b2c35916d1850679a199ccaac7827f"
+      "inputSchemaHash": "0fdaaa45f40dc72caca7fc2d6b49e8c218bbc35dc0e11c57f287d271096695cb"
     },
     {
       "name": "diagram_write",

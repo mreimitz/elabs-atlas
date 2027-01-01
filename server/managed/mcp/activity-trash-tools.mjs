@@ -188,7 +188,7 @@ export function activityFacade({
       "used-in": {
         hint: "read",
         summary:
-          "One page of the documents whose latest version or current publication uses this document, ordered by title, each with the version it uses; only those you may read are listed or counted. For a whiteboard, part (frame:<id>, layout:<id>, step:<id> or object:<id>) keeps the uses of that part, and unreadableCount says how many uses this page passed that you may not open. A page may hold fewer than limit entries, even none, while nextCursor is set; follow it (null on the last page). A document you may not read is not-found.",
+          "One page of the documents whose latest version or current publication uses this document, ordered by title, each with the version it uses; only those you may read are listed or counted. For a whiteboard, part (frame:<id>, layout:<id>, step:<id> or object:<id>) keeps the uses of that part, and unreadableCount says how many uses this page passed that you may not open. A table also lists the charts that read its rows; only who may move it to the Trash gets unreadableCount, which counts the charts you may not open. A page may hold fewer than limit entries, even none, while nextCursor is set; follow it (null on the last page). A document you may not read is not-found.",
         properties: {
           documentId: DOCUMENT,
           part: {

@@ -25,6 +25,9 @@ import { createMcpProtocol } from "../../server/managed/mcp/protocol.mjs";
  * Link entries are written directly here: link columns write them in their own item
  * (DG-586), as in the DG-584 suites.
  *
+ * DG-593: a table's Used in and `diagram_trash` name the charts that read it, as far as
+ * the caller may open them, and count the others only for who may move it to the Trash.
+ *
  * Run: node scripts/test-managed-db.mjs --suite managed-table-trash
  */
 const tableText = (title) =>
@@ -173,6 +176,7 @@ test("DG-594: a table in the Trash keeps its rows, hides them from links, and co
       copies: deps.copies,
       proposals: deps.proposals,
       admin: deps.admin,
+      usedIn: deps.usedIn,
     }),
   });
   const mcp = async (who, name, args) => {
@@ -442,6 +446,128 @@ test("DG-594: a table in the Trash keeps its rows, hides them from links, and co
         JSON.stringify(await linksOf(author, orders)),
         new RegExp(secret.id),
       );
+    },
+  );
+
+  await t.test(
+    "DG-593: Used in and diagram_trash name the charts the person may open and count the others only for who may trash",
+    async () => {
+      const sales = await table(author, brand, "Sales", ["North"]);
+      /** A chart of `who` in `folder`, whose stored text is then made `yaml`. */
+      async function chart(who, folder, title, yaml) {
+        const made = await send(who, "POST", "/api/v1/documents", {
+          folderId: folder.id,
+          title,
+          kind: "chart",
+          yaml: JSON.stringify({
+            chart: 1,
+            title,
+            form: "bar",
+            data: {
+              columns: [
+                { key: "k", label: "Name", type: "text" },
+                { key: "v", label: "Value", type: "number" },
+              ],
+              rows: [["North", 1]],
+            },
+            encoding: { x: "k", y: "v" },
+            text: { source: { text: "Source: sample data." } },
+            parts: [{ id: "chart", kind: "chart", width: "full" }],
+          }),
+          schemaVersion: "1",
+          dependencySelections: [],
+        });
+        assert.equal(made.status, 201, made.body);
+        await fixture(
+          "UPDATE revisions SET source_bytes=convert_to($1, 'UTF8') WHERE id=(SELECT head_revision_id FROM documents WHERE id=$2)",
+          [yaml, made.json.id],
+        );
+        return made.json.id;
+      }
+      const reading = (title) =>
+        JSON.stringify({
+          chart: 1,
+          title,
+          form: "bar",
+          data: {
+            table: {
+              ref: `ws/${sales.id}`,
+              columns: [{ key: "name", type: "text" }],
+            },
+          },
+          encoding: { x: "name" },
+          parts: [{ id: "chart", kind: "chart", width: "full" }],
+        });
+      const own = await chart(author, brand, "Alpha own", reading("Alpha own"));
+      const open = await chart(bea, brand, "Beta open", reading("Beta open"));
+      const closed = await chart(
+        stranger,
+        hidden,
+        "Gamma closed",
+        reading("Gamma closed"),
+      );
+      // Only holds the table's words: reads no table, named and counted nowhere.
+      await chart(
+        stranger,
+        hidden,
+        "Delta words",
+        `chart: 1\ntitle: Notes on ws/${sales.id}\n`,
+      );
+
+      const usedIn = (who) =>
+        send(who, "GET", `/api/v1/documents/${sales.id}/used-in`);
+      const named = (items) =>
+        items.map((item) => [item.documentId, item.kind, item.title]);
+      const both = [
+        [own, "chart", "Alpha own"],
+        [open, "chart", "Beta open"],
+      ];
+      const silent = (raw) =>
+        assert.doesNotMatch(raw, new RegExp(`Gamma|Delta|${closed}`));
+
+      const asAuthor = await usedIn(author);
+      assert.equal(asAuthor.status, 200, asAuthor.body);
+      assert.deepEqual(named(asAuthor.json.items), both);
+      assert.equal(asAuthor.json.unreadableCount, 1, asAuthor.body);
+      silent(asAuthor.body);
+
+      const asBea = await usedIn(bea);
+      assert.equal(asBea.status, 200, asBea.body);
+      assert.deepEqual(named(asBea.json.items), both);
+      assert.deepEqual(Object.keys(asBea.json).sort(), ["items", "nextCursor"]);
+      silent(asBea.body);
+
+      const args = async (extra = {}) => ({
+        documentId: sales.id,
+        etag: await etagOf("document", sales.id),
+        ...extra,
+      });
+      // Who may not trash learns nothing from the refusal.
+      const refused = await mcp(bea, "diagram_trash", await args());
+      assert.equal(refused.isError, true, JSON.stringify(refused.value));
+      assert.notEqual(refused.value.code, "needs-confirmation");
+      assert.doesNotMatch(
+        JSON.stringify(refused.value),
+        /Alpha|Beta|Gamma|unreadableCount/,
+      );
+
+      const asked = await mcp(author, "diagram_trash", await args());
+      assert.equal(asked.value.code, "needs-confirmation");
+      assert.deepEqual(asked.value.charts, [
+        { documentId: own, title: "Alpha own" },
+        { documentId: open, title: "Beta open" },
+      ]);
+      assert.equal(asked.value.unreadableCount, 1);
+      silent(JSON.stringify(asked.value));
+      assert.equal(await deletedAt(sales.id), null);
+
+      const gone = await mcp(
+        author,
+        "diagram_trash",
+        await args({ confirm: true }),
+      );
+      assert.equal(gone.isError, false, JSON.stringify(gone.value));
+      assert.ok(await deletedAt(sales.id));
     },
   );
 });

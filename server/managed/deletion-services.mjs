@@ -5,6 +5,7 @@ import {
   commandAudit,
   validateRequest,
   requireDecision,
+  decideTrash,
 } from "./service-context.mjs";
 import * as tags from "./preconditions.mjs";
 import {
@@ -259,18 +260,17 @@ export function createDeletionServices(config) {
       const result = await store.transaction(
         async (tx) => {
           const state = await c.authenticate(tx, actor),
-            resource = { kind: "document", id: documentId },
-            facts = await c.load(tx, actor, state, "document.delete", resource);
-          c.decide(
-            facts,
-            actor,
-            state.now,
-            "document.delete",
-            resource,
-            chartTable === true && chartOf(facts, documentId)
-              ? { withParent: true }
-              : {},
-          );
+            facts = await decideTrash(
+              c,
+              tx,
+              actor,
+              state,
+              documentId,
+              (read) =>
+                chartTable === true && chartOf(read, documentId)
+                  ? { withParent: true }
+                  : {},
+            );
           // DG-574: its charts go to the Trash with it.
           const owned = await ownedChartsOf(tx, facts.documents[documentId]);
           await decideOwned(tx, c, actor, state, "document.delete", owned);

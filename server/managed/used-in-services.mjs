@@ -1,5 +1,9 @@
 import { StoreError } from "./store-errors.mjs";
-import { createServiceContext, requireDecision } from "./service-context.mjs";
+import {
+  createServiceContext,
+  requireDecision,
+  decideTrash,
+} from "./service-context.mjs";
 import {
   draftAccess,
   effectiveDocumentAccess,
@@ -10,6 +14,7 @@ import { requireUuid } from "./facts.mjs";
 import { SHOWN_TITLE_LIMIT, shownTitle } from "./shown-title.mjs";
 import { validateManagedModel } from "./projections.mjs";
 import { boundEntryReferences } from "./product-catalog.mjs";
+import { tableReadBy } from "./table-row-services.mjs";
 
 /**
  * DG-143 step 2: "Used in", the documents whose head revision or current
@@ -43,6 +48,16 @@ import { boundEntryReferences } from "./product-catalog.mjs";
  *   or of another part is neither listed nor counted. The ID is not checked
  *   against the board: a removed part still has its consumers. On a document
  *   of another kind it is `invalid-input`.
+ * - Charts of a table (DG-593): a table's answer also lists the live charts
+ *   whose head revision (`latest`) or current publication (`published`) reads
+ *   rows from it, under the same per-reader rule. No edge records this, so
+ *   the charts whose bytes hold `ws/<id>` are the candidates and the server's
+ *   one reading rule (`tableReadBy`) confirms each; the search has a time
+ *   limit and running out is `unavailable`, never a shorter answer. Only who
+ *   may move the table to the Trash (`decideTrash`) gets `unreadableCount`,
+ *   the confirmed charts they may not open; every other reader's answer has no
+ *   such field. A table and its place in Public are two documents, each
+ *   answering the charts that name its own ID.
  * - Title: the head's title for a `latest` source, otherwise the
  *   publication's recorded display title (as document-resolution `title`).
  * - Order: lower(left(title, 512)), then id, of the source document row
@@ -71,6 +86,27 @@ const USED_IN_SOURCE_KINDS = Object.freeze([
   "product",
   "story",
   "whiteboard",
+]);
+/**
+ * DG-593: for a table's Used in, the time the search for its charts may take,
+ * how many rows one read takes (each brings its chart's text) and the most
+ * candidates a page examines. The last is far over the other targets', so a
+ * page with a cursor does not in practice come from charts the reader may not
+ * open.
+ */
+export const TABLE_CHARTS_LIMITS = Object.freeze({
+  timeMs: 2_000,
+  batch: 25,
+  candidates: 2_000,
+});
+/** Refusals of `decideTrash` that say the caller cannot trash the document now. */
+const NOT_TRASHABLE = Object.freeze([
+  "forbidden",
+  "not-found",
+  "invalid-input",
+  "owned-by-parent",
+  "document-in-use",
+  "proposal-open",
 ]);
 /** DG-541: one part of a whiteboard a use may name, `<type>:<id>`. */
 export const USED_IN_PART =
@@ -378,8 +414,101 @@ export function createUsedIn(config) {
     };
   }
 
+  /**
+   * DG-593: `candidates` for a table: the sources that pin it and the charts
+   * whose text names it, in the one order. A chart's `head` and `publication`
+   * say whether that version reads this table, both false where its text only
+   * holds the same words.
+   */
+  async function tableCandidates(tx, tableId, after, limit) {
+    const found = await tx.bounded(TABLE_CHARTS_LIMITS.timeMs, () =>
+      tx.query(
+        `SELECT c.* FROM (
+           SELECT d.id, d.kind, d.title, d.head_revision_id, d.publication_id,
+                  d.folder_id, d.visibility,
+                  (SELECT r.actor_id FROM public.revisions r
+                    WHERE r.document_id=d.id AND r.parent_revision_id IS NULL
+                    ORDER BY r.id LIMIT 1) AS author_id,
+                  bool_or(e.role='head' AND e.revision_id=d.head_revision_id) AS head,
+                  bool_or(e.role='publication' AND e.publication_id=d.publication_id) AS publication,
+                  NULL::bytea AS head_bytes, NULL::bytea AS publication_bytes
+             FROM public.reference_edges e
+             JOIN public.documents d ON d.id=e.source_document_id
+            WHERE e.target_document_id=$1::uuid AND d.deleted_at IS NULL
+              AND d.kind=ANY($2::text[])
+            GROUP BY d.id
+           UNION ALL
+           SELECT d.id, d.kind, d.title, d.head_revision_id, d.publication_id,
+                  d.folder_id, d.visibility,
+                  (SELECT r.actor_id FROM public.revisions r
+                    WHERE r.document_id=d.id AND r.parent_revision_id IS NULL
+                    ORDER BY r.id LIMIT 1) AS author_id,
+                  false AS head, false AS publication,
+                  h.source_bytes AS head_bytes, p.source_bytes AS publication_bytes
+             FROM public.documents d
+             JOIN public.subjects u ON u.id=d.owner_id
+             LEFT JOIN public.revisions h
+               ON h.id=d.head_revision_id AND h.document_id=d.id
+              AND position(convert_to($3, 'UTF8') IN h.source_bytes) > 0
+             LEFT JOIN public.publications n
+               ON n.id=d.publication_id AND n.document_id=d.id
+             LEFT JOIN public.revisions p
+               ON p.id=n.revision_id AND p.document_id=n.revision_document_id
+              AND position(convert_to($3, 'UTF8') IN p.source_bytes) > 0
+            WHERE u.tenant_id=$4::uuid AND d.kind='chart' AND d.deleted_at IS NULL
+              AND (h.id IS NOT NULL OR p.id IS NOT NULL)
+         ) c
+        WHERE ($5::text IS NULL OR (lower(left(c.title, 512)), c.id) > (lower($5::text), $6::uuid))
+        ORDER BY lower(left(c.title, 512)), c.id
+        LIMIT $7`,
+        [
+          tableId,
+          USED_IN_SOURCE_KINDS,
+          `ws/${tableId}`,
+          c.settings.tenantId,
+          after?.title ?? null,
+          after?.id ?? null,
+          limit + 1,
+        ],
+      ),
+    );
+    if (!found.finished) throw new StoreError("unavailable");
+    const reads = (bytes) =>
+      Boolean(bytes) &&
+      tableReadBy(Buffer.from(bytes).toString("utf8"))?.tableId === tableId;
+    const { rows } = found.value;
+    return {
+      items: rows
+        .slice(0, limit)
+        .map(({ head_bytes, publication_bytes, ...row }) =>
+          row.kind === "chart"
+            ? {
+                ...row,
+                head: reads(head_bytes),
+                publication: reads(publication_bytes),
+              }
+            : row,
+        ),
+      exhausted: rows.length <= limit,
+    };
+  }
+
+  /** Whether the caller may move `documentId` to the Trash now. */
+  async function mayTrash(tx, actor, state, documentId) {
+    try {
+      await decideTrash(c, tx, actor, state, documentId);
+      return true;
+    } catch (e) {
+      if (e?.name === "StoreError" && NOT_TRASHABLE.includes(e.code))
+        return false;
+      throw e;
+    }
+  }
+
   /** The entry for one source, or undefined when the caller may read neither use. */
   async function entry(tx, actor, state, row) {
+    // DG-593: a chart that only holds the table's words costs nothing more.
+    if (row.kind === "chart" && !row.head && !row.publication) return undefined;
     // Metadata first: an unreachable folder loads no content at all.
     const author = await reach(tx, actor, state, row);
     if (author === null) return undefined;
@@ -710,7 +839,15 @@ export function createUsedIn(config) {
    * `unreadable` counts the live uses before `next` the caller may not read
    * (a source whose edges are all of an older revision is no use).
    */
-  async function collect({ fetch, after, limit, examine }) {
+  async function collect({
+    fetch,
+    after,
+    limit,
+    examine,
+    max = bound,
+    batch = BATCH,
+    counts = () => true,
+  }) {
     const items = [];
     let examined = 0,
       lastReturned = null,
@@ -718,11 +855,11 @@ export function createUsedIn(config) {
       unreadableAtLast = 0,
       outcome = null;
     scanning: while (outcome === null) {
-      if (examined >= bound) {
+      if (examined >= max) {
         outcome = "budget";
         break;
       }
-      const page = await fetch(after, Math.min(BATCH, bound - examined));
+      const page = await fetch(after, Math.min(batch, max - examined));
       for (const row of page.items) {
         let item;
         try {
@@ -737,7 +874,7 @@ export function createUsedIn(config) {
         examined++;
         after = row;
         if (item === undefined) {
-          if (row.head || row.publication) unreadable++;
+          if ((row.head || row.publication) && counts(row)) unreadable++;
           continue;
         }
         if (items.length === limit) {
@@ -777,6 +914,10 @@ export function createUsedIn(config) {
         if (project && d.kind !== "project") throw new StoreError("not-found");
         const board = !project && d.kind === "whiteboard";
         if (named && !board) throw new StoreError("invalid-input");
+        const table = !project && d.kind === "table";
+        // DG-593: decided before the search, so that its running out of time
+        // still says whether the caller may move the table to the Trash.
+        const trashes = table && (await mayTrash(tx, actor, state, documentId));
         const target = project
           ? { projectFolderId: d.folderId }
           : {
@@ -788,9 +929,22 @@ export function createUsedIn(config) {
           after: start,
           limit,
           examine: (row) => entry(tx, actor, state, row),
+          ...(table
+            ? {
+                fetch: (after, n) => tableCandidates(tx, documentId, after, n),
+                max: config.pageCandidates ?? TABLE_CHARTS_LIMITS.candidates,
+                batch: TABLE_CHARTS_LIMITS.batch,
+                // A table's count is of its charts alone.
+                counts: (row) => row.kind === "chart",
+              }
+            : {}),
+        }).catch((e) => {
+          // DG-593: a caller of this service learns who could not be answered.
+          if (table && e) e.mayTrash = trashes;
+          throw e;
         });
         const policyVersion = String(tx.policyEpoch);
-        const counted = board ? { unreadableCount: unreadable } : {};
+        const counted = board || trashes ? { unreadableCount: unreadable } : {};
         validateManagedModel("DocumentUsedIn", {
           items,
           nextCursor: null,

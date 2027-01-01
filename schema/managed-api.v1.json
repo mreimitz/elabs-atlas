@@ -71290,7 +71290,7 @@
           "unreadableCount": {
             "type": "integer",
             "minimum": 0,
-            "description": "DG-541: only for a whiteboard: how many uses this page passed that the caller may not open. Add up the pages. Never named."
+            "description": "How many uses this page passed that the caller may not open. Add up the pages. Never named. Present for a whiteboard (DG-541), and for a table (DG-593) only for a caller who may move it to the Trash, there counting charts alone; absent otherwise."
           }
         },
         "required": ["items", "nextCursor"],
@@ -71353,7 +71353,8 @@
               "doc",
               "product",
               "story",
-              "whiteboard"
+              "whiteboard",
+              "chart"
             ]
           },
           "title": {
@@ -76640,7 +76641,7 @@
         "group": "diagrams",
         "operations": ["softDeleteDocument"],
         "actions": ["mcp.connect", "document.delete"],
-        "authorization": "Retry: optional idempotencyKey (DG-343, 4.10.0, the generic MCP key); the same key with the same arguments answers the first call's ids, etags, versions and flags again with replayed: true, not its full answer; the gate decides a replay again, and the item it removed is not read again; another argument set or another tool is conflict; omitted, the tool makes one and returns it (an error answer too); a failed call keeps nothing, so its key can be tried again; a replay is a write, refused in the read-only outage grace."
+        "authorization": "Retry: optional idempotencyKey (DG-343, 4.10.0, the generic MCP key); the same key with the same arguments answers the first call's ids, etags, versions and flags again with replayed: true, not its full answer; the gate decides a replay again, and the item it removed is not read again; another argument set or another tool is conflict; omitted, the tool makes one and returns it (an error answer too); a failed call keeps nothing, so its key can be tried again; a replay is a write, refused in the read-only outage grace. A table that charts read is needs-confirmation until the call is sent with confirm: true (DG-593), with the charts the person may open and, for a person who may move the table to the Trash, the number of the others; a failed check asks the same way; HTTP DELETE asks nothing."
       },
       {
         "name": "folder_create",

@@ -36,6 +36,28 @@ export const TRASH_COPY = {
   done: (name: string) => `“${name}” moved to Trash`,
   failed: "It was not moved to Trash.",
   openTrash: "Open Trash",
+  // DG-593: what moving a table to the Trash does to the charts that read it.
+  checkingCharts: "Checking which charts use this table…",
+  chartsUnchecked: "Could not check which charts use this table.",
+  /**
+   * `names` are the charts the person may open (five are named), `hidden` how many they may not
+   * open, `atLeast` that not every use was read. "" when there is no chart.
+   */
+  charts: (names: readonly string[], hidden: number, atLeast: boolean) => {
+    const parts = names.slice(0, 5).map((name) => `“${name}”`);
+    const extra = names.length - parts.length;
+    const least = atLeast ? "at least " : "";
+    if (extra > 0) parts.push(`${least}${extra} more`);
+    if (hidden > 0)
+      parts.push(
+        `${least}${hidden}${parts.length && extra <= 0 ? " more" : ""} that you cannot open`,
+      );
+    if (!parts.length) return "";
+    if (atLeast && extra <= 0 && hidden === 0) parts.push("possibly more");
+    const last = parts.pop();
+    const list = parts.length ? `${parts.join(", ")} and ${last}` : last;
+    return `Charts that read this table will show no rows while it is in the Trash: ${list}.`;
+  },
 } as const;
 
 /** A deletion nothing undoes. */

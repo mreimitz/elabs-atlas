@@ -737,6 +737,68 @@ const FLOW_ON_SAVE =
 const STEP_IDS_ON_SAVE =
   " Story steps without an id get one on save, and the result's stepIds counts them.";
 
+/** DG-593: how many pages of a table's Used in the Trash question reads. */
+const TRASH_CHART_PAGES = 10;
+const TRASH_HINT =
+  "Tell your person what this says, and only after their yes send the same call with confirm: true.";
+
+/**
+ * DG-593: what `diagram_trash` asks before a table goes to the Trash, from the
+ * table's own Used in: `{message, charts, unreadableCount, more}`, or null
+ * when there is nothing to ask. Null too for a caller who may not move it
+ * there (no `unreadableCount`), whom the delete then refuses.
+ */
+async function trashQuestion({ reads, usedIn, actor, documentId }) {
+  let kind;
+  try {
+    ({
+      value: { kind },
+    } = await reads.getDocument({ actor, documentId }));
+  } catch (error) {
+    if (error?.code === "not-found") return null;
+    throw error;
+  }
+  if (kind !== "table") return null;
+  const unchecked = {
+    message:
+      "Atlas could not check which charts use this table. Nothing was moved.",
+  };
+  if (typeof usedIn?.usedIn !== "function") return unchecked;
+  const charts = [];
+  let unreadableCount = 0,
+    position = null;
+  try {
+    for (let page = 0; page < TRASH_CHART_PAGES; page++) {
+      const read = await usedIn.usedIn({
+        actor,
+        documentId,
+        position,
+        limit: 100,
+      });
+      if (read.unreadableCount === undefined) return null;
+      unreadableCount += read.unreadableCount;
+      for (const item of read.items)
+        if (item.kind === "chart")
+          charts.push({ documentId: item.documentId, title: item.title });
+      position = read.exhausted ? null : read.nextPosition;
+      if (position === null) break;
+    }
+  } catch (error) {
+    if (!["unavailable", "capacity-exceeded"].includes(error?.code))
+      throw error;
+    return error.mayTrash === false ? null : unchecked;
+  }
+  const more = position !== null;
+  if (!charts.length && !unreadableCount) return more ? unchecked : null;
+  return {
+    message:
+      "Charts that read this table will show no rows while it is in the Trash. Nothing was moved.",
+    charts: charts.slice(0, 100),
+    unreadableCount,
+    more: more || charts.length > 100,
+  };
+}
+
 /**
  * Builds the tool list. `admin`, `sessions`, `validation`, `catalog`,
  * `components` and `layout` are optional: without them the administration
@@ -2357,6 +2419,7 @@ export function createManagedTools({
         "conflict",
         "validation-failed",
         "session-read-only",
+        "needs-confirmation",
       ],
       result: "`{documentId, deleted, etag}`",
       operation: "`softDeleteDocument`",
@@ -2366,13 +2429,35 @@ export function createManagedTools({
       },
       title: "Delete diagram",
       description:
-        'Move a document to the deleted documents (recoverable with deleted_restore; nothing is purged). Needs its etag; returns the deleted document\'s etag for deleted_restore. Takes charts, whiteboards, tables and Markdown documents (kind "doc") too.',
+        'Move a document to the deleted documents (recoverable with deleted_restore; nothing is purged). Needs its etag; returns the deleted document\'s etag for deleted_restore. Takes charts, whiteboards, tables and Markdown documents (kind "doc") too. A table that charts read answers needs-confirmation and stays: charts names those this person may open (documentId, title), unreadableCount counts the others, more says there are further ones; without these fields the check could not be done. Ask the person, then send the same call with confirm: true.',
       kind: "destructive",
-      properties: { documentId: ids.document, etag: documentEtag },
+      properties: {
+        documentId: ids.document,
+        etag: documentEtag,
+        confirm: {
+          type: "boolean",
+          description:
+            "true: the person said yes after needs-confirmation (a table that charts read).",
+        },
+      },
       required: ["documentId", "etag"],
+      errorExtra: (state) => state.trashQuestion ?? {},
       // DG-144 (owner decision 2026-10-16): any kind, through the DELETE
       // route's adapter call and its checks.
-      run: async ({ actor, args, requestId }) => {
+      run: async ({ actor, args, requestId, state }) => {
+        const question =
+          args.confirm !== true &&
+          (await trashQuestion({
+            reads,
+            usedIn,
+            actor,
+            documentId: args.documentId,
+          }));
+        if (question) {
+          const { message, ...named } = question;
+          state.trashQuestion = { ...named, hint: TRASH_HINT };
+          throw new TransportError(409, "needs-confirmation", message);
+        }
         const { etag: tag } = await deletions.softDelete({
           actor,
           documentId: args.documentId,

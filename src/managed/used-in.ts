@@ -35,6 +35,7 @@ const KIND_LABEL: Record<UsedInEntry["kind"], string> = {
   product: "Product",
   story: "Story",
   whiteboard: "Whiteboard",
+  chart: "Chart",
 };
 
 export interface UsedInRow {

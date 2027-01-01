@@ -3517,6 +3517,86 @@ test("DG-590: a document tool asked to create a form refuses it in a sentence, a
   assert.deepEqual(calls, []);
 });
 
+test("DG-593: diagram_trash asks before a table that charts read, and goes on with confirm", async (t) => {
+  const chart = { documentId: ID(71), kind: "chart", title: "Revenue" };
+  let kind = "table",
+    used = async () => ({
+      // A document that embeds the table is no chart and is not named.
+      items: [chart, { documentId: ID(72), kind: "doc", title: "Notes" }],
+      unreadableCount: 2,
+      exhausted: true,
+      nextPosition: null,
+      policyVersion: "1",
+    });
+  const { mcp, calls } = build({
+    rateLimit: unlimited,
+    overrides: {
+      getDocument: () => ({
+        value: { id: VALID.diagram_trash.documentId, kind },
+        etag: ETAG,
+      }),
+      "usedIn.usedIn": (input) => used(input),
+    },
+  });
+  const port = await serve(t, { mcp });
+  const trash = (extra = {}) =>
+    tool(port, "diagram_trash", { ...VALID.diagram_trash, ...extra });
+  const moved = () => calls.filter(([name]) => name === "softDelete").length;
+
+  const asked = await trash();
+  assert.equal(asked.isError, true);
+  assert.equal(asked.value.code, "needs-confirmation");
+  assert.equal(
+    asked.value.error,
+    "Charts that read this table will show no rows while it is in the Trash. Nothing was moved.",
+  );
+  assert.deepEqual(asked.value.charts, [
+    { documentId: ID(71), title: "Revenue" },
+  ]);
+  assert.equal(asked.value.unreadableCount, 2);
+  assert.equal(asked.value.more, false);
+  assert.match(asked.value.hint, /confirm: true/);
+  assert.equal((await trash({ confirm: false })).isError, true);
+  assert.equal(moved(), 0);
+
+  // Only closed charts still ask.
+  used = async () => ({ items: [], unreadableCount: 1, exhausted: true });
+  assert.equal((await trash()).value.code, "needs-confirmation");
+
+  // Out of time: asked the same way, and said, for who may trash the table.
+  const outOfTime = (mayTrash) => async () => {
+    throw Object.assign(new StoreError("unavailable"), { mayTrash });
+  };
+  used = outOfTime(true);
+  const unchecked = await trash();
+  assert.equal(unchecked.value.code, "needs-confirmation");
+  assert.equal(
+    unchecked.value.error,
+    "Atlas could not check which charts use this table. Nothing was moved.",
+  );
+  assert.equal(unchecked.value.charts, undefined);
+  assert.equal(moved(), 0);
+
+  assert.equal((await trash({ confirm: true })).isError, false);
+  assert.equal(moved(), 1);
+
+  // No chart, another kind, or no right to trash: no question.
+  used = async () => ({ items: [], unreadableCount: 0, exhausted: true });
+  assert.equal((await trash()).isError, false);
+  used = async () => ({ items: [chart], exhausted: true });
+  await trash();
+  used = outOfTime(false);
+  await trash();
+  assert.equal(moved(), 4);
+  kind = "diagram";
+  const before = calls.filter(([name]) => name === "usedIn.usedIn").length;
+  assert.equal((await trash()).isError, false);
+  assert.equal(
+    calls.filter(([name]) => name === "usedIn.usedIn").length,
+    before,
+  );
+});
+
 test("DG-343: invalid arguments name the allowed values and, where safe, the value sent", async (t) => {
   const { mcp } = build({ rateLimit: unlimited });
   const port = await serve(t, { mcp });

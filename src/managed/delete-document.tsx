@@ -50,6 +50,44 @@ export interface DeleteTarget {
 const isDesignSystem = (target: DeleteTarget) =>
   target.kind === "design-package";
 
+/** DG-593: how many pages of a table's Used in the dialog reads. */
+const CHART_PAGES = 10;
+
+/**
+ * DG-593: what the dialog says of the charts that read a table, from the table's Used in. A read
+ * that failed, or one that stopped early without meeting a chart, is said and never passed off as
+ * no use.
+ */
+async function readTableChartsSentence(
+  tableId: string,
+  signal: AbortSignal,
+): Promise<string> {
+  const names: string[] = [];
+  let hidden = 0;
+  let cursor: string | null = null;
+  try {
+    for (let page = 0; page < CHART_PAGES; page++) {
+      const read = await managedClient().usedIn(tableId, {
+        limit: 100,
+        ...(cursor === null ? {} : { cursor }),
+        signal,
+      });
+      for (const item of read.items)
+        if (item.kind === "chart") names.push(item.title);
+      hidden += read.unreadableCount ?? 0;
+      cursor = read.nextCursor;
+      if (cursor === null) break;
+    }
+  } catch {
+    return TRASH_COPY.chartsUnchecked;
+  }
+  const more = cursor !== null;
+  return (
+    TRASH_COPY.charts(names, hidden, more) ||
+    (more ? TRASH_COPY.chartsUnchecked : "")
+  );
+}
+
 /**
  * Soft delete (DG-65 step 2): DELETE with `If-Match`. The document page sends the ETag it
  * showed, so the delete applies only to that version. A sidebar row has no version on screen,
@@ -133,11 +171,35 @@ export function DeleteDocumentDialog({
     };
   }, [designId]);
   const counting = designId !== null && counts?.id !== designId;
+  // DG-593: a table's dialog says which charts lose their rows; the action waits for that read.
+  const tableId = target?.kind === "table" ? target.id : null;
+  const [charts, setCharts] = useState<{
+    id: string;
+    sentence: string;
+  } | null>(null);
+  useEffect(() => {
+    if (!tableId) return;
+    const controller = new AbortController();
+    void readTableChartsSentence(tableId, controller.signal).then(
+      (sentence) => {
+        if (!controller.signal.aborted) setCharts({ id: tableId, sentence });
+      },
+    );
+    return () => {
+      controller.abort();
+      setCharts(null);
+    };
+  }, [tableId]);
+  const checking = tableId !== null && charts?.id !== tableId;
   const added = counting
     ? FOLDER_DESIGN_LABELS.trash.counting
-    : designId && counts
-      ? trashDesignSentence(counts.counts)
-      : "";
+    : checking
+      ? TRASH_COPY.checkingCharts
+      : designId && counts
+        ? trashDesignSentence(counts.counts)
+        : tableId && charts
+          ? charts.sentence
+          : "";
   return (
     <Dialog
       open={target !== null}
@@ -159,7 +221,7 @@ export function DeleteDocumentDialog({
         secondary={{ label: DIALOG_SHELL_LABELS.cancel }}
         primary={{
           label: LABELS.confirm,
-          busy: pending || counting,
+          busy: pending || counting || checking,
           onClick: () => {
             if (!target) return;
             setPending(true);

@@ -5621,6 +5621,8 @@ test("DG-136: doc is a stored document kind only; its create takes exact Markdow
     "product",
     "story",
     "whiteboard",
+    // DG-593: a chart that reads the rows of a table.
+    "chart",
   ]);
   assert.deepEqual(schemas.ProductUseEntry.properties.kind.enum, [
     "diagram",

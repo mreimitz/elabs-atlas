@@ -199,6 +199,139 @@ async function designTrash(
   }
 }
 
+// DG-593: a table's Trash dialog says which charts would lose their rows.
+async function tableTrash(usedIn, run, { kind = "table" } = {}) {
+  const deleted = [],
+    asked = [];
+  ui.configureManaged({
+    client: {
+      usedIn: (id, options) => {
+        asked.push(id);
+        return usedIn(options);
+      },
+      getDocument: async () => ({ etag: '"1"' }),
+      deleteDocument: (id) => {
+        deleted.push(id);
+        return new Promise(() => {});
+      },
+    },
+  });
+  try {
+    await render(
+      h(ui.DeleteDocumentDialog, {
+        target: {
+          id: "d1",
+          title: "Sales",
+          folderId: "f0",
+          kind,
+          publicationId: null,
+        },
+        onOpenChange: () => {},
+      }),
+    );
+    await settle();
+    await run({ dialog: dialogOf("alertdialog"), deleted, asked });
+  } finally {
+    await render(null);
+    ui.configureManaged({});
+  }
+}
+const chartEntry = (title, kind = "chart") => ({
+  documentId: title,
+  kind,
+  title,
+  latest: true,
+  published: false,
+});
+const usedInAnswer = (items, extra = {}) => ({
+  items,
+  nextCursor: null,
+  ...extra,
+});
+
+test("DG-593: the Trash dialog names the charts that read a table, after the check", async () => {
+  let answer;
+  const held = new Promise((resolve) => {
+    answer = resolve;
+  });
+  await tableTrash(
+    () => held,
+    async ({ dialog, deleted }) => {
+      assert.match(dialog.textContent, /Checking which charts use this table/);
+      await act(async () => primaryOf(dialog).click());
+      await settle();
+      assert.deepEqual(deleted, []);
+
+      await act(async () =>
+        answer(
+          usedInAnswer(
+            [
+              ..."ABCDEF".split("").map((name) => chartEntry(name)),
+              chartEntry("Notes", "doc"),
+            ],
+            { unreadableCount: 2 },
+          ),
+        ),
+      );
+      await settle();
+      assert.match(
+        dialog.textContent,
+        /Charts that read this table will show no rows while it is in the Trash: “A”, “B”, “C”, “D”, “E”, 1 more and 2 that you cannot open\./,
+      );
+      assert.doesNotMatch(dialog.textContent, /Notes|Checking|“F”/);
+      await act(async () => primaryOf(dialog).click());
+      await settle();
+      assert.deepEqual(deleted, ["d1"]);
+    },
+  );
+});
+
+test("DG-593: closed charts alone are counted in the Trash dialog", async () => {
+  await tableTrash(
+    async () => usedInAnswer([chartEntry("A")], { unreadableCount: 2 }),
+    async ({ dialog }) => {
+      assert.match(
+        dialog.textContent,
+        /: “A” and 2 more that you cannot open\./,
+      );
+    },
+  );
+});
+
+test("DG-593: a failed chart check is said and the table may still go", async () => {
+  await tableTrash(
+    async () => {
+      throw new ui.ManagedApiError(503, "unavailable", "Unavailable.");
+    },
+    async ({ dialog, deleted }) => {
+      assert.match(
+        dialog.textContent,
+        /Could not check which charts use this table\./,
+      );
+      await act(async () => primaryOf(dialog).click());
+      await settle();
+      assert.deepEqual(deleted, ["d1"]);
+    },
+  );
+});
+
+test("DG-593: no chart, or another kind, adds no sentence to the Trash dialog", async () => {
+  await tableTrash(
+    async () => usedInAnswer([], { unreadableCount: 0 }),
+    async ({ dialog }) => {
+      assert.doesNotMatch(dialog.textContent, /[Cc]hart/);
+    },
+  );
+  await tableTrash(
+    async () => usedInAnswer([chartEntry("A")]),
+    async ({ dialog, asked }) => {
+      assert.deepEqual(asked, [], "another kind is not asked");
+      assert.doesNotMatch(dialog.textContent, /read this table/);
+    },
+    { kind: "diagram" },
+  );
+});
+
 test("DG-625: a design system cannot be moved to the Trash before its uses are counted", async () => {
   let answer;
   const held = new Promise((resolve) => {

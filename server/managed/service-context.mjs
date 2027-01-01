@@ -800,3 +800,29 @@ export function commandAudit(actor, action, requestId) {
     throw new StoreError("invalid-input");
   return { actorId: actor.id, action, requestId };
 }
+
+/**
+ * Who may move a document to the Trash: `deleteDocument`'s own facts and
+ * decision. Throws that command's refusal, else answers the facts. DG-593: a
+ * table's Used in asks it too (used-in-services.mjs).
+ */
+export async function decideTrash(
+  c,
+  tx,
+  actor,
+  state,
+  documentId,
+  operationOf = () => ({}),
+) {
+  const resource = { kind: "document", id: documentId },
+    facts = await c.load(tx, actor, state, "document.delete", resource);
+  c.decide(
+    facts,
+    actor,
+    state.now,
+    "document.delete",
+    resource,
+    operationOf(facts),
+  );
+  return facts;
+}

@@ -16,6 +16,7 @@ import {
   classifyMessage,
   createMcpProtocol,
 } from "../../server/managed/mcp/protocol.mjs";
+import { compileInput } from "../../server/managed/mcp/schemas.mjs";
 import { createManagedTools } from "../../server/managed/mcp/tools.mjs";
 import { answerPins } from "../../server/managed/mcp-retry-binding.mjs";
 import { cellValue } from "../../server/managed/mcp/table-tools.mjs";
@@ -339,6 +340,7 @@ function tableWorld({
     stranger,
     reader,
     revoke,
+    tools,
   };
 }
 
@@ -1237,6 +1239,42 @@ test("changes passes the key's person and the change number through and names pe
   const bare = await w.call("table", { verb: "changes", table: TABLE });
   assert.equal(bare.value.code, "invalid-request");
   assert.equal(asked.length, 1);
+});
+
+// DG-589: an erasure takes changes away without a change number, so the count
+// of rows ever erased is how a reader learns to read again, as the changes
+// page answers it. Proof: drop `erased` from the verb's answer or from its
+// output schema and this fails.
+test("changes answers erased as the service counts it, 0 included, and its output schema requires it", async () => {
+  for (const erased of [0, 3]) {
+    const w = tableWorld({
+      live: {
+        page: async () => ({
+          documentId: TABLE,
+          revisionId: "r",
+          changes: [],
+          people: [],
+          changeSeq: 42,
+          more: false,
+          erased,
+          here: [],
+        }),
+      },
+    });
+    const answer = await w.call("table", {
+      verb: "changes",
+      table: TABLE,
+      after: 42,
+    });
+    assert.equal(answer.ok, true, JSON.stringify(answer.value));
+    assert.equal(answer.value.erased, erased);
+    const { outputSchema } = w.tools.find((tool) => tool.name === "table");
+    const output = compileInput(outputSchema).validate;
+    assert.equal(output(answer.value), true, JSON.stringify(output.errors));
+    const without = { ...answer.value };
+    delete without.erased;
+    assert.equal(output(without), false);
+  }
 });
 
 test("changes too old is changes-expired and says to read the table again", async () => {

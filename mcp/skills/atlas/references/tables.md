@@ -130,6 +130,8 @@ two, under the name of the person you act for.
   the columns (`keys`), who (`author`, named in `people`), when, and the new `values`. While `more`
   is true, ask again with the answer's `changeSeq`. A link's value is left out: `read` the row with
   `ids`. `changes-expired` means your reading is too old: read the table again.
+  `erased` counts the rows ever erased for good, not those since `after`. `read` does not answer it:
+  ask `changes` right after a `read`; when it later differs, read the table again.
 - Before a larger write, ask `changes` from your last read, and work on what the table holds now.
 - On `cell-changed` decide as the browser asks a person: keep mine or use theirs. When the change
   touches other cells than yours, send yours again with the new `expectedVersion`. When it touches

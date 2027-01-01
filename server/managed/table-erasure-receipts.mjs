@@ -14,7 +14,7 @@
  *   (`recordErasureReceipts`, then `reapplyErasures`).
  *
  * DG-593: a receipt of a table also speaks for the copies that publications
- * show of it (migration 179), whichever comes back first: the copy or the
+ * show of it (migration 180), whichever comes back first: the copy or the
  * receipt, and also when the table itself is purged.
  *
  * A receipt is a promise already made, and it must hold even if the switch is

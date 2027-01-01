@@ -1,4 +1,4 @@
-// DG-590 (slice 590-B1): a form's answers (migration 178, server/managed/form-answers.mjs)
+// DG-590 (slice 590-B1): a form's answers (migration 179, server/managed/form-answers.mjs)
 // against a real PostgreSQL, in a scratch database of its own. Every check reads the raw tables
 // after the call: the row, its change, its form_answers entry and the store's counters, so that
 // "refused" means nothing was left behind. The checks of values and refusals that need no
@@ -279,7 +279,7 @@ test("the answers of a form", async (t) => {
         ],
       });
     };
-    /** The same by a release from before migration 178: no form, no entry read. */
+    /** The same by a release from before migration 179: no form, no entry read. */
     const oldUndelete = (store, id, person) =>
       inTx(async (tx) => {
         const cells = JSON.stringify({ wish: "back" });

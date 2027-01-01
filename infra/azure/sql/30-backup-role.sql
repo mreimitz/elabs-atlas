@@ -131,7 +131,7 @@ GRANT SELECT (tenant_id, content_hash, media_type, font_bytes) ON public.theme_f
 -- Row store of user tables (schema 149, DG-584, contract RS-45 section 4.6):
 -- the nightly row dump outside git (scripts/backup-table-rows.mjs) reads every
 -- column of the five tables, the change log included, so history survives a
--- restore, and whose answer of a form a row is (form_answers, schema 178,
+-- restore, and whose answer of a form a row is (form_answers, schema 179,
 -- DG-590), deleted answers' entries included. table_rows is partitioned: the
 -- grant on the parent covers a read through the parent, which is the only way
 -- the dump reads.

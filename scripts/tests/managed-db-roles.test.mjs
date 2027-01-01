@@ -646,7 +646,7 @@ test("seals, receipts and migration records are read-only; nothing is truncatabl
       ["INSERT", "SELECT"],
       table,
     );
-  // DG-590 (schema 178): whose answer a row is. INSERT is granted by
+  // DG-590 (schema 179): whose answer a row is. INSERT is granted by
   // column (pinned below), UPDATE and DELETE never: an existing entry is
   // changed only by the SECURITY DEFINER functions; an entry may be inserted
   // already marked, by the restore, or by keep_form_answers for a deleted

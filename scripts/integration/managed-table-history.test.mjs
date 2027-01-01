@@ -2140,7 +2140,7 @@ test("DG-594 table history and restore over HTTP", async (t) => {
     },
   );
   // Revert note: without `st.source_store_id` in the two receipt checks of
-  // reapply_table_erasures (migration 179) both calls answer 0 and the erased
+  // reapply_table_erasures (migration 180) both calls answer 0 and the erased
   // rows stay in the copies.
   await t.test(
     "a reapply takes erased rows out of a copy that came back later, also when its table is gone (DG-593)",

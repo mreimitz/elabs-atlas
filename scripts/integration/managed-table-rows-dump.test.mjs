@@ -857,7 +857,7 @@ test("the nightly row dump, restored into a fresh database, gives the same rows,
 //   rule 3: without the `source-gone` lines of restoreStore, the second copy comes back unasked;
 //   rule 4: without the `copyWithoutSource` branch at the end of applyTableRowsDump there is no
 //     preview of that one copy, and without its `table-copy-has-source` check the refusal is gone;
-//   rule 5: without `st.source_store_id` in the two receipt checks of migration 179, the erased row
+//   rule 5: without `st.source_store_id` in the two receipt checks of migration 180, the erased row
 //     stays in the first copy, and in the second one when its receipt arrives last;
 //   a table in the Trash: with `AND EXISTS (SELECT 1 FROM documents d WHERE d.id = st.document_id
 //     AND d.deleted_at IS NULL)` in lockSources, that copy is previewed instead of refused;

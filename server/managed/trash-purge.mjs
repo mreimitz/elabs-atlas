@@ -447,7 +447,7 @@ export const PURGE_SOFT_COLUMNS = Object.freeze({
   // plain values and reads nothing through this id.
   "table_stores.source_document_id": { use: "ignore" },
   // DG-590: whose answer of a form a row is goes with the row's store. It has
-  // no foreign key; the triggers of migration 178 then find nothing to do.
+  // no foreign key; the triggers of migration 179 then find nothing to do.
   "form_answers.store_id": { use: "owner", target: ["table_stores"] },
   // DG-615: the receipts of erased rows outlive their table.
   "table_erasures.store_id": { use: "ignore" },

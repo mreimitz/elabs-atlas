@@ -524,10 +524,10 @@ test("own rows, my answers and an erase find an answer by its entry", async () =
   assert.doesNotMatch(tx.sent[0].text, /created_by/);
 });
 
-/** Migration 178, and one function of it. */
+/** Migration 179, and one function of it. */
 const MIGRATION = readFileSync(
   new URL(
-    "../../server/managed/migrations/178-form-answers.sql",
+    "../../server/managed/migrations/179-form-answers.sql",
     import.meta.url,
   ),
   "utf8",

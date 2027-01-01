@@ -19,7 +19,7 @@ import {
 } from "./table-rows.mjs";
 
 /**
- * DG-590 (slice 590-B1): the storage of form answers (migration 178; RS-45
+ * DG-590 (slice 590-B1): the storage of form answers (migration 179; RS-45
  * contract, sections 4.2 and 5). An answer is a row of the form's table with
  * `via_form`, written by table-rows.mjs `addRows`, and an entry in
  * `form_answers` that says whose it is.

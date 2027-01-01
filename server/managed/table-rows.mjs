@@ -2518,10 +2518,10 @@ SELECT ${G.checks}, (SELECT row_to_json(chk) FROM chk) AS chk, (SELECT count(*) 
  * row written through a form (`via_form IS NOT NULL`); its person is
  * `created_by` (a team-list row is never one) or, always for a hidden name,
  * the respondent of its `form_answers` entry (DG-590). Both are asked: rows
- * from before migration 178 or from a restored dump have no entry. `gone` says
+ * from before migration 179 or from a restored dump have no entry. `gone` says
  * the answer was deleted and only its changes still hold it; whoever asks for
  * living answers leaves those out. Each read is bounded to the workspace's stores (`tenantId`) and served by the indexes
- * `table_rows_answers` (migration 167) and `form_answers_respondent` (178).
+ * `table_rows_answers` (migration 167) and `form_answers_respondent` (179).
  */
 const ANSWERS_OF_PERSON = `(SELECT x.store_id, x.id, false AS gone FROM public.table_rows x
               WHERE x.created_by=$2::uuid AND x.via_form IS NOT NULL

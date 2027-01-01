@@ -18,10 +18,14 @@ export const LINKED_FROM_LIMITS = Object.freeze({
   timeMs: 2_000,
 });
 
-/** The tables whose definition may name `documentId`, this one included. */
+/**
+ * The tables whose definition may name `documentId`, this one included:
+ * `[{ id, place }]`, `place` the document in Public that a draft was
+ * published as. Neither says that the person may open it.
+ */
 async function tablesNaming(tx, { tenantId, documentId }) {
   const { rows } = await tx.query(
-    `SELECT d.id
+    `SELECT d.id, d.published_as AS place
        FROM public.documents d
        JOIN public.revisions r ON r.id = d.head_revision_id AND r.document_id = d.id
        JOIN public.subjects u ON u.id = d.owner_id
@@ -31,13 +35,13 @@ async function tablesNaming(tx, { tenantId, documentId }) {
       LIMIT $3`,
     [tenantId, `ws/${documentId}`, LINKED_FROM_LIMITS.tables],
   );
-  return rows.map((row) => row.id);
+  return rows.map(({ id, place = null }) => ({ id, place }));
 }
 
-/** The table as this person may open it, else null. */
-async function openNode(graph, id) {
+/** The table as this person may open it, else null; `options` as `nodeAt` takes them. */
+async function openNode(graph, id, options) {
   try {
-    return await graph.nodeAt(id);
+    return await graph.nodeAt(id, null, options);
   } catch (error) {
     // One table whose access is too large to decide is passed over, as findOffers does.
     if (
@@ -51,26 +55,58 @@ async function openNode(graph, id) {
 }
 
 /**
- * The tables of `ids` this person may open whose link columns name the table
- * `documentId`, each once: `{ source, links }`. A draft and its place in
- * Public are two documents that are one table (`aliases` in table-links.mjs):
- * whichever of them is met first with such a column stands for both, and who
- * may open only one of them gets that one (DG-588, `opening` in
- * table-row-services.mjs).
+ * Of `found` (`tablesNaming`) the tables this person may open whose link
+ * columns name the table `documentId`, one list a table, in that order:
+ * `[{ source, links, inDraft }]`. A draft and its place in Public are two
+ * documents of one table, and a fixed copy in Public has rows of its own:
+ * whoever may open the draft gets each column from there, whichever was saved
+ * last. The place comes after it, only with the columns that link here in it
+ * and not in the draft (`inDraft`: the draft has others). Who cannot open the
+ * draft gets the place for it (`opening` in table-row-services.mjs).
+ * `skips(source)` leaves a document out before it stands for the other one.
  */
-async function* openTables(graph, ids, documentId) {
-  const seen = new Set();
-  for (const id of ids) {
-    const source = await openNode(graph, id);
-    if (!source) continue;
-    const same = [source.documentId, ...source.aliases];
-    if (same.some((one) => seen.has(one))) continue;
-    const links = source.columns.filter(
-      (column) => column.type === "link" && tableRef(column) === documentId,
+async function* openTables(graph, found, documentId, skips = () => false) {
+  const rest = new Map(found.map((one) => [one.id, one]));
+  const listed = new Set();
+  for (const first of found) {
+    if (!rest.delete(first.id)) continue;
+    const table = [first];
+    for (const one of table)
+      for (const other of rest.values())
+        if (other.place === one.id || one.place === other.id) {
+          rest.delete(other.id);
+          table.push(other);
+        }
+    const entries = [];
+    /** Lists `id` after its drafts; answers the link columns any of them has. */
+    const list = async (id) => {
+      const keys = new Set();
+      for (const draft of table.filter(({ place }) => place === id))
+        for (const key of await list(draft.id)) keys.add(key);
+      const source = await openNode(graph, id, { itself: true });
+      if (!source || listed.has(source.documentId) || skips(source))
+        return keys;
+      // A closed draft answers its place, which has its own turn.
+      if (
+        source.documentId !== id &&
+        table.some((one) => one.id === source.documentId)
+      )
+        return keys;
+      listed.add(source.documentId);
+      const links = source.columns.filter(
+        (column) => column.type === "link" && tableRef(column) === documentId,
+      );
+      const more = links.filter(({ key }) => !keys.has(key));
+      if (more.length)
+        entries.push({ source, links: more, inDraft: keys.size > 0 });
+      for (const { key } of links) keys.add(key);
+      return keys;
+    };
+    const last = table.find(
+      ({ place }) => !table.some((one) => one.id === place),
     );
-    if (!links.length) continue;
-    for (const one of same) seen.add(one);
-    yield { source, links };
+    if (last) await list(last.id);
+    yield entries;
   }
 }
 
@@ -88,11 +124,14 @@ export async function tablesLinkingTo(
   );
   if (!found.finished) throw new StoreError("unavailable");
   const out = [];
-  for await (const { source } of openTables(graph, found.value, documentId)) {
-    const same = [source.documentId, ...source.aliases];
-    if (same.some((id) => id === documentId || except.includes(id))) continue;
-    out.push({ documentId: source.documentId, title: source.title });
-  }
+  const itself = [documentId, ...except];
+  const others = found.value.filter(({ id }) => !itself.includes(id));
+  for await (const entries of openTables(graph, others, documentId))
+    for (const { source, inDraft } of entries) {
+      const same = [source.documentId, ...source.aliases];
+      if (inDraft || same.some((id) => itself.includes(id))) continue;
+      out.push({ documentId: source.documentId, title: source.title });
+    }
   return out;
 }
 
@@ -113,42 +152,43 @@ export async function findLinkedFrom(
   // Out of time is said as such: an empty answer would say nothing links here.
   if (!found.finished) throw new StoreError("unavailable");
   const out = [];
-  for await (const { source, links } of openTables(
+  for await (const entries of openTables(
     graph,
     found.value,
     node.documentId,
-  )) {
-    if (source.table.rows?.own === true) continue;
-    const columns = await graph.readableColumns(source);
-    for (const link of links) {
-      if (out.length === LINKED_FROM_LIMITS.links) return out;
-      const linking =
-        rowId === null
-          ? null
-          : source.storeId && node.storeId
-            ? await rowsLinkingTo(tx, {
-                storeId: node.storeId,
-                sourceStoreId: source.storeId,
-                linkKey: link.key,
-                rowId,
-                keys: await graph.nameCells(source),
-                limit: LINKED_FROM_LIMITS.rows,
-              })
-            : { count: 0, rows: [] };
-      out.push({
-        table: { id: source.documentId, title: source.title },
-        key: link.key,
-        label: link.label,
-        columns,
-        ...(linking
-          ? {
-              count: linking.count,
-              rows: await graph.namedRows(source, linking.rows),
-            }
-          : {}),
-      });
+    (source) => source.table.rows?.own === true,
+  ))
+    for (const { source, links } of entries) {
+      const columns = await graph.readableColumns(source);
+      for (const link of links) {
+        if (out.length === LINKED_FROM_LIMITS.links) return out;
+        const linking =
+          rowId === null
+            ? null
+            : source.storeId && node.storeId
+              ? await rowsLinkingTo(tx, {
+                  storeId: node.storeId,
+                  sourceStoreId: source.storeId,
+                  linkKey: link.key,
+                  rowId,
+                  keys: await graph.nameCells(source),
+                  limit: LINKED_FROM_LIMITS.rows,
+                })
+              : { count: 0, rows: [] };
+        out.push({
+          table: { id: source.documentId, title: source.title },
+          key: link.key,
+          label: link.label,
+          columns,
+          ...(linking
+            ? {
+                count: linking.count,
+                rows: await graph.namedRows(source, linking.rows),
+              }
+            : {}),
+        });
+      }
     }
-  }
   return out;
 }
 

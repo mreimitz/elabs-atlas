@@ -20,7 +20,10 @@ import {
   proposedInPublic,
   withOwnHead,
 } from "../../server/managed/table-in-public.mjs";
-import { tablesLinkingTo } from "../../server/managed/table-linked-from.mjs";
+import {
+  findLinkedFrom,
+  tablesLinkingTo,
+} from "../../server/managed/table-linked-from.mjs";
 import { createTableGraph } from "../../server/managed/table-links.mjs";
 import { createTableRowServices } from "../../server/managed/table-row-services.mjs";
 
@@ -675,7 +678,7 @@ test("a table found as a draft and as its place in Public is listed once", async
       "position(convert_to($2, 'UTF8')",
       () => {
         named.push(draft, ids.guests);
-        return [{ id: draft }, { id: ids.guests }];
+        return [{ id: draft, place: ids.guests }, { id: ids.guests }];
       },
     ],
     [
@@ -749,8 +752,8 @@ test("what publishing names as linking here: a table by its open link, never by 
   assert.deepEqual(await naming(), []);
 });
 
-// Who may open both gets one entry, whichever was changed last; who may open only the place in
-// Public gets that one, and nothing of the draft is said.
+// Who may open the draft gets its title, whichever was changed last; who may open only the place
+// in Public gets that one, and nothing of the draft is said.
 test("what publishing names as linking here: a draft and its place in Public once, never the table left out", async () => {
   const [calls, draft, shown] = [randomUUID(), randomUUID(), randomUUID()];
   const to = { key: "to", type: "link", table: `ws/${calls}` };
@@ -769,7 +772,9 @@ test("what publishing names as linking here: a draft and its place in Public onc
   const naming = (ids, nodes, except = []) =>
     tablesLinkingTo(
       {
-        query: async () => ({ rows: ids.map((id) => ({ id })) }),
+        query: async () => ({
+          rows: ids.map((id) => ({ id, place: id === draft ? shown : null })),
+        }),
         bounded: async (_ms, run) => ({ finished: true, value: await run() }),
       },
       {
@@ -782,10 +787,20 @@ test("what publishing names as linking here: a draft and its place in Public onc
   const said = ({ documentId, title }) => ({ documentId, title });
   const both = { [draft]: own, [shown]: place };
   assert.deepEqual(await naming([draft, shown], both), [said(own)]);
-  assert.deepEqual(await naming([shown, draft], both), [said(place)]);
+  assert.deepEqual(await naming([shown, draft], both), [said(own)]);
   // The place has no such link any more, the draft still has: the table is not lost.
   const unlinked = { ...both, [shown]: { ...place, columns: [] } };
   assert.deepEqual(await naming([shown, draft], unlinked), [said(own)]);
+  // Nor when only the place has it, or when each has one of its own: one title.
+  const gone = { ...both, [draft]: { ...own, columns: [] } };
+  assert.deepEqual(await naming([draft, shown], gone), [said(place)]);
+  const other = { ...to, key: "other" };
+  const apart = { ...both, [shown]: { ...place, columns: [other] } };
+  for (const ids of [
+    [draft, shown],
+    [shown, draft],
+  ])
+    assert.deepEqual(await naming(ids, apart), [said(own)]);
 
   const reader = { [draft]: place, [shown]: place };
   for (const ids of [
@@ -800,6 +815,166 @@ test("what publishing names as linking here: a draft and its place in Public onc
     assert.deepEqual(await naming(ids, reader, [shown]), []);
     assert.deepEqual(await naming(ids, both, [shown]), []);
   }
+});
+
+/**
+ * What a table "Calls" is told links to it. `tables` are the others, last changed first: `{ id,
+ * title, keys, place, own, closed }`, `keys` their link columns to Calls, `place` the document in
+ * Public of a draft, `closed` a draft this person cannot open, `unnamed` one whose newest text
+ * names Calls no more. Answers `{ links, opened }`.
+ */
+const linkingTo = async (tables) => {
+  const calls = randomUUID();
+  const opened = [];
+  const open = async (id) => {
+    opened.push(id);
+    const one = tables.find((table) => table.id === id);
+    if (!one) return null;
+    if (one.closed) return open(one.place);
+    const drafts = tables.filter(({ place }) => place === id);
+    return {
+      documentId: id,
+      table: {
+        title: one.title,
+        rows: { own: one.own === true },
+        columns: one.keys.map((key) => ({
+          key,
+          label: key,
+          type: "link",
+          table: `ws/${calls}`,
+        })),
+      },
+      storeId: null,
+      aliases: one.place ? [one.place] : drafts.map((draft) => draft.id),
+      shown: drafts.length ? { sources: new Map(), leftOut: new Set() } : null,
+    };
+  };
+  const tx = {
+    query: async () => ({
+      rows: tables
+        .filter(({ unnamed }) => !unnamed)
+        .map(({ id, place = null }) => ({ id, place })),
+    }),
+    bounded: async (_ms, run) => ({ finished: true, value: await run() }),
+  };
+  const graph = createTableGraph({
+    tx,
+    today: 1,
+    icuReady: async () => false,
+    open,
+    peopleNames: async () => ({}),
+  });
+  const node = graph.top({
+    documentId: calls,
+    table: { title: "Calls", columns: [] },
+    storeId: null,
+  });
+  const links = await findLinkedFrom(tx, { tenantId: TENANT, node, graph });
+  return {
+    opened,
+    links: links.map(({ table, key }) => [table.id, table.title, key]),
+  };
+};
+/** A draft and its place in Public, in both orders. */
+const halves = (draft, place) => {
+  const [id, shown] = [randomUUID(), randomUUID()];
+  const own = { id, title: "Not out yet", keys: ["to"], place: shown };
+  const there = { id: shown, title: "Guests", keys: ["to"] };
+  const two = [
+    { ...own, ...draft },
+    { ...there, ...place },
+  ];
+  return { id, shown, orders: [two, [...two].reverse()] };
+};
+
+// A fixed copy in Public has rows of its own, so the author must come to her own table. Expected
+// red with `itself` left out of `openNode` in `openTables`, and with the place listed first.
+test("what links here: the draft for who may open it, whichever was saved last", async () => {
+  const { id, orders } = halves();
+  for (const order of orders) {
+    const { links, opened } = await linkingTo(order);
+    assert.deepEqual(links, [[id, "Not out yet", "to"]]);
+    assert.equal(opened.length, 2);
+  }
+});
+
+// Expected red with the whole place passed over once its draft is listed, or the draft's other
+// columns once the place is.
+test("what links here: each column from the draft, and from the place what only it has", async () => {
+  const { id, shown, orders } = halves(
+    { keys: ["to", "fresh"] },
+    { keys: ["to", "old"] },
+  );
+  for (const order of orders)
+    assert.deepEqual((await linkingTo(order)).links, [
+      [id, "Not out yet", "to"],
+      [id, "Not out yet", "fresh"],
+      [shown, "Guests", "old"],
+    ]);
+});
+
+// Expected red with `skips` asked after the document counted as listed.
+test("what links here: a table of own rows does not hide its other half", async () => {
+  const draft = halves({ own: true });
+  const place = halves({}, { own: true });
+  for (const order of draft.orders)
+    assert.deepEqual((await linkingTo(order)).links, [
+      [draft.shown, "Guests", "to"],
+    ]);
+  for (const order of place.orders)
+    assert.deepEqual((await linkingTo(order)).links, [
+      [place.id, "Not out yet", "to"],
+    ]);
+});
+
+test("what links here: a reader of the place learns nothing of the draft", async () => {
+  const { id, shown, orders } = halves(
+    { closed: true, keys: ["to", "fresh"] },
+    { keys: ["to", "old"] },
+  );
+  for (const order of orders) {
+    const { links } = await linkingTo(order);
+    assert.deepEqual(links, [
+      [shown, "Guests", "to"],
+      [shown, "Guests", "old"],
+    ]);
+    for (const word of [id, "Not out yet", "fresh"])
+      assert.ok(!JSON.stringify(links).includes(word), word);
+  }
+});
+
+test("what links here: in the order of the last change, two drafts of one place both", async () => {
+  const { id, shown, orders } = halves();
+  const [second, other] = [randomUUID(), randomUUID()];
+  const [draft, place] = orders[0];
+  const { links } = await linkingTo([
+    place,
+    { id: other, title: "Visits", keys: ["to"] },
+    draft,
+    { ...draft, id: second, title: "A second draft" },
+  ]);
+  assert.deepEqual(links, [
+    [id, "Not out yet", "to"],
+    [second, "A second draft", "to"],
+    [other, "Visits", "to"],
+  ]);
+  assert.ok(!JSON.stringify(links).includes(shown));
+});
+
+// A closed draft is answered with its place. Expected red when that answer is listed in the
+// draft's turn (the first), and when the place is not remembered as listed (the second).
+test("what links here: a closed draft beside another one brings no double", async () => {
+  const { id, shown, orders } = halves();
+  const [draft, place] = orders[0];
+  const closed = { ...draft, id: randomUUID(), closed: true };
+  const open = await linkingTo([closed, draft, place]);
+  assert.deepEqual(open.links, [[id, "Not out yet", "to"]]);
+  const none = await linkingTo([
+    closed,
+    { ...draft, closed: true },
+    { ...place, unnamed: true },
+  ]);
+  assert.deepEqual(none.links, [[shown, "Guests", "to"]]);
 });
 
 test("a published Person column names no row once it is text", async () => {

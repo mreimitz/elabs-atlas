@@ -87,6 +87,8 @@ const REPEATED_EDIT_STATEMENTS = 9;
  * 12 while a write transaction walked the folder tree itself.
  */
 const HTTP_EDIT_STATEMENTS = 11;
+/** DG-593: what one added row sends, with or without a Person column: 10 measured. */
+const ADDED_ROW_STATEMENTS = 10;
 const apiKeyPepper = Buffer.alloc(32, 7).toString("base64url");
 
 test("DG-584 rows API: rights, writes, cursors and sums over HTTP", async (t) => {
@@ -1148,9 +1150,10 @@ views:
   };
 
   // DG-593. Expected red with the definition looked up in a statement of its
-  // own (`unchangedSql` answering null in table-rows.mjs): one more each. An
-  // added row is measured against the same table without the Person column: the
-  // limit of a repeated edit was never one for an added row.
+  // own (`unchangedSql` answering null in table-rows.mjs): an added row passes
+  // ADDED_ROW_STATEMENTS and a repeated edit REPEATED_EDIT_STATEMENTS by one. The
+  // table without the Person column then sends one more too, so the comparison
+  // with it stays green: it only says that the Person column costs nothing.
   await t.test(
     "a Person column costs an added and a changed row no statement (statement budget)",
     async () => {
@@ -1174,6 +1177,10 @@ views:
       const without = await adds("N-1", plain, {});
       await adds("P-0");
       const added = await adds("P-1");
+      assert.ok(
+        added.sent <= ADDED_ROW_STATEMENTS,
+        `an added row sent ${added.sent} statements`,
+      );
       assert.ok(
         added.sent <= without.sent,
         `an added row sent ${added.sent} statements, ${without.sent} without a Person column`,

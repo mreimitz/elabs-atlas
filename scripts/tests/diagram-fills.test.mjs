@@ -4,7 +4,7 @@
 // by contrast from the resolved theme, the drawing, and publishing keeping the keys. A diagram
 // without the keys draws exactly as before (no fill/outline attribute, property or element).
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { createElement } from "react";
@@ -21,6 +21,11 @@ const { fillInk, resolveColourValue, FILL_INK_PROPERTY } =
   await load("themes/fill-ink.ts");
 const { contentThemeRoot } = await load("themes/content-root.mjs");
 const { contrastRatio } = await load("spec/colour-contrast.mjs");
+const { CUSTOM_COLOUR_PATTERN, countedColours } = await load(
+  "spec/brand-rules.mjs",
+);
+const { parseArchYaml } = await load("spec/dialect/parse.ts");
+const { normalizeArch } = await load("spec/dialect/normalize.ts");
 const { EXTENSION_DEFAULTS } = await load("themes/extension-defaults.mjs");
 const { sanitizePublishedText } = await load("viewer/manifest.ts");
 const { TileNode } = await load("nodes/marketecture/tile-node.tsx");
@@ -167,7 +172,7 @@ test("a literal colour where a fill name belongs says to use a theme fill name",
       assert.equal(found[0].code, "not-in-enum");
       assert.match(
         found[0].message,
-        /^Use a theme fill name \(hero, other, .*infra.*\), not a colour\.$/,
+        /^Use a theme fill name \(hero, other, .*infra.*\), not a colour\. To allow custom colours in this diagram, write "brand: off" at its top level\.$/,
       );
       assert.equal(found[0].suggestion, undefined);
     }
@@ -204,7 +209,7 @@ test("the generated schemas list the fill names and outline values on all four b
     const walk = (value) => {
       if (Array.isArray(value)) return value.forEach(walk);
       if (!value || typeof value !== "object") return;
-      if (value.properties?.fill?.enum && value.properties?.outline?.enum)
+      if (value.properties?.fill && value.properties?.outline?.enum)
         found.push(value);
       Object.values(value).forEach(walk);
     };
@@ -217,10 +222,23 @@ test("the generated schemas list the fill names and outline values on all four b
   const v1 = collect(read("arch-diagram.v1.schema.json"));
   assert.ok(v2.length >= 4, `v2 boxes with fill: ${v2.length}`);
   assert.ok(v1.length >= 2, `v1 boxes with fill: ${v1.length}`);
-  for (const box of [...v1, ...v2]) {
-    assert.deepEqual(box.properties.fill.enum, [...names.FILL_NAMES]);
+  for (const box of [...v1, ...v2])
     assert.deepEqual(box.properties.outline.enum, ["solid", "dashed"]);
-  }
+  for (const box of v1)
+    assert.deepEqual(box.properties.fill.enum, [...names.FILL_NAMES]);
+  // DG-610: a v2 box also takes a custom colour (only the validator can ask for `brand: off`).
+  for (const box of v2)
+    for (const key of ["fill", "titleFill"].filter((k) => box.properties[k])) {
+      const { anyOf } = box.properties[key];
+      assert.deepEqual(anyOf[0].enum, [...names.FILL_NAMES], key);
+      assert.deepEqual(anyOf[1], {
+        type: "string",
+        pattern: CUSTOM_COLOUR_PATTERN,
+      });
+      const { description } = box.properties[key];
+      assert.match(description, /On brand \(.*\) never a colour; .*brand: off/);
+      assert.doesNotMatch(description, /Never a colour/);
+    }
   const theme = read("theme.v1.json");
   assert.match(JSON.stringify(theme), /infrastructure fill/);
 });
@@ -488,4 +506,248 @@ test("the hosted guide lists the dialect's fill names and tells architecture and
   assert.ok(mkRule, "the marketecture guide has a fill rule");
   for (const name of names.FILL_NAMES) assert.ok(mkRule.includes(name), name);
   assert.match(mkRule, /outline \(solid or dashed/);
+});
+
+// DG-610: `brand: off` at the top level allows a custom colour in `fill` and `titleFill`.
+const ARCH_ONE = (brand, fill, version = "1") =>
+  `diagram: "${version}"\n${brand}title: X\nnodes:\n  - id: a\n    title: A\n    fill: ${fill}\n`;
+const MK_ONE = (brand, fill) =>
+  mk(
+    `${brand}legend: auto\nregions:\n  - id: r\n    type: band\n    title: R\n    titlePlacement: cell\n    titleFill: ${fill}\n    children:\n      - { id: t, label: T, fill: accent }\n`,
+  );
+/** The normalized diagram and every issue of `text`, as the editor reads it. */
+const read = (text) => {
+  const parsed = parseArchYaml(text);
+  const { ast, issues } = normalizeArch(parsed.raw, parsed.sourceMap);
+  return { ast, issues: [...parsed.issues, ...issues] };
+};
+
+test("off brand, a custom colour is accepted on every box and carried in its canonical form", () => {
+  for (const [written, canonical] of [
+    ["'#F00'", "#ff0000"],
+    ["rgba(1, 2, 3, 0.5)", "#01020380"],
+  ]) {
+    for (const version of ["1", "2"]) {
+      const { ast, issues } = read(ARCH_ONE("brand: off\n", written, version));
+      assert.deepEqual(issues, []);
+      assert.equal(ast.brand, "off");
+      assert.equal(ast.nodes[0].fill, canonical);
+    }
+    const slide = read(MK_ONE("brand: off\n", written));
+    assert.deepEqual(slide.issues, []);
+    const region = slide.ast.marketecture.regions[0];
+    assert.equal(region.titleFill, canonical);
+    // The automatic legend names roles: a custom colour has none.
+    assert.deepEqual(
+      slide.ast.marketecture.legend.map((entry) => entry.key),
+      ["accent"],
+    );
+    const zone = read(
+      `diagram: "1"\nbrand: off\ntitle: X\nzones:\n  - id: z\n    title: Z\n    owner: saas\n    fill: ${written}\n    children:\n      - { id: a, title: A }\n`,
+    );
+    assert.deepEqual(zone.issues, []);
+    assert.equal(zone.ast.zones[0].fill, canonical);
+    const boxes = read(
+      mk(
+        `brand: off\nregions:\n  - id: r\n    type: band\n    fill: ${written}\n    children:\n      - { id: t, label: T, fill: "${written.replaceAll("'", "")}" }\n`,
+      ),
+    );
+    assert.deepEqual(boxes.issues, []);
+    assert.equal(boxes.ast.marketecture.regions[0].fill, canonical);
+    assert.equal(boxes.ast.marketecture.regions[0].children[0].fill, canonical);
+  }
+});
+
+test("a fill name paints the same with brand: off", () => {
+  const { ast, issues } = read(ARCH_ONE("brand: off\n", "accent"));
+  assert.deepEqual(issues, []);
+  assert.equal(ast.nodes[0].fill, "accent");
+});
+
+test("neither mode lets a value through that is not exactly one colour form", () => {
+  for (const value of [
+    "#fff;color:red",
+    "#fff}",
+    "#fff/**/",
+    "url(https://example.com/a.png)",
+    "var(--x)",
+    "#fff\\n",
+    "#fff\\nx",
+    "red",
+    "#fff 1px solid",
+    "rgb(1, 2, 300)",
+  ])
+    for (const brand of ["", "brand: on\n", "brand: off\n"])
+      for (const text of [
+        ARCH_ONE(brand, `"${value}"`),
+        MK_ONE(brand, `"${value}"`),
+      ]) {
+        const { ast, issues } = read(text);
+        assert.deepEqual(
+          issues.map((i) => i.code),
+          ["not-in-enum"],
+          `${brand}${value}`,
+        );
+        assert.equal(JSON.stringify(ast).includes(value), false);
+        assert.equal(ast.nodes[0]?.fill, undefined);
+      }
+});
+
+test("an illustration element's own fill takes no custom colour in either mode", () => {
+  const element = {
+    region: "type: region",
+    card: "type: card, title: C",
+    hexagon: "type: hexagon, title: H",
+  };
+  for (const [type, keys] of Object.entries(element))
+    for (const value of ["rgb( 1,2,3)", "#f00"])
+      for (const brand of ["", "brand: on\n", "brand: off\n"]) {
+        const text = `diagram: "2"\nkind: illustration\n${brand}elements:\n  - { id: e, ${keys}, at: [96, 96], fill: "${value}" }\n`;
+        const { ast, issues } = read(text);
+        assert.deepEqual(
+          issues.map((i) => [i.code, i.path, i.severity]),
+          [["not-in-enum", "elements[0].fill", "error"]],
+          `${type} ${brand}`,
+        );
+        // The switch does not help here, so the message does not name it.
+        assert.doesNotMatch(issues[0].message, /brand: off/);
+        assert.equal(JSON.stringify(ast).includes(value), false, type);
+        const { graph } = compileText(text);
+        assert.equal(JSON.stringify(graph ?? null).includes(value), false);
+      }
+});
+
+test("a v1 file that writes kind: illustration has its colour accepted and counted", () => {
+  const { ast, issues } = read(
+    ARCH_ONE("kind: illustration\nbrand: off\n", "'#f00'"),
+  );
+  assert.deepEqual(
+    issues.filter((i) => i.severity === "error"),
+    [],
+  );
+  assert.equal(ast.nodes[0].fill, "#ff0000");
+  const { raw } = parseArchYaml(
+    ARCH_ONE("kind: illustration\nbrand: off\n", "'#f00'"),
+  );
+  assert.deepEqual(countedColours(raw), ["#f00"]);
+});
+
+test("off brand, a colour in another form is told the accepted forms and the fill names", () => {
+  for (const value of ["red", "oklch(0.5 0.1 200)", '"#fff;"']) {
+    const [found] = read(ARCH_ONE("brand: off\n", value)).issues;
+    assert.match(found.message, /"#rrggbb"/);
+    assert.match(found.message, /rgba\(0-255, 0-255, 0-255, 0-1\)/);
+    assert.match(found.message, /\(hero, other, .*infra.*\)/);
+  }
+  const [near] = read(ARCH_ONE("brand: off\n", "hreo")).issues;
+  assert.equal(near.suggestion, "hero");
+});
+
+test("a brand line that is not exactly on or off is one named error and allows no colour", () => {
+  for (const [line, path, suggestion] of [
+    ["brand: Off", "brand", "off"],
+    ["brand: OFF", "brand", "off"],
+    ['brand: "off "', "brand", "off"],
+    ["brand: On", "brand", "on"],
+    ["brand: false", "brand"],
+    ["brand: null", "brand"],
+    ["brand:", "brand"],
+    ["brand: [off]", "brand"],
+    ["brand: { off: true }", "brand"],
+    ["Brand: off", "Brand"],
+    ["Brand: on\nbrand: off", "Brand"],
+    ["<<: { brand: off }", "<<"],
+  ])
+    for (const text of [
+      ARCH_ONE(`${line}\n`, "'#ff0000'"),
+      ARCH_ONE(`${line}\n`, "'#ff0000'", "2"),
+      MK_ONE(`${line}\n`, "'#ff0000'"),
+    ]) {
+      const { ast, issues } = read(text);
+      const at = issues.filter((i) => i.path === path);
+      assert.equal(at.length, 1, `${line}: ${JSON.stringify(issues)}`);
+      assert.equal(at[0].severity, "error", line);
+      assert.match(at[0].message, /"brand: off".*"brand: on"/, line);
+      assert.equal(at[0].suggestion, suggestion, line);
+      assert.equal(issues.length, 2, `${line}: the colour is an error too`);
+      assert.equal(ast.brand, undefined, line);
+      assert.equal(JSON.stringify(ast).includes("ff0000"), false, line);
+    }
+});
+
+test("an alias reads as its value; a duplicate key and broken YAML give no diagram", () => {
+  const alias = read(
+    `diagram: "1"\ntitle: &mode off\nbrand: *mode\nnodes:\n  - { id: a, title: A, fill: "#f00" }\n`,
+  );
+  assert.deepEqual(alias.issues, []);
+  assert.equal(alias.ast.brand, "off");
+  for (const brand of ["brand: on\nbrand: off\n", "brand: off\n  x: [\n"]) {
+    const { ast, issues } = read(ARCH_ONE(brand, "'#ff0000'"));
+    assert.equal(ast, null);
+    assert.ok(issues.some((i) => i.severity === "error"));
+  }
+});
+
+test("brand is a known key in every kind and version", () => {
+  for (const text of [
+    'diagram: "0"\nbrand: on\ntitle: X\nnodes: []\n',
+    'diagram: "1"\nbrand: off\ntitle: X\nnodes: []\n',
+    ...[
+      "architecture",
+      "marketecture",
+      "process",
+      "tree",
+      "erd",
+      "sequence",
+      "illustration",
+    ].map((kind) => `diagram: "2"\nkind: ${kind}\nbrand: off\ntitle: X\n`),
+  ])
+    assert.deepEqual(
+      read(text).issues.filter((i) => /brand/i.test(`${i.path} ${i.message}`)),
+      [],
+      text,
+    );
+});
+
+test("the repository's diagrams hold no colour, and brand: on changes nothing in them", () => {
+  let files = 0;
+  for (const folder of [
+    "catalog",
+    "workspace/starters",
+    "workspace/examples",
+    "workspace/templates",
+    "workspace/components",
+  ]) {
+    if (!existsSync(`${root}${folder}`)) continue;
+    for (const name of readdirSync(`${root}${folder}`, { recursive: true })) {
+      if (!/\.ya?ml$/.test(name)) continue;
+      const { raw, sourceMap } = parseArchYaml(
+        readFileSync(`${root}${folder}/${name}`, "utf8"),
+      );
+      if (!raw || typeof raw !== "object" || !("diagram" in raw)) continue;
+      if ("brand" in raw) continue;
+      files += 1;
+      const before = normalizeArch(raw, sourceMap);
+      assert.deepEqual(countedColours(raw), [], `${folder}/${name}`);
+      assert.deepEqual(
+        normalizeArch({ ...raw, brand: "on" }, sourceMap),
+        before,
+        `${folder}/${name}`,
+      );
+    }
+  }
+  assert.ok(files >= 20, `diagrams read: ${files}`);
+});
+
+test("until custom colours are drawn, one never reaches a style", () => {
+  const { data } = byId(
+    compileText(ARCH_ONE("brand: off\n", "rgb(1, 2, 3)")).graph,
+    "a",
+  );
+  const html = renderFlow("arch/service", ServiceNode, data);
+  assert.match(html, /arch-node-tile/);
+  assert.equal(html.includes("rgb(1, 2, 3)"), false);
+  assert.match(html, /data-fill="#010203"/, "carried as data only");
+  for (const [, style] of html.matchAll(/style="([^"]*)"/g))
+    assert.equal(style.includes("010203"), false);
 });

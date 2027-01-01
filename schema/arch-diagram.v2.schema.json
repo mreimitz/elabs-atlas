@@ -94,6 +94,11 @@
           "$ref": "#/$defs/rootZones"
         }
       },
+      "patternProperties": {
+        "^brand$": {
+          "$ref": "#/$defs/rootBrand"
+        }
+      },
       "required": ["diagram"],
       "additionalProperties": false,
       "if": {
@@ -215,6 +220,11 @@
           "$ref": "#/$defs/rootZones"
         }
       },
+      "patternProperties": {
+        "^brand$": {
+          "$ref": "#/$defs/rootBrand"
+        }
+      },
       "required": ["diagram"],
       "additionalProperties": false,
       "if": {
@@ -318,6 +328,11 @@
           "$ref": "#/$defs/rootTitle"
         }
       },
+      "patternProperties": {
+        "^brand$": {
+          "$ref": "#/$defs/rootBrand"
+        }
+      },
       "required": ["diagram", "kind"],
       "additionalProperties": false
     },
@@ -379,6 +394,11 @@
         },
         "title": {
           "$ref": "#/$defs/rootTitle"
+        }
+      },
+      "patternProperties": {
+        "^brand$": {
+          "$ref": "#/$defs/rootBrand"
         }
       },
       "required": ["diagram", "kind"],
@@ -457,6 +477,11 @@
           "$ref": "#/$defs/rootTitle"
         }
       },
+      "patternProperties": {
+        "^brand$": {
+          "$ref": "#/$defs/rootBrand"
+        }
+      },
       "required": ["diagram", "kind"],
       "additionalProperties": false
     },
@@ -529,6 +554,11 @@
           "$ref": "#/$defs/rootErdViews"
         }
       },
+      "patternProperties": {
+        "^brand$": {
+          "$ref": "#/$defs/rootBrand"
+        }
+      },
       "required": ["diagram", "kind"],
       "additionalProperties": false
     },
@@ -587,6 +617,11 @@
         },
         "variant": {
           "$ref": "#/$defs/rootTreeVariant"
+        }
+      },
+      "patternProperties": {
+        "^brand$": {
+          "$ref": "#/$defs/rootBrand"
         }
       },
       "required": ["diagram", "kind"],
@@ -659,6 +694,11 @@
         },
         "title": {
           "$ref": "#/$defs/rootTitle"
+        }
+      },
+      "patternProperties": {
+        "^brand$": {
+          "$ref": "#/$defs/rootBrand"
         }
       },
       "required": ["diagram", "kind"],
@@ -734,24 +774,32 @@
           "description": "focal marks what the picture is about: drawn in the accent (tinted fill, accent stroke and title); a flow touching a focal element takes the accent stroke and arrowhead, every other flow stays muted. Keep to one or two per diagram; more is an emphasis.budget advisory in layout_report, still drawn. Architecture diagrams only: any other kind reports not-for-kind."
         },
         "fill": {
-          "enum": [
-            "hero",
-            "other",
-            "zone",
-            "pill",
-            "muted",
-            "accent",
-            "highlight",
-            "contrast",
-            "paper",
-            "infra",
-            "zone-vendor-cloud",
-            "zone-sources",
-            "zone-customer-managed",
-            "zone-customer-vpc",
-            "zone-targets"
-          ],
-          "description": "A theme fill for the box's background: hero, other, zone, pill, muted (the diagram roles), accent, highlight, contrast (the brand family), paper (the theme's surface), infra (infrastructure) or zone-<x> (the theme's zone roles). The text and icons inside take the theme's inverse or strong ink, whichever reads better on it; the frame line goes unless outline is written. Never a colour. Omitted: today's look."
+          "description": "A theme fill for the box's background: hero, other, zone, pill, muted (the diagram roles), accent, highlight, contrast (the brand family), paper (the theme's surface), infra (infrastructure) or zone-<x> (the theme's zone roles). The text and icons inside take the theme's inverse or strong ink, whichever reads better on it; the frame line goes unless outline is written. Omitted: today's look. On brand (no brand line, or brand: on) never a colour; a file that says brand: off may also write a custom colour here.",
+          "anyOf": [
+            {
+              "enum": [
+                "hero",
+                "other",
+                "zone",
+                "pill",
+                "muted",
+                "accent",
+                "highlight",
+                "contrast",
+                "paper",
+                "infra",
+                "zone-vendor-cloud",
+                "zone-sources",
+                "zone-customer-managed",
+                "zone-customer-vpc",
+                "zone-targets"
+              ]
+            },
+            {
+              "type": "string",
+              "pattern": "^(?:#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})|rgb\\( {0,4}(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9]) {0,4}, {0,4}(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9]) {0,4}, {0,4}(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9]) {0,4}\\)|rgba\\( {0,4}(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9]) {0,4}, {0,4}(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9]) {0,4}, {0,4}(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9]) {0,4}, {0,4}(?:0|1|1\\.0{1,6}|0?\\.[0-9]{1,6}) {0,4}\\))$"
+            }
+          ]
         },
         "flow": {
           "enum": ["along", "across"],
@@ -1007,24 +1055,32 @@
           "description": "focal marks what the picture is about: drawn in the accent (tinted fill, accent stroke and title); a flow touching a focal element takes the accent stroke and arrowhead, every other flow stays muted. Keep to one or two per diagram; more is an emphasis.budget advisory in layout_report, still drawn. Architecture diagrams only: any other kind reports not-for-kind."
         },
         "fill": {
-          "enum": [
-            "hero",
-            "other",
-            "zone",
-            "pill",
-            "muted",
-            "accent",
-            "highlight",
-            "contrast",
-            "paper",
-            "infra",
-            "zone-vendor-cloud",
-            "zone-sources",
-            "zone-customer-managed",
-            "zone-customer-vpc",
-            "zone-targets"
-          ],
-          "description": "A theme fill for the box's background: hero, other, zone, pill, muted (the diagram roles), accent, highlight, contrast (the brand family), paper (the theme's surface), infra (infrastructure) or zone-<x> (the theme's zone roles). The text and icons inside take the theme's inverse or strong ink, whichever reads better on it; the frame line goes unless outline is written. Never a colour. Omitted: today's look."
+          "description": "A theme fill for the box's background: hero, other, zone, pill, muted (the diagram roles), accent, highlight, contrast (the brand family), paper (the theme's surface), infra (infrastructure) or zone-<x> (the theme's zone roles). The text and icons inside take the theme's inverse or strong ink, whichever reads better on it; the frame line goes unless outline is written. Omitted: today's look. On brand (no brand line, or brand: on) never a colour; a file that says brand: off may also write a custom colour here.",
+          "anyOf": [
+            {
+              "enum": [
+                "hero",
+                "other",
+                "zone",
+                "pill",
+                "muted",
+                "accent",
+                "highlight",
+                "contrast",
+                "paper",
+                "infra",
+                "zone-vendor-cloud",
+                "zone-sources",
+                "zone-customer-managed",
+                "zone-customer-vpc",
+                "zone-targets"
+              ]
+            },
+            {
+              "type": "string",
+              "pattern": "^(?:#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})|rgb\\( {0,4}(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9]) {0,4}, {0,4}(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9]) {0,4}, {0,4}(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9]) {0,4}\\)|rgba\\( {0,4}(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9]) {0,4}, {0,4}(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9]) {0,4}, {0,4}(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9]) {0,4}, {0,4}(?:0|1|1\\.0{1,6}|0?\\.[0-9]{1,6}) {0,4}\\))$"
+            }
+          ]
         },
         "flow": {
           "enum": ["along", "across"],
@@ -1245,24 +1301,32 @@
           "default": false
         },
         "fill": {
-          "enum": [
-            "hero",
-            "other",
-            "zone",
-            "pill",
-            "muted",
-            "accent",
-            "highlight",
-            "contrast",
-            "paper",
-            "infra",
-            "zone-vendor-cloud",
-            "zone-sources",
-            "zone-customer-managed",
-            "zone-customer-vpc",
-            "zone-targets"
-          ],
-          "description": "A theme fill for the box's background: hero, other, zone, pill, muted (the diagram roles), accent, highlight, contrast (the brand family), paper (the theme's surface), infra (infrastructure) or zone-<x> (the theme's zone roles). The text and icons inside take the theme's inverse or strong ink, whichever reads better on it; the frame line goes unless outline is written. Never a colour. Omitted: today's look."
+          "description": "A theme fill for the box's background: hero, other, zone, pill, muted (the diagram roles), accent, highlight, contrast (the brand family), paper (the theme's surface), infra (infrastructure) or zone-<x> (the theme's zone roles). The text and icons inside take the theme's inverse or strong ink, whichever reads better on it; the frame line goes unless outline is written. Omitted: today's look. On brand (no brand line, or brand: on) never a colour; a file that says brand: off may also write a custom colour here.",
+          "anyOf": [
+            {
+              "enum": [
+                "hero",
+                "other",
+                "zone",
+                "pill",
+                "muted",
+                "accent",
+                "highlight",
+                "contrast",
+                "paper",
+                "infra",
+                "zone-vendor-cloud",
+                "zone-sources",
+                "zone-customer-managed",
+                "zone-customer-vpc",
+                "zone-targets"
+              ]
+            },
+            {
+              "type": "string",
+              "pattern": "^(?:#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})|rgb\\( {0,4}(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9]) {0,4}, {0,4}(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9]) {0,4}, {0,4}(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9]) {0,4}\\)|rgba\\( {0,4}(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9]) {0,4}, {0,4}(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9]) {0,4}, {0,4}(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9]) {0,4}, {0,4}(?:0|1|1\\.0{1,6}|0?\\.[0-9]{1,6}) {0,4}\\))$"
+            }
+          ]
         },
         "href": {
           "type": "string"
@@ -1470,24 +1534,32 @@
           "default": false
         },
         "fill": {
-          "enum": [
-            "hero",
-            "other",
-            "zone",
-            "pill",
-            "muted",
-            "accent",
-            "highlight",
-            "contrast",
-            "paper",
-            "infra",
-            "zone-vendor-cloud",
-            "zone-sources",
-            "zone-customer-managed",
-            "zone-customer-vpc",
-            "zone-targets"
-          ],
-          "description": "A theme fill for the box's background: hero, other, zone, pill, muted (the diagram roles), accent, highlight, contrast (the brand family), paper (the theme's surface), infra (infrastructure) or zone-<x> (the theme's zone roles). The text and icons inside take the theme's inverse or strong ink, whichever reads better on it; the frame line goes unless outline is written. Never a colour. Omitted: today's look."
+          "description": "A theme fill for the box's background: hero, other, zone, pill, muted (the diagram roles), accent, highlight, contrast (the brand family), paper (the theme's surface), infra (infrastructure) or zone-<x> (the theme's zone roles). The text and icons inside take the theme's inverse or strong ink, whichever reads better on it; the frame line goes unless outline is written. Omitted: today's look. On brand (no brand line, or brand: on) never a colour; a file that says brand: off may also write a custom colour here.",
+          "anyOf": [
+            {
+              "enum": [
+                "hero",
+                "other",
+                "zone",
+                "pill",
+                "muted",
+                "accent",
+                "highlight",
+                "contrast",
+                "paper",
+                "infra",
+                "zone-vendor-cloud",
+                "zone-sources",
+                "zone-customer-managed",
+                "zone-customer-vpc",
+                "zone-targets"
+              ]
+            },
+            {
+              "type": "string",
+              "pattern": "^(?:#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})|rgb\\( {0,4}(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9]) {0,4}, {0,4}(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9]) {0,4}, {0,4}(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9]) {0,4}\\)|rgba\\( {0,4}(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9]) {0,4}, {0,4}(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9]) {0,4}, {0,4}(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9]) {0,4}, {0,4}(?:0|1|1\\.0{1,6}|0?\\.[0-9]{1,6}) {0,4}\\))$"
+            }
+          ]
         },
         "href": {
           "type": "string"
@@ -1838,6 +1910,11 @@
     "kindDiagram": {
       "enum": ["2", 2],
       "description": "Dialect version: \"2\" is v1 plus kind. Files that say \"1\" or \"0\" never read kind."
+    },
+    "rootBrand": {
+      "enum": ["on", "off"],
+      "description": "on (the default, the same as no line) keeps every fill to the theme's fill names. off also allows a custom colour in fill and titleFill. Written in lower case.",
+      "default": "on"
     },
     "rootActs": {
       "type": "array",
@@ -3063,24 +3140,32 @@
           "default": false
         },
         "fill": {
-          "enum": [
-            "hero",
-            "other",
-            "zone",
-            "pill",
-            "muted",
-            "accent",
-            "highlight",
-            "contrast",
-            "paper",
-            "infra",
-            "zone-vendor-cloud",
-            "zone-sources",
-            "zone-customer-managed",
-            "zone-customer-vpc",
-            "zone-targets"
-          ],
-          "description": "A theme fill for the box's background: hero, other, zone, pill, muted (the diagram roles), accent, highlight, contrast (the brand family), paper (the theme's surface), infra (infrastructure) or zone-<x> (the theme's zone roles). The text and icons inside take the theme's inverse or strong ink, whichever reads better on it; the frame line goes unless outline is written. Never a colour. Omitted: today's look."
+          "description": "A theme fill for the box's background: hero, other, zone, pill, muted (the diagram roles), accent, highlight, contrast (the brand family), paper (the theme's surface), infra (infrastructure) or zone-<x> (the theme's zone roles). The text and icons inside take the theme's inverse or strong ink, whichever reads better on it; the frame line goes unless outline is written. Omitted: today's look. On brand (no brand line, or brand: on) never a colour; a file that says brand: off may also write a custom colour here.",
+          "anyOf": [
+            {
+              "enum": [
+                "hero",
+                "other",
+                "zone",
+                "pill",
+                "muted",
+                "accent",
+                "highlight",
+                "contrast",
+                "paper",
+                "infra",
+                "zone-vendor-cloud",
+                "zone-sources",
+                "zone-customer-managed",
+                "zone-customer-vpc",
+                "zone-targets"
+              ]
+            },
+            {
+              "type": "string",
+              "pattern": "^(?:#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})|rgb\\( {0,4}(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9]) {0,4}, {0,4}(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9]) {0,4}, {0,4}(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9]) {0,4}\\)|rgba\\( {0,4}(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9]) {0,4}, {0,4}(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9]) {0,4}, {0,4}(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9]) {0,4}, {0,4}(?:0|1|1\\.0{1,6}|0?\\.[0-9]{1,6}) {0,4}\\))$"
+            }
+          ]
         },
         "gap": {
           "type": "number",
@@ -3182,24 +3267,32 @@
           "description": "Header text; a region with a title gets a header band."
         },
         "titleFill": {
-          "enum": [
-            "hero",
-            "other",
-            "zone",
-            "pill",
-            "muted",
-            "accent",
-            "highlight",
-            "contrast",
-            "paper",
-            "infra",
-            "zone-vendor-cloud",
-            "zone-sources",
-            "zone-customer-managed",
-            "zone-customer-vpc",
-            "zone-targets"
-          ],
-          "description": "The theme fill of the title cell (titlePlacement: cell), a fill name as for fill. Omitted: infra."
+          "description": "The theme fill of the title cell (titlePlacement: cell), a fill name as for fill. Omitted: infra. On brand (no brand line, or brand: on) never a colour; a file that says brand: off may also write a custom colour here.",
+          "anyOf": [
+            {
+              "enum": [
+                "hero",
+                "other",
+                "zone",
+                "pill",
+                "muted",
+                "accent",
+                "highlight",
+                "contrast",
+                "paper",
+                "infra",
+                "zone-vendor-cloud",
+                "zone-sources",
+                "zone-customer-managed",
+                "zone-customer-vpc",
+                "zone-targets"
+              ]
+            },
+            {
+              "type": "string",
+              "pattern": "^(?:#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})|rgb\\( {0,4}(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9]) {0,4}, {0,4}(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9]) {0,4}, {0,4}(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9]) {0,4}\\)|rgba\\( {0,4}(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9]) {0,4}, {0,4}(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9]) {0,4}, {0,4}(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9]) {0,4}, {0,4}(?:0|1|1\\.0{1,6}|0?\\.[0-9]{1,6}) {0,4}\\))$"
+            }
+          ]
         },
         "titlePlacement": {
           "enum": ["header", "cell"],
@@ -3298,24 +3391,32 @@
           "default": false
         },
         "fill": {
-          "enum": [
-            "hero",
-            "other",
-            "zone",
-            "pill",
-            "muted",
-            "accent",
-            "highlight",
-            "contrast",
-            "paper",
-            "infra",
-            "zone-vendor-cloud",
-            "zone-sources",
-            "zone-customer-managed",
-            "zone-customer-vpc",
-            "zone-targets"
-          ],
-          "description": "A theme fill for the box's background: hero, other, zone, pill, muted (the diagram roles), accent, highlight, contrast (the brand family), paper (the theme's surface), infra (infrastructure) or zone-<x> (the theme's zone roles). The text and icons inside take the theme's inverse or strong ink, whichever reads better on it; the frame line goes unless outline is written. Never a colour. Omitted: today's look."
+          "description": "A theme fill for the box's background: hero, other, zone, pill, muted (the diagram roles), accent, highlight, contrast (the brand family), paper (the theme's surface), infra (infrastructure) or zone-<x> (the theme's zone roles). The text and icons inside take the theme's inverse or strong ink, whichever reads better on it; the frame line goes unless outline is written. Omitted: today's look. On brand (no brand line, or brand: on) never a colour; a file that says brand: off may also write a custom colour here.",
+          "anyOf": [
+            {
+              "enum": [
+                "hero",
+                "other",
+                "zone",
+                "pill",
+                "muted",
+                "accent",
+                "highlight",
+                "contrast",
+                "paper",
+                "infra",
+                "zone-vendor-cloud",
+                "zone-sources",
+                "zone-customer-managed",
+                "zone-customer-vpc",
+                "zone-targets"
+              ]
+            },
+            {
+              "type": "string",
+              "pattern": "^(?:#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})|rgb\\( {0,4}(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9]) {0,4}, {0,4}(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9]) {0,4}, {0,4}(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9]) {0,4}\\)|rgba\\( {0,4}(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9]) {0,4}, {0,4}(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9]) {0,4}, {0,4}(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9]) {0,4}, {0,4}(?:0|1|1\\.0{1,6}|0?\\.[0-9]{1,6}) {0,4}\\))$"
+            }
+          ]
         },
         "icon": {
           "anyOf": [

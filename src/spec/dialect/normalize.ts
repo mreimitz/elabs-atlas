@@ -5,7 +5,9 @@ import { validateProps, type SpecIssue } from "../../compat/definition";
 import {
   FLOW_DEF,
   NODE_DEF,
+  REGION_DEF, // DG-610
   ROOT_DEF,
+  TILE_DEF, // DG-610
   ROOT_DEF_MARKETECTURE,
   ROOT_DEF_PROCESS,
   ROOT_DEF_SEQUENCE,
@@ -42,7 +44,8 @@ import {
 } from "./aliases"; // DG-354
 import { isArchIssueCode, issue, type ArchIssue } from "./issues";
 import { nearestName } from "./nearest-name";
-import { FILL_KEYS, refineFillIssue } from "./fill-names"; // DG-415
+import { readBrand } from "../brand-rules.mjs"; // DG-610
+import { FILL_KEYS, readFill, refineFillIssue } from "./fill-names"; // DG-415
 import { aliasPaths, indexPath, joinPath, type SourceMap } from "./source-map";
 import {
   AUTHORING_READ_VERSIONS,
@@ -179,12 +182,20 @@ function emphasisOf(rec: Rec, bad: Set<string>): { emphasis?: Emphasis } {
   return emphasis !== undefined ? { emphasis } : {};
 }
 
+/** DG-610: the boxes whose fills take a custom colour off brand, as in the v2 schema. */
+const CUSTOM_FILL_DEFS: ReadonlySet<unknown> = new Set([
+  ZONE_DEF,
+  NODE_DEF,
+  REGION_DEF,
+  TILE_DEF,
+]);
+
 /** DG-415: `{ fill, outline }` when written and valid, else nothing. */
 function fillOf(
   rec: Rec,
   bad: Set<string>,
 ): { fill?: string; outline?: "solid" | "dashed" } {
-  const fill = pick<string>(rec, "fill", bad);
+  const fill = readFill(pick<string>(rec, "fill", bad)); // DG-610
   const outline = pick<"solid" | "dashed">(rec, "outline", bad);
   return {
     ...(fill !== undefined && { fill }),
@@ -500,6 +511,7 @@ export function normalizeArch(
   }
 
   const issues: ArchIssue[] = [];
+  const brand = readBrand(raw); // DG-610
   // DG-26 — a leftover `use:` key (the pre-amendment draft's key) is not just "not a prop":
   // point straight at `ref:` and, when the old value looks like a workspace path, suggest it.
   const useHint = (rec: unknown, path: string, i: ArchIssue): ArchIssue => {
@@ -545,15 +557,27 @@ export function normalizeArch(
       ),
       rec,
       path,
-    ).map((i) => fillIssue(i, read, path));
+    ).flatMap((i) => fillIssue(def, i, read, path) ?? []);
     issues.push(...found);
     return badKeys(found, path);
   };
   // DG-415: a wrong `fill`/`titleFill` names the nearest fill, or says a colour is not a fill.
-  const fillIssue = (i: ArchIssue, rec: unknown, path: string): ArchIssue => {
+  // DG-610: off brand, null for an accepted custom colour, which is no issue; only on the boxes
+  // that take one.
+  const fillIssue = (
+    def: Parameters<typeof validateProps>[0],
+    i: ArchIssue,
+    rec: unknown,
+    path: string,
+  ): ArchIssue | null => {
     if (i.code !== "not-in-enum" || !isRecord(rec)) return i;
     const key = [...FILL_KEYS].find((k) => i.path === joinPath(path, k));
-    return key === undefined ? i : refineFillIssue(i, rec[key]);
+    if (key === undefined) return i;
+    return refineFillIssue(
+      i,
+      rec[key],
+      CUSTOM_FILL_DEFS.has(def) ? brand.state : undefined,
+    );
   };
   // DG-231: `emphasis: focal` is an architecture key; DG-236: so are `artifacts` and `replicas`.
   // The kinds without their own copy of them report them on their elements (a process step, a
@@ -626,6 +650,22 @@ export function normalizeArch(
     raw,
     "",
   );
+  // DG-610: `brand` is a key of every dialect version (the v1 definition, and so its schema, does
+  // not list it), and a wrong line gets one error that names the accepted spelling.
+  const brandKeys = [
+    "brand",
+    ...(brand.state === "invalid" ? [brand.key] : []),
+  ];
+  const other = issues.filter(
+    (i) =>
+      !brandKeys.some((key) => i.path === key || i.path.startsWith(`${key}.`)),
+  );
+  issues.splice(0, issues.length, ...other);
+  if (brand.state === "invalid")
+    issues.push({
+      ...issue("not-in-enum", brand.key, brand.message),
+      ...(brand.suggestion && { suggestion: brand.suggestion }),
+    });
   // An unknown value is ROOT_DEF_V2's not-in-enum; give it the nearest kind as a quick fix. A
   // valid kind rejects the root keys NOT_FOR_KIND lists (their values are not read) and, until
   // its own item ships, says that it is drawn from the shared keys only.
@@ -1164,6 +1204,7 @@ export function normalizeArch(
             : "LR"),
       nodeStyle: pick(raw, "nodeStyle", rootBad) ?? "icon",
       theme: pick(raw, "theme", rootBad),
+      ...(brand.state === "off" && { brand: "off" as const }), // DG-610: absent on brand
       style: canvasForeign
         ? withoutCanvas(pick(raw, "style", rootBad))
         : pick(raw, "style", rootBad),

@@ -16,7 +16,13 @@ import {
   REGION_DEF,
   TILE_DEF,
 } from "./definitions";
-import { FILL_LABEL, FILL_NAMES, OUTLINE_LABEL, OUTLINES } from "./fill-names";
+import {
+  FILL_LABEL,
+  FILL_NAMES,
+  OUTLINE_LABEL,
+  OUTLINES,
+  readFill,
+} from "./fill-names";
 import { MK_ARROW_RE } from "./ids";
 import { nearestName } from "./nearest-name";
 import { issue, type ArchIssue } from "./issues";
@@ -214,7 +220,7 @@ function paintOf(
   entry: Rec,
   found: Set<string>,
 ): { fill?: string; outline?: "solid" | "dashed" } {
-  const fill = pick<string>(entry, "fill", found);
+  const fill = readFill(pick<string>(entry, "fill", found)); // DG-610
   const outline = pick<"solid" | "dashed">(entry, "outline", found);
   return {
     ...(fill !== undefined && { fill }),
@@ -235,7 +241,8 @@ const NO_TITLE_CELL_TYPES: ReadonlySet<string> = new Set(["grid", "hub"]);
 /**
  * DG-417 (RS-36 A7): the sheet key's entries from `legend` (`auto`: every fill, then outline,
  * in first-use order over `regions`, read depth first in document order; a map: its entries
- * in written order). Undefined when nothing is to be drawn.
+ * in written order). `auto` leaves a custom colour out: it has no role to name (DG-610).
+ * Undefined when nothing is to be drawn.
  */
 function legendEntries(
   legend: unknown,
@@ -253,8 +260,9 @@ function legendEntries(
   const out: MkLegendEntry[] = [];
   if (legend === "auto") {
     const seen = new Set<string>();
+    const known: readonly string[] = [...FILL_NAMES, ...OUTLINES];
     const note = (key: string | undefined) => {
-      if (key === undefined || seen.has(key)) return;
+      if (key === undefined || seen.has(key) || !known.includes(key)) return;
       seen.add(key);
       out.push(entryOf(key));
     };
@@ -495,7 +503,7 @@ export function normalizeMarketecture(
     // DG-417 (RS-36 A6): a title cell needs a horizontal region and a title; else the key is an
     // error and is not used, and titleFill without it a warning.
     const placement = pick<"header" | "cell">(entry, "titlePlacement", found);
-    const titleFill = pick<string>(entry, "titleFill", found);
+    const titleFill = readFill(pick<string>(entry, "titleFill", found)); // DG-610
     let titleCell = false;
     if (placement === "cell") {
       const horizontal =

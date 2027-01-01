@@ -2,12 +2,21 @@
  * DG-415 (RS-36 contract A1, A3) — the theme fill names and outline values a marketecture tile or
  * region and an architecture node or zone may write, the theme role each fill paints, and the
  * refinement of a wrong `fill`/`titleFill` value's `not-in-enum` issue (the nearest name as a
- * suggestion; a literal colour told to use a fill name). React-free.
+ * suggestion; a literal colour told to use a fill name, or off brand accepted in a strict form,
+ * DG-610). React-free.
  *
  * The `zone-*` names come from the theme's own `diagram` roles (`EXTENSION_DEFAULTS`, pack data),
  * so a role added there is a fill name with no change here.
  */
 import { EXTENSION_DEFAULTS } from "../../themes/extension-defaults.mjs";
+import {
+  canonicalColour,
+  COLOUR_KEYS,
+  CUSTOM_COLOUR_FORMS,
+  isColourLiteral,
+  parseCustomColour,
+  type BrandState,
+} from "../brand-rules.mjs"; // DG-610
 import type { ArchIssue } from "./issues";
 import { nearestName } from "./nearest-name";
 
@@ -82,61 +91,52 @@ export function fillProperty(name: string): string | undefined {
   return role ? `--atlas-brand-${role.group}-${role.role}` : undefined;
 }
 
-/**
- * The CSS named colours, lower case: a literal where a fill name belongs. `transparent` and
- * `currentcolor` are colours too.
- */
-const NAMED_COLOURS = new Set(
-  (
-    "aliceblue antiquewhite aqua aquamarine azure beige bisque black blanchedalmond blue blueviolet " +
-    "brown burlywood cadetblue chartreuse chocolate coral cornflowerblue cornsilk crimson cyan " +
-    "darkblue darkcyan darkgoldenrod darkgray darkgreen darkgrey darkkhaki darkmagenta " +
-    "darkolivegreen darkorange darkorchid darkred darksalmon darkseagreen darkslateblue " +
-    "darkslategray darkslategrey darkturquoise darkviolet deeppink deepskyblue dimgray dimgrey " +
-    "dodgerblue firebrick floralwhite forestgreen fuchsia gainsboro ghostwhite gold goldenrod gray " +
-    "green greenyellow grey honeydew hotpink indianred indigo ivory khaki lavender lavenderblush " +
-    "lawngreen lemonchiffon lightblue lightcoral lightcyan lightgoldenrodyellow lightgray " +
-    "lightgreen lightgrey lightpink lightsalmon lightseagreen lightskyblue lightslategray " +
-    "lightslategrey lightsteelblue lightyellow lime limegreen linen magenta maroon " +
-    "mediumaquamarine mediumblue mediumorchid mediumpurple mediumseagreen mediumslateblue " +
-    "mediumspringgreen mediumturquoise mediumvioletred midnightblue mintcream mistyrose moccasin " +
-    "navajowhite navy oldlace olive olivedrab orange orangered orchid palegoldenrod palegreen " +
-    "paleturquoise palevioletred papayawhip peachpuff peru pink plum powderblue purple " +
-    "rebeccapurple red rosybrown royalblue saddlebrown salmon sandybrown seagreen seashell sienna " +
-    "silver skyblue slateblue slategray slategrey snow springgreen steelblue tan teal thistle " +
-    "tomato turquoise violet wheat white whitesmoke yellow yellowgreen transparent currentcolor"
-  ).split(" "),
-);
+/** The keys whose value is a fill name. */
+export const FILL_KEYS: ReadonlySet<string> = new Set(COLOUR_KEYS);
 
-/** A literal colour: `#…`, a colour function (`rgb(…)`, `oklch(…)`, `var(…)`, …) or a CSS colour name. */
-export function isColourLiteral(value: unknown): boolean {
-  if (typeof value !== "string") return false;
-  const text = value.trim().toLowerCase();
-  if (/^#[0-9a-f]{3,8}$/.test(text)) return true;
-  if (/^[a-z-]+\(.*\)$/.test(text)) return true;
-  return NAMED_COLOURS.has(text);
+/**
+ * DG-610: the value a box paints with: a fill name as written, or the canonical text of a custom
+ * colour (never the written one). Undefined for anything else.
+ */
+export function readFill(value: string | undefined): string | undefined {
+  if (value === undefined || Object.hasOwn(FILL_ROLE, value)) return value;
+  const colour = parseCustomColour(value);
+  return colour ? canonicalColour(colour) : undefined;
 }
 
-/** The keys whose value is a fill name. */
-export const FILL_KEYS: ReadonlySet<string> = new Set(["fill", "titleFill"]);
-
 /**
- * `found` (a definition check's `not-in-enum` on a fill key) with a better message: a literal
- * colour is told to use a fill name; anything else gets the nearest name as `suggestion`.
+ * `found` (a definition check's `not-in-enum` on a fill key) as the file's brand mode reads it
+ * (DG-610). Off brand, an accepted custom colour is no issue (null), and another colour names the
+ * accepted forms and the fill names. On brand, or with a `brand` line that says neither, a colour
+ * is told to use a fill name and how to switch the diagram off brand. Anything else gets the
+ * nearest name as `suggestion`. Without `brand` the key takes no custom colour in either mode (an
+ * illustration element's own `fill`).
  */
-export function refineFillIssue(found: ArchIssue, value: unknown): ArchIssue {
+export function refineFillIssue(
+  found: ArchIssue,
+  value: unknown,
+  brand?: BrandState,
+): ArchIssue | null {
+  const names = FILL_NAMES.join(", ");
+  if (brand === "off" && parseCustomColour(value)) return null;
+  const forms = {
+    ...found,
+    message: `This is not a colour form Atlas reads. Write ${CUSTOM_COLOUR_FORMS}, or use a theme fill name (${names}).`,
+  };
   if (isColourLiteral(value))
+    return brand === "off"
+      ? forms
+      : {
+          ...found,
+          message: `Use a theme fill name (${names}), not a colour.${brand ? ' To allow custom colours in this diagram, write "brand: off" at its top level.' : ""}`,
+        };
+  const near =
+    typeof value === "string" ? nearestName(value, FILL_NAMES) : undefined;
+  if (near)
     return {
       ...found,
-      message: `Use a theme fill name (${FILL_NAMES.join(", ")}), not a colour.`,
+      message: `${found.message} Did you mean "${near}"?`,
+      suggestion: near,
     };
-  if (typeof value !== "string") return found;
-  const near = nearestName(value, FILL_NAMES);
-  return near
-    ? {
-        ...found,
-        message: `${found.message} Did you mean "${near}"?`,
-        suggestion: near,
-      }
-    : found;
+  return brand === "off" ? forms : found;
 }

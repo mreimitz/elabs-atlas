@@ -3,6 +3,13 @@
 ## 2027-01-01
 
 * **Open finding (found while building DG-652, not fixed)**: a PDF or thumbnail of a story that pins an older version of its theme package (`package-version:`) may miss a changed logo or font. `server/managed/story-exports.mjs` (the `presentationContracts.contract` call near line 506) asks for the contract with the template's name and version only, while the browser also sends `packageVersion` (`src/story-player/page/scene-sources.ts`, `src/managed/story-contract-client.ts`). `story-contract-services.mjs` resolves the pinned package's theme only when it gets that value, so the export allows the pictures and fonts of the template's current theme. Found by reading the code; no export has shown it. No fix in this run unless a check shows it in practice.
+* **Built (slice B, first part: the diagram dialect)**: a diagram may hold a custom colour in `fill` and `titleFill` when its top level says `brand: off`. Without the line, or with `brand: on`, nothing changes except the message about a colour, which now also says how to switch the diagram off brand. A wrong `brand` line is an error that names the accepted spelling and never allows a colour. The colour is accepted by a strict list of forms (hex, `rgb()`, `rgba()`), read into numbers and carried in one canonical form. Only the fills of a zone, node, region or tile take one; an illustration element keeps its own fill names with `brand: off` too. The rules other kinds and the server will share are in `src/spec/brand-rules.mjs`; the forms are in `docs/dialect-v2.md`, section 8.12.1. Not built here: drawing the colour, the server's brand check, the browser.
+* **Product calls (supervisor, 2027-01-01)**:
+  * Diagrams come first. Stories are open: the owner decides whether they follow or are dropped.
+  * A fill control in the diagram editor is open, with the owner.
+  * A private draft that is on brand may hold a colour, marked as an error. It cannot be shared like that.
+  * Known limit: on brand does not cover illustrations. Literal colours stay allowed there.
+  * A design system itself does not go to a Public folder in this item. The setting will promise only assets drawn with such a system. This narrows product call 4. It is not built yet.
 
 ## 2026-12-31
 

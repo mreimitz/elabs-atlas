@@ -53,7 +53,8 @@ import {
   NEXT_ARROW_PATTERN,
 } from "./ids";
 import { illustrationSchemas } from "./illustration-schema"; // DG-174
-import { FILL_NAMES, OUTLINES } from "./fill-names"; // DG-417
+import { CUSTOM_COLOUR_PATTERN } from "../brand-rules.mjs"; // DG-610
+import { FILL_KEYS, FILL_NAMES, OUTLINES } from "./fill-names"; // DG-417
 import {
   ACTIVE_DIALECT_ALIASES,
   spellSchema,
@@ -182,6 +183,27 @@ function withEndPatterns(schema: JsonSchema): JsonSchema {
       to: { ...all.to, ...id },
     },
   };
+}
+
+/**
+ * DG-610: a box of the v2 schema, whose fills also take a custom colour. The schema cannot say that
+ * one needs `brand: off` at the top of the file; normalize does.
+ */
+function withCustomFills(box: JsonSchema): JsonSchema {
+  const all = props(box);
+  const relaxed = Object.entries(all).map(([key, value]) => {
+    if (!FILL_KEYS.has(key)) return [key, value];
+    const { description, ...names } = value;
+    const text = (description as string).replace(" Never a colour.", "");
+    return [
+      key,
+      {
+        description: `${text} On brand (no brand line, or brand: on) never a colour; a file that says brand: off may also write a custom colour here.`,
+        anyOf: [names, { type: "string", pattern: CUSTOM_COLOUR_PATTERN }],
+      },
+    ];
+  });
+  return { ...box, properties: Object.fromEntries(relaxed) };
 }
 
 // DG-94 P1 refine 2 — the type-owned key rules, from the one table (`TYPE_OWNED_KEYS`, types.ts).
@@ -395,16 +417,27 @@ function archSchemaV2(): JsonSchema {
   const sorted = (entries: [string, JsonSchema][]) =>
     Object.fromEntries(entries.sort(([a], [b]) => (a < b ? -1 : 1)));
   const kind = v2Properties.kind as JsonSchema;
+  const boxes: Record<string, JsonSchema> = {
+    ...($defs as Record<string, JsonSchema>),
+  };
+  for (const key of ["zone", "zoneAuto", "node", "nodeAuto"])
+    boxes[key] = withCustomFills(boxes[key]!);
   const layoutRule = { if: whenManual, then: manual, else: auto };
   const refs = (keys: string[]) =>
     keys.map((key): [string, JsonSchema] => [
       key,
       { $ref: `#/$defs/${rootDef(key)}` },
     ]);
+  // DG-610: every branch takes `brand`, v0/v1 files included. As a pattern and not among the
+  // `properties`, because those are the keys the editor completes (src/editor/yaml-schema.ts).
+  const brandLine = {
+    patternProperties: { "^brand$": { $ref: "#/$defs/rootBrand" } },
+  };
   const legacy: JsonSchema = {
     title: 'diagram: "0" or "1" (no kind)',
     type: "object",
     properties: sorted(refs(Object.keys(shared))),
+    ...brandLine,
     required: ["diagram"],
     additionalProperties: false,
     ...layoutRule,
@@ -464,6 +497,7 @@ function archSchemaV2(): JsonSchema {
           kind: { const: name, description: kind.description },
         }),
       ),
+      ...brandLine,
       required: name === "architecture" ? ["diagram"] : ["diagram", "kind"],
       additionalProperties: false,
       ...(positionRule ? layoutRule : kindRule),
@@ -478,8 +512,9 @@ function archSchemaV2(): JsonSchema {
     properties: { kind },
     oneOf: [legacy, ...DIAGRAM_KINDS.map(branch)],
     $defs: {
-      ...($defs as Record<string, JsonSchema>),
+      ...boxes,
       kindDiagram: v2Properties.diagram as JsonSchema,
+      rootBrand: v2Properties.brand as JsonSchema,
       ...sorted(
         Object.entries(shared).map(([key, value]): [string, JsonSchema] => [
           rootDef(key),
@@ -631,7 +666,9 @@ export function marketectureSchemas(): MarketectureSchemas {
     const { items: _items, ...base } = root[key] as JsonSchema;
     return { ...base, items: { $ref: `#/$defs/${item}` } };
   };
-  const region = withRefPattern(withIdPattern(fragment(REGION_DEF)));
+  const region = withCustomFills(
+    withRefPattern(withIdPattern(fragment(REGION_DEF))),
+  );
   const { items: _ci, ...childrenBase } = props(region).children as JsonSchema;
   const arrowObject = withEndPatterns(
     withProtocolRefPattern(fragment(ARROW_DEF)),
@@ -710,7 +747,9 @@ export function marketectureSchemas(): MarketectureSchemas {
         // region type is schema-invalid on another, as normalize's `bad-region` says.
         allOf: ownedKeyRules(TYPE_OWNED_KEYS.region),
       },
-      mkTile: withRefPattern(withIdPattern(fragment(TILE_DEF))),
+      mkTile: withCustomFills(
+        withRefPattern(withIdPattern(fragment(TILE_DEF))),
+      ),
     },
   };
 }

@@ -85,6 +85,9 @@ export function world(
       create() {
         throw new Error("No document is created here.");
       },
+      append() {
+        throw new Error("No revision is added here.");
+      },
     };
   let facts, like, part, own, copy, earlier, whole, proposal;
   const revision = (documentId, text, pins = [], over = {}) => {
@@ -187,9 +190,15 @@ export function world(
           .map((d) => d.id),
       ownedTables: async () => [],
       createWithRevision: async (values) => hooks.create(values),
+      append: async (values) => hooks.append(values),
     },
     revisions: {
-      get: row("revisions"),
+      // As the store answers: the text is in its bytes alone.
+      get: async (id) => {
+        if (!facts.revisions[id]) return null;
+        const { yaml: _, ...stored } = facts.revisions[id];
+        return stored;
+      },
       atProposal: async (documentId, proposalId) =>
         made
           .slice(0, made.indexOf(proposalId))
@@ -261,7 +270,14 @@ export function world(
       }
       const pins = [];
       if (chart) {
-        own = document({ kind: "chart", parentDocumentId: part.id });
+        const { ownerId, authorId } = part;
+        own = document({
+          kind: "chart",
+          parentDocumentId: part.id,
+          folderId: part.folderId,
+          ownerId,
+          authorId,
+        });
         const shown = revision(own.id, chart.text);
         own.headRevisionId = chart.later
           ? revision(own.id, chart.later)
@@ -324,6 +340,10 @@ export function world(
     charts,
     tables,
     hooks,
+    // To add to this world: a document, a revision of one, a publication of its head.
+    document,
+    revision,
+    publish,
     /** What the reader of this world is answered for the proposal's charts. */
     read: (over) =>
       outcome(() =>
@@ -556,4 +576,93 @@ export function laterBatch(w) {
         }),
       ),
   };
+}
+
+/**
+ * A folder publication of Alice's that updates the Public whiteboard `w.whole` (a `head` world with
+ * `board` and one chart in `shows`) with a new text, and leaves its chart, which is public as the
+ * revision that is shown, as it is. A later save of that chart is a draft nobody asked to publish.
+ */
+export function boardBatch(w) {
+  const { facts, whole } = w,
+    batch = laterBatch(w),
+    [{ d: chart, shown }] = w.charts,
+    draft = chart.headRevisionId;
+  chart.headRevisionId = shown;
+  w.publish(chart);
+  chart.headRevisionId = draft;
+  w.publish(whole);
+  const mine = {
+      ownerId: "alice",
+      authorId: "alice",
+      folderId: PERSONAL,
+    },
+    board = w.document({ ...mine, kind: "whiteboard", publishedAs: whole.id }),
+    drawn = w.document({
+      ...mine,
+      kind: "chart",
+      parentDocumentId: board.id,
+      publishedAs: chart.id,
+    }),
+    by = (d) => ({ actorId: "alice", reviewTargetId: d.id, assetIds: [] }),
+    text = (id) => `${boardText(id).trimEnd()}\n# Changed\n`;
+  drawn.headRevisionId = w.revision(
+    drawn.id,
+    facts.revisions[shown].yaml,
+    [],
+    by(drawn),
+  );
+  board.headRevisionId = w.revision(board.id, text(drawn.id), [], by(board));
+  for (const d of [chart, drawn])
+    for (const r of Object.values(facts.revisions))
+      if (r.documentId === d.id) r.contentHash = hashBytes(r.sourceBytes);
+  const item = (position, source, target, over) => ({
+    position,
+    sourceDocumentId: source.id,
+    sourceRevisionId: source.headRevisionId,
+    sourceFolderId: PERSONAL,
+    publicDocumentId: target.id,
+    kind: source.kind,
+    title: source.title,
+    ...over,
+  });
+  batch.pub.items = [
+    item(0, board, whole, {
+      action: "update",
+      contentHash: hashBytes(bytes(text(chart.id))),
+    }),
+    item(1, drawn, chart, {
+      action: "unchanged",
+      sourceParentId: board.id,
+      contentHash: facts.revisions[shown].contentHash,
+    }),
+  ];
+  const copy = (source, target) => {
+    const { publicationId } = target,
+      { revisionId } = facts.publications[publicationId];
+    return {
+      ...target,
+      sourceDocumentId: source.id,
+      publicDocumentId: target.id,
+      deleted: target.deletedAt !== null,
+      publicationRevisionDocumentId: target.id,
+      publicationRevisionId: revisionId,
+      publicationContentHash: facts.revisions[revisionId].contentHash,
+    };
+  };
+  Object.assign(w.members.folderPublications, {
+    copiesOf: async (ids) =>
+      ids.includes(board.id) ? [copy(board, whole)] : [],
+    chartCopies: async (ids) =>
+      ids.includes(drawn.id) ? [copy(drawn, chart)] : [],
+  });
+  w.hooks.append = ({ documentId, revision }) => {
+    const headRevisionId = w.revision(documentId, "", [], {
+      ...revision,
+      yaml: Buffer.from(revision.sourceBytes).toString("utf8"),
+    });
+    facts.documents[documentId].headRevisionId = headRevisionId;
+    return { headRevisionId };
+  };
+  return { ...batch, board, drawn, chart, shown, draft };
 }

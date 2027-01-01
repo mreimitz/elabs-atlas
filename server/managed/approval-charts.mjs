@@ -34,6 +34,15 @@ export const brokenChart = (reason) =>
       ? reason
       : null;
 
+/**
+ * Whether `reason` refuses the approval of every document that shows the
+ * chart, whatever readers see of it now: `moved-since` (its Public copy moved
+ * to the library, `chartIntoLinked`), and `changed-since` (what the approval
+ * was asked for is no longer there), which a folder publication's read notes.
+ */
+export const refusesApproval = (reason) =>
+  reason === "moved-since" || reason === "changed-since";
+
 const none = (reason) => ({ use: "none", revisionId: null, reason });
 const answer = (name, revisionId) => ({ use: name, revisionId, reason: null });
 

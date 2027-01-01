@@ -63007,7 +63007,7 @@
                     "cannot-be-shown",
                     "not-loaded"
                   ],
-                  "description": "published-with-this: this approval publishes this revision of the chart. already-published: readers see this revision now and go on seeing it. not-published: readers will see no chart here; nothing else is said, and an ID that is no chart of the caller's reads the same. cannot-be-shown: the chart is broken, or the caller may not read it; nothing else is said. An approval that would publish a whiteboard with a broken chart of its own is refused (409 owned-chart-refused). not-loaded: past what one answer carries; ask again from next. It is never a reason to refuse."
+                  "description": "published-with-this: this approval publishes this revision of the chart. already-published: readers see this revision now and go on seeing it. not-published: readers will see no chart here; nothing else is said, and an ID that is no chart of the caller's reads the same. cannot-be-shown: the chart cannot go as it is, or the approval publishes it and the caller may not read it; nothing else is said. An approval that would publish a whiteboard with a broken chart of its own is refused (409 owned-chart-refused). not-loaded: past what one answer carries; ask again from next. It is never a reason to refuse."
                 },
                 "readsTable": {
                   "type": "boolean",
@@ -63061,7 +63061,7 @@
           "alongCharts": {
             "type": "integer",
             "minimum": 0,
-            "description": "How many more charts the approval publishes with documents it publishes along with this one. They are in publishedChartsDigest and not in charts."
+            "description": "How many more charts the approval publishes with documents it publishes along with this one; for a caller who does not decide, only those they may read. They are in publishedChartsDigest and not in charts."
           },
           "publishedChartsDigest": {
             "anyOf": [

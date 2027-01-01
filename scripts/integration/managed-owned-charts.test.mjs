@@ -2036,6 +2036,56 @@ test("DG-574 on PostgreSQL: charts that belong to a document", async (t) => {
     },
   );
 
+  // Red when `publishPlacedOwned` (review-services.mjs) takes `placedRevision` for a folder
+  // publication too, instead of the revisions it names (`named`): the draft is published.
+  await t.test(
+    "DG-557: a folder published again never publishes the draft of a whiteboard's Public chart",
+    async () => {
+      const source = await carolFolder("Drafted wall folder"),
+        board = await create(
+          carol,
+          source,
+          "Drafted wall",
+          "whiteboard",
+          boardText(),
+        ),
+        chart = await own(carol, board, "Wall chart");
+      await save(carol, chart, chartText(261));
+      await save(carol, board, boardText(chart));
+      await publishFolder(source, true);
+      const boardPublic = await linkOf(board),
+        chartPublic = await linkOf(chart);
+      await publicChart(chartPublic, boardPublic, 261);
+
+      // Somebody's draft on top of the Public chart, which nobody reviewed.
+      await quietSave(chartPublic, chartText(262));
+      await publicChart(chartPublic, boardPublic, 261);
+      const draftStays = async () =>
+        assert.match(
+          await textOf((await row(chartPublic)).head_revision_id),
+          /# State 262\b/,
+        );
+
+      // The chart goes again with its whiteboard: as it was asked for.
+      await save(carol, chart, chartText(263));
+      await publishFolder(source, false);
+      await publicChart(chartPublic, boardPublic, 263);
+      await draftStays();
+
+      // Only the whiteboard changes: its chart stays as it is public.
+      const before = (await row(chartPublic)).publication_id;
+      await save(carol, board, `${boardText(chart).trimEnd()}\n# Changed\n`);
+      assert.deepEqual(actions(await planOf(source)), {
+        "Drafted wall": "update",
+        "Wall chart": "unchanged",
+      });
+      await publishFolder(source, false);
+      assert.match(await publishedText(boardPublic), /# Changed/);
+      assert.equal((await row(chartPublic)).publication_id, before);
+      await draftStays();
+    },
+  );
+
   await t.test(
     "DG-557: the charts of a document of a requested folder are shown as its approval publishes them",
     async () => {

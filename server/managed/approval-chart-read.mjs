@@ -10,7 +10,11 @@
  */
 import { createHash } from "node:crypto";
 import { parseChart } from "../../src/spec/chart-source.mjs";
-import { brokenChart, storedPastBound } from "./approval-charts.mjs";
+import {
+  brokenChart,
+  refusesApproval,
+  storedPastBound,
+} from "./approval-charts.mjs";
 import { OWNED_KIND } from "./owned-charts.mjs";
 import { placementIndex } from "./whiteboard-placement-index.mjs";
 
@@ -113,10 +117,18 @@ async function seen(place, { reader, look }) {
   return shown ? place : without(place.documentId, "cannot-be-shown");
 }
 
-/** Whether `row`, a chart nothing publishes, is one that is broken. */
-async function isBroken(tx, row, look) {
-  if (row.deletedAt || brokenChart(look.refused.get(row.id)) !== null)
-    return true;
+/** Whether the approval would not publish a chart for `reason`, and why is not told. */
+const cannotGo = (reason) =>
+  refusesApproval(reason) || brokenChart(reason) !== null;
+
+/**
+ * Whether `row`, a chart nothing publishes, is one that cannot go. Of a chart
+ * the approval did not ask about, only a reader who may read it learns that:
+ * to anyone else its state never changes, or it would tell what becomes of it.
+ */
+async function isBroken(tx, row, { reader, look }) {
+  if (cannotGo(look.refused.get(row.id))) return true;
+  if (!(await reader.revision(row.id, row.headRevisionId))) return false;
   const head = await tx.revisions.get(row.headRevisionId);
   return head.valid !== true || storedPastBound(row.kind, head) !== null;
 }
@@ -145,7 +157,9 @@ export async function pinnedCharts(
         next ??
         (pin.authority?.type === "publication" && !left.has(id) ? pin : null);
     let place;
-    if (own) place = withThis(id, own.r.id, own.r.contentHash);
+    if (refusesApproval(look.refused.get(id)))
+      place = without(id, "cannot-be-shown");
+    else if (own) place = withThis(id, own.r.id, own.r.contentHash);
     else if (public_)
       place =
         public_.authority.publicationId === null
@@ -156,7 +170,7 @@ export async function pinnedCharts(
               public_.contentHash,
               public_.authority.publicationId,
             );
-    else if (await isBroken(tx, row, look))
+    else if (await isBroken(tx, row, { reader, look }))
       place = without(id, "cannot-be-shown");
     else place = without(id, "not-published");
     places.set(id, {
@@ -198,9 +212,9 @@ export async function placedCharts(tx, { reader, look, text, own }) {
           ? await publicAs(tx, id, stays)
           : without(
               id,
-              brokenChart(look.refused.get(id)) === null
-                ? "not-published"
-                : "cannot-be-shown",
+              cannotGo(look.refused.get(id))
+                ? "cannot-be-shown"
+                : "not-published",
             );
       places.push(await seen(place, { reader, look }));
     } else if (
@@ -230,15 +244,22 @@ const publicAs = async (tx, id, pub) =>
     pub.id,
   );
 
-/** The charts `look` would publish that `places` does not show: those of documents published along. */
-export const chartsAlong = (places, look) => {
-  const shown = new Set(places.map((place) => place.documentId));
-  return [...look.going]
-    .filter(([id]) => !shown.has(id))
-    .map(([id, { revisionId, contentHash }]) =>
-      withThis(id, revisionId, contentHash),
-    );
-};
+/**
+ * The charts `look` would publish that `places` does not show: those of
+ * documents published along. Who only wrote the proposal gets those they may
+ * read (`seen`), so that their number tells nothing of a draft they may not.
+ */
+export async function chartsAlong(places, { reader, look }) {
+  const shown = new Set(places.map((place) => place.documentId)),
+    along = [];
+  for (const [id, { revisionId, contentHash }] of look.going)
+    if (
+      !shown.has(id) &&
+      (!look.asApprover || (await reader.revision(id, revisionId)))
+    )
+      along.push(withThis(id, revisionId, contentHash));
+  return along;
+}
 
 /**
  * The fingerprint of every chart revision an approval publishes or shows:

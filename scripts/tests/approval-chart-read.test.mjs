@@ -15,6 +15,7 @@ import {
   chartLook,
   chartPage,
   pinnedCharts,
+  placedCharts,
   publishedChartsDigest,
 } from "../../server/managed/approval-chart-read.mjs";
 import { approvalError } from "../../server/managed/routes/domain.mjs";
@@ -24,6 +25,8 @@ import {
   LINKED,
   PUBLIC,
   SMALL_BOARD,
+  boardBatch,
+  boardText,
   laterBatch,
   world,
 } from "./approval-chart-fixtures.mjs";
@@ -366,6 +369,131 @@ test("a whiteboard: its own charts, a broken one, and what its readers will not 
   assert.deepEqual(wrote(w), []);
 });
 
+test("the author is not told how many charts a draft has that they may not read", async () => {
+  const along = async (who, drafted, isBoard = false) =>
+    value(
+      await world("first", {
+        who,
+        drafted,
+        isBoard,
+        chart: { text: INLINE },
+      }).read(),
+    ).alongCharts;
+  for (const isBoard of [false, true]) {
+    // Dana's draft in Public: Alice names it and may not read it.
+    assert.equal(await along("alice", true, isBoard), 0);
+    assert.equal(await along("dana", true, isBoard), 1);
+    // Her own part, which she may.
+    assert.equal(await along("alice", false, isBoard), isBoard ? 0 : 1);
+  }
+});
+
+test("what becomes of a chart the reader may not read does not change its state", async () => {
+  const state = async (given, edit = () => {}) => {
+    const w = world("first", { isChart: INLINE, ...given });
+    edit(w);
+    return value(await w.read()).charts;
+  };
+  const broken = (w) =>
+    Object.assign(w.facts.revisions[w.part.headRevisionId], { valid: false });
+  for (const edit of [
+    undefined,
+    (w) => (w.part.deletedAt = new Date().toISOString()),
+    broken,
+  ])
+    assert.deepEqual(await state({}, edit), [bare("not-published")]);
+  // Alice shares it: whoever reads it is told that it is broken.
+  assert.deepEqual(await state({ readable: true }), [bare("not-published")]);
+  assert.deepEqual(await state({ readable: true }, broken), [
+    bare("cannot-be-shown"),
+  ]);
+});
+
+test("a chart whose Public copy moved away since refuses the approval and is not shown as it was", async () => {
+  const id = randomUUID(),
+    row = { id, kind: "chart", headRevisionId: "head" },
+    reader = {
+      row: async () => row,
+      publication: async () => true,
+      revision: async () => true,
+    },
+    look = chartLook();
+  look.chart({ chartId: id, r: null, reason: "moved-since" });
+  const pin = {
+    documentId: id,
+    reference: `ws/${id}`,
+    revisionId: "head",
+    contentHash: "h",
+    authority: { type: "publication", publicationId: "p" },
+  };
+  const nothing = {
+    documentId: id,
+    state: "cannot-be-shown",
+    revisionId: null,
+    contentHash: null,
+    publicationId: null,
+  };
+  assert.deepEqual(
+    await pinnedCharts(
+      {},
+      {
+        reader,
+        look,
+        text: `![A](ws/${id})`,
+        pins: [pin],
+        plan: { own: new Map(), pins: new Map() },
+      },
+    ),
+    [nothing],
+  );
+  assert.deepEqual(
+    await placedCharts(
+      {},
+      { reader, look, text: boardText(id), own: new Set([id]) },
+    ),
+    [nothing],
+  );
+});
+
+test("a part that changes while it is looked at is left out, and the rest is answered", async () => {
+  // Each change lands between the read that takes the part along and the next one of it.
+  const huge = `${INLINE}# ${"x".repeat(3 * 1024 * 1024)}\n`;
+  for (const [given, change] of [
+    [{}, (w) => (w.part.deletedAt = new Date().toISOString())],
+    [{ drafted: true, isChart: INLINE }, (w) => w.savePart(huge)],
+  ]) {
+    const w = world("first", { shows: [{ text: INLINE }], ...given }),
+      { area, get } = {
+        ...w.members.folderPublications,
+        ...w.members.revisions,
+      };
+    let changed = false;
+    const once = () => {
+      if (changed) return;
+      changed = true;
+      change(w);
+    };
+    if (given.drafted)
+      w.members.revisions.get = async (id) => {
+        const r = await get(id);
+        if (id === w.part.headRevisionId) once();
+        return r;
+      };
+    else
+      w.members.folderPublications.area = async (id) => {
+        once();
+        return area(id);
+      };
+    const answer = value(await w.read());
+    assert.equal(changed, true);
+    const [own] = answer.charts.filter(
+      (c) => c.documentId === w.charts[0].d.id,
+    );
+    assert.equal(own.state, "published-with-this");
+    assert.ok(!answer.charts.some((c) => c.documentId === w.part.id));
+  }
+});
+
 // --- The fingerprint at the approval --------------------------------------------------------
 
 test("an approval goes on with the fingerprint of what it publishes, and without one", async () => {
@@ -476,4 +604,87 @@ test("a folder publication's document is read under the publication's own right,
   ];
   for (const { error } of refusals)
     assert.equal(error?.code, "not-found", error?.stack);
+});
+
+test("a folder publication's chart that could not go any more is not shown as going", async () => {
+  const open = (edit = () => {}) => {
+    const w = world("head", { isChart: INLINE }),
+      batch = laterBatch(w),
+      { pub, source } = batch;
+    w.part.ownerId = "alice";
+    pub.status = "submitted";
+    pub.items.push({
+      ...pub.items[0],
+      position: 1,
+      sourceDocumentId: w.part.id,
+      sourceRevisionId: w.part.headRevisionId,
+      publicDocumentId: randomUUID(),
+      kind: "chart",
+    });
+    edit(w, pub);
+    return batch.ask(w.actor, { documentId: source.id });
+  };
+  const [going] = value(await open()).charts;
+  assert.equal(going.state, "published-with-this");
+  assert.equal(going.yaml, INLINE);
+  for (const edit of [
+    (w) => (w.part.deletedAt = new Date().toISOString()),
+    (w) => (w.part.ownerId = "dana"),
+    (w) => (w.part.parentDocumentId = randomUUID()),
+    (w) => (w.part.publishedAs = randomUUID()),
+    (w) => (w.facts.revisions[w.part.headRevisionId].valid = false),
+  ]) {
+    const answer = value(await open(edit));
+    assert.deepEqual(answer.charts, [bare("cannot-be-shown")], String(edit));
+    assert.equal(answer.alongCharts, 0);
+  }
+});
+
+test("a folder publication of a whiteboard shows its chart as it is public, and not once its copy is gone", async () => {
+  const open = (edit = () => {}) => {
+    const w = world("head", {
+        board: ({ charts }) => boardText(charts[0].id),
+        shows: [{ text: INLINE, later: LATER }],
+      }),
+      batch = boardBatch(w);
+    batch.pub.status = "submitted";
+    edit(batch);
+    return batch.ask(w.actor, { documentId: batch.board.id });
+  };
+  const [chart] = value(await open()).charts;
+  assert.equal(chart.state, "already-published");
+  assert.equal(chart.yaml, INLINE);
+  for (const edit of [
+    ({ chart }) => (chart.deletedAt = new Date().toISOString()),
+    ({ drawn }) => (drawn.deletedAt = new Date().toISOString()),
+  ])
+    assert.deepEqual(
+      value(await open(edit)).charts,
+      [bare("cannot-be-shown")],
+      String(edit),
+    );
+});
+
+test("a folder publication that updates a whiteboard never publishes its chart's own draft", async () => {
+  const w = world("head", {
+      board: ({ charts }) => boardText(charts[0].id),
+      shows: [{ text: INLINE, later: LATER }],
+    }),
+    batch = boardBatch(w),
+    proposed = [];
+  w.hooks.proposed = (p) => proposed.push(p);
+  const { error } = await batch.run();
+  // The batch gets to the board's own publication, and asks for no other.
+  assert.ok(
+    w.calls.includes("publications.nextNumber"),
+    `${error?.stack}\n${batch.failures}\n${w.calls.join(", ")}`,
+  );
+  assert.deepEqual(
+    proposed.map((p) => p.targetDocumentId),
+    [w.whole.id],
+  );
+  // The text it publishes does place that chart, whose latest revision is the draft.
+  const { yaml } = w.facts.revisions[proposed[0].submittedRevisionId];
+  assert.ok(yaml.includes(`asset: ${batch.chart.id}`), yaml);
+  assert.equal(batch.chart.headRevisionId, batch.draft);
 });

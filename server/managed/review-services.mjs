@@ -2743,7 +2743,7 @@ export function createReviewServices(config) {
     for (const id of parts.selfIds) run.active.add(id);
     if (assetKind(d.kind)?.format === "whiteboard")
       await publishPlacedOwned(tx, actor, state, run, {
-        text: r.yaml,
+        text: Buffer.from(r.sourceBytes).toString("utf8"),
         // No proposal yet: it would be made now, so each chart is at its head.
         p: { id: null, targetDocumentId: d.id, submittedDocumentId: d.id },
       });
@@ -2795,8 +2795,11 @@ export function createReviewServices(config) {
     return ownAllowance(state, async () => {
       await hold(tx, actor, state, run.look, [d.id]);
       const source = await tx.documents.get(d.id);
-      if (source.deletedAt || (source.publishedAs ?? null) !== null)
+      if (source.deletedAt || (source.publishedAs ?? null) !== null) {
+        // It changed since it was read just now: one part never ends a look.
+        if (run.look) return null;
         throw new StoreError("conflict");
+      }
       const r = await tx.revisions.get(source.headRevisionId);
       // Copied along only as its author last wrote it, and reviewed against
       // itself (never published, no copy source): the folder proposal that
@@ -4133,6 +4136,13 @@ export function createReviewServices(config) {
           board: true,
           atProposal: await tx.revisions.atProposal(chartId, proposalId),
         });
+  /** The revision readers see of chart `chartId` now, or null. */
+  async function publicRevisionId(tx, chartId) {
+    const { publicationId } = await tx.documents.get(chartId);
+    return publicationId
+      ? (await tx.publications.get(publicationId)).revisionId
+      : null;
+  }
   /**
    * DG-557: refuses a board's approval for a chart it shows that is broken
    * (`brokenChart`), and does nothing for any other reason. The chart's title
@@ -4171,8 +4181,20 @@ export function createReviewServices(config) {
    * DG-557: a chart the proposed text shows that is in the Trash, has errors
    * or is past its bound refuses the approval (`refuseBroken`); any other that
    * is not published shows readers what an unpublished placement does.
+   *
+   * `named` (a folder publication, which published the charts it names
+   * before): the revision of each of those, by the board's chart ID. Its
+   * proposal is made in that same transaction, after a chart's own draft was
+   * put back on top (`nextOwned`), so "as the chart was then" is that draft,
+   * which nobody reviewed. A chart it does not name stays as it is public.
    */
-  async function publishPlacedOwned(tx, actor, state, run, { text, p }) {
+  async function publishPlacedOwned(
+    tx,
+    actor,
+    state,
+    run,
+    { text, p, named = null },
+  ) {
     const plan = emptyPlan(),
       parentId = p.targetDocumentId,
       sourceId = p.submittedDocumentId,
@@ -4183,7 +4205,10 @@ export function createReviewServices(config) {
           placed.has(chartId),
         );
     for (const chartId of await ownPlaced(parentId)) {
-      const revisionId = await placedRevision(tx, chartId, p.id);
+      const revisionId =
+        named === null
+          ? await placedRevision(tx, chartId, p.id)
+          : (named.get(chartId) ?? (await publicRevisionId(tx, chartId)));
       if (revisionId !== null)
         await publishOwnedIn(tx, actor, state, run, {
           chartId,
@@ -4229,7 +4254,11 @@ export function createReviewServices(config) {
       // DG-443: a head past its kind's YAML bound is refused (422, the bound's
       // diagnostic) before its proposal row or any parse of its text.
       const past = storedPastBound(d.kind, head);
-      if (past) throw yamlLimitError(past);
+      if (past) {
+        // `publishableHead` left it out already; one saved since goes as little.
+        if (run.look) return null;
+        throw yamlLimitError(past);
+      }
       const parts = {
         kind: d.kind,
         selfIds: [d.id],
@@ -4679,6 +4708,8 @@ export function createReviewServices(config) {
    * core over an internal self-targeted proposal, with `switchCopies`
    * false: they wrote the item's Public revision themselves. `withFolder`
    * (theirs alone) refuses a part without its table as they record it.
+   * `charts` (theirs too) names the revisions of a board's charts they
+   * published before it (`publishPlacedOwned` `named`).
    *
    * DG-574: `withParent` (`publishOwnedIn` alone) publishes an owned chart
    * together with its parent.
@@ -4710,6 +4741,7 @@ export function createReviewServices(config) {
       packageInPlace = false,
       brandRoot = null,
       withFolder = false,
+      charts = null,
     },
   ) {
     const target = f.documents[p.targetDocumentId];
@@ -4752,7 +4784,11 @@ export function createReviewServices(config) {
                 active: [target.id, p.submittedDocumentId],
                 withFolder,
               }),
-            { text: f.revisions[p.submittedRevisionId].yaml, p },
+            {
+              text: f.revisions[p.submittedRevisionId].yaml,
+              p,
+              named: charts,
+            },
           )
         : null;
     const audit = {
@@ -6270,7 +6306,7 @@ export function createReviewServices(config) {
         ),
       });
     }
-    return { places, along: chartsAlong(places, look), look };
+    return { places, along: await chartsAlong(places, { reader, look }), look };
   }
   /**
    * DG-557: refuses (`conflict`) an approval whose approver was shown other
@@ -6365,8 +6401,9 @@ export function createReviewServices(config) {
    * calls this in its own read: revision `revisionId` of a document of
    * `kind`, in `folderId`, proposed by `authorId`. `siblings` are the charts
    * and documents the same publication publishes (`publicationId` null) or
-   * has published, `own` the charts that belong to the document. Anything
-   * else it names goes as `draftPlan` decides. No digest: an approval of a
+   * has published, `own` the charts that belong to the document, `gone` those
+   * of both the publication could not publish now. Anything else it names
+   * goes as `draftPlan` decides. No digest: an approval of a
    * folder publication takes none.
    */
   async function folderItemCharts(
@@ -6381,6 +6418,7 @@ export function createReviewServices(config) {
       authorId,
       siblings,
       own,
+      gone = new Set(),
       from,
       asApprover,
     },
@@ -6388,12 +6426,14 @@ export function createReviewServices(config) {
     const look = chartLook({ asApprover }),
       reader = chartReader(tx, actor, state),
       r = await tx.revisions.get(revisionId);
+    for (const id of gone) look.refused.set(id, "changed-since");
     if (storedPastBound(kind, r))
       return approvalCharts(tx, [], [], from, false);
     const text = Buffer.from(r.sourceBytes).toString("utf8");
     let places;
     if (assetKind(kind)?.format === "whiteboard") {
       for (const id of own) {
+        if (gone.has(id)) continue;
         const { publicationId, ...revision } = siblings.get(id);
         if (publicationId === null) look.going.set(id, revision);
         else look.current.set(id, { id: publicationId, ...revision });
@@ -6432,7 +6472,13 @@ export function createReviewServices(config) {
         taken,
       });
     }
-    return approvalCharts(tx, places, chartsAlong(places, look), from, false);
+    return approvalCharts(
+      tx,
+      places,
+      await chartsAlong(places, { reader, look }),
+      from,
+      false,
+    );
   }
   /**
    * DG-557: `proposalCharts({actor, proposalId, from})`, the ApprovalCharts

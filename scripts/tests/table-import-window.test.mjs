@@ -74,9 +74,11 @@ const answer = (over = {}) => ({
     stage: null,
     rowsRead: 0,
     rowsCompared: 0,
+    rowsWritten: 0,
   },
   error: null,
   plan: null,
+  result: null,
   ...over,
 });
 const ready = (plan) => answer({ state: "ready", plan });
@@ -248,7 +250,12 @@ test("reading says how far it is", async () => {
           ? never()
           : answer({
               state: "planning",
-              progress: { stage: "comparing", rowsRead: 9, rowsCompared: 4 },
+              progress: {
+                stage: "comparing",
+                rowsRead: 9,
+                rowsCompared: 4,
+                rowsWritten: 0,
+              },
             }),
     }),
   );

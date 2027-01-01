@@ -20,9 +20,9 @@ import { openWorkbook } from "../../src/spec/xlsx/read-workbook.mjs";
  * and compares the results with Excel's (592-C), and adds what only the server knows: the limits
  * tables have here, and `suggestions`, the connections nobody wrote a formula for. It returns
  * `{ error }`, a plain sentence, or `{ view, plan, translation }`: `view` is what the import
- * keeps and the routes answer (`viewOf` lists its parts); `plan` and `translation` are complete
- * and are what the import that makes the tables works from, so it calls this again rather than
- * reading the kept view.
+ * keeps and the routes answer (`viewOf` lists its parts); `plan` and `translation` are complete.
+ * The import that makes the tables (table-import-commit.mjs) reads the file again with the same
+ * readers and never works from the kept view.
  *
  * One formula that fails in an unforeseen way never stops the file: its column keeps the values
  * Excel saved and the list of formulas says so. Every text of the file is data.
@@ -57,7 +57,7 @@ const plural = (n, one, many = `${one}s`) =>
   `${n.toLocaleString("en-US")} ${n === 1 ? one : many}`;
 
 /** Counts the rows that go by, and notes the cells and rows a table here cannot hold. */
-function watcher(tableLimits, tell) {
+export function watcher(tableLimits, tell) {
   const furthest = new Map();
   let read = 0;
   const long = { cells: [], rows: [], moreCells: 0, moreRows: 0 };

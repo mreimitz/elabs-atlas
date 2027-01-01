@@ -3420,6 +3420,132 @@ SELECT (SELECT count(*) FROM t)::int AS empty_target, (SELECT row_to_json(chk) F
 }
 
 /**
+ * DG-592: empty stores that wait in an import and belong to no document
+ * (kind `import`, migration 186): no reader that starts from a document, a
+ * folder or a publication comes to one. The workspace is that of the person
+ * who imports, read from the database; nothing is made unless they are
+ * making the workbook of this import now.
+ *
+ * `publishedAs` and `check` (`createStore`, `addRows`) have nothing to compare
+ * here: both ask whether a document moved, went to Public or changed its
+ * columns since the write was prepared, and a waiting store has no document
+ * and no definition anybody could change. `handOverStores` asks when there is
+ * one.
+ */
+export async function createWaitingStores(db, { importId, actorId, storeIds }) {
+  const ids = storeIds.map((id) => uuid(id, "store"));
+  const { rows } = await runStatement(
+    db,
+    "INSERT INTO table_stores(id, tenant_id, kind, import_id) SELECT x.id, u.tenant_id, 'import', i.id FROM table_imports i JOIN subjects u ON u.id=i.created_by CROSS JOIN unnest($3::uuid[]) AS x(id) WHERE i.id=$1::uuid AND i.created_by=$2::uuid AND i.state='committing' RETURNING id",
+    [uuid(importId, "import"), uuid(actorId, "actor"), ids],
+  );
+  if (rows.length !== ids.length) throw new TableRowsError("table-gone");
+}
+
+/**
+ * One page of an import's rows, after the last one of its waiting store:
+ * `rows`, the JSON of `[{ id, cells }]` (`count` of them, their cells as
+ * `importValue` made them for the columns), and `links`, the JSON of
+ * `[{ r, c, t, i }]`: row, column, store it points to, row there. One change a row,
+ * as `addRows` writes it. Runs in the transaction that holds the import's row
+ * and the policy lock, so it carries no guard (`copyRows`).
+ *
+ * The workspace's rows are counted over every store, the waiting ones of
+ * other imports too, so two imports that only together pass the limit never
+ * both end: the later page is refused. Two pages at the same moment may miss
+ * each other's rows here; `handOverStores` counts once more. A link only ever
+ * points to a store of the same import. Refused with `capacity-exceeded`, and with `table-gone` when
+ * the store waits no longer, or not for this import and person.
+ */
+export async function addWaitingRows(
+  db,
+  {
+    storeId,
+    importId,
+    actorId,
+    count,
+    rows,
+    links,
+    via = "import",
+    limits = TABLE_LIMIT_DEFAULTS,
+  },
+) {
+  checkLimits(limits);
+  const sql = `WITH s AS MATERIALIZED (SELECT st.id, st.tenant_id, st.change_seq, st.row_count, st.bytes, st.tail FROM table_stores st JOIN table_imports i ON i.id=st.import_id WHERE st.id=$1::uuid AND st.kind='import' AND i.id=$2::uuid AND i.created_by=$3::uuid AND i.state='committing' FOR NO KEY UPDATE OF st),
+nw AS MATERIALIZED (SELECT x.id, floor(s.tail) + x.ord AS position, x.cells, x.ord FROM ROWS FROM (jsonb_to_recordset($4::jsonb) AS (id uuid, cells jsonb)) WITH ORDINALITY AS x(id, cells, ord), s),
+chk AS MATERIALIZED (SELECT s.id, s.change_seq, s.row_count, s.bytes, (SELECT count(*) FROM nw) AS n, (SELECT max(position) FROM nw) AS tail, (SELECT COALESCE(max(octet_length(cells::text)), 0) FROM nw) AS widest, s.bytes + (SELECT COALESCE(sum(octet_length(cells::text)), 0) FROM nw) AS bytes_after, (SELECT COALESCE(sum(row_count), 0) FROM table_stores w WHERE w.tenant_id=s.tenant_id) AS workspace_rows FROM s),
+go AS (SELECT * FROM chk WHERE n=$5 AND widest <= $7 AND row_count + n <= $8 AND bytes_after <= $9 AND workspace_rows + n <= $10),
+w AS (INSERT INTO table_rows(store_id, id, position, cells, created_by, updated_by) SELECT go.id, nw.id, nw.position, nw.cells, $3::uuid, $3::uuid FROM nw, go RETURNING id),
+lk AS (INSERT INTO table_links(store_id, row_id, column_key, target_store_id, target_row_id) SELECT go.id, x.r, x.c, ts.id, x.i FROM jsonb_to_recordset($6::jsonb) AS x(r uuid, c text, t uuid, i uuid) CROSS JOIN go JOIN table_stores ts ON ts.id=x.t AND ts.kind='import' AND ts.import_id=$2::uuid),
+c AS (INSERT INTO table_row_changes(store_id, seq, row_id, actor, via, before, after) SELECT go.id, go.change_seq + nw.ord, nw.id, $3::uuid, $11, NULL, nw.cells || jsonb_build_object('${POSITION_KEY}', nw.position::text) || ${personMark("'{}'::jsonb")} FROM nw, go),
+n AS (UPDATE table_stores SET change_seq=go.change_seq + go.n, row_count=go.row_count + go.n, bytes=go.bytes_after, tail=go.tail FROM go WHERE table_stores.id=go.id RETURNING table_stores.id)
+SELECT (SELECT row_to_json(chk) FROM chk) AS chk, (SELECT count(*) FROM n)::int AS applied`;
+  const row = (
+    await runStatement(db, prepared(sql), [
+      uuid(storeId, "store"),
+      uuid(importId, "import"),
+      uuid(actorId, "actor"),
+      rows,
+      count,
+      links,
+      limits.bytesPerRow,
+      limits.rowsPerTable,
+      limits.bytesPerTable,
+      limits.rowsPerWorkspace,
+      viaOf(via),
+    ])
+  ).rows[0];
+  if (row.applied) return;
+  capacity(row, limits, count);
+  throw new TableRowsError("table-gone");
+}
+
+/**
+ * The step that ends an import: every waiting store of it becomes that of the
+ * new table document named with it, `stores` `[{ storeId, documentId }]`. It
+ * changes one row a table and none of their rows, whatever their number.
+ *
+ * It asks for itself, in this one statement's transaction, what the writes of
+ * a store for a document ask: the import is still being committed, by this
+ * person, and its lease holds (`now`); each document is a table of theirs,
+ * not in the Trash and not in Public (`published_as`, as `createStore` asks);
+ * and the workspace holds no more rows than it may, the waiting ones counted.
+ * Anything else refuses the whole step: `table-gone` or `capacity-exceeded`.
+ */
+export async function handOverStores(
+  db,
+  { importId, actorId, now, stores, limits = TABLE_LIMIT_DEFAULTS },
+) {
+  const id = uuid(importId, "import");
+  const actor = uuid(actorId, "actor");
+  const held = (
+    await runStatement(
+      db,
+      "SELECT st.id, (SELECT COALESCE(sum(w.row_count), 0) FROM table_stores w WHERE w.tenant_id=st.tenant_id) AS workspace_rows FROM table_stores st WHERE st.import_id=$1::uuid AND st.kind='import' ORDER BY st.id FOR UPDATE OF st",
+      [id],
+    )
+  ).rows;
+  if (held.length && Number(held[0].workspace_rows) > limits.rowsPerWorkspace)
+    throw new TableRowsError("capacity-exceeded", {
+      limit: "rowsPerWorkspace",
+      max: limits.rowsPerWorkspace,
+    });
+  const { rows } = await runStatement(
+    db,
+    "UPDATE table_stores st SET kind='table', import_id=NULL, document_id=d.id FROM unnest($3::uuid[], $4::uuid[]) AS x(store_id, document_id) JOIN documents d ON d.id=x.document_id JOIN subjects u ON u.id=d.owner_id, table_imports i WHERE st.id=x.store_id AND st.kind='import' AND st.import_id=$1::uuid AND i.id=$1::uuid AND i.created_by=$2::uuid AND i.state='committing' AND i.lease_until>$5::timestamptz AND i.expires_at>$5::timestamptz AND d.kind='table' AND d.owner_id=$2::uuid AND d.deleted_at IS NULL AND d.published_as IS NULL AND u.tenant_id=st.tenant_id RETURNING st.id",
+    [
+      id,
+      actor,
+      stores.map(({ storeId }) => uuid(storeId, "store")),
+      stores.map(({ documentId }) => uuid(documentId, "document")),
+      now,
+    ],
+  );
+  if (rows.length !== stores.length || rows.length !== held.length)
+    throw new TableRowsError("table-gone");
+}
+
+/**
  * DG-594: brings rows back that were deleted since the moment a table is
  * restored to, with their own ids and positions, in one guarded statement
  * (`addRows`'s): `rows` [{ id, position, cells, createdBy? }] (at most 500).

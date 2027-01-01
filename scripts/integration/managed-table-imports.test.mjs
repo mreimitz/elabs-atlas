@@ -1,17 +1,19 @@
 /**
- * DG-592 slice D1: an Excel or CSV file sent in parts and the plan worked out from it, on a
- * PostgreSQL of its own (migration 182).
+ * DG-592: an Excel or CSV file sent in parts, the plan worked out from it, and the workbook made
+ * from both, on a PostgreSQL of its own (migrations 182 and 186).
  *
  * The first case goes over HTTP with the real worker thread and two people. The others run the
  * services as a role with exactly the production grants (infra/azure/sql/20-runtime-grants.sql)
  * and a worker the test holds: two parts at the same time, one import per person under two
  * starts at once, a stop while the worker runs, a lost process, the clean-up in small steps, files
  * nobody finds any more that refuse nobody, a folder erased and a person removed while an import is
- * open, and what the two roles may not do.
+ * open, and what the two roles may not do. Of the workbook: what is there before its last step and
+ * after it, everything that may end it in between, two imports at the workspace's limit, and the
+ * clean-up of rows that wait. There the test reads the file with the worker's own reader
+ * (`write`), so the texts and rows are real and it can halt between two pages.
  *
- * "Reverts" above each case names what must be taken back for it to fail.
- *
- * Written 2027-01-01, not yet run.
+ * "Reverts" above each case names what must be taken back for it to fail. Every case ends what it
+ * opened, also when it fails, and fails when it leaves an import open (`scenario`).
  *
  * Run: node scripts/test-managed-db.mjs --suite managed-table-imports
  */
@@ -21,20 +23,82 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 import pg from "pg";
 import { createFolderServices } from "../../server/managed/folder-services.mjs";
+import { StoreError } from "../../server/managed/store-errors.mjs";
 import { createPostgresStore } from "../../server/managed/postgres.mjs";
 import { aggregateEtag } from "../../server/managed/preconditions.mjs";
+import {
+  readChoices,
+  readTables,
+} from "../../server/managed/table-import-commit.mjs";
 import { IMPORT_PART_BYTES as PART } from "../../server/managed/table-import-limits.mjs";
 import {
+  INTERRUPTED,
+  TABLE_IMPORT_MESSAGES,
   createTableImportServices,
   removeExpiredImports,
 } from "../../server/managed/table-import-services.mjs";
+import { rowsCause } from "../../server/managed/table-row-services.mjs";
+import { writeTableRowsDump } from "../../server/managed/table-rows-dump.mjs";
+import {
+  TABLE_LIMIT_DEFAULTS,
+  addWaitingRows,
+  createWaitingStores,
+  handOverStores,
+} from "../../server/managed/table-rows.mjs";
 import { runTrashPurge } from "../../server/managed/trash-purge.mjs";
 import { FIXTURE } from "../tests/helpers/budget-2027-fixture.mjs";
 import { tenantId } from "../tests/helpers/identity-harness.mjs";
+import { makeBook } from "../tests/helpers/table-import-book.mjs";
 import { call, templateWorld } from "./template-versions-fixture.mjs";
 
 const SIZE = 2 * PART + 100;
 const PLAN = { version: 1, tables: { count: 0, items: [] } };
+const list = (...items) => ({ count: items.length, items });
+/** What the choices of a commit are compared with. */
+const FULL = {
+  version: 1,
+  csv: null,
+  suggestions: list(),
+  connections: list(),
+  limits: list(),
+  tables: list(
+    ...["a", "b"].map((key) => ({
+      key,
+      title: key,
+      rows: 5,
+      columns: list({ key: "name", label: "Name", type: "text", letter: "A" }),
+    })),
+  ),
+};
+// Four awkward names: a no-break space at the end, a Turkish I with a dot, a Greek sigma at the
+// end of a word, and two that differ only in case.
+const HARD = "Alpha\u00a0";
+const TURKISH = "\u0130zmir";
+const GREEK = "\u039f\u0394\u039f\u03a3";
+const PROJECTS = [HARD, TURKISH, GREEK, "Beta", "beta"];
+const ORDERED = [HARD, TURKISH, GREEK, "Beta", "Nobody"];
+const sheet = (name, head, rows) => ({
+  name,
+  cells: Object.fromEntries(
+    [head, ...rows].flatMap((row, at) =>
+      row.map((value, column) => [`${"ABC"[column]}${at + 1}`, value]),
+    ),
+  ),
+});
+/** Ten rows: five projects, and five orders that name them; one amount is no number. */
+const BOOK = makeBook([
+  sheet(
+    "Projects",
+    ["Project", "Budget"],
+    PROJECTS.map((name, at) => [name, at * 10]),
+  ),
+  sheet(
+    "Orders",
+    ["Order", "Project", "Amount"],
+    ORDERED.map((name, at) => [`O${at}`, name, at === 3 ? "n/a" : at]),
+  ),
+]);
+const LINKED = { suggestions: [{ from: "b", column: "project", to: "a" }] };
 const bytesOf = (number, size = SIZE) =>
   Buffer.alloc(Math.min(PART, size - (number - 1) * PART), number);
 const code = (expected) => (error) => error.code === expected;
@@ -107,28 +171,90 @@ test("DG-592 imports: a file in parts, its plan, its end", async (t) => {
     await db.query("COMMIT");
   };
 
+  /** What the case that runs has opened. */
+  const servers = [];
+  const clients = [];
+  /** The imports that still take a place: somebody may go on with them, or a lease runs. */
+  const unfinished = async () =>
+    (
+      await db.query(
+        "SELECT id, state FROM table_imports WHERE (expires_at>now() AND state NOT IN ('failed','done')) OR (state IN ('planning','committing') AND lease_until>now())",
+      )
+    ).rows;
+  /** Ends whatever a case left behind, also one that stopped halfway; a hung one is not waited for. */
+  const tidy = async () => {
+    const ends = [
+      ...clients.splice(0).map(async (client) => client.end()),
+      ...servers.splice(0).map(async (one) => one.close()),
+    ];
+    await Promise.race([
+      Promise.allSettled(ends),
+      new Promise((resolve) => setTimeout(resolve, 10_000).unref()),
+    ]);
+    try {
+      await db.query("BEGIN");
+      await db.query("SET LOCAL session_replication_role = replica");
+      await db.query("SET LOCAL lock_timeout = '10s'");
+      await db.query(
+        "UPDATE table_imports SET expires_at=created_at, idempotency_key=NULL, lease_until=CASE WHEN lease_until IS NULL THEN NULL ELSE created_at END",
+      );
+      await db.query("COMMIT");
+    } catch (error) {
+      await db.query("ROLLBACK");
+      throw error;
+    }
+    const { failed } = await removeExpiredImports({ store: w.store });
+    assert.equal(failed, 0, "an import could not be cleaned up");
+  };
+  /**
+   * One case. A person has one import at a time, so one that a failed case left open would refuse
+   * every start after it: each case is tidied up, whatever its end. What was still open is looked
+   * up before that, and a case that passed but left an import open fails.
+   */
+  const scenario = (name, run) =>
+    t.test(name, async (sub) => {
+      const failures = [];
+      const attempt = async (what) => {
+        try {
+          return await what();
+        } catch (error) {
+          failures.push(error);
+        }
+      };
+      await attempt(run);
+      // A case that failed between BEGIN and COMMIT.
+      await attempt(() => db.query("ROLLBACK"));
+      const left = await attempt(unfinished);
+      await attempt(tidy);
+      // The case's own failure is the one to read.
+      for (const { message } of failures.slice(1)) sub.diagnostic(message);
+      if (failures.length) throw failures[0];
+      assert.deepEqual(left, [], "the case left an import open");
+    });
+
+  const base = `/api/v1/folders/${brand.id}/table-imports`;
+  const send = (who, method, path, body, extra = {}) =>
+    call(w.port, `${base}${path}`, {
+      method,
+      headers: w.headers(who, {
+        ...(body === undefined
+          ? {}
+          : {
+              "Content-Type": Buffer.isBuffer(body)
+                ? "application/octet-stream"
+                : "application/json",
+              "Content-Length": String(Buffer.byteLength(body)),
+            }),
+        ...extra,
+      }),
+      body,
+    });
+
   // Reverts: migration 182; the repository's reads by `created_by`; the worker's file list.
-  await t.test(
+  await scenario(
     "over HTTP, with the real worker: the budget workbook; nobody else finds it",
     async () => {
       const bytes = await readFile(FIXTURE);
-      const base = `/api/v1/folders/${brand.id}/table-imports`;
-      const send = (who, method, path, body, extra = {}) =>
-        call(w.port, `${base}${path}`, {
-          method,
-          headers: w.headers(who, {
-            ...(body === undefined
-              ? {}
-              : {
-                  "Content-Type": Buffer.isBuffer(body)
-                    ? "application/octet-stream"
-                    : "application/json",
-                  "Content-Length": String(Buffer.byteLength(body)),
-                }),
-            ...extra,
-          }),
-          body,
-        });
       const key = { "Idempotency-Key": randomUUID() };
       const named = JSON.stringify({
         fileName: "Budget.xlsx",
@@ -206,6 +332,136 @@ test("DG-592 imports: a file in parts, its plan, its end", async (t) => {
     },
   );
 
+  // Reverts: the route in routes/table-imports.mjs; `choices` in the worker's input; `make` of
+  // workbook-services.mjs; the sweep at the end of `build`.
+  await scenario(
+    "over HTTP, with the real worker: the budget file becomes one workbook, its person's alone",
+    async () => {
+      const bytes = await readFile(FIXTURE);
+      const fileName = "Budget for the board.xlsx";
+      const made = await send(
+        author,
+        "POST",
+        "",
+        JSON.stringify({ fileName, bytes: bytes.length }),
+        { "Idempotency-Key": randomUUID() },
+      );
+      assert.equal(made.status, 201, made.body);
+      const at = `/${made.json.importId}`;
+      for (let number = 1; number <= made.json.parts; number += 1) {
+        const part = bytes.subarray((number - 1) * PART, number * PART);
+        const answer = await send(
+          author,
+          "PUT",
+          `${at}/parts/${number}`,
+          Buffer.from(part),
+        );
+        assert.equal(answer.status, 200, answer.body);
+      }
+      const key = { "Idempotency-Key": randomUUID() };
+      const choose = (who, choices, headers = key) =>
+        send(who, "POST", `${at}/commit`, JSON.stringify(choices), headers);
+      // Without a plan there is nothing to choose from.
+      assert.equal((await choose(author, { name: "Budget" })).status, 409);
+      await send(author, "POST", `${at}/finish`);
+      let read;
+      const reached = (...states) =>
+        until(async () => {
+          read = (await send(author, "GET", at)).json;
+          return states.includes(read.state);
+        }, 60_000);
+      await reached("ready", "failed");
+      assert.equal(read.state, "ready", JSON.stringify(read.error));
+      const choices = {
+        name: "Budget 2027",
+        suggestions: read.plan.suggestions.items.map(
+          ({ from, column, to }) => ({ from, column, to }),
+        ),
+      };
+      assert.equal(choices.suggestions.length, 1);
+      const documents = async () =>
+        (await db.query("SELECT count(*)::int AS n FROM documents")).rows[0].n;
+      const before = await documents();
+      for (const who of [owner, stranger])
+        assert.equal((await choose(who, choices)).status, 404);
+      const begun = await choose(author, choices);
+      assert.equal(begun.status, 202, begun.body);
+      assert.equal(begun.json.state, "committing");
+      await reached("done", "failed");
+      assert.equal(read.state, "done", JSON.stringify(read.error));
+      const { documentId, ...numbers } = read.result;
+      assert.deepEqual(numbers, {
+        tables: 4,
+        rows: 20,
+        notFitting: 1,
+        unlinked: { missing: 1, twice: 0 },
+      });
+      assert.equal(read.plan, null);
+      assert.equal(read.fileName, null);
+      assert.equal(await documents(), before + 5);
+      // Repeated, it is the same workbook; with other choices, or for another one, refused.
+      const again = await choose(author, choices);
+      assert.equal(again.status, 200, again.body);
+      assert.deepEqual(again.json.result, read.result);
+      assert.equal(
+        (await choose(author, { ...choices, name: "Other" })).status,
+        409,
+      );
+      assert.equal(
+        (await choose(author, choices, { "Idempotency-Key": randomUUID() }))
+          .status,
+        409,
+      );
+      // Its author reads the workbook and its rows; a person without the folder finds nothing.
+      const tables = (
+        await db.query(
+          "SELECT st.document_id AS id, st.row_count::int AS rows FROM table_stores st WHERE st.kind='table' AND st.document_id<>$1",
+          [documentId],
+        )
+      ).rows;
+      assert.equal(tables.length, 4);
+      for (const { id, rows } of tables) {
+        const path = `/api/v1/tables/${id}/rows`;
+        const own = await call(w.port, path, { headers: w.headers(author) });
+        assert.equal(own.status, 200, own.body);
+        assert.equal(own.json.rows.length, rows);
+        assert.equal(
+          (await call(w.port, path, { headers: w.headers(stranger) })).status,
+          404,
+        );
+      }
+      const book = `/api/v1/documents/${documentId}`;
+      assert.equal(
+        (await call(w.port, book, { headers: w.headers(author) })).status,
+        200,
+      );
+      assert.equal(
+        (await call(w.port, book, { headers: w.headers(stranger) })).status,
+        404,
+      );
+      // The file goes right after the answer, and nothing names it any more.
+      await until(
+        async () =>
+          (await count("table_import_parts", made.json.importId)) === 0,
+      );
+      const kept = await row(made.json.importId);
+      assert.equal(kept.plan, null);
+      assert.equal(kept.file_name, null);
+      assert.equal(
+        (
+          await db.query(
+            "SELECT count(*)::int AS n FROM audit WHERE details::text LIKE $1",
+            [`%${fileName}%`],
+          )
+        ).rows[0].n,
+        0,
+      );
+      assert.equal((await send(author, "DELETE", at)).status, 204);
+      await gone(made.json.importId);
+      assert.equal(await documents(), before + 5);
+    },
+  );
+
   // The rest as the role a deployment runs under.
   const role = `atlas_rt_${randomBytes(8).toString("hex")}`;
   const backup = `atlas_bk_${randomBytes(8).toString("hex")}`;
@@ -223,7 +479,6 @@ test("DG-592 imports: a file in parts, its plan, its end", async (t) => {
     await db.query(
       `CREATE ROLE ${name} LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE PASSWORD '${password}'`,
     );
-  const clients = [];
   const as = async (user) => {
     const client = new pg.Client({ connectionString: url(user) });
     client.on("error", () => {});
@@ -243,16 +498,15 @@ test("DG-592 imports: a file in parts, its plan, its end", async (t) => {
     /** One server process. */
     const server = (more = {}) => {
       const { workers, startWorker } = held();
-      return {
-        workers,
-        ...createTableImportServices({
-          ...config,
-          store,
-          startWorker,
-          times: { tickMs: 50, renewMs: 50 },
-          ...more,
-        }),
-      };
+      const services = createTableImportServices({
+        ...config,
+        store,
+        startWorker,
+        times: { tickMs: 50, renewMs: 50 },
+        ...more,
+      });
+      servers.push(services);
+      return { workers, ...services };
     };
     const begin = (one, who = author, more = {}) =>
       one.start({
@@ -281,7 +535,7 @@ test("DG-592 imports: a file in parts, its plan, its end", async (t) => {
     };
 
     // Reverts: `FOR UPDATE` in the repository's `lock` (the same part twice fails on its key).
-    await t.test("two parts at the same time both count", async () => {
+    await scenario("two parts at the same time both count", async () => {
       const one = server();
       const made = await begin(one);
       await Promise.all(
@@ -306,7 +560,7 @@ test("DG-592 imports: a file in parts, its plan, its end", async (t) => {
     });
 
     // Reverts: `lockStarts` in start (both starts count nobody).
-    await t.test(
+    await scenario(
       "two starts at once: one import per person; each person has their own",
       async () => {
         const one = server();
@@ -331,7 +585,7 @@ test("DG-592 imports: a file in parts, its plan, its end", async (t) => {
     );
 
     // Reverts: `lockStarts` in finish (both count no file being worked out).
-    await t.test("two finishes at once: one file is worked out", async () => {
+    await scenario("two finishes at once: one file is worked out", async () => {
       const one = server();
       const mine = await sent(one);
       const theirs = await sent(one, owner);
@@ -349,7 +603,7 @@ test("DG-592 imports: a file in parts, its plan, its end", async (t) => {
 
     // Reverts: `if (!alive) worker.stop()` in the tick; `expires_at` back in `countPlanning`; the
     // lease in `removeGone`; `release`.
-    await t.test(
+    await scenario(
       "a stop in another process ends the worker, and nothing is written after it",
       async () => {
         const [first, second] = [server(), server()];
@@ -382,7 +636,7 @@ test("DG-592 imports: a file in parts, its plan, its end", async (t) => {
     );
 
     // Reverts: the plan's column grant; the CHECK on `ready`; the sweep after a failure.
-    await t.test(
+    await scenario(
       "a plan is kept with its file, a failure without it; both are final",
       async () => {
         const one = server();
@@ -414,7 +668,7 @@ test("DG-592 imports: a file in parts, its plan, its end", async (t) => {
 
     // Reverts: the `lost` branch of `read`; `state='planning'` in the repository's `finish`; its
     // `lease_until`, and that of `progress` (an ended lease would be renewed).
-    await t.test(
+    await scenario(
       "a lost process: the import reads as interrupted once its lease is over",
       async () => {
         const lost = server({ times: { tickMs: 3_600_000 } });
@@ -459,7 +713,7 @@ test("DG-592 imports: a file in parts, its plan, its end", async (t) => {
     );
 
     // Reverts: `expires_at` in the repository's reads; `removeGone`; its LIMIT on the parts.
-    await t.test(
+    await scenario(
       "an expired import is not found and the clean-up deletes it with its file",
       async () => {
         const one = server();
@@ -492,7 +746,7 @@ test("DG-592 imports: a file in parts, its plan, its end", async (t) => {
     );
 
     // Reverts: the UPDATE at the end of `removeGone` (the part then revives half a file).
-    await t.test(
+    await scenario(
       "a part that waits behind a clean-up step finds the import gone",
       async () => {
         const one = server();
@@ -506,11 +760,16 @@ test("DG-592 imports: a file in parts, its plan, its end", async (t) => {
           const gone = await tx.tableImports.removeGone({
             now: expired.toISOString(),
             parts: 2,
+            rows: 5_000,
           });
           found(gone);
           await end;
         });
-        assert.deepEqual(await holding, { parts: 2, removed: false });
+        assert.deepEqual(await holding, {
+          rows: 0,
+          parts: 2,
+          removed: false,
+        });
         // By this request's own time the import has not expired.
         const waiting = one.part({ ...at(made), number: 1, bytes: bytesOf(1) });
         const answer = assert.rejects(waiting, code("not-found"));
@@ -537,7 +796,7 @@ test("DG-592 imports: a file in parts, its plan, its end", async (t) => {
     );
 
     // Reverts: `except` in `removeGone` and in the clean-up's loop.
-    await t.test(
+    await scenario(
       "an import that cannot be deleted does not keep the others",
       async () => {
         const one = server();
@@ -568,7 +827,7 @@ test("DG-592 imports: a file in parts, its plan, its end", async (t) => {
     );
 
     // Reverts: `expires_at>$2` in the first sum of `usage`; the sweep after a start.
-    await t.test(
+    await scenario(
       "six expired imports, the large one last: their person starts the next one",
       async () => {
         const wide = server({ importLimits: { runningPerPerson: 9 } });
@@ -599,7 +858,7 @@ test("DG-592 imports: a file in parts, its plan, its end", async (t) => {
     );
 
     // Reverts: the second sum of `usage`, and its `created_by<>$1`.
-    await t.test(
+    await scenario(
       "files still to be deleted count for everybody else, not for their own person",
       async () => {
         const one = server();
@@ -626,7 +885,7 @@ test("DG-592 imports: a file in parts, its plan, its end", async (t) => {
     );
 
     // Reverts: no foreign key on `folder_id`; the folder's entry in trash-purge.mjs.
-    await t.test(
+    await scenario(
       "an open import holds back neither a folder's erasure nor a person's removal",
       async () => {
         const one = server();
@@ -705,8 +964,989 @@ test("DG-592 imports: a file in parts, its plan, its end", async (t) => {
       },
     );
 
+    /* ---- The workbook ---- */
+
+    const documents = async () =>
+      (await db.query("SELECT count(*)::int AS n FROM documents")).rows[0].n;
+    /** The stores that wait in an import, and how many rows, links and changes they have. */
+    const waiting = async (id) =>
+      (
+        await db.query(
+          "SELECT count(*)::int AS stores, coalesce(sum((SELECT count(*) FROM table_rows r WHERE r.store_id=st.id)),0)::int AS rows, coalesce(sum((SELECT count(*) FROM table_links l WHERE l.store_id=st.id)),0)::int AS links, coalesce(sum((SELECT count(*) FROM table_row_changes c WHERE c.store_id=st.id)),0)::int AS changes FROM table_stores st WHERE st.import_id=$1",
+          [id],
+        )
+      ).rows[0];
+    const NOTHING = { stores: 0, rows: 0, links: 0, changes: 0 };
+    const BOTH = { stores: 2, rows: 10, links: 2, changes: 10 };
+    const storesOf = async (id) =>
+      (
+        await db.query(
+          "SELECT id FROM table_stores WHERE import_id=$1 ORDER BY id",
+          [id],
+        )
+      ).rows.map((one) => one.id);
+    /** An import whose workbook is being made; its worker writes nothing until `write` does. */
+    const begun = async (one, who = author, more = {}) => {
+      const made = await begin(one, who, more);
+      for (const number of [1, 2, 3])
+        await one.part({ ...at(made, who), number, bytes: bytesOf(number) });
+      await one.finish(at(made, who));
+      one.workers.at(-1).end({ view: FULL });
+      await until(async () => (await row(made.importId)).state === "ready");
+      const asked = {
+        ...at(made, who),
+        choices: { name: "Budget 2027" },
+        idempotencyKey: randomUUID(),
+        requestId: randomUUID(),
+      };
+      assert.equal((await one.commit(asked)).state, "committing");
+      return { ...made, asked, worker: one.workers.at(-1) };
+    };
+    /**
+     * What the worker's thread does with the file, here: two rows a page, `before(n)` ahead of
+     * the n-th. Answers what the thread would end with.
+     */
+    const write = async (
+      { worker },
+      { book = BOOK, choices = LINKED, before = () => {} } = {},
+    ) => {
+      const { onAsk } = worker.options;
+      let n = 0;
+      try {
+        const { counts, error } = await readTables({
+          bytes: book,
+          kind: "workbook",
+          fileName: "b.xlsx",
+          choices: readChoices({ name: "Budget 2027", ...choices }),
+          tableLimits: TABLE_LIMIT_DEFAULTS,
+          pageSize: { rows: 2, bytes: 1_000_000 },
+          made: ({ tables }) => onAsk({ made: { tables } }),
+          async page(page) {
+            n += 1;
+            await before(n);
+            return onAsk({ page });
+          },
+        });
+        assert.equal(error, undefined);
+        return { counts };
+      } catch (lost) {
+        return { error: { code: "import-failed", message: "x" }, lost };
+      }
+    };
+    const end = async (one, made, outcome) => {
+      made.worker.end(outcome);
+      await one.idle();
+      return row(made.importId);
+    };
+    /** One whole import, to its end. */
+    const whole = async (one, who = author, more = {}) => {
+      const made = await begun(one, who);
+      const outcome = await write(made, more);
+      assert.ok(outcome.counts, outcome.lost?.stack);
+      const stores = await storesOf(made.importId);
+      const kept = await end(one, made, outcome);
+      assert.equal(kept.state, "done", JSON.stringify(kept.error));
+      return { ...made, stores, result: kept.result };
+    };
+    const failed = (kept, message) => {
+      assert.equal(kept.state, "failed");
+      assert.equal(kept.error.message, message);
+      assert.equal(kept.plan, null);
+    };
+    /** Ends a case: nothing of the import waits any more. */
+    const over = async (one, made, who = author) => {
+      await one.stop(at(made, who));
+      await one.idle();
+      assert.deepEqual(await waiting(made.importId), NOTHING);
+      await none(made.importId);
+    };
+    const get = (who, path) =>
+      call(w.port, `/api/v1/tables/${path}`, { headers: w.headers(who) });
+
+    // Reverts: the links in `addWaitingRows`; its changes; `plan=NULL, file_name=NULL` in the
+    // repository's `done`; `state IN ('failed','done')` in `removeGone`; `kind='import'` in
+    // drop_import_rows.
+    await scenario(
+      "a whole workbook: names, connections, changes; file, plan and name are gone; the clean-up leaves it",
+      async () => {
+        const one = server();
+        const before = await documents();
+        const made = await begun(one);
+        const outcome = await write(made);
+        assert.deepEqual(outcome.counts, {
+          tables: 2,
+          rows: 10,
+          kept: 1,
+          missing: 2,
+          twice: 1,
+        });
+        assert.deepEqual(await waiting(made.importId), BOTH);
+        assert.equal(Number((await row(made.importId)).rows_written), 10);
+        assert.equal(await documents(), before);
+        const stores = await storesOf(made.importId);
+        const kept = await end(one, made, outcome);
+        assert.equal(kept.state, "done", JSON.stringify(kept.error));
+        assert.equal(await documents(), before + 3);
+        const { documentId, ...numbers } = kept.result;
+        assert.deepEqual(numbers, {
+          tables: 2,
+          rows: 10,
+          notFitting: 1,
+          unlinked: { missing: 2, twice: 1 },
+        });
+        const book = (
+          await db.query(
+            "SELECT title, kind, owner_id, folder_id, published_as FROM documents WHERE id=$1",
+            [documentId],
+          )
+        ).rows[0];
+        assert.deepEqual(book, {
+          title: "Budget 2027",
+          kind: "workbook",
+          owner_id: author.actor.id,
+          folder_id: brand.id,
+          published_as: null,
+        });
+        // No file, no plan, no name of the file.
+        assert.equal(await count("table_import_parts", made.importId), 0);
+        assert.equal(kept.plan, null);
+        assert.equal(kept.file_name, null);
+
+        const read = async () =>
+          (
+            await db.query(
+              "SELECT st.id, st.kind, st.import_id, d.kind AS of, d.title, st.row_count::int AS rows, st.change_seq::int AS changes FROM table_stores st JOIN documents d ON d.id=st.document_id WHERE st.id=ANY($1::uuid[]) ORDER BY d.title",
+              [stores],
+            )
+          ).rows;
+        const handed = await read();
+        assert.deepEqual(
+          handed.map(({ id: _id, ...rest }) => rest),
+          ["Orders", "Projects"].map((title) => ({
+            kind: "table",
+            import_id: null,
+            of: "table",
+            title,
+            rows: 5,
+            changes: 5,
+          })),
+        );
+        const cells = async (store) =>
+          (
+            await db.query(
+              "SELECT id, cells FROM table_rows WHERE store_id=$1 ORDER BY position",
+              [store],
+            )
+          ).rows;
+        const [orders, projects] = handed.map((store) => store.id);
+        const named = await cells(projects);
+        // What the person sees is the file's, to the letter.
+        assert.deepEqual(
+          named.map((one) => one.cells.project),
+          PROJECTS,
+        );
+        const idOf = (name) =>
+          named.find((one) => one.cells.project === name).id;
+        const ordered = await cells(orders);
+        // A no-break space at the end and a name two rows share (but for the case) stay text.
+        assert.deepEqual(
+          ordered.map((one) => one.cells.project),
+          ORDERED.map((name) => [
+            [TURKISH, GREEK].includes(name)
+              ? { id: idOf(name), t: name }
+              : { t: name },
+          ]),
+        );
+        assert.deepEqual(ordered[3].cells.amount, { v: "n/a", bad: true });
+        const links = (
+          await db.query(
+            "SELECT row_id, column_key, target_store_id, target_row_id FROM table_links WHERE store_id=$1",
+            [orders],
+          )
+        ).rows;
+        assert.deepEqual(
+          new Set(links.map((link) => JSON.stringify(link))),
+          new Set(
+            [1, 2].map((n) =>
+              JSON.stringify({
+                row_id: ordered[n].id,
+                column_key: "project",
+                target_store_id: projects,
+                target_row_id: idOf(ORDERED[n]),
+              }),
+            ),
+          ),
+        );
+        const changes = (
+          await db.query(
+            "SELECT seq::int AS seq, row_id, actor, via, before FROM table_row_changes WHERE store_id=$1 ORDER BY seq",
+            [orders],
+          )
+        ).rows;
+        assert.deepEqual(
+          changes,
+          ordered.map((one, n) => ({
+            seq: n + 1,
+            row_id: one.id,
+            actor: author.actor.id,
+            via: "import",
+            before: null,
+          })),
+        );
+
+        // The same request again answers the same workbook; the import goes, the workbook stays.
+        assert.deepEqual((await one.commit(made.asked)).result, kept.result);
+        const runtime = await as(role);
+        const dropped = () =>
+          runtime.query("SELECT drop_import_rows($1,50000) AS n", [
+            made.importId,
+          ]);
+        assert.equal((await dropped()).rows[0].n, 0);
+        await age(made.importId, 31);
+        assert.equal((await removeExpiredImports({ store })).removed, 1);
+        await none(made.importId);
+        assert.equal((await dropped()).rows[0].n, 0);
+        assert.deepEqual(await read(), handed);
+        assert.deepEqual(await cells(orders), ordered);
+      },
+    );
+
+    // Reverts: `kind <> 'import'` in the dump's queries; the CHECK and the trigger of migration
+    // 186; `i.created_by` and `ts.import_id` in addWaitingRows.
+    await scenario(
+      "rows that wait are in no table, no dump and no offer, and nothing else points to them",
+      async () => {
+        const one = server();
+        const CLIENTS = ["Aster", "Birch", "Cedar", "Dogwood", "Elder", "Fir"];
+        const visits = await whole(one, author, {
+          book: makeBook([
+            sheet(
+              "Visits",
+              ["Visit", "Client"],
+              CLIENTS.map((name, n) => [`V${n}`, name]),
+            ),
+          ]),
+          choices: {},
+        });
+        const visit = (
+          await db.query(
+            "SELECT document_id AS id FROM table_stores WHERE id=$1",
+            [visits.stores[0]],
+          )
+        ).rows[0].id;
+        await one.stop(at(visits));
+        const clients = makeBook([
+          sheet(
+            "Clients",
+            ["Client", "Since"],
+            CLIENTS.map((name, n) => [name, 2000 + n]),
+          ),
+        ]);
+        const made = await begun(one);
+        const outcome = await write(made, { book: clients, choices: {} });
+        const [store1] = await storesOf(made.importId);
+        const kept = (
+          await db.query(
+            "SELECT kind, document_id, shown_in, source_store_id, proposal_id, shown_columns FROM table_stores WHERE id=$1",
+            [store1],
+          )
+        ).rows[0];
+        assert.deepEqual(kept, {
+          kind: "import",
+          document_id: null,
+          shown_in: null,
+          source_store_id: null,
+          proposal_id: null,
+          shown_columns: null,
+        });
+        // The readers that go by a document, a workspace or a store's own id.
+        const offers = async () => {
+          const answer = await get(author, `${visit}/offers`);
+          assert.equal(answer.status, 200, answer.body);
+          return answer.json.offers;
+        };
+        assert.deepEqual(await offers(), []);
+        for (const path of [`${store1}/rows`, `${store1}/offers`])
+          assert.equal((await get(author, path)).status, 404, path);
+        const dismiss = (table) => {
+          const body = JSON.stringify({ key: "client", table });
+          return call(w.port, `/api/v1/tables/${visit}/offers/dismiss`, {
+            method: "POST",
+            headers: w.headers(author, {
+              "Content-Type": "application/json",
+              "Content-Length": String(Buffer.byteLength(body)),
+            }),
+            body,
+          });
+        };
+        // The same request with a table that is there, its own, is accepted (a table is never
+        // offered to itself): so what is not found below is the waiting store.
+        const accepted = await dismiss(visit);
+        assert.equal(accepted.status, 200, accepted.body);
+        const refused = await dismiss(store1);
+        assert.equal(refused.status, 404, refused.body);
+        assert.equal(refused.json.code, "not-found");
+
+        const dump = async () => {
+          const reader = await as(backup);
+          const lines = [];
+          await reader.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
+          await writeTableRowsDump(reader, {
+            tenantId,
+            takenAt: new Date().toISOString(),
+            emit: (text) => void lines.push(text),
+          });
+          await reader.query("COMMIT");
+          return lines.join("");
+        };
+        const before = await dump();
+        assert.ok(before.includes(visits.stores[0]));
+        assert.ok(!before.includes(store1));
+        // Counted all the same: they take their room in the workspace.
+        assert.equal(
+          (
+            await db.query(
+              "SELECT row_count::int AS n FROM table_stores WHERE id=$1",
+              [store1],
+            )
+          ).rows[0].n,
+          6,
+        );
+
+        // As the runtime: a waiting store becomes a table or nothing.
+        const runtime = await as(role);
+        for (const [change, id] of [
+          [`document_id='${visit}'`, store1],
+          [`shown_in='${visit}'`, store1],
+          ["kind='table'", store1],
+          ["import_id=NULL", store1],
+          ["kind='table', import_id=NULL", store1],
+          ["kind='copy'", store1],
+          [
+            `kind='import', document_id=NULL, import_id='${made.importId}'`,
+            visits.stores[0],
+          ],
+          [`import_id='${made.importId}'`, visits.stores[0]],
+        ])
+          await assert.rejects(
+            runtime.query(`UPDATE table_stores SET ${change} WHERE id=$1`, [
+              id,
+            ]),
+            code("23514"),
+            change,
+          );
+
+        // A page of another import writes no link to it, whoever sends it.
+        const two = server({ importLimits: { running: 2 } });
+        const theirs = await begun(two, owner);
+        const [mine, rowId] = [randomUUID(), randomUUID()];
+        const target = (
+          await db.query(
+            "SELECT id FROM table_rows WHERE store_id=$1 LIMIT 1",
+            [store1],
+          )
+        ).rows[0].id;
+        await store.transaction(async (tx) => {
+          const given = { importId: theirs.importId, actorId: owner.actor.id };
+          await createWaitingStores(tx, { ...given, storeIds: [mine] });
+          await addWaitingRows(tx, {
+            ...given,
+            storeId: mine,
+            count: 1,
+            rows: JSON.stringify([
+              { id: rowId, cells: { c: [{ id: target, t: "Aster" }] } },
+            ]),
+            links: JSON.stringify([{ r: rowId, c: "c", t: store1, i: target }]),
+          });
+        });
+        assert.deepEqual(await waiting(theirs.importId), {
+          stores: 1,
+          rows: 1,
+          links: 0,
+          changes: 1,
+        });
+        // Nor does anybody write rows into the import of another person, or make a store in it.
+        for (const attempt of [
+          (tx) =>
+            addWaitingRows(tx, {
+              importId: made.importId,
+              actorId: owner.actor.id,
+              storeId: store1,
+              count: 1,
+              rows: JSON.stringify([{ id: randomUUID(), cells: {} }]),
+              links: "[]",
+            }),
+          (tx) =>
+            createWaitingStores(tx, {
+              importId: made.importId,
+              actorId: owner.actor.id,
+              storeIds: [randomUUID()],
+            }),
+        ])
+          await assert.rejects(
+            store.transaction(attempt),
+            (error) => rowsCause(error)?.code === "table-gone",
+          );
+        for (const table of ["table_links", "table_offer_dismissals"])
+          assert.equal(
+            (
+              await db.query(
+                `SELECT count(*)::int AS n FROM ${table} k JOIN table_stores st ON st.id=k.target_store_id WHERE st.kind='import' AND k.store_id<>ALL(SELECT id FROM table_stores WHERE import_id=st.import_id)`,
+              )
+            ).rows[0].n,
+            0,
+            table,
+          );
+        await over(two, theirs, owner);
+
+        // Once it is a table, all of them find it.
+        const ended = await end(one, made, outcome);
+        assert.equal(ended.state, "done", JSON.stringify(ended.error));
+        assert.ok((await dump()).includes(store1));
+        const [offer] = await offers();
+        assert.equal(offer.key, "client");
+        assert.equal(offer.found, 6);
+        assert.equal((await get(author, `${offer.table.id}/rows`)).status, 200);
+        await one.stop(at(made));
+        await one.idle();
+      },
+    );
+
+    // Reverts: `lease_until` in the repository's `writing`; `committing` in `interrupt` and in
+    // the `lost` of `read`.
+    await scenario(
+      "the process dies in the middle: it reads as interrupted, and its rows go",
+      async () => {
+        const lost = server({
+          times: { tickMs: 3_600_000, renewMs: 3_600_000 },
+        });
+        const before = await documents();
+        const made = await begun(lost);
+        const gone = new Error("gone");
+        const outcome = await write(made, {
+          before(n) {
+            if (n > 2) throw gone;
+          },
+        });
+        assert.equal(outcome.lost, gone);
+        assert.equal((await waiting(made.importId)).rows, 4);
+        // While its lease runs, no clean-up takes it, and it counts as worked on.
+        await removeExpiredImports({ store });
+        assert.equal((await waiting(made.importId)).rows, 4);
+        const later = server({ clock: () => Date.now() + 61_000 });
+        const answer = await later.read(at(made));
+        assert.equal(answer.state, "failed");
+        assert.deepEqual(answer.error, INTERRUPTED);
+        await later.idle();
+        assert.deepEqual(await waiting(made.importId), NOTHING);
+        assert.equal(await count("table_import_parts", made.importId), 0);
+        // The old process, were it still there, writes nothing any more.
+        assert.ok((await write(made)).lost);
+        const kept = await end(lost, made, {
+          counts: { tables: 0, rows: 0, kept: 0, missing: 0, twice: 0 },
+        });
+        assert.deepEqual(kept.error, INTERRUPTED);
+        assert.deepEqual(await waiting(made.importId), NOTHING);
+        assert.equal(await documents(), before);
+        await over(later, made);
+      },
+    );
+
+    // Reverts: `expires_at` in the repository's `writing` and `lock`; `expires_at>` in
+    // handOverStores.
+    await scenario(
+      "stopped from another process between two pages, and while the last step runs",
+      async () => {
+        const [first, second] = [server(), server()];
+        const before = await documents();
+        const made = await begun(first);
+        const outcome = await write(made, {
+          before: (n) => (n === 3 ? second.stop(at(made)) : undefined),
+        });
+        assert.equal(rowsCause(outcome.lost)?.code, "not-found");
+        await end(first, made, outcome);
+        await second.idle();
+        await until(
+          async () => (await count("table_imports", made.importId)) === 0,
+        );
+        assert.deepEqual(await waiting(made.importId), NOTHING);
+        assert.equal(await documents(), before);
+
+        for (let round = 0; round < 4; round += 1) {
+          const now = await documents();
+          const racing = await begun(first);
+          const { counts } = await write(racing);
+          const stores = await storesOf(racing.importId);
+          racing.worker.end({ counts });
+          // Each round a little later into the last step.
+          await new Promise((resolve) => setTimeout(resolve, round * 5));
+          await second.stop(at(racing));
+          await first.idle();
+          await second.idle();
+          await until(
+            async () => (await count("table_imports", racing.importId)) === 0,
+          );
+          const more = (await documents()) - now;
+          const handed = (
+            await db.query(
+              "SELECT count(*)::int AS n FROM table_stores WHERE id=ANY($1::uuid[]) AND kind='table'",
+              [stores],
+            )
+          ).rows[0].n;
+          // The whole workbook or nothing of it.
+          assert.ok(
+            (more === 3 && handed === 2) || (more === 0 && handed === 0),
+            `round ${round}: ${more} documents, ${handed} stores`,
+          );
+          assert.deepEqual(await waiting(racing.importId), NOTHING);
+        }
+      },
+    );
+
+    // Reverts: `target` in `own`, so the last step no longer asks for the folder.
+    await scenario(
+      "the folder or the right to it is gone before the last step",
+      async () => {
+        const one = server();
+        const remove = async (folder) => {
+          const { version } = (
+            await db.query("SELECT version FROM folders WHERE id=$1", [
+              folder.id,
+            ])
+          ).rows[0];
+          await createFolderServices({
+            store: w.store,
+            tenantId,
+            directory: w.directory,
+            clock: Date.now,
+          }).deleteFolder({
+            actor: owner.actor,
+            folderId: folder.id,
+            ifMatch: aggregateEtag({
+              tenantId,
+              kind: "folder",
+              id: folder.id,
+              version,
+            }),
+            requestId: randomUUID(),
+          });
+        };
+        const revoke = (folder) =>
+          w.store.transaction(
+            (tx) =>
+              tx.query(
+                "DELETE FROM folder_grants WHERE folder_id=$1 AND object_id=$2",
+                [folder.id, author.actor.objectId],
+              ),
+            { policyMutation: true },
+          );
+        for (const take of [remove, revoke])
+          for (const moment of ["page", "last step"]) {
+            const folder = await w.restricted("Shared", owner, [
+              [author, "contributor"],
+            ]);
+            const made = await begun(one, author, { folderId: folder.id });
+            const before = await documents();
+            const outcome = await write(made, {
+              before: (n) =>
+                moment === "page" && n === 3 ? take(folder) : undefined,
+            });
+            assert.equal(Boolean(outcome.lost), moment === "page");
+            if (moment === "last step") await take(folder);
+            failed(
+              await end(one, made, outcome),
+              TABLE_IMPORT_MESSAGES.noFolder,
+            );
+            assert.deepEqual(await waiting(made.importId), NOTHING);
+            assert.equal(await count("table_import_parts", made.importId), 0);
+            assert.equal(await documents(), before);
+            await over(one, made);
+          }
+      },
+    );
+
+    // Reverts: the workspace sum in addWaitingRows; the one in handOverStores; its
+    // `FOR UPDATE OF st` is not what keeps them apart, the count of the waiting rows is.
+    await scenario(
+      "two imports that only together pass the workspace's limit are never both accepted",
+      async () => {
+        const there = Number(
+          (
+            await db.query(
+              "SELECT coalesce(sum(row_count),0) AS n FROM table_stores",
+            )
+          ).rows[0].n,
+        );
+        const tableLimits = {
+          ...TABLE_LIMIT_DEFAULTS,
+          rowsPerWorkspace: there + 15,
+        };
+        const one = server({ tableLimits, importLimits: { running: 2 } });
+        const sentence = new RegExp(
+          `more than ${(there + 15).toLocaleString("en-US")} rows together`,
+        );
+        // One after the other: the later one is refused at the page that passes it.
+        const mine = await begun(one);
+        const theirs = await begun(one, owner);
+        const first = await write(mine);
+        const second = await write(theirs);
+        assert.ok(first.counts);
+        assert.equal(rowsCause(second.lost)?.code, "capacity-exceeded");
+        // The first wrote its ten rows. Of the second, pages of two, two and one make its first
+        // table: 12, 14 and 15 rows, and 15 fit. The next page would make it 17.
+        assert.equal((await waiting(theirs.importId)).rows, 5);
+        mine.worker.end(first);
+        theirs.worker.end(second);
+        await one.idle();
+        assert.equal((await row(mine.importId)).state, "done");
+        const refused = await row(theirs.importId);
+        assert.equal(refused.state, "failed");
+        assert.match(refused.error.message, sentence);
+        assert.deepEqual(await waiting(theirs.importId), NOTHING);
+        await over(one, theirs, owner);
+        await one.stop(at(mine));
+        await one.idle();
+
+        // Ten rows stayed and the two write ten each: 30 rows, and 20 once only one is left.
+        // Both have written everything when the limit comes down to what one of them fits in.
+        // Both may be refused; the one that comes second may also find the other's rows gone.
+        tableLimits.rowsPerWorkspace = there + 1000;
+        const pair = [await begun(one), await begun(one, owner)];
+        const written = [await write(pair[0]), await write(pair[1])];
+        const before = await documents();
+        tableLimits.rowsPerWorkspace = there + 25;
+        pair.forEach(({ worker }, n) => worker.end(written[n]));
+        await one.idle();
+        const states = [];
+        for (const { importId } of pair) {
+          states.push((await row(importId)).state);
+          assert.deepEqual(await waiting(importId), NOTHING);
+        }
+        assert.ok(states.includes("failed"), states.join());
+        const accepted = states.filter((state) => state === "done").length;
+        assert.equal(await documents(), before + 3 * accepted);
+        await over(one, pair[0]);
+        await over(one, pair[1], owner);
+      },
+    );
+
+    // Reverts: `state NOT IN ('failed','done')` in the repository's `part`; `state IN
+    // ('failed','done')` in `removeGone`.
+    await scenario(
+      "the server dies right after the workbook is made: nobody can read the file, the next clean-up takes it",
+      async () => {
+        let last = false;
+        let dead = false;
+        const dying = {
+          ...store,
+          async transaction(...given) {
+            if (dead) throw new Error("no server");
+            if (last) dead = true;
+            return store.transaction(...given);
+          },
+        };
+        const one = server({
+          store: dying,
+          times: { tickMs: 3_600_000, renewMs: 3_600_000 },
+        });
+        const made = await begun(one);
+        const outcome = await write(made);
+        last = true;
+        const kept = await end(one, made, outcome);
+        assert.equal(kept.state, "done", JSON.stringify(kept.error));
+        // The parts are still there; plan and name went with the workbook.
+        assert.equal(await count("table_import_parts", made.importId), 3);
+        assert.equal(kept.plan, null);
+        assert.equal(kept.file_name, null);
+        const other = server();
+        for (const number of [1, 2, 3])
+          assert.equal(
+            await store.read((tx) =>
+              tx.tableImports.part({
+                id: made.importId,
+                createdBy: author.actor.id,
+                number,
+                now: new Date().toISOString(),
+              }),
+            ),
+            null,
+          );
+        const answer = await other.read(at(made));
+        assert.equal(answer.state, "done");
+        assert.equal(answer.fileName, null);
+        assert.equal(answer.plan, null);
+        await assert.rejects(
+          other.commit({ ...made.asked, idempotencyKey: randomUUID() }),
+          upload(409, "conflict"),
+        );
+        assert.deepEqual(await removeExpiredImports({ store }), {
+          removed: 0,
+          failed: 0,
+          left: false,
+        });
+        assert.equal(await count("table_import_parts", made.importId), 0);
+        assert.equal((await row(made.importId)).state, "done");
+        await other.stop(at(made));
+        await other.idle();
+      },
+    );
+
+    // Reverts: `erasedSince` in the last step.
+    await scenario(
+      "rows of a table are erased after a file was sent: its import ends without a workbook, a file sent later does not",
+      async () => {
+        const one = server();
+        const earlier = await whole(one);
+        await one.stop(at(earlier));
+        const made = await begun(one);
+        const outcome = await write(made);
+        const before = await documents();
+        const erased = (
+          await db.query(
+            "SELECT store_id, id FROM table_rows WHERE store_id=ANY($1::uuid[]) LIMIT 1",
+            [earlier.stores],
+          )
+        ).rows[0];
+        await (
+          await as(role)
+        ).query("SELECT public.erase_table_rows($1,$2::uuid[],$3)", [
+          erased.store_id,
+          [erased.id],
+          author.actor.id,
+        ]);
+        failed(await end(one, made, outcome), TABLE_IMPORT_MESSAGES.erased);
+        assert.deepEqual(await waiting(made.importId), NOTHING);
+        assert.equal(await count("table_import_parts", made.importId), 0);
+        assert.equal(await documents(), before);
+        await over(one, made);
+        // A file sent well after it makes its workbook. The receipt moves back an hour, past the
+        // minute allowed for two clocks; only a test may change one.
+        await db.query("BEGIN");
+        await db.query("SET LOCAL session_replication_role = replica");
+        const moved = await db.query(
+          "UPDATE table_erasures SET at=at - interval '1 hour' WHERE store_id=$1",
+          [erased.store_id],
+        );
+        await db.query("COMMIT");
+        assert.equal(moved.rowCount, 1);
+        const next = await whole(one);
+        await one.stop(at(next));
+        await one.idle();
+      },
+    );
+
+    // Reverts: the order links, changes, rows, stores in drop_import_rows; its `kind='import'`;
+    // its search_path; the grant of EXECUTE.
+    await scenario(
+      "drop_import_rows: a few entries a call, never a foreign key error, and nothing but waiting stores",
+      async () => {
+        const one = server();
+        const earlier = await whole(one);
+        const made = await begun(one);
+        await write(made);
+        assert.deepEqual(await waiting(made.importId), BOTH);
+        const runtime = await as(role);
+        const drop = async (id, most) =>
+          (
+            await runtime.query("SELECT drop_import_rows($1,$2) AS n", [
+              id,
+              most,
+            ])
+          ).rows[0].n;
+        const calls = [];
+        do calls.push(await drop(made.importId, 3));
+        while (calls.at(-1) === 3 && calls.length < 50);
+        // Two links, ten changes and ten rows, three at a time; the last call takes the stores.
+        assert.deepEqual(calls, [3, 3, 3, 3, 3, 3, 3, 1]);
+        assert.deepEqual(await waiting(made.importId), NOTHING);
+        assert.equal(await drop(made.importId, 3), 0);
+        // A table's own store is none of its business, by its import's id or by its own.
+        for (const id of [earlier.importId, ...earlier.stores])
+          assert.equal(await drop(id, 50_000), 0);
+        assert.equal(
+          (
+            await db.query(
+              "SELECT count(*)::int AS n FROM table_rows WHERE store_id=ANY($1::uuid[])",
+              [earlier.stores],
+            )
+          ).rows[0].n,
+          10,
+        );
+        for (const given of [
+          [null, 1],
+          [made.importId, null],
+          [made.importId, 0],
+          [made.importId, 50_001],
+        ])
+          await assert.rejects(drop(...given), code("22023"));
+        const facts = (
+          await db.query(
+            "SELECT prosecdef, proconfig, has_function_privilege($1,oid,'EXECUTE') AS runtime, has_function_privilege($2,oid,'EXECUTE') AS backup FROM pg_proc WHERE proname='drop_import_rows'",
+            [role, backup],
+          )
+        ).rows;
+        assert.deepEqual(facts, [
+          {
+            prosecdef: true,
+            proconfig: ["search_path=pg_catalog, public"],
+            runtime: true,
+            backup: false,
+          },
+        ]);
+        await over(one, made);
+        await one.stop(at(earlier));
+        await one.idle();
+      },
+    );
+
+    // Reverts: `p_stores` check for 'import' in drop_table_copies.
+    await scenario(
+      "drop_table_copies leaves a waiting store alone",
+      async () => {
+        const one = server();
+        const made = await begun(one);
+        await write(made);
+        const runtime = await as(role);
+        await assert.rejects(
+          runtime.query("SELECT drop_table_copies($1::uuid[])", [
+            await storesOf(made.importId),
+          ]),
+          code("22023"),
+        );
+        assert.deepEqual(await waiting(made.importId), BOTH);
+        await over(one, made);
+      },
+    );
+
+    // Reverts: `i.created_by=$2`, `i.expires_at>$5`, `i.lease_until>$5`, `d.owner_id=$2` in
+    // handOverStores.
+    await scenario(
+      "the step that hands the rows over asks whose import it is and whether it still runs",
+      async () => {
+        // No tick: after the stop below its rows stay until the worker ends.
+        const one = server({
+          times: { tickMs: 3_600_000, renewMs: 3_600_000 },
+        });
+        const tablesOf = async (who) => {
+          const table = (title) => ({
+            key: title.toLowerCase(),
+            yaml: `table: 1\ntitle: ${title}\none: row\ncolumns:\n  - { key: name, label: Name, type: text }\nviews:\n  - { id: all, name: All, kind: grid }\n`,
+          });
+          const body = JSON.stringify({
+            folderId: brand.id,
+            yaml: "workbook: 1\ntitle: Empty\n",
+            rows: "empty",
+            tables: [table("One"), table("Two")],
+          });
+          const answer = await call(w.port, "/api/v1/workbooks", {
+            method: "POST",
+            headers: w.headers(who, {
+              "Content-Type": "application/json",
+              "Content-Length": String(Buffer.byteLength(body)),
+              "Idempotency-Key": randomUUID(),
+            }),
+            body,
+          });
+          assert.equal(answer.status, 201, answer.body);
+          const ids = answer.json.tables.map((given) => given.id);
+          // Tables without a store of their own, as the last step makes them.
+          await db.query(
+            "DELETE FROM table_stores WHERE document_id=ANY($1::uuid[])",
+            [ids],
+          );
+          return ids;
+        };
+        const mine = await tablesOf(author);
+        const theirs = await tablesOf(owner);
+        const made = await begun(one);
+        await write(made);
+        const stores = await storesOf(made.importId);
+        const undone = new StoreError("conflict");
+        /** Hands over and takes it back, so that only the answer stays. */
+        const hand = (who, documentIds, now = Date.now()) =>
+          store.transaction(async (tx) => {
+            await handOverStores(tx, {
+              importId: made.importId,
+              actorId: who.actor.id,
+              now: new Date(now).toISOString(),
+              stores: stores.map((storeId, n) => ({
+                storeId,
+                documentId: documentIds[n],
+              })),
+            });
+            throw undone;
+          });
+        const refused = (error) => rowsCause(error)?.code === "table-gone";
+        await assert.rejects(hand(author, mine), code("conflict"));
+        // Another person, with tables of their own; and the right person with another's tables.
+        await assert.rejects(hand(owner, theirs), refused);
+        await assert.rejects(hand(author, theirs), refused);
+        // Its lease is over.
+        await assert.rejects(hand(author, mine, Date.now() + 120_000), refused);
+        // Not every store of it.
+        await assert.rejects(
+          store.transaction((tx) =>
+            handOverStores(tx, {
+              importId: made.importId,
+              actorId: author.actor.id,
+              now: new Date().toISOString(),
+              stores: [{ storeId: stores[0], documentId: mine[0] }],
+            }),
+          ),
+          refused,
+        );
+        // Stopped, its rows still there: its own person gets nothing either.
+        await store.transaction((tx) =>
+          tx.tableImports.retire({
+            id: made.importId,
+            createdBy: author.actor.id,
+          }),
+        );
+        assert.deepEqual(await waiting(made.importId), BOTH);
+        await assert.rejects(hand(author, mine), refused);
+        assert.deepEqual(await waiting(made.importId), BOTH);
+        made.worker.end({ stopped: true });
+        await one.idle();
+        await until(
+          async () => (await count("table_imports", made.importId)) === 0,
+        );
+        assert.deepEqual(await waiting(made.importId), NOTHING);
+      },
+    );
+
+    // Reverts: the foreign key `import_id`; the age `removeGone` goes by.
+    await scenario(
+      "rows an older release could not delete go with the first clean-up after the upgrade",
+      async () => {
+        const lost = server({
+          times: { tickMs: 3_600_000, renewMs: 3_600_000 },
+        });
+        const made = await begun(lost);
+        await write(made);
+        await lost.close();
+        await age(made.importId, 31);
+        // What an older release's clean-up does: the parts, then the import itself.
+        await db.query("DELETE FROM table_import_parts WHERE import_id=$1", [
+          made.importId,
+        ]);
+        await assert.rejects(
+          db.query("DELETE FROM table_imports WHERE id=$1", [made.importId]),
+          code("23503"),
+        );
+        assert.deepEqual(await waiting(made.importId), BOTH);
+        // No process knows of it any more: the times in the database are enough.
+        assert.deepEqual(await removeExpiredImports({ store, rows: 5 }), {
+          removed: 1,
+          failed: 0,
+          left: false,
+        });
+        assert.deepEqual(await waiting(made.importId), NOTHING);
+        await none(made.importId);
+      },
+    );
+
     // Reverts: the grants of the two tables, the triggers of migration 182.
-    await t.test(
+    await scenario(
       "what the runtime and the backup role may not do",
       async () => {
         const one = server();
@@ -714,7 +1954,6 @@ test("DG-592 imports: a file in parts, its plan, its end", async (t) => {
         const runtime = await as(role);
         for (const statement of [
           "TRUNCATE table_imports CASCADE",
-          "UPDATE table_imports SET file_name='other.xlsx'",
           "UPDATE table_imports SET created_at=now()",
           "UPDATE table_imports SET created_by=gen_random_uuid()",
           "UPDATE table_import_parts SET number=9",
@@ -724,13 +1963,21 @@ test("DG-592 imports: a file in parts, its plan, its end", async (t) => {
             code("42501"),
             statement,
           );
-        await assert.rejects(
-          runtime.query(
-            "UPDATE table_imports SET received_bytes=0 WHERE id=$1",
-            [made.importId],
-          ),
-          code("23514"),
-        );
+        for (const change of [
+          "received_bytes=0",
+          "file_name='other.xlsx'",
+          "file_name=NULL",
+          "commit_key=gen_random_uuid()",
+          "rows_written=1",
+          "result='{}'",
+        ])
+          await assert.rejects(
+            runtime.query(`UPDATE table_imports SET ${change} WHERE id=$1`, [
+              made.importId,
+            ]),
+            code("23514"),
+            change,
+          );
         // A stopped import stays stopped, and its key is never given to it again.
         for (const change of [
           "expires_at=now()+interval '1 hour'",
@@ -762,7 +2009,6 @@ test("DG-592 imports: a file in parts, its plan, its end", async (t) => {
       },
     );
   } finally {
-    for (const client of clients) await client.end().catch(() => {});
     await store?.close();
     for (const name of [role, backup]) {
       await db.query(`DROP OWNED BY ${name}`);

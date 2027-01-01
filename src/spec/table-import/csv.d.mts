@@ -28,6 +28,12 @@ export interface CsvReading {
   columns: CsvColumnReading[];
 }
 
+/** What a person said about a column whose dates do not say it (`unclear: "dates"`). */
+export interface CsvDateOrder {
+  column: number;
+  order: "day-first" | "month-first";
+}
+
 type Workbook = Awaited<ReturnType<typeof openWorkbook>>;
 
 export declare function encodingOf(bytes: Uint8Array): CsvEncoding;
@@ -37,13 +43,18 @@ export declare function recordReader(separator: string): {
 };
 export declare function openCsv(
   bytes: Uint8Array,
-  options?: Partial<XlsxLimits> & { sheetName?: string },
+  options?: Partial<XlsxLimits> & {
+    sheetName?: string;
+    /** An order for a column that does not ask for one fails the file. */
+    dateOrders?: readonly CsvDateOrder[];
+  },
 ): Promise<Workbook & { reading: CsvReading | null }>;
 export declare function analyseCsv(
   bytes: Uint8Array,
   options?: {
     fileName?: string;
     limits?: Partial<XlsxLimits>;
+    dateOrders?: readonly CsvDateOrder[];
     /** Gives back the reader to use in its place, to count the rows that go by. */
     watch?: (book: Workbook) => Workbook;
   },

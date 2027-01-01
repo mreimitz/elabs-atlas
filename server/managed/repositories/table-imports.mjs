@@ -1,16 +1,17 @@
 import { StoreError } from "../store-errors.mjs";
 
 /**
- * DG-592: Excel and CSV imports (migration 182) and the parts of their files. The import services
+ * DG-592: Excel and CSV imports (migrations 182 and 186) and the parts of their files. The import services
  * (table-import-services.mjs) decide who may start, send, read and stop; this module stores the
  * rows. Every read names the person who sent the file, so nobody else's import is ever found,
  * and an expired one is not found either. The writes of a server process that works a file out
- * hold only while the import is still `planning` and its lease is not over: after a stop, or
+ * hold only while the import is `planning` or `committing` and its lease is not over: after a stop, or
  * once it counts as lost, they change nothing and say so.
  *
  * A file may be hundreds of megabytes, so no request deletes one whole. A stop only ends the time
  * of an import (`retire`): from then on nobody finds it. A failed one keeps its error and gives up its
- * file. `removeGone` deletes both bit by bit, each call a small transaction of its own.
+ * file, and so does one whose workbook is made. `removeGone` deletes these files, and the rows an
+ * unfinished import left waiting, bit by bit, each call a small transaction of its own.
  */
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const HASH = /^sha256:[0-9a-f]{64}$/;
@@ -21,7 +22,7 @@ const STAGES = Object.freeze(["reading", "comparing"]);
 const START_LOCK =
   "SELECT pg_advisory_xact_lock(hashtextextended('atlas.table-imports',0))";
 const FACTS =
-  "id,created_by,folder_id,file_name,byte_size,received_bytes,fingerprint,state,lease_until,stage,rows_read,rows_compared,error,created_at,expires_at,finished_at";
+  "id,created_by,folder_id,file_name,byte_size,received_bytes,fingerprint,state,lease_until,stage,rows_read,rows_compared,error,created_at,expires_at,finished_at,commit_key,commit_fingerprint,rows_written,result";
 
 const bad = () => {
   throw new StoreError("invalid-input");
@@ -68,6 +69,10 @@ function facts(row) {
         rowsRead: Number(row.rows_read),
         rowsCompared: Number(row.rows_compared),
         error: row.error,
+        commitKey: row.commit_key,
+        commitFingerprint: row.commit_fingerprint,
+        rowsWritten: Number(row.rows_written),
+        result: row.result,
         createdAt: iso(row.created_at),
         expiresAt: iso(row.expires_at),
         finishedAt: iso(row.finished_at),
@@ -148,23 +153,23 @@ export function tableImportRepositories(tx) {
        * What stands against the limits: `unfinished`, how many of the person's imports are still
        * arriving or being worked out, and `newest` of them (`{ id, folderId }` or null);
        * `bytes`, the file sizes the person's imports hold, and `allBytes`, everybody's. An
-       * expired, stopped or failed import holds nothing for its person; as long as its parts
+       * expired, stopped, failed or done import holds nothing for its person; as long as its parts
        * are still to be deleted, `allBytes` counts them, except for the person who asks.
        * `stored` counts theirs too: everything there is, for the ceiling that holds for all.
        */
       async usage({ createdBy, now }) {
         const unfinished = (
           await tx.query(
-            "SELECT id,folder_id FROM table_imports WHERE created_by=$1 AND expires_at>$2 AND (state='uploading' OR (state='planning' AND lease_until>$2)) ORDER BY created_at DESC,id",
+            "SELECT id,folder_id FROM table_imports WHERE created_by=$1 AND expires_at>$2 AND (state='uploading' OR (state IN ('planning','committing') AND lease_until>$2)) ORDER BY created_at DESC,id",
             [uuid(createdBy), instant(now)],
           )
         ).rows;
         const sums = await one(
-          "SELECT coalesce(sum(byte_size),0) AS everybody, coalesce(sum(byte_size) FILTER (WHERE created_by=$1),0) AS own FROM table_imports WHERE state<>'failed' AND expires_at>$2",
+          "SELECT coalesce(sum(byte_size),0) AS everybody, coalesce(sum(byte_size) FILTER (WHERE created_by=$1),0) AS own FROM table_imports WHERE state NOT IN ('failed','done') AND expires_at>$2",
           [createdBy, now],
         );
         const left = await one(
-          "SELECT coalesce(sum(octet_length(p.bytes)),0) AS everybody, coalesce(sum(octet_length(p.bytes)) FILTER (WHERE i.created_by<>$1),0) AS others FROM table_import_parts p JOIN table_imports i ON i.id=p.import_id WHERE i.state='failed' OR i.expires_at<=$2",
+          "SELECT coalesce(sum(octet_length(p.bytes)),0) AS everybody, coalesce(sum(octet_length(p.bytes)) FILTER (WHERE i.created_by<>$1),0) AS others FROM table_import_parts p JOIN table_imports i ON i.id=p.import_id WHERE i.state IN ('failed','done') OR i.expires_at<=$2",
           [createdBy, now],
         );
         return {
@@ -184,7 +189,7 @@ export function tableImportRepositories(tx) {
       async countPlanning({ now }) {
         return (
           await one(
-            "SELECT count(*)::int AS n FROM table_imports WHERE state='planning' AND lease_until>$1",
+            "SELECT count(*)::int AS n FROM table_imports WHERE state IN ('planning','committing') AND lease_until>$1",
             [instant(now)],
           )
         ).n;
@@ -227,12 +232,12 @@ export function tableImportRepositories(tx) {
         );
         return { numbers: row.numbers.map(Number), bytes: Number(row.bytes) };
       },
-      /** One part's bytes for its sender, or null; of a stopped or failed import none. */
+      /** One part's bytes for its sender, or null; of a stopped, failed or done import none. */
       async part({ id, createdBy, number, now }) {
         return (
           (
             await one(
-              "SELECT p.bytes FROM table_import_parts p JOIN table_imports i ON i.id=p.import_id WHERE i.id=$1 AND i.created_by=$2 AND p.number=$3 AND i.state<>'failed' AND i.expires_at>$4",
+              "SELECT p.bytes FROM table_import_parts p JOIN table_imports i ON i.id=p.import_id WHERE i.id=$1 AND i.created_by=$2 AND p.number=$3 AND i.state NOT IN ('failed','done') AND i.expires_at>$4",
               [uuid(id), uuid(createdBy), count(number, 1), instant(now)],
             )
           )?.bytes ?? null
@@ -282,11 +287,70 @@ export function tableImportRepositories(tx) {
           ],
         );
       },
-      /** Of a planning import whose lease is over: failed with `error`. */
+      /** The person's choices, once: a server process makes the workbook from here on. */
+      async beginCommit({ id, key, fingerprint, leaseUntil, expiresAt }) {
+        tx.write();
+        return facts(
+          await one(
+            `UPDATE table_imports SET commit_key=$2, commit_fingerprint=$3, lease_until=$4, expires_at=$5, state='committing', stage='writing' WHERE id=$1 AND state='ready' RETURNING ${FACTS}`,
+            [
+              uuid(id),
+              uuid(key),
+              hash(fingerprint),
+              instant(leaseUntil),
+              instant(expiresAt),
+            ],
+          ),
+        );
+      },
+      /**
+       * `rows` more are written in this transaction: renews the lease and the import's time.
+       * False, and the transaction must write nothing, once the import was stopped or its
+       * lease is over.
+       */
+      async writing({ id, rows, now, leaseUntil, expiresAt }) {
+        tx.write();
+        return changed(
+          "UPDATE table_imports SET rows_written=rows_written+$2, lease_until=$3, expires_at=$4 WHERE id=$1 AND state='committing' AND lease_until>$5 AND expires_at>$5",
+          [
+            uuid(id),
+            count(rows),
+            instant(leaseUntil),
+            instant(expiresAt),
+            instant(now),
+          ],
+        );
+      },
+      /** The workbook is made: the plan and the file's name go, `result` stays. */
+      async done({ id, result, finishedAt, expiresAt }) {
+        tx.write();
+        return changed(
+          "UPDATE table_imports SET result=$2, plan=NULL, file_name=NULL, lease_until=NULL, stage=NULL, finished_at=$3, expires_at=$4, state='done' WHERE id=$1 AND state='committing' AND lease_until>$3 AND expires_at>$3",
+          [uuid(id), object(result), instant(finishedAt), instant(expiresAt)],
+        );
+      },
+      /** The workbook could not be made; while the lease holds. Its rows go in the clean-up. */
+      async giveUp({ id, error, finishedAt, expiresAt }) {
+        tx.write();
+        return changed(
+          "UPDATE table_imports SET state='failed', error=$2, plan=NULL, lease_until=NULL, stage=NULL, finished_at=$3, expires_at=$4 WHERE id=$1 AND state='committing' AND lease_until>$3 AND expires_at>$3",
+          [uuid(id), object(error), instant(finishedAt), instant(expiresAt)],
+        );
+      },
+      /** Whether anybody's row was erased in the workspace after `at`. */
+      async erasedSince({ tenantId, at }) {
+        return (
+          await one(
+            "SELECT EXISTS (SELECT 1 FROM table_erasures WHERE tenant_id=$1 AND at>$2) AS erased",
+            [uuid(tenantId), instant(at)],
+          )
+        ).erased;
+      },
+      /** Of an import worked on whose lease is over: failed with `error`. */
       async interrupt({ id, error, now, expiresAt }) {
         tx.write();
         return changed(
-          "UPDATE table_imports SET state='failed', error=$2, lease_until=NULL, stage=NULL, finished_at=$3, expires_at=$4 WHERE id=$1 AND state='planning' AND lease_until<=$3",
+          "UPDATE table_imports SET state='failed', error=$2, plan=NULL, lease_until=NULL, stage=NULL, finished_at=$3, expires_at=$4 WHERE id=$1 AND state IN ('planning','committing') AND lease_until<=$3",
           [uuid(id), object(error), instant(now), instant(expiresAt)],
         );
       },
@@ -310,7 +374,7 @@ export function tableImportRepositories(tx) {
       async release({ id, createdBy, now }) {
         tx.write();
         return changed(
-          "UPDATE table_imports SET lease_until=created_at WHERE id=$1 AND created_by=$2 AND state='planning' AND expires_at<=$3 AND lease_until>created_at",
+          "UPDATE table_imports SET lease_until=created_at WHERE id=$1 AND created_by=$2 AND state IN ('planning','committing') AND expires_at<=$3 AND lease_until>created_at",
           [uuid(id), uuid(createdBy), instant(now)],
         );
       },
@@ -323,32 +387,45 @@ export function tableImportRepositories(tx) {
         );
       },
       /**
-       * One step of the clean-up: the import that expired first, or a failed one that still has
-       * its file, loses up to `parts` of its parts; an expired one goes itself with its last
-       * ones. Answers `{ parts, removed }`, or null when there is none left. Every step that
-       * is committed counts, however the next one ends.
+       * One step of the clean-up: the import that expired first, or a failed or done one that
+       * still has its file or waiting rows. It loses up to `rows` of the entries of its waiting
+       * rows; once fewer are left, they and their stores are gone, and up to `parts` of its
+       * parts go; an expired one goes itself with its last ones. A store that belongs to a table
+       * is never touched (`drop_import_rows`, migration 186). Answers
+       * `{ rows, parts, removed }`, or null when there is none left. Every step that is
+       * committed counts, however the next one ends.
        *
        * An expired import that stays for the next step is retired: somebody who waits for its
        * row with an earlier time then finds nothing, and never goes on with half a file. One
        * whose lease still runs is left alone, so that it counts as worked out. `except` are
        * imports to pass over, and `onFound` hears which one this step is about, also when the
-       * step then fails.
+       * step then fails. It goes by what is stored alone, so it also takes what an earlier
+       * process or an earlier release left.
        */
-      async removeGone({ now, parts, except = [], onFound = () => {} }) {
+      async removeGone({ now, parts, rows, except = [], onFound = () => {} }) {
         tx.write();
         const gone = await one(
-          "SELECT i.id, i.expires_at<=$1 AS over FROM table_imports i WHERE ((i.expires_at<=$1 AND (i.state<>'planning' OR i.lease_until<=$1)) OR (i.state='failed' AND EXISTS (SELECT 1 FROM table_import_parts p WHERE p.import_id=i.id))) AND i.id<>ALL($2::uuid[]) ORDER BY i.expires_at,i.id LIMIT 1 FOR UPDATE OF i SKIP LOCKED",
+          "SELECT i.id, i.expires_at<=$1 AS over FROM table_imports i WHERE ((i.expires_at<=$1 AND (i.state NOT IN ('planning','committing') OR i.lease_until<=$1)) OR (i.state IN ('failed','done') AND (EXISTS (SELECT 1 FROM table_import_parts p WHERE p.import_id=i.id) OR EXISTS (SELECT 1 FROM table_stores st WHERE st.import_id=i.id)))) AND i.id<>ALL($2::uuid[]) ORDER BY i.expires_at,i.id LIMIT 1 FOR UPDATE OF i SKIP LOCKED",
           [instant(now), except.map(uuid)],
         );
         if (!gone) return null;
         onFound(gone.id);
-        const deleted = (
-          await tx.query(
-            "DELETE FROM table_import_parts WHERE import_id=$1 AND number IN (SELECT number FROM table_import_parts WHERE import_id=$1 ORDER BY number LIMIT $2)",
-            [gone.id, count(parts, 1)],
-          )
-        ).rowCount;
-        const removed = gone.over && deleted < parts;
+        const waiting = (
+          await one("SELECT drop_import_rows($1,$2) AS n", [
+            gone.id,
+            count(rows, 1),
+          ])
+        ).n;
+        const deleted =
+          waiting < rows
+            ? (
+                await tx.query(
+                  "DELETE FROM table_import_parts WHERE import_id=$1 AND number IN (SELECT number FROM table_import_parts WHERE import_id=$1 ORDER BY number LIMIT $2)",
+                  [gone.id, count(parts, 1)],
+                )
+              ).rowCount
+            : 0;
+        const removed = gone.over && waiting < rows && deleted < parts;
         if (removed)
           await tx.query("DELETE FROM table_imports WHERE id=$1", [gone.id]);
         else if (gone.over)
@@ -356,7 +433,7 @@ export function tableImportRepositories(tx) {
             "UPDATE table_imports SET expires_at=created_at, idempotency_key=NULL WHERE id=$1",
             [gone.id],
           );
-        return { parts: deleted, removed };
+        return { rows: waiting, parts: deleted, removed };
       },
     }),
   };

@@ -455,6 +455,22 @@ DG-81 step 5. This section names each operating role and what it does. **The own
 - **Releases:** a release reaches the installation only when its operator deploys it ([Deploying a release](managed-deployment.md#deploying-a-release)). Which release serves, and which one went before it: `scripts/deploy/current-release.sh` (the script that reads both from the Container App, [managed-deployment.md](managed-deployment.md#deploying-a-release)).
 - **Grants after a migration:** a new table has no rights for `atlas_runtime` until the grants phase runs again (`node scripts/db-roles-managed.mjs --phase=grants`, the job `atlas-db-roles`), so run it after every migration on a live server. After schema 179 this gives the runtime `SELECT` on `form_answers` and `INSERT` of its columns; without it the database refuses an answer to a form, "My answers", the erase of one person's answers, and every change, delete and erase by someone who may change only their own rows. The runtime needs no `UPDATE` or `DELETE`: an existing entry is changed only by the SECURITY DEFINER functions; an entry is inserted already marked in two cases only: by the restore, which runs as the same role, and by the database function `keep_form_answers`, when a deleted answer has no entry yet. The same phase gives the backup role `SELECT` on `form_answers` (`infra/azure/sql/30-backup-role.sql`); without it the nightly row dump fails.
 - **Going back to a release from before schema 179:** such a release does not read `form_answers`. Of an answer whose form hides names it shows no person, because the row holds the form's ID. It also finds that answer for nobody: "My answers" leaves it out, the person cannot change it under `rows.own`, and an erase of one person's answers (by the person or an administrator) misses it and does not say so. Do not run such an erase on the older release when a form with hidden names has taken answers; go forward to a release with schema 179 or later first, then erase. An erase already run on the older release has to be run again there. A deleted answer that is undone on the older release comes back as an ordinary row, and its entry in `form_answers` stays marked as deleted until the daily clean-up removes the first of its old changes. Until then "My answers" leaves it out, also after going forward, and with hidden names no page names its person. The newer release's erase of that person's answers finds and removes it all the same.
+- **Going back to a release from before schema 186:** let the Excel and CSV imports finish, or stop them, before you go back. While an import makes its workbook, its rows wait in tables that belong to no document yet. An older release shows them to nobody, but it does not delete them either: they stay, count toward the rows the workspace may have, and its daily job `table-imports` counts as failed for them. Once a release with schema 186 or later runs again, its clean-up deletes them. This query shows whether any wait; go back when it answers 0 imports:
+
+  ```sql
+  SELECT count(DISTINCT import_id) AS imports, count(*) AS tables, coalesce(sum(row_count), 0) AS rows
+    FROM table_stores WHERE kind = 'import';
+  ```
+
+  An import ends when its workbook is made, or when its person stops it in the import window. The rows of one that broke off are deleted once 30 minutes have passed since its last step, by the next import anybody starts or by the daily job `table-imports`. A backup the older release writes while rows wait holds them, and its own restore refuses such a backup: restore such a backup with the newer release, which leaves them out and says how many.
+
+- **Erasing a person while imports run (from the day `ATLAS_TABLE_ERASURE` is `on`):** An erasure writes receipts only for rows it erased, so a name that so far stands only in an Excel or CSV import still running does not stop that import: after erasing a person, erase again once the imports running at that time have ended. This query shows the imports that still run:
+
+  ```sql
+  SELECT state, count(*) FROM table_imports
+    WHERE state NOT IN ('done', 'failed') AND expires_at > now() GROUP BY state;
+  ```
+
 - **Maintenance window:** the templates set none. The PostgreSQL server has no custom maintenance window, so Azure applies its own schedule for minor-version and platform updates. Atlas has no maintenance mode (section 8).
 - **Release and maintenance cadence:** _owner sets (DG-456, G-OPS)_.
 

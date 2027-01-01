@@ -21,9 +21,9 @@ import {
 } from "./transport.mjs";
 
 /**
- * DG-592 slice D1: an Excel (`.xlsx`, `.xlsm`) or CSV file sent in parts, and the plan Atlas
- * works out from it, over `dependencies.tableImports` (table-import-services.mjs, which decides
- * every right again at every step). Nothing here makes a table.
+ * DG-592: an Excel (`.xlsx`, `.xlsm`) or CSV file sent in parts, the plan Atlas works out from
+ * it and the workbook made from both, over `dependencies.tableImports`
+ * (table-import-services.mjs, which decides every right again at every step).
  *
  * - `POST /api/v1/folders/{folderId}/table-imports`: `{ fileName, bytes }` and a required
  *   `Idempotency-Key`. 201 with the import, 200 with `replayed: true` for the same key again.
@@ -32,8 +32,14 @@ import {
  *   (`application/octet-stream`), numbered from 1, each `partBytes` long and the last one
  *   shorter. Whether the part may come is decided before its bytes are read.
  * - `POST .../table-imports/{importId}/finish`: no body. 202 while the plan is worked out.
- * - `GET .../table-imports/{importId}`: state, progress and, once `ready`, the plan.
- * - `DELETE .../table-imports/{importId}`: stops it; import, file and plan are gone. 204.
+ * - `POST .../table-imports/{importId}/commit`: the person's choices (`{ name, leftOut?,
+ *   suggestions?, dates?, savedValues? }`) and a required `Idempotency-Key`. 202 while the
+ *   workbook is made, 200 once the same request is answered after its end. Choices that do not
+ *   go with the plan are 422 with the reason.
+ * - `GET .../table-imports/{importId}`: state, progress, once `ready` the plan, and once
+ *   `done` the result with the workbook's id.
+ * - `DELETE .../table-imports/{importId}`: stops it; import, file, plan and the rows written so
+ *   far are gone. 204.
  *
  * Browser session only: every change needs the exact Origin and the session's `X-CSRF-Token`.
  * An expired import, a stopped one and another person's are the same 404. The file's name and
@@ -44,11 +50,14 @@ const METHODS = Object.freeze([
   "expectPart",
   "part",
   "finish",
+  "commit",
   "read",
   "stop",
 ]);
 const PART_TYPE = /^application\/octet-stream$/i;
 const NUMBER = /^[1-9]\d{0,5}$/;
+/** The choices of a file with many tables: keys of tables and columns, never values. */
+const COMMIT_BYTES = 256 * 1024;
 
 const anonymous = () =>
   new TransportError(
@@ -126,6 +135,7 @@ function handler({ status = 200, key = false, get = false }, run) {
         req,
         imports,
         bodyLimit,
+        requestId,
         input: {
           actor,
           folderId: folderId.toLowerCase(),
@@ -203,6 +213,16 @@ const finish = handler({}, async ({ imports, input }) => {
   return { status: value.state === "planning" ? 202 : 200, value };
 });
 
+const commit = handler(
+  { key: true },
+  async ({ req, imports, bodyLimit, requestId, input }) => {
+    requireJsonContentType(req);
+    const choices = await readJsonBody(req, bodyLimit);
+    const value = await imports.commit({ ...input, choices, requestId });
+    return { status: value.state === "committing" ? 202 : 200, value };
+  },
+);
+
 const IMPORTS = "/api/v1/folders/{folderId}/table-imports";
 
 /** DG-592 fragment; mounted through `routes/index.mjs`. */
@@ -226,6 +246,13 @@ export const tableImportRoutes = defineRoutes([
     method: "POST",
     path: `${IMPORTS}/{importId}/finish`,
     handler: finish,
+  },
+  {
+    name: "table-import-commit",
+    method: "POST",
+    path: `${IMPORTS}/{importId}/commit`,
+    maxBodyBytes: COMMIT_BYTES,
+    handler: commit,
   },
   {
     name: "table-import-read",

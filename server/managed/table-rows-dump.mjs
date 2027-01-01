@@ -35,6 +35,11 @@ import { StoreError } from "./store-errors.mjs";
  * changes are still kept (`goneAt` is then the time it was deleted). An older
  * dump has none and is read.
  *
+ * The rows of a file on its way in (DG-592, stores of kind 'import') are no
+ * table yet: the dump leaves them out with their links and changes. A release
+ * from before schema 186 writes them on a database that has any, as store
+ * lines of that kind; the restore leaves those out (`isWaitingStore`).
+ *
  * `sha256` covers every byte of the lines before `end` (each with its line
  * feed). It finds damage only: it has no key, so the restore checks tenant,
  * document and store against the database itself. The dump is read in one
@@ -48,6 +53,17 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 const inconsistent = () => new StoreError("backup-inconsistent");
 const dumpInvalid = () => new StoreError("table-rows-dump-invalid");
+
+/**
+ * DG-592: the store line of an import that had not become a workbook when an
+ * older release took the dump. Nobody saw its rows, and the person still has
+ * the file: no restore brings it back.
+ */
+export const isWaitingStore = (line) =>
+  line.t === "store" &&
+  line.kind === "import" &&
+  (line.documentId ?? null) === null &&
+  (line.shownIn ?? null) === null;
 
 /** The file name of the dump of one day: table-rows-YYYY-MM-DD.dump. */
 export const dumpFileName = (date) =>
@@ -100,7 +116,7 @@ export async function writeTableRowsDump(tx, { tenantId, takenAt, emit }) {
   // Stores: keyset on id.
   for (let after = null; ;) {
     const { rows } = await tx.query(
-      "SELECT id, document_id, kind, shown_in, source_store_id, proposal_id, shown_columns::text, source_document_id, source_view, history_from::text, change_seq::text, row_count::text, bytes::text, tail::text, created_at::text FROM table_stores WHERE tenant_id = $1::uuid AND ($2::uuid IS NULL OR id > $2::uuid) ORDER BY id LIMIT $3",
+      "SELECT id, document_id, kind, shown_in, source_store_id, proposal_id, shown_columns::text, source_document_id, source_view, history_from::text, change_seq::text, row_count::text, bytes::text, tail::text, created_at::text FROM table_stores WHERE tenant_id = $1::uuid AND kind <> 'import' AND ($2::uuid IS NULL OR id > $2::uuid) ORDER BY id LIMIT $3",
       [tenantId, after, ROW_DUMP_PAGE],
     );
     for (const r of rows) {
@@ -132,7 +148,7 @@ export async function writeTableRowsDump(tx, { tenantId, takenAt, emit }) {
   // keeps the dump to this tenant.
   for (let cursor = null; ;) {
     const { rows } = await tx.query(
-      "SELECT r.store_id, r.id, r.position::text, r.cells::text, r.version, r.created_by, r.created_at::text, r.updated_by, r.updated_at::text, r.via_form, r.private_answer FROM table_rows r JOIN table_stores s ON s.id = r.store_id WHERE s.tenant_id = $1::uuid AND ($2::uuid IS NULL OR (r.store_id, r.id) > ($2::uuid, $3::uuid)) ORDER BY r.store_id, r.id LIMIT $4",
+      "SELECT r.store_id, r.id, r.position::text, r.cells::text, r.version, r.created_by, r.created_at::text, r.updated_by, r.updated_at::text, r.via_form, r.private_answer FROM table_rows r JOIN table_stores s ON s.id = r.store_id WHERE s.tenant_id = $1::uuid AND s.kind <> 'import' AND ($2::uuid IS NULL OR (r.store_id, r.id) > ($2::uuid, $3::uuid)) ORDER BY r.store_id, r.id LIMIT $4",
       [tenantId, cursor?.store ?? null, cursor?.id ?? null, ROW_DUMP_PAGE],
     );
     for (const r of rows) {
@@ -159,7 +175,7 @@ export async function writeTableRowsDump(tx, { tenantId, takenAt, emit }) {
   // Links: keyset on the primary key.
   for (let cursor = null; ;) {
     const { rows } = await tx.query(
-      "SELECT l.store_id, l.row_id, l.column_key, l.target_store_id, l.target_row_id FROM table_links l JOIN table_stores s ON s.id = l.store_id WHERE s.tenant_id = $1::uuid AND ($2::uuid IS NULL OR (l.store_id, l.row_id, l.column_key, l.target_row_id) > ($2::uuid, $3::uuid, $4::text, $5::uuid)) ORDER BY l.store_id, l.row_id, l.column_key, l.target_row_id LIMIT $6",
+      "SELECT l.store_id, l.row_id, l.column_key, l.target_store_id, l.target_row_id FROM table_links l JOIN table_stores s ON s.id = l.store_id WHERE s.tenant_id = $1::uuid AND s.kind <> 'import' AND ($2::uuid IS NULL OR (l.store_id, l.row_id, l.column_key, l.target_row_id) > ($2::uuid, $3::uuid, $4::text, $5::uuid)) ORDER BY l.store_id, l.row_id, l.column_key, l.target_row_id LIMIT $6",
       [
         tenantId,
         cursor?.store_id ?? null,
@@ -187,7 +203,7 @@ export async function writeTableRowsDump(tx, { tenantId, takenAt, emit }) {
   // The change log: history survives a restore. Keyset on (store_id, seq).
   for (let cursor = null; ;) {
     const { rows } = await tx.query(
-      "SELECT c.store_id, c.seq::text, c.row_id, c.actor, c.via, c.before::text, c.after::text, c.at::text FROM table_row_changes c JOIN table_stores s ON s.id = c.store_id WHERE s.tenant_id = $1::uuid AND ($2::uuid IS NULL OR (c.store_id, c.seq) > ($2::uuid, $3::bigint)) ORDER BY c.store_id, c.seq LIMIT $4",
+      "SELECT c.store_id, c.seq::text, c.row_id, c.actor, c.via, c.before::text, c.after::text, c.at::text FROM table_row_changes c JOIN table_stores s ON s.id = c.store_id WHERE s.tenant_id = $1::uuid AND s.kind <> 'import' AND ($2::uuid IS NULL OR (c.store_id, c.seq) > ($2::uuid, $3::bigint)) ORDER BY c.store_id, c.seq LIMIT $4",
       [tenantId, cursor?.store_id ?? null, cursor?.seq ?? null, ROW_DUMP_PAGE],
     );
     for (const r of rows) {
@@ -212,7 +228,7 @@ export async function writeTableRowsDump(tx, { tenantId, takenAt, emit }) {
   // Keyset on the primary key.
   for (let cursor = null; ;) {
     const { rows } = await tx.query(
-      "SELECT a.store_id, a.row_id, a.form_id, a.respondent, a.once, a.at::text, a.gone_at::text FROM form_answers a JOIN table_stores s ON s.id = a.store_id WHERE s.tenant_id = $1::uuid AND ($2::uuid IS NULL OR (a.store_id, a.row_id) > ($2::uuid, $3::uuid)) ORDER BY a.store_id, a.row_id LIMIT $4",
+      "SELECT a.store_id, a.row_id, a.form_id, a.respondent, a.once, a.at::text, a.gone_at::text FROM form_answers a JOIN table_stores s ON s.id = a.store_id WHERE s.tenant_id = $1::uuid AND s.kind <> 'import' AND ($2::uuid IS NULL OR (a.store_id, a.row_id) > ($2::uuid, $3::uuid)) ORDER BY a.store_id, a.row_id LIMIT $4",
       [
         tenantId,
         cursor?.store_id ?? null,

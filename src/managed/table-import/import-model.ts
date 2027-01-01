@@ -291,12 +291,14 @@ export interface TableImportPlan {
   comparisonError: string | null;
 }
 
-export type TableImportState = "uploading" | "planning" | "ready" | "failed";
+export type TableImportState =
+  "uploading" | "planning" | "ready" | "committing" | "done" | "failed";
 
 export interface TableImport {
   importId: string;
   folderId: string;
-  fileName: string;
+  /** Null once the workbook is made: the name goes with the file. */
+  fileName: string | null;
   bytes: number;
   partBytes: number;
   parts: number;
@@ -305,9 +307,11 @@ export interface TableImport {
     bytesReceived: number;
     /** Only while the file is arriving. */
     partsReceived?: number[];
-    stage: "reading" | "comparing" | null;
+    stage: "reading" | "comparing" | "writing" | null;
     rowsRead: number;
     rowsCompared: number;
+    /** Rows of all tables written so far. */
+    rowsWritten: number;
   };
   createdAt: string;
   expiresAt: string;
@@ -318,5 +322,13 @@ export interface TableImport {
     message: string;
   } | null;
   plan: TableImportPlan | null;
+  /** Once `done`: the workbook and what its cells could not take. */
+  result: {
+    documentId: string;
+    tables: number;
+    rows: number;
+    notFitting: number;
+    unlinked: { missing: number; twice: number };
+  } | null;
   replayed?: true;
 }

@@ -22,6 +22,7 @@ import { createEntraIdentity } from "../server/managed/identity.mjs";
 import { validateIdentityConfig } from "../server/managed/identity-config.mjs";
 import {
   DUMP_FILE,
+  isWaitingStore,
   readDumpLines,
 } from "../server/managed/table-rows-dump.mjs";
 import { readBoundedFile, terminalJson } from "./import-managed.mjs";
@@ -803,6 +804,12 @@ function tableRowsWords(t) {
           `  ${t.reErased} erased ${t.reErased === 1 ? "row" : "rows"} erased again from their receipts`,
         ]
       : []),
+    // DG-592: only in a dump an older release took while a file came in.
+    ...(t.importsLeftOut
+      ? [
+          `  ${t.importsLeftOut} ${t.importsLeftOut === 1 ? "table" : "tables"} of an unfinished file import left out`,
+        ]
+      : []),
     // DG-590: a count, never whose or which.
     ...(t.answersWithoutAuthor
       ? [
@@ -932,6 +939,8 @@ export async function readTableRowsDump(
         });
       if (o.t === "answer") withoutAuthor.delete(`${o.storeId}|${o.rowId}`);
       if (o.t !== "store") return;
+      // DG-592: an unfinished import in a dump of an older release.
+      if (isWaitingStore(o)) return;
       const kind = o.kind ?? "table";
       const owner = o.documentId ?? o.shownIn;
       if (
@@ -1092,6 +1101,9 @@ async function restoreTableRows(report, dump, { store, tenantId }) {
     },
     // DG-615: rows erased after the dump was taken, erased again.
     reErased: applied?.reErased ?? 0,
+    ...(applied?.importsLeftOut
+      ? { importsLeftOut: applied.importsLeftOut }
+      : {}),
     ...(applied?.answersWithoutAuthor
       ? { answersWithoutAuthor: applied.answersWithoutAuthor }
       : {}),

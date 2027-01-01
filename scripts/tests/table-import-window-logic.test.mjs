@@ -64,12 +64,14 @@ const answer = (over = {}) => ({
     stage: null,
     rowsRead: 0,
     rowsCompared: 0,
+    rowsWritten: 0,
   },
   createdAt: "2027-01-01T10:00:00.000Z",
   expiresAt: "2027-01-01T10:30:00.000Z",
   finishedAt: null,
   error: null,
   plan: null,
+  result: null,
   ...over,
 });
 const received = (partsReceived) =>
@@ -80,6 +82,7 @@ const received = (partsReceived) =>
       stage: null,
       rowsRead: 0,
       rowsCompared: 0,
+      rowsWritten: 0,
     },
   });
 const planning = (progress = {}) =>
@@ -90,6 +93,7 @@ const planning = (progress = {}) =>
       stage: "reading",
       rowsRead: 7,
       rowsCompared: 0,
+      rowsWritten: 0,
       ...progress,
     },
   });

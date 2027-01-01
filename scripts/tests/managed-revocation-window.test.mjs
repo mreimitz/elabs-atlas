@@ -963,11 +963,13 @@ test("every managed write transaction site is gated or a reviewed identity exemp
       }
       // DG-592: the deletion of expired Excel and CSV imports, before a
       // start, after a stop and daily. No person or session; it deletes rows of
-      // table_imports whose time is over with their parts, and the parts of
-      // failed ones, reads nothing else and answers only how many. Matched by its exact body.
+      // table_imports whose time is over with their parts and the rows that
+      // wait in them, and both of failed and done ones; it reads nothing else
+      // and answers only how many. A document's rows are out of its reach
+      // (drop_import_rows, migration 186). Matched by its exact body.
       if (
         file === "table-import-services.mjs" &&
-        /^\s*\(tx\)\s*=>\s*tx\.tableImports\.removeGone\(\{ now, parts, except, onFound \}\),?\s*$/.test(
+        /^\s*\(tx\)\s*=>\s*tx\.tableImports\.removeGone\(\{ now, parts, rows, except, onFound \}\),?\s*$/.test(
           args,
         )
       ) {
@@ -1423,10 +1425,12 @@ test("every managed write transaction site is gated or a reviewed identity exemp
     "table-changes-prune.mjs": 1,
     // DG-592: start, one part, finish, an interrupted import read, stop, and
     // what the worker's process writes as the person who asked (how far it
-    // is, its outcome, and the end of a stopped one's lease); each
-    // authenticates with c.authenticate(tx, actor) first. And the deletion of
-    // expired imports (reviewed exemption).
-    "table-import-services.mjs": 9,
+    // is, its outcome, and the end of a stopped one's lease). Slice D2 adds
+    // the start of the workbook, each step that writes it (the stores, a page
+    // of rows, the last one) and the outcome without one. Each authenticates
+    // with c.authenticate(tx, actor) first. And the deletion of expired
+    // imports (reviewed exemption).
+    "table-import-services.mjs": 12,
     // DG-339: the release announcement at start (reviewed exemption above).
     "release-announcement.mjs": 1,
     // DG-403: the database job ledger's day record (reviewed exemption above).

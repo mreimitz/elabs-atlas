@@ -12,6 +12,7 @@
  * - `saveTemplate`, `ownTemplates`: a template is one text in the person's Personal
  *   folder that holds copies of the tables; `createWorkbook` starts from its parts.
  * - `dryRun` (MCP only) on the first three: every step runs and is rolled back.
+ * - `prepareImported`: a workbook whose tables bring their rows from a file (table-import-services.mjs).
  * - `spreadLists`: a saved workbook's shared choices, carried into its tables.
  *
  * New tables name each other by the keys they are given with
@@ -306,6 +307,85 @@ export function createWorkbookServices(kit) {
     }
   }
 
+  /**
+   * DG-592: a workbook called `title` with `tables` (`[{ key, yaml }]`), whose rows wait in an
+   * import. Throws at once when a text is no table; nothing is read or written. Answers
+   * `{ tables: [{ key, id, title }], make(tx, { actor, state, folderId, requestId }) }`:
+   * `make` stores the workbook and its tables inside the caller's transaction, decided as
+   * `createWorkbook` decides, and answers the workbook's id. The caller gives the tables
+   * their rows in the same transaction. No example row is written, so no store is made here.
+   */
+  function prepareImported({ title, tables }) {
+    const yaml = newWorkbookText({ title });
+    requireDefinition(yaml, "workbook");
+    const { planned, order } = plan(tables, { lists: {}, rows: "none" });
+    return {
+      tables: named(planned),
+      make: (tx, { actor, state, folderId, requestId }) =>
+        worded(tx, actor, async () => {
+          const { d, publicly } = await storeWorkbook(tx, {
+            actor,
+            state,
+            folderId,
+            requestId,
+            title,
+            yaml,
+            planned,
+            order,
+            kind: "edit",
+          });
+          if (publicly)
+            publishAfter(
+              tx,
+              {},
+              { actor, documentId: d.id, requestId, whole: false },
+            );
+          return d.id;
+        }),
+    };
+  }
+
+  /** The decision, the place and the new documents of a workbook; `{ made, d, publicly }`. */
+  async function storeWorkbook(
+    tx,
+    { actor, state, folderId, requestId, title, yaml, planned, order, kind },
+  ) {
+    const f = await authorized(
+      tx,
+      actor,
+      state,
+      "document.create",
+      { kind: "folder", id: folderId },
+      { contentValidated: true },
+    );
+    await requireKindsPlaceable(tx, c, state, folderId, ["workbook", "table"], {
+      outsidePublic: !mayBePublic(f, folderId),
+    });
+    const made = await tx.documents.createWithRevision({
+      folderId,
+      ownerId: actor.id,
+      title,
+      kind: "workbook",
+      visibility: "shared",
+      parentDocumentId: null,
+      catalogSource: null,
+      revision: revision(yaml, actor, { kind }),
+      audit: commandAudit(actor, "document.create", requestId),
+    });
+    await makeTables(tx, {
+      actor,
+      state,
+      parent: made,
+      planned,
+      order,
+      position: 0,
+      requestId,
+      kind,
+    });
+    const { d } = await prove(tx, actor, state, made);
+    return { made, d, publicly: mayBePublic(f, d.folderId) };
+  }
+
   async function createWorkbook({
     actor,
     input,
@@ -347,44 +427,17 @@ export function createWorkbookServices(kit) {
           }
         }
         return worded(tx, actor, async () => {
-          const f = await authorized(
-            tx,
+          const { made, d, publicly } = await storeWorkbook(tx, {
             actor,
             state,
-            "document.create",
-            { kind: "folder", id: input.folderId },
-            { contentValidated: true },
-          );
-          await requireKindsPlaceable(
-            tx,
-            c,
-            state,
-            input.folderId,
-            ["workbook", "table"],
-            { outsidePublic: !mayBePublic(f, input.folderId) },
-          );
-          const made = await tx.documents.createWithRevision({
             folderId: input.folderId,
-            ownerId: actor.id,
+            requestId,
             title: source.title,
-            kind: "workbook",
-            visibility: "shared",
-            parentDocumentId: null,
-            catalogSource: null,
-            revision: revision(input.yaml, actor, { kind: revisionKind }),
-            audit: commandAudit(actor, "document.create", requestId),
-          });
-          await makeTables(tx, {
-            actor,
-            state,
-            parent: made,
+            yaml: input.yaml,
             planned,
             order,
-            position: 0,
-            requestId,
             kind: revisionKind,
           });
-          const { d } = await prove(tx, actor, state, made);
           if (dryRun)
             return end(tx, () => rehearsal(tx, { actor, state, planned }));
           if (retry) await storeBinding(tx, state, retry, { value: made });
@@ -395,7 +448,7 @@ export function createWorkbookServices(kit) {
             },
             etag: etagOf(d),
           };
-          if (mayBePublic(f, d.folderId))
+          if (publicly)
             publishAfter(tx, out, {
               actor,
               documentId: d.id,
@@ -891,6 +944,7 @@ export function createWorkbookServices(kit) {
 
   return {
     createWorkbook,
+    prepareImported,
     addTables,
     aroundTable,
     standAlone,

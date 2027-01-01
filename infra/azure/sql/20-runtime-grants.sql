@@ -685,12 +685,14 @@ GRANT UPDATE (state, lease_until, document_id, revision_id, result, error, finis
 -- The runtime inserts an import and its parts, moves it forward (the trigger
 -- guard_table_import refuses any other change), ends its time and frees its
 -- key when its person stops it, and deletes expired imports and the parts of
--- failed ones, a few parts at a time. A part is never updated. No TRUNCATE; the backup
+-- failed ones, a few parts at a time. Schema 186 adds the way from the plan to
+-- the workbook: the choices' key and fingerprint, how many rows are written and
+-- the result; the file's name is only ever emptied. A part is never updated. No TRUNCATE; the backup
 -- role has no access (an import lives half an hour and its person still has
 -- the file, so a backup does not hold unfinished imports).
 GRANT SELECT, INSERT, DELETE ON public.table_imports TO atlas_runtime;
 GRANT SELECT, INSERT, DELETE ON public.table_import_parts TO atlas_runtime;
-GRANT UPDATE (received_bytes, state, lease_until, stage, rows_read, rows_compared, plan, error, expires_at, finished_at, idempotency_key) ON public.table_imports TO atlas_runtime;
+GRANT UPDATE (received_bytes, state, lease_until, stage, rows_read, rows_compared, plan, error, expires_at, finished_at, idempotency_key, file_name, commit_key, commit_fingerprint, rows_written, result) ON public.table_imports TO atlas_runtime;
 
 -- Scheduled job days (DG-403, schema 102): the last successful UTC day of
 -- each daily job (server/managed/repositories/scheduled-jobs.mjs). The
@@ -759,6 +761,9 @@ GRANT EXECUTE ON FUNCTION public.erase_table_rows(uuid, uuid[], uuid) TO atlas_r
 GRANT EXECUTE ON FUNCTION public.reapply_table_erasures(uuid) TO atlas_runtime;
 -- DG-588 (schema 174): removes copies of a table's rows, never a table's own.
 GRANT EXECUTE ON FUNCTION public.drop_table_copies(uuid[]) TO atlas_runtime;
+-- DG-592 (schema 186): deletes the waiting rows of an import that was stopped or
+-- failed, some a call; only stores of kind 'import', never a document's.
+GRANT EXECUTE ON FUNCTION public.drop_import_rows(uuid, integer) TO atlas_runtime;
 GRANT EXECUTE ON FUNCTION public.restore_table_erasures(uuid, jsonb) TO atlas_runtime;
 -- DG-593 (schema 183): a row write asks, holding the table's store, whether the
 -- definition it was prepared from is still in force. It reads with the

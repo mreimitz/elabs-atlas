@@ -1,4 +1,4 @@
-// DG-592 slice D1: the five routes of an Excel or CSV import over HTTP, in front of the real
+// DG-592 slice D1: the six routes of an Excel or CSV import over HTTP, in front of the real
 // services (helpers/table-import-world.mjs). Answers are held against the contract's models.
 //
 // "Reverts" above each test names what must be taken back in
@@ -260,4 +260,86 @@ test("a part nobody may send is refused before its bytes are kept", async (t) =>
   });
   assert.equal(answer.status, 413);
   assert.equal(parts, 0);
+});
+
+/** A plan with one small table: what the commit asks of it. */
+const few = (items) => ({ count: items.length, items });
+const PLAN = {
+  version: 1,
+  tables: few([
+    {
+      key: "costs",
+      title: "Costs",
+      rows: 2,
+      columns: few([{ key: "item", label: "Item", type: "text", letter: "A" }]),
+    },
+  ]),
+  suggestions: few([]),
+  connections: few([]),
+  limits: few([]),
+};
+
+// Reverts: the commit route; `key: true` of it; its 202; `readJsonBody`'s limit; `requestId`.
+test("the choices of a ready file begin its workbook, and say how far it is", async (t) => {
+  const { w, call, start } = await app(t);
+  const at = `/${(await start()).json.importId}`;
+  const commit = (body, headers = { "Idempotency-Key": randomUUID() }) =>
+    call("POST", `${at}/commit`, { body, headers });
+  const refused = async (answer, status, code) => {
+    const { json, ...rest } = await answer;
+    assert.equal(rest.status, status, JSON.stringify(json));
+    assert.equal(json.code, code);
+    assert.ok(!JSON.stringify(json).includes("Secret"));
+    validateManagedModel("Error", json);
+    return json;
+  };
+  const named = { name: "Secret budget" };
+  await refused(commit(named), 409, "conflict");
+  await call("PUT", `${at}/parts/1`, { body: Buffer.alloc(PART) });
+  await call("PUT", `${at}/parts/2`, { body: Buffer.alloc(10) });
+  await call("POST", `${at}/finish`);
+  w.workers[0].end({ view: PLAN });
+  await w.imports.idle();
+  await refused(commit(named, {}), 400, "invalid-request");
+  for (const body of [{}, { name: "" }, { ...named, more: 1 }])
+    await refused(commit(body), 400, "invalid-request");
+  const large = { ...named, leftOut: Array(30_000).fill("costs_costs") };
+  await refused(commit(large), 413, "request-too-large");
+  const none = await refused(
+    commit({ ...named, leftOut: ["costs"] }),
+    422,
+    "validation-failed",
+  );
+  assert.match(none.error, /Every table is left out/);
+  const key = { "Idempotency-Key": randomUUID() };
+  const begun = await commit(named, key);
+  assert.equal(begun.status, 202);
+  assert.equal(begun.json.state, "committing");
+  validateManagedModel("TableImport", begun.json);
+  const again = await commit(named, key);
+  assert.equal(again.status, 202);
+  await refused(commit({ name: "Other" }, key), 409, "idempotency-conflict");
+  await refused(commit(named), 409, "conflict");
+
+  const [, worker] = w.workers;
+  await worker.options.onAsk({
+    made: { tables: [{ key: "costs", yaml: "x" }] },
+  });
+  const counts = { tables: 1, rows: 0, kept: 1, missing: 2, twice: 3 };
+  worker.end({ counts });
+  await w.imports.idle();
+  const done = await commit(named, key);
+  assert.equal(done.status, 200);
+  validateManagedModel("TableImport", done.json);
+  const [workbook] = w.db.workbooks;
+  assert.deepEqual(done.json.result, {
+    documentId: workbook.id,
+    tables: 1,
+    rows: 0,
+    notFitting: 1,
+    unlinked: { missing: 2, twice: 3 },
+  });
+  assert.equal(done.json.fileName, null);
+  assert.equal(workbook.title, named.name);
+  assert.ok(workbook.requestId);
 });

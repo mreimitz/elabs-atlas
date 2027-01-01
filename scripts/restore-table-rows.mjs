@@ -8,7 +8,10 @@ import {
   reapplyErasures,
   recordErasureReceipts,
 } from "../server/managed/table-erasure-receipts.mjs";
-import { readDumpLines } from "../server/managed/table-rows-dump.mjs";
+import {
+  isWaitingStore,
+  readDumpLines,
+} from "../server/managed/table-rows-dump.mjs";
 import { dumpFileLines, verifyDumpFile } from "./backup-table-rows.mjs";
 import { CliError } from "./managed-output.mjs";
 
@@ -55,6 +58,10 @@ import { CliError } from "./managed-output.mjs";
  * name, in one transaction, rolled back without --apply. A receipt is a
  * promise already made, and it must hold even if the switch is later turned
  * off: neither mode reads ATLAS_TABLE_ERASURE.
+ *
+ * DG-592: `importsLeftOut` in the report, there only when it is not 0, counts
+ * the stores of unfinished Excel or CSV imports in a dump that an older release
+ * took; neither they nor their rows, links and changes are restored.
  *
  * DG-590: `answersWithoutAuthor` in the report, there only when it is not 0,
  * counts the answers that came back to a form that hides names without the
@@ -272,6 +279,7 @@ export async function applyTableRowsDump(
   const copies = [];
   // DG-593: cells of chart's copies made from a row of a table that is not there.
   const lost = new Map();
+  const waiting = waitingStores(seen);
   const rows = [],
     links = [],
     changes = [],
@@ -329,6 +337,7 @@ export async function applyTableRowsDump(
           "The dump belongs to another installation.",
         );
     } else if (o.t === "store") {
+      if (waiting.take(o)) return;
       o = storeLine(o);
       // A store comes once in a dump; a second line for it is a damaged dump.
       if (seen.has(o.id)) throw dumpInvalid();
@@ -483,7 +492,26 @@ export async function applyTableRowsDump(
     documents,
     copies: compared,
     reErased,
+    ...(waiting.count ? { importsLeftOut: waiting.count } : {}),
     ...(answersWithoutAuthor ? { answersWithoutAuthor } : {}),
+  };
+}
+
+/**
+ * DG-592: the stores of unfinished imports in a dump an older release took.
+ * They are counted and never restored; their rows, links and changes are then
+ * of no store that comes back, and are passed over as any other such line.
+ */
+function waitingStores(seen) {
+  return {
+    count: 0,
+    take(line) {
+      if (!isWaitingStore(line)) return false;
+      if (!UUID.test(line.id ?? "") || seen.has(line.id)) throw dumpInvalid();
+      seen.add(line.id);
+      this.count++;
+      return true;
+    },
   };
 }
 

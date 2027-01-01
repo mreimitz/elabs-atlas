@@ -25,12 +25,14 @@ listed below exactly once, so a new write cannot be added without saying what it
   `addTableRows` (DG-584: the same key and rows answer the first rows again, under
   `table.rows.add`; a dry run keeps nothing) and `combineWhiteboardProposal` (DG-567: the same key
   and request answer the first combination again, looked up before the `If-Match` check; without
-  a key the repeat is 412, because the first withdrew the stale proposal) and
+  a key the repeat is 412, because the first withdrew the stale proposal),
   `publishFolderDesignSystem` (DG-611: the same key and request answer the first published
-  version again) and `startTableImport` (DG-592: required; the same key and file answer the same
-  unfinished import again, while it is kept) and `sendFormAnswer` (DG-590: required; the same key
-  and answers store one answer and say so again, also where a form takes several answers from one
-  person and after the form closed; the kept result names no row). The test
+  version again), `startTableImport` (DG-592: required; the same key and file answer the same
+  unfinished import again, while it is kept), `commitTableImport` (DG-592: required; the same
+  key and choices answer the same import, at work or done, while it is kept; another key or
+  other choices are 409, so one import never makes two workbooks) and `sendFormAnswer` (DG-590:
+  required; the same key and answers store one answer and say so again, also where a form takes
+  several answers from one person and after the form closed; the kept result names no row). The test
   reads this list from the contract and compares it with this one. Every other route refuses the header (400), so a client cannot
   believe it is protected when it is not.
 - **`If-Match`.** An operation that requires the resource's ETag (every edit, save, rename, move,
@@ -284,7 +286,8 @@ nothing. The client shows the refusal; the change was made once.
 - `betterAuthAcceptInvitation`: the link works once.
 - `betterAuthPasskeyRegistration`: a used challenge is 400 and stores nothing.
 - `revokeApiKey`: an already revoked key is 404.
-- `stopTableImport`: the import is gone (404), and its key may start a new one.
+- `stopTableImport`: the import is gone (404), and its key may start a new one. Stopped while the
+  workbook is made, no workbook comes of it; stopped after that, the workbook stays.
 - `revokeProvisioningToken`: an already revoked token is 404 and nothing is written.
 - `scimCreateUser`: the `userName` is taken (409 `uniqueness`).
 - `scimCreateGroup`: the `displayName` is taken (409 `uniqueness`).

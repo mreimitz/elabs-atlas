@@ -474,6 +474,110 @@ test("the nightly row dump, restored into a fresh database, gives the same rows,
     assert.equal(older.answersWithoutAuthor, 1);
     assert.equal("answersWithoutAuthor" in preview, false);
 
+    const emptyFresh = async () => {
+      for (const table of [
+        "table_links",
+        "table_row_changes",
+        "table_rows",
+        "table_stores",
+      ])
+        await freshPool.query(`DELETE FROM ${table}`);
+      assert.deepEqual(await everything(freshPool), nothing);
+    };
+
+    // DG-592: an older release knows no kind 'import' and writes the stores of a file on its way in
+    // into its dump. They are left out with their rows, links and changes and counted; everything
+    // else comes back. Reverts: `if (waiting.take(o)) return;` in scripts/restore-table-rows.mjs
+    // (the dump is refused whole); `importsLeftOut` in its report.
+    const [waitingA, waitingB] = [randomUUID(), randomUUID()].sort();
+    const at = objects.find((o) => o.t === "store").createdAt;
+    const waitingRow = { [waitingA]: randomUUID(), [waitingB]: randomUUID() };
+    const cells = '{"name": "Ada"}';
+    const extra = {
+      store: [waitingA, waitingB].map((id) => ({
+        t: "store",
+        id,
+        documentId: null,
+        kind: "import",
+        shownIn: null,
+        sourceStoreId: null,
+        proposalId: null,
+        shownColumns: null,
+        sourceDocumentId: null,
+        sourceView: null,
+        historyFrom: at,
+        changeSeq: "1",
+        rowCount: "1",
+        bytes: String(cells.length),
+        tail: "1024",
+        createdAt: at,
+      })),
+      row: [waitingA, waitingB].map((storeId) => ({
+        t: "row",
+        storeId,
+        id: waitingRow[storeId],
+        position: "1024",
+        cells,
+        version: 1,
+        createdBy: alice.id,
+        createdAt: at,
+        updatedBy: alice.id,
+        updatedAt: at,
+        viaForm: null,
+        privateAnswer: false,
+      })),
+      link: [
+        {
+          t: "link",
+          storeId: waitingA,
+          rowId: waitingRow[waitingA],
+          columnKey: "other",
+          targetStoreId: waitingB,
+          targetRowId: waitingRow[waitingB],
+        },
+      ],
+      change: [waitingA, waitingB].map((storeId) => ({
+        t: "change",
+        storeId,
+        seq: "1",
+        rowId: waitingRow[storeId],
+        actor: alice.id,
+        via: "import",
+        before: null,
+        after: cells,
+        at,
+      })),
+      answer: [],
+    };
+    const end = objects.at(-1);
+    const importing = [
+      objects[0],
+      ...["store", "row", "link", "change", "answer"].flatMap((t) => [
+        ...objects.filter((o) => o.t === t),
+        ...extra[t],
+      ]),
+      {
+        ...end,
+        counts: {
+          ...end.counts,
+          stores: end.counts.stores + 2,
+          rows: end.counts.rows + 2,
+          links: end.counts.links + 1,
+          changes: end.counts.changes + 2,
+        },
+      },
+    ];
+    for (const flags of [[], ["--apply"]]) {
+      const left = await restoreEdited("importing.dump", importing, ...flags);
+      assert.equal(left.importsLeftOut, 2);
+      assert.deepEqual(left.restored, preview.restored);
+      assert.deepEqual(left.skipped, []);
+      assert.ok(!left.documents.some((d) => waitingRow[d.storeId]));
+    }
+    assert.deepEqual(await everything(freshPool), before);
+    assert.equal("importsLeftOut" in preview, false);
+    await emptyFresh();
+
     const applied = await restore(fresh, "--apply");
     assert.equal(applied.tableRowsRestore, "applied");
     assert.deepEqual(applied.restored, preview.restored);
@@ -698,16 +802,6 @@ test("the nightly row dump, restored into a fresh database, gives the same rows,
         ATLAS_BACKUP_TENANT_ID: tenantId,
       },
     });
-    const emptyFresh = async () => {
-      for (const table of [
-        "table_links",
-        "table_row_changes",
-        "table_rows",
-        "table_stores",
-      ])
-        await freshPool.query(`DELETE FROM ${table}`);
-      assert.deepEqual(await everything(freshPool), nothing);
-    };
     await emptyFresh();
     const [secondFile] = await readdir(second);
     const whole = await runTableRowsRestore({

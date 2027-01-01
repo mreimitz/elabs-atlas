@@ -4,6 +4,7 @@ import {
   parentPort,
   workerData,
 } from "node:worker_threads";
+import { readTables } from "./table-import-commit.mjs";
 import { planImport } from "./table-import-plan.mjs";
 
 /**
@@ -14,15 +15,22 @@ import { planImport } from "./table-import-plan.mjs";
  * the file one part after another (`readPart(number)`, from 1) and puts it together in its own
  * memory: this thread never holds more than one part. `done` always resolves, with
  * `{ view }`, `{ error: { code, message } }` (a sentence for the person, nothing of the file) or
- * `{ stopped: true }` after `stop()`. `lost` is the failure of `readPart`, if that is what ended
- * it. The thread gets no environment and no arguments, and the time and memory it may use are
- * the caller's.
+ * `{ stopped: true }` after `stop()`. `lost` is the failure of `readPart`, or of `onAsk`, if that
+ * is what ended it. The thread gets no environment and no arguments, and the time and memory it
+ * may use are the caller's.
+ *
+ * With `choices` the thread reads the tables themselves (table-import-commit.mjs) and `done` is
+ * `{ counts }`. It hands over the definitions and then one page of rows after another:
+ * `onAsk({ made })`, which answers the stores, and `onAsk({ page })`, each asked only after the
+ * one before has settled, so no more than one page is ever on its way.
  */
 const KIND = "atlas-table-import-v1";
 export const PLAN_WORKER_LIMITS = Object.freeze({
   /** The JavaScript memory of the thread; the file itself is held beside it. */
   memoryMb: 1024,
   timeoutMs: 10 * 60_000,
+  /** With `choices`, writing its rows included: a million of them take minutes. */
+  commitTimeoutMs: 30 * 60_000,
   /** What the readers may unpack (src/spec/xlsx/limits.mjs), in place of a browser's limits. */
   read: Object.freeze({
     maxPartBytes: 1024 * 1024 * 1024,
@@ -52,18 +60,33 @@ export const PLAN_FAILURES = Object.freeze({
 const PROGRESS_MS = 500;
 
 async function work() {
-  const { size, parts, ...input } = workerData.input;
+  const { size, parts, choices, ...input } = workerData.input;
+  const ask = (message) =>
+    new Promise((resolve) => {
+      parentPort.once("message", resolve);
+      parentPort.postMessage(message);
+    });
   const bytes = new Uint8Array(size);
   let at = 0;
   for (let number = 1; number <= parts; number += 1) {
-    const part = await new Promise((resolve) => {
-      parentPort.once("message", resolve);
-      parentPort.postMessage({ need: number });
-    });
+    const part = await ask({ need: number });
     bytes.set(new Uint8Array(part), at);
     at += part.byteLength;
   }
   if (at !== size) throw new Error("The file is not complete.");
+  const unreadable = (message) => ({
+    error: { code: "file-unreadable", message },
+  });
+  if (choices) {
+    const { counts, error } = await readTables({
+      ...input,
+      bytes,
+      choices,
+      made: (made) => ask({ ask: { made } }),
+      page: (page) => ask({ ask: { page } }),
+    });
+    return error ? unreadable(error) : { counts };
+  }
   let told = 0;
   const { view, error } = await planImport({
     ...input,
@@ -75,9 +98,7 @@ async function work() {
       parentPort.postMessage({ progress });
     },
   });
-  return error
-    ? { error: { code: "file-unreadable", message: error } }
-    : { view };
+  return error ? unreadable(error) : { view };
 }
 
 if (!isMainThread && workerData?.kind === KIND) {
@@ -116,10 +137,15 @@ export function startPlanWorker({
   fileName,
   tableLimits,
   today,
+  choices,
+  pageSize,
   readPart,
+  onAsk,
   onProgress = () => {},
   memoryMb = PLAN_WORKER_LIMITS.memoryMb,
-  timeoutMs = PLAN_WORKER_LIMITS.timeoutMs,
+  timeoutMs = choices
+    ? PLAN_WORKER_LIMITS.commitTimeoutMs
+    : PLAN_WORKER_LIMITS.timeoutMs,
   limits = PLAN_WORKER_LIMITS.read,
   workerFactory = threadOf,
 }) {
@@ -128,7 +154,17 @@ export function startPlanWorker({
     settle = resolve;
   });
   const worker = workerFactory(
-    { size, parts, kind, fileName, tableLimits, today, limits },
+    {
+      size,
+      parts,
+      kind,
+      fileName,
+      tableLimits,
+      today,
+      limits,
+      choices,
+      pageSize,
+    },
     memoryMb,
   );
   worker.stdout?.resume();
@@ -154,6 +190,13 @@ export function startPlanWorker({
           const own = new Uint8Array(bytes.byteLength);
           own.set(bytes);
           worker.postMessage(own.buffer, [own.buffer]);
+        },
+        (lost) => end({ error: PLAN_FAILURES.broken, lost }),
+      );
+    else if (message.ask)
+      onAsk(message.ask).then(
+        (answer) => {
+          if (!over) worker.postMessage(answer ?? true);
         },
         (lost) => end({ error: PLAN_FAILURES.broken, lost }),
       );

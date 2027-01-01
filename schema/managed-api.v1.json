@@ -16564,6 +16564,154 @@
         }
       }
     },
+    "/api/v1/folders/{folderId}/table-imports/{importId}/commit": {
+      "post": {
+        "operationId": "commitTableImport",
+        "summary": "make the workbook of an Excel or CSV import",
+        "description": "DG-592. Makes one workbook from a ready import with the caller's choices; the file is read again in the background: 202 with state committing, and readTableImport answers how far it is and, once done, the workbook's id in result. Nobody sees anything of the workbook before it is whole, and stopTableImport until then leaves nothing. It is visible to whoever the folder it stands in is visible to. The folder must be visible (else 404) and the caller able to create a document in it (document.create; else 403); both are decided again at every step and once more when the workbook is made. An import is its sender's alone: another person's, an administrator's request included, an expired one and a stopped one are the same 404 not-found. The Idempotency-Key is required: the same key with the same choices answers the import as it is now, with others 409 idempotency-conflict. One import makes one workbook: another key once the work has begun is 409 conflict, as is an import without a finished plan. Choices that do not go with the plan, or that leave a limit exceeded, are 422 validation-failed with a sentence for the person. One person has one import arriving or being worked on at a time, and the server works on as many files as it may: 429 capacity-exceeded, as on startTableImport. A value that does not fit its column never ends the import: it is kept as typed and counted. The file, its plan and its name are deleted once the workbook exists.",
+        "security": [
+          {
+            "managedSession": []
+          }
+        ],
+        "x-status": "implemented",
+        "x-authorization-action": "document.create",
+        "x-work-item": "DG-592",
+        "parameters": [
+          {
+            "name": "folderId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "importId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "format": "uuid"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/Csrf"
+          },
+          {
+            "$ref": "#/components/parameters/Origin"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The same request again, once the work has ended: the import as it is now, done or failed.",
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "description": "Correlation ID; also present in errors."
+              },
+              "Cache-Control": {
+                "schema": {
+                  "const": "no-store"
+                },
+                "description": "Managed content must not be cached by shared intermediaries."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TableImport"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "The workbook is being made; also the answer to the same request again while it is.",
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "description": "Correlation ID; also present in errors."
+              },
+              "Cache-Control": {
+                "schema": {
+                  "const": "no-store"
+                },
+                "description": "Managed content must not be cached by shared intermediaries."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TableImport"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error413"
+          },
+          "415": {
+            "description": "The body is not JSON.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "$ref": "#/components/responses/Error422"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TableImportChoices"
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/folders/{folderId}/file-imports": {
       "post": {
         "operationId": "importFile",
@@ -43953,9 +44101,139 @@
         "required": ["fileName", "bytes"],
         "additionalProperties": false
       },
+      "TableImportKey": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 64,
+        "description": "DG-592: the key of a table or column in the plan."
+      },
+      "TableImportChoices": {
+        "type": "object",
+        "description": "DG-592 commitTableImport: what the person decided about the plan. Everything but the name is optional; what is not named is taken as planned.",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "The workbook's name."
+          },
+          "leftOut": {
+            "type": "array",
+            "maxItems": 1000,
+            "items": {
+              "$ref": "#/components/schemas/TableImportKey"
+            },
+            "description": "Tables of the plan that are not made. A connection or formula that needs one keeps the file's values."
+          },
+          "suggestions": {
+            "type": "array",
+            "maxItems": 1000,
+            "description": "The suggested connections that are accepted, each column once.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "from": {
+                  "$ref": "#/components/schemas/TableImportKey"
+                },
+                "column": {
+                  "$ref": "#/components/schemas/TableImportKey"
+                },
+                "to": {
+                  "$ref": "#/components/schemas/TableImportKey"
+                }
+              },
+              "required": ["from", "column", "to"],
+              "additionalProperties": false
+            }
+          },
+          "dates": {
+            "type": "array",
+            "maxItems": 1000,
+            "description": "For a CSV file whose plan asks: how the dates of a column are written. A column without an answer stays text.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "column": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "The column's place in the file, from 0."
+                },
+                "order": {
+                  "type": "string",
+                  "enum": ["day-first", "month-first"]
+                }
+              },
+              "required": ["column", "order"],
+              "additionalProperties": false
+            }
+          },
+          "savedValues": {
+            "type": "array",
+            "maxItems": 10000,
+            "description": "Formula columns that take the values saved in the file in place of the formula.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "table": {
+                  "$ref": "#/components/schemas/TableImportKey"
+                },
+                "column": {
+                  "$ref": "#/components/schemas/TableImportKey"
+                }
+              },
+              "required": ["table", "column"],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": ["name"],
+        "additionalProperties": false
+      },
+      "TableImportResult": {
+        "type": "object",
+        "description": "DG-592: what one import made.",
+        "properties": {
+          "documentId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The workbook."
+          },
+          "tables": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "rows": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "notFitting": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Cells whose value does not fit the column; each is kept as typed and marked."
+          },
+          "unlinked": {
+            "type": "object",
+            "description": "Cells of connections that stayed text: no row has that name, or more than one has it.",
+            "properties": {
+              "missing": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "twice": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "required": ["missing", "twice"],
+            "additionalProperties": false
+          }
+        },
+        "required": ["documentId", "tables", "rows", "notFitting", "unlinked"],
+        "additionalProperties": false
+      },
       "TableImport": {
         "type": "object",
-        "description": "DG-592: one Excel or CSV file on its way into Atlas. It makes no table and no document.",
+        "description": "DG-592: one Excel or CSV file on its way into Atlas, and once done the workbook made from it.",
         "properties": {
           "importId": {
             "type": "string",
@@ -43966,9 +44244,10 @@
             "format": "uuid"
           },
           "fileName": {
-            "type": "string",
+            "type": ["string", "null"],
             "minLength": 1,
-            "maxLength": 255
+            "maxLength": 255,
+            "description": "Null once the workbook is made: the name goes with the file."
           },
           "bytes": {
             "type": "integer",
@@ -43985,7 +44264,14 @@
           },
           "state": {
             "type": "string",
-            "enum": ["uploading", "planning", "ready", "failed"]
+            "enum": [
+              "uploading",
+              "planning",
+              "ready",
+              "committing",
+              "done",
+              "failed"
+            ]
           },
           "progress": {
             "type": "object",
@@ -44004,8 +44290,8 @@
                 "maxItems": 1024
               },
               "stage": {
-                "enum": ["reading", "comparing", null],
-                "description": "While planning."
+                "enum": ["reading", "comparing", "writing", null],
+                "description": "While planning, and writing while committing."
               },
               "rowsRead": {
                 "type": "integer",
@@ -44014,9 +44300,20 @@
               "rowsCompared": {
                 "type": "integer",
                 "minimum": 0
+              },
+              "rowsWritten": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "While committing and afterwards: rows of all tables written so far."
               }
             },
-            "required": ["bytesReceived", "stage", "rowsRead", "rowsCompared"],
+            "required": [
+              "bytesReceived",
+              "stage",
+              "rowsRead",
+              "rowsCompared",
+              "rowsWritten"
+            ],
             "additionalProperties": false
           },
           "createdAt": {
@@ -44057,7 +44354,7 @@
                 "type": "null"
               }
             ],
-            "description": "Of a failed import, a sentence for the person: file-unreadable (broken, password-protected, or unpacking to too much), file-too-complex (more time or memory than one import has), import-failed, interrupted (the server restarted, or nobody asked for the import until the sign-in check it ran under had ended). A failed import is final and its file can no longer be read; the file is deleted soon after."
+            "description": "Of a failed import, a sentence for the person: file-unreadable (broken, password-protected, or unpacking to too much), file-too-complex (more time or memory than one import has, or more than a limit of tables allows), import-failed, interrupted (the server restarted, or nobody asked for the import until the sign-in check it ran under had ended). A failed import is final and its file can no longer be read; the file is deleted soon after."
           },
           "plan": {
             "anyOf": [
@@ -44069,6 +44366,17 @@
               }
             ],
             "description": "Once ready, read by readTableImport and by a repeated finishTableImport; null in every other answer."
+          },
+          "result": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TableImportResult"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Once done; null before."
           },
           "replayed": {
             "const": true,
@@ -44088,7 +44396,8 @@
           "expiresAt",
           "finishedAt",
           "error",
-          "plan"
+          "plan",
+          "result"
         ],
         "additionalProperties": false
       },
@@ -77942,7 +78251,8 @@
             "readTableImport",
             "stopTableImport",
             "sendTableImportPart",
-            "finishTableImport"
+            "finishTableImport",
+            "commitTableImport"
           ],
           "note": "Slice D3 of DG-592 brings the tool table_import (plan and commit)."
         }

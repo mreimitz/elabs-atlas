@@ -1934,8 +1934,8 @@ function composeWith({
         }),
         describeFailure: fileImportFailure,
       });
-      // DG-592: an Excel or CSV file sent in parts and its plan, worked out in a worker
-      // thread; nothing is made from it here. Expired files go with the daily jobs.
+      // DG-592: an Excel or CSV file sent in parts, its plan, worked out in a worker thread,
+      // and the workbook made from both. Expired files and rows go with the daily jobs.
       dependencies.tableImports = (
         seams.createTableImportServices ?? createTableImportServices
       )({
@@ -1944,6 +1944,8 @@ function composeWith({
           ? { importLimits: services.tableImportLimits }
           : {}),
         ...(services?.tableLimits ? { tableLimits: services.tableLimits } : {}),
+        prepareImportedWorkbook: (given) =>
+          contentServices.prepareImportedWorkbook(given),
         logger: (event) => logSafely(logger ?? (() => {}), event),
       });
       // DG-222-D: the compiler contract of a published brand template the

@@ -385,8 +385,20 @@ const HOW = {
   point: "with a point before the decimals",
 };
 
-/** How each column is read: `{ type, decimal, order, says }`. */
-function decide(columns) {
+const READ_AS = {
+  "day-first": "Its dates are read as day, month, year.",
+  "month-first": "Its dates are read as month, day, year.",
+};
+const ORDER_NOT_ASKED =
+  "The order of day and month was given for a column that does not ask for it.";
+
+/**
+ * How each column is read: `{ type, decimal, order, says }`. `orders`: what a person said about
+ * the dates of a column that do not say it themselves, `Map<column, order>`; for any other column
+ * the file is the one that knows, and an order is refused.
+ */
+function decide(columns, orders = new Map()) {
+  const unasked = new Set(orders.keys());
   const enough = (facts, count) =>
     count > 0 && count >= facts.filled * COLUMN_THRESHOLDS.fit;
   const own = columns.map((facts) =>
@@ -394,7 +406,7 @@ function decide(columns) {
   );
   const said = new Set(own.filter((how) => how && how !== "mixed"));
   const others = said.size === 1 ? [...said][0] : null;
-  return columns.map((facts, at) => {
+  const read = columns.map((facts, at) => {
     const as = (type, more = {}) => ({
       type,
       decimal: null,
@@ -414,18 +426,20 @@ function decide(columns) {
           words:
             "Some of its dates write the day first and some the month, so it stays text.",
         });
-      if (days.unclear && !dayFirst && !monthFirst)
+      if (days.unclear && !dayFirst && !monthFirst) {
+        const order = orders.get(at);
+        unasked.delete(at);
+        if (order) return as("date", { order, words: READ_AS[order] });
         return as("text", {
           unclear: "dates",
           words: `“${facts.example.day}” does not say which number is the day and which the month, and no other date of the column does, so it stays text.`,
         });
+      }
       if (!dayFirst && !monthFirst)
         return as("date", { order: days["year-first"] ? "year-first" : null });
       return as("date", {
         order: dayFirst ? "day-first" : "month-first",
-        words: dayFirst
-          ? "Its dates are read as day, month, year."
-          : "Its dates are read as month, day, year.",
+        words: READ_AS[dayFirst ? "day-first" : "month-first"],
       });
     }
     const numbers = total(facts.numbers);
@@ -466,6 +480,8 @@ function decide(columns) {
       words: `“${facts.example.number}” can be a whole number in thousands or one with three decimals. It is read ${HOW[decimal]}, as the other columns are written.`,
     });
   });
+  if (unasked.size) throw new ReadError(ORDER_NOT_ASKED);
+  return read;
 }
 
 // ---------------------------------------------------------------- cells
@@ -630,7 +646,16 @@ export async function openCsv(bytes, options = {}) {
       first.forEach((text, at) => {
         look(columns[at], text);
       });
-    const read = decide(columns);
+    const read = decide(
+      columns,
+      new Map(
+        (options.dateOrders ?? []).map(({ column, order }) => {
+          if (!Object.hasOwn(READ_AS, order))
+            throw new ReadError(ORDER_NOT_ASKED);
+          return [column, order];
+        }),
+      ),
+    );
     const facts = {
       name,
       index: 0,
@@ -744,6 +769,7 @@ export async function analyseCsv(bytes, options = {}) {
       const book = await openCsv(given, {
         ...limits,
         sheetName: titleOf(options.fileName),
+        dateOrders: options.dateOrders,
       });
       reading = book.reading;
       return options.watch ? options.watch(book) : book;

@@ -327,7 +327,8 @@ export class ImportSession {
       this.set({
         phase: "reading",
         fileName: file.name,
-        stage,
+        // Rows are written only once the workbook is being made, which this window never begins.
+        stage: stage === "writing" ? null : stage,
         rows: stage === "comparing" ? rowsCompared : rowsRead,
         waiting: false,
       });

@@ -2721,7 +2721,7 @@ const TABLE_DOWNLOAD_ROUTES = {
     "document-download-setting-set",
 };
 
-// DG-592: an Excel or CSV file sent in parts, and the plan worked out from it.
+// DG-592: an Excel or CSV file sent in parts, its plan, and the workbook made from both.
 const TABLE_IMPORT_ROUTES = {
   "POST /api/v1/folders/{folderId}/table-imports": "table-import-start",
   "GET /api/v1/folders/{folderId}/table-imports/{importId}":
@@ -2732,6 +2732,8 @@ const TABLE_IMPORT_ROUTES = {
     "table-import-part",
   "POST /api/v1/folders/{folderId}/table-imports/{importId}/finish":
     "table-import-finish",
+  "POST /api/v1/folders/{folderId}/table-imports/{importId}/commit":
+    "table-import-commit",
 };
 
 // DG-615: erasing rows for good (asserted in its own test below).
@@ -3004,7 +3006,7 @@ test("DG-591 downloads: mounted, session only, the download actions, If-Match on
   assert.equal(action("setDownloadSetting"), "table.download.manage");
 });
 
-test("DG-592 table imports: mounted, session only, document.create, a key on the start alone", () => {
+test("DG-592 table imports: mounted, session only, document.create, a key on the start and the commit", () => {
   const sample = "0b8f6c1e-3a52-4d7e-9c41-5f2a7d9e1b30";
   const ops = operations.filter(
     (op) => TABLE_IMPORT_ROUTES[`${op.method.toUpperCase()} ${op.path}`],
@@ -3027,7 +3029,7 @@ test("DG-592 table imports: mounted, session only, document.create, a key on the
     const refs = op.parameters.map((p) => p.$ref?.split("/").at(-1));
     assert.equal(
       refs.includes("IdempotencyKey"),
-      op.operationId === "startTableImport",
+      ["startTableImport", "commitTableImport"].includes(op.operationId),
       key,
     );
     assert.equal(refs.includes("Csrf"), op.method !== "get", key);

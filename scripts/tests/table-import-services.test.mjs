@@ -21,6 +21,7 @@ import {
   createTableImportServices,
   removeExpiredImports,
 } from "../../server/managed/table-import-services.mjs";
+import { TABLE_LIMIT_DEFAULTS } from "../../server/managed/table-rows.mjs";
 import { tableImportRepositories } from "../../server/managed/repositories/table-imports.mjs";
 import { composeManagedServices } from "../../server/managed/composition.mjs";
 import { loadManagedConfig } from "../../server/managed/config.mjs";
@@ -88,6 +89,12 @@ async function ready(w, name = "bob") {
   await w.imports.idle();
   return one;
 }
+/** The question for the workbook of `key`'s import. */
+const asked = (key) => ({
+  ...key,
+  choices: { name: "Secret budget" },
+  idempotencyKey: randomUUID(),
+});
 
 // Reverts: the `importKind` and `limits.fileBytes` checks before the transaction.
 test("another type and a larger file are refused before anything is read", async () => {
@@ -163,7 +170,7 @@ test("the folder is visible and open to new documents, asked again at every step
       part: () => send(w, one, 1, bytesOf(1), actorName),
       finish: () => w.imports.finish(key()),
       read: () => w.imports.read(key()),
-      file: () => w.imports.file(key()),
+      commit: () => w.imports.commit(asked(key())),
     };
   };
   w.role("bob", "reader");
@@ -193,7 +200,7 @@ test("another person's import is not found, for the owner and the administrator 
       () => send(w, one, 1, bytesOf(1), name),
       () => w.imports.finish(key),
       () => w.imports.read(key),
-      () => w.imports.file(key),
+      () => w.imports.commit(asked(key)),
       () => w.imports.stop(key),
     ])
       await refused(run, "not-found");
@@ -272,7 +279,7 @@ test("finish needs every part, then works the file out once", async () => {
     parts: 3,
     kind: "workbook",
     fileName: NAME,
-    tableLimits: { mark: 1 },
+    tableLimits: { ...TABLE_LIMIT_DEFAULTS, mark: 1 },
     memoryMb: 1024,
   });
   assert.deepEqual(await readPart(3), bytesOf(3));
@@ -287,6 +294,7 @@ test("finish needs every part, then works the file out once", async () => {
     stage: "comparing",
     rowsRead: 40,
     rowsCompared: 12,
+    rowsWritten: 0,
   });
   worker.end({ view: PLAN });
   await w.imports.idle();
@@ -296,9 +304,7 @@ test("finish needs every part, then works the file out once", async () => {
   assert.equal(done.error, null);
   assert.equal(w.workers.length, 1);
   assert.equal(w.ticks.size, 0);
-  const file = await w.imports.file(at(w, one));
-  assert.equal(file.size, SIZE);
-  assert.deepEqual(await file.readPart(1), bytesOf(1));
+  assert.equal(done.result, null);
 
   const short = importWorld();
   const two = await sent(short);
@@ -635,48 +641,58 @@ test("somebody who waited for a half deleted import finds nothing", async () => 
 });
 
 // Reverts: in repositories/table-imports.mjs the UPDATE at the end of `removeGone`, its condition
-// `gone.over`, `onFound`; `expires_at` back in `countPlanning`; the lease in `removeGone`.
+// `gone.over`, `onFound`; `expires_at` back in `countPlanning`; the lease in `removeGone`;
+// `waiting < rows` before the parts and before the end.
 test("the statements of a clean-up step and of the count", async () => {
   const id = randomUUID();
   const now = new Date(0).toISOString();
-  const step = async (found, deleted) => {
+  const step = async (found, deleted, waiting = 0) => {
     const asked = [];
     const heard = [];
     const { tableImports } = tableImportRepositories({
       write() {},
       async query(sql, values) {
         asked.push({ sql, values });
-        return asked.length === 1
-          ? { rows: found ? [found] : [] }
+        if (asked.length === 1) return { rows: found ? [found] : [] };
+        return asked.length === 2
+          ? { rows: [{ n: waiting }] }
           : { rows: [], rowCount: deleted };
       },
     });
     const answer = await tableImports.removeGone({
       now,
       parts: 2,
+      rows: 5,
       onFound: (one) => heard.push(one),
     });
     return { asked, heard, answer };
   };
   const stays = await step({ id, over: true }, 2);
-  assert.deepEqual(stays.answer, { parts: 2, removed: false });
+  assert.deepEqual(stays.answer, { rows: 0, parts: 2, removed: false });
   assert.deepEqual(stays.heard, [id]);
-  assert.equal(stays.asked.length, 3);
+  assert.equal(stays.asked.length, 4);
+  assert.match(stays.asked[1].sql, /^SELECT drop_import_rows\(\$1,\$2\)/);
+  assert.deepEqual(stays.asked[1].values, [id, 5]);
   assert.match(
-    stays.asked[2].sql,
+    stays.asked[3].sql,
     /^UPDATE table_imports SET expires_at=created_at, idempotency_key=NULL WHERE id=\$1$/,
   );
-  assert.deepEqual(stays.asked[2].values, [id]);
+  assert.deepEqual(stays.asked[3].values, [id]);
   // One whose thread may still be at work is not deleted, so it goes on counting.
   assert.match(
     stays.asked[0].sql,
-    /i\.state<>'planning' OR i\.lease_until<=\$1/,
+    /i\.state NOT IN \('planning','committing'\) OR i\.lease_until<=\$1/,
   );
   const goes = await step({ id, over: true }, 1);
-  assert.deepEqual(goes.answer, { parts: 1, removed: true });
-  assert.match(goes.asked[2].sql, /^DELETE FROM table_imports /);
+  assert.deepEqual(goes.answer, { rows: 0, parts: 1, removed: true });
+  assert.match(goes.asked[3].sql, /^DELETE FROM table_imports /);
+  // While rows wait, neither a part nor the import itself goes.
+  const waits = await step({ id, over: true }, 0, 5);
+  assert.deepEqual(waits.answer, { rows: 5, parts: 0, removed: false });
+  assert.match(waits.asked[2].sql, /^UPDATE table_imports /);
+  assert.equal(waits.asked.length, 3);
   // A failed one keeps its time: its person still reads why.
-  assert.equal((await step({ id, over: false }, 2)).asked.length, 2);
+  assert.equal((await step({ id, over: false }, 2)).asked.length, 3);
   assert.equal((await step(null, 0)).answer, null);
 
   let count;
@@ -863,7 +879,10 @@ test("a plan that cannot be kept and a worker that cannot start end as a plain e
     code: "import-failed",
     message: "Atlas could not work out this file.",
   });
-  await refused(() => w.imports.file(at(w, one)), "conflict");
+  await refused(() => w.imports.commit(asked(at(w, one))), "", {
+    status: 409,
+    upload: "conflict",
+  });
 
   const none = importWorld({
     startWorker() {

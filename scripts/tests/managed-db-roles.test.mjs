@@ -245,6 +245,10 @@ const LOCK_SITES = {
     "table_stores",
     "table_stores",
     "table_stores",
+    // DG-592: a page locks the waiting store it fills, and the last step of an
+    // import all of its stores, in id order, after the import and its documents.
+    "table_stores",
+    "table_stores",
   ],
   // DG-590: an answer locks its table's store before anything is decided from
   // it (is the table in Public, is the form's table still there).
@@ -1004,6 +1008,7 @@ test("no privilege beyond what the server and its triggers use", () => {
   assert.deepEqual(grants.functions, [
     "atlas_restoring_history()",
     "canonical_catalog_json(jsonb)",
+    "drop_import_rows(uuid,integer)",
     "drop_table_copies(uuid[])",
     "empty_copied_cells(uuid,uuid,uuid[])",
     "erase_table_rows(uuid,uuid[],uuid)",
@@ -1128,15 +1133,20 @@ test("comparable privilege strings, as the PostgreSQL suite reads them", () => {
     "brand_settings.version": "UPDATE",
     "feedback_settings.repository": "UPDATE",
     // DG-592: how far an import is, its plan or its error, and its end.
+    "table_imports.commit_fingerprint": "UPDATE",
+    "table_imports.commit_key": "UPDATE",
     "table_imports.error": "UPDATE",
     "table_imports.expires_at": "UPDATE",
+    "table_imports.file_name": "UPDATE",
     "table_imports.finished_at": "UPDATE",
     "table_imports.idempotency_key": "UPDATE",
     "table_imports.lease_until": "UPDATE",
     "table_imports.plan": "UPDATE",
     "table_imports.received_bytes": "UPDATE",
     "table_imports.rows_compared": "UPDATE",
+    "table_imports.result": "UPDATE",
     "table_imports.rows_read": "UPDATE",
+    "table_imports.rows_written": "UPDATE",
     "table_imports.stage": "UPDATE",
     "table_imports.state": "UPDATE",
     "feedback_settings.sealed_token": "UPDATE",

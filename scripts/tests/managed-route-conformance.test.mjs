@@ -335,6 +335,7 @@ const VALID_INPUT = Object.freeze({
     headers: ONE_TIME,
     body: { fileName: "Budget.xlsx", bytes: 10 },
   },
+  "POST table-import-commit": { headers: ONE_TIME, body: { name: "Budget" } },
   "PUT table-import-part": {
     params: { number: "1" },
     headers: { "content-type": "application/octet-stream" },

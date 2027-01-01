@@ -4980,6 +4980,7 @@ export function createContentServices(config) {
     moveToLibrary,
     // DG-587: tables that belong together (workbook-services.mjs).
     createWorkbook: workbooks.createWorkbook,
+    prepareImportedWorkbook: workbooks.prepareImported,
     addTables: workbooks.addTables,
     aroundTable: workbooks.aroundTable,
     standAlone: workbooks.standAlone,

@@ -2,7 +2,8 @@
  * DG-592: the import services for real (authentication, policy, limits, leases) over the policy
  * fixture's people and folders, with a store in memory. The store's transactions run one after
  * another and are undone when they fail, and only StoreErrors leave it, as in PostgreSQL
- * (`storeError`). Clock, timers and the worker are the test's.
+ * (`storeError`). Clock, timers and the worker are the test's. The workbook itself is a double
+ * (`prepareImportedWorkbook`); the stores its rows wait in are kept by `waitingStores`.
  */
 import { randomUUID } from "node:crypto";
 import { storeError } from "../../../server/managed/store-errors.mjs";
@@ -10,6 +11,7 @@ import {
   PLANNING_TIMES,
   createTableImportServices,
 } from "../../../server/managed/table-import-services.mjs";
+import { TABLE_LIMIT_DEFAULTS } from "../../../server/managed/table-rows.mjs";
 import { NOW, fixture } from "../managed-policy-fixtures.mjs";
 
 const iso = (ms) => new Date(ms).toISOString();
@@ -56,12 +58,16 @@ function tableImports(db) {
   };
   const change = (id, state, values) => {
     const row = db.imports.get(id);
-    if (!row || row.state !== state) return null;
+    if (!row || ![state].flat().includes(row.state)) return null;
     Object.assign(row, structuredClone(values));
     return row;
   };
   const over = (row, now) => row.expiresAt <= now;
-  /** Whether the lease of a planning import holds. */
+  const working = (row) => ["planning", "committing"].includes(row.state);
+  const ended = (row) => ["failed", "done"].includes(row.state);
+  const waiting = (id) =>
+    [...db.stores.values()].filter((one) => one.importId === id);
+  /** Whether the lease of an import that is worked on holds. */
   const held = (id, now) => {
     const row = db.imports.get(id);
     return Boolean(row) && row.leaseUntil > now && !over(row, now);
@@ -92,6 +98,10 @@ function tableImports(db) {
         error: null,
         finishedAt: null,
         plan: null,
+        commitKey: null,
+        commitFingerprint: null,
+        rowsWritten: 0,
+        result: null,
       };
       db.imports.set(row.id, row);
       db.parts.set(row.id, new Map());
@@ -105,12 +115,12 @@ function tableImports(db) {
             row.createdBy === createdBy &&
             row.expiresAt > now &&
             (row.state === "uploading" ||
-              (row.state === "planning" && row.leaseUntil > now)),
+              (working(row) && row.leaseUntil > now)),
         )
         .sort((a, b) => (a.createdAt > b.createdAt ? -1 : 1));
       const sum = (rows) =>
         rows
-          .filter((row) => row.state !== "failed" && !over(row, now))
+          .filter((row) => !ended(row) && !over(row, now))
           .reduce((total, row) => total + row.byteSize, 0);
       // What is left of finished imports until the clean-up has been there.
       const left = (mine) =>
@@ -118,7 +128,7 @@ function tableImports(db) {
           .filter(
             (row) =>
               (mine || row.createdBy !== createdBy) &&
-              (row.state === "failed" || over(row, now)),
+              (ended(row) || over(row, now)),
           )
           .flatMap((row) => [...db.parts.get(row.id).values()])
           .reduce((total, one) => total + one.bytes.length, 0);
@@ -132,7 +142,7 @@ function tableImports(db) {
     },
     countPlanning: async ({ now }) =>
       [...db.imports.values()].filter(
-        (row) => row.state === "planning" && row.leaseUntil > now,
+        (row) => working(row) && row.leaseUntil > now,
       ).length,
     partHash: async ({ id, number }) =>
       db.parts.get(id)?.get(number)?.contentHash ?? null,
@@ -155,7 +165,7 @@ function tableImports(db) {
     },
     async part({ number, ...key }) {
       const row = found(key);
-      return row && row.state !== "failed"
+      return row && !ended(row)
         ? (db.parts.get(row.id).get(number)?.bytes ?? null)
         : null;
     },
@@ -192,11 +202,12 @@ function tableImports(db) {
     },
     async interrupt({ id, error, now, expiresAt }) {
       const row = db.imports.get(id);
-      if (!(row?.state === "planning" && row.leaseUntil <= now)) return false;
+      if (!row || !working(row) || row.leaseUntil > now) return false;
       return Boolean(
-        change(id, "planning", {
+        change(id, row.state, {
           state: "failed",
           error,
+          plan: null,
           leaseUntil: null,
           stage: null,
           finishedAt: now,
@@ -204,6 +215,52 @@ function tableImports(db) {
         }),
       );
     },
+    beginCommit: async ({ id, key, fingerprint, leaseUntil, expiresAt }) =>
+      facts(
+        change(id, "ready", {
+          state: "committing",
+          stage: "writing",
+          commitKey: key,
+          commitFingerprint: fingerprint,
+          leaseUntil,
+          expiresAt,
+        }),
+      ),
+    async writing({ id, rows, now, leaseUntil, expiresAt }) {
+      if (!held(id, now)) return false;
+      const rowsWritten = db.imports.get(id).rowsWritten + rows;
+      return Boolean(
+        change(id, "committing", { rowsWritten, leaseUntil, expiresAt }),
+      );
+    },
+    done: async ({ id, result, finishedAt, expiresAt }) =>
+      held(id, finishedAt) &&
+      Boolean(
+        change(id, "committing", {
+          state: "done",
+          result,
+          plan: null,
+          fileName: null,
+          leaseUntil: null,
+          stage: null,
+          finishedAt,
+          expiresAt,
+        }),
+      ),
+    giveUp: async ({ id, error, finishedAt, expiresAt }) =>
+      held(id, finishedAt) &&
+      Boolean(
+        change(id, "committing", {
+          state: "failed",
+          error,
+          plan: null,
+          leaseUntil: null,
+          stage: null,
+          finishedAt,
+          expiresAt,
+        }),
+      ),
+    erasedSince: async ({ at }) => db.erasures.some((one) => one > at),
     async retire({ id, createdBy }) {
       const row = db.imports.get(id);
       if (row?.createdBy !== createdBy) return false;
@@ -214,7 +271,7 @@ function tableImports(db) {
       const row = db.imports.get(id);
       if (
         row?.createdBy !== createdBy ||
-        row.state !== "planning" ||
+        !working(row) ||
         !over(row, now) ||
         row.leaseUntil <= row.createdAt
       )
@@ -231,15 +288,15 @@ function tableImports(db) {
         )
           row.idempotencyKey = null;
     },
-    async removeGone({ now, parts, except = [], onFound = () => {} }) {
+    async removeGone({ now, parts, rows, except = [], onFound = () => {} }) {
       if (db.refuseClean) throw new Error(`no time for ${db.refuseClean}`);
       const [gone] = [...db.imports.values()]
         .filter(
           (row) =>
             !except.includes(row.id) &&
-            ((over(row, now) &&
-              (row.state !== "planning" || row.leaseUntil <= now)) ||
-              (row.state === "failed" && db.parts.get(row.id).size > 0)),
+            ((over(row, now) && (!working(row) || row.leaseUntil <= now)) ||
+              (ended(row) &&
+                (db.parts.get(row.id).size > 0 || waiting(row.id).length > 0))),
         )
         .sort((a, b) =>
           a.expiresAt === b.expiresAt ? 0 : a.expiresAt < b.expiresAt ? -1 : 1,
@@ -247,10 +304,19 @@ function tableImports(db) {
       if (!gone) return null;
       onFound(gone.id);
       if (db.stuck.has(gone.id)) throw new Error(`no end of ${gone.fileName}`);
+      let entries = 0;
+      for (const one of waiting(gone.id))
+        entries += one.rows.splice(0, rows - entries).length;
+      if (entries < rows)
+        for (const one of waiting(gone.id)) db.stores.delete(one.id);
       const stored = db.parts.get(gone.id);
-      const numbers = [...stored.keys()].sort((a, b) => a - b).slice(0, parts);
+      const numbers =
+        entries < rows
+          ? [...stored.keys()].sort((a, b) => a - b).slice(0, parts)
+          : [];
       for (const number of numbers) stored.delete(number);
-      const removed = over(gone, now) && numbers.length < parts;
+      const removed =
+        over(gone, now) && entries < rows && numbers.length < parts;
       if (removed) {
         db.parts.delete(gone.id);
         db.imports.delete(gone.id);
@@ -259,9 +325,90 @@ function tableImports(db) {
           expiresAt: gone.createdAt,
           idempotencyKey: null,
         });
-      db.steps.push({ id: gone.id, parts: numbers.length, removed });
-      return { parts: numbers.length, removed };
+      db.steps.push({
+        id: gone.id,
+        rows: entries,
+        parts: numbers.length,
+        removed,
+      });
+      return { rows: entries, parts: numbers.length, removed };
     },
+  };
+}
+
+/** `tx.query` for the three waiting-store writes of table-rows.mjs: their SQL, in words. */
+function waitingStores(db) {
+  const committing = (importId, actorId) => {
+    const row = db.imports.get(importId);
+    return row?.createdBy === actorId && row.state === "committing";
+  };
+  const all = () =>
+    [...db.stores.values()].reduce((sum, one) => sum + one.rows.length, 0);
+  return async function query(given, values) {
+    const text = typeof given === "string" ? given : given.text;
+    if (db.failures.length) {
+      const failure = new Error("the database asks again");
+      failure.code = db.failures.shift();
+      throw failure;
+    }
+    if (text.startsWith("INSERT INTO table_stores")) {
+      const [importId, actorId, ids] = values;
+      if (!committing(importId, actorId)) return { rows: [] };
+      for (const id of ids)
+        db.stores.set(id, { id, importId, documentId: null, rows: [] });
+      return { rows: ids.map((id) => ({ id })) };
+    }
+    if (text.startsWith("WITH s AS MATERIALIZED")) {
+      const [storeId, importId, actorId, rows, count, links] = values;
+      const [, , , , , , widest, perTable, perStore, perWorkspace] = values;
+      const store = db.stores.get(storeId);
+      if (store?.importId !== importId || !committing(importId, actorId))
+        return { rows: [{ chk: null, applied: 0 }] };
+      const more = JSON.parse(rows);
+      const sizes = more.map(({ cells }) => JSON.stringify(cells).length);
+      const chk = {
+        n: more.length,
+        widest: Math.max(0, ...sizes),
+        row_count: store.rows.length,
+        bytes_after: sizes.reduce((sum, one) => sum + one, 0),
+        workspace_rows: all() + db.otherRows,
+      };
+      if (
+        chk.n !== count ||
+        chk.widest > widest ||
+        chk.row_count + count > perTable ||
+        chk.bytes_after > perStore ||
+        chk.workspace_rows + count > perWorkspace
+      )
+        return { rows: [{ chk, applied: 0 }] };
+      store.rows.push(...more);
+      for (const link of JSON.parse(links)) db.links.push({ storeId, ...link });
+      return { rows: [{ chk, applied: 1 }] };
+    }
+    if (text.startsWith("SELECT st.id")) {
+      const held = [...db.stores.values()].filter(
+        (one) => one.importId === values[0],
+      );
+      return {
+        rows: held.map(({ id }) => ({
+          id,
+          workspace_rows: all() + db.otherRows,
+        })),
+      };
+    }
+    if (text.startsWith("UPDATE table_stores st SET kind='table'")) {
+      const [importId, actorId, storeIds, documentIds] = values;
+      if (!committing(importId, actorId)) return { rows: [] };
+      return {
+        rows: storeIds.flatMap((id, at) => {
+          const store = db.stores.get(id);
+          if (store?.importId !== importId) return [];
+          Object.assign(store, { importId: null, documentId: documentIds[at] });
+          return [{ id }];
+        }),
+      };
+    }
+    throw new Error(`no such statement here: ${text.slice(0, 60)}`);
   };
 }
 
@@ -298,7 +445,18 @@ export function importWorld({
   const db = {
     imports: new Map(),
     parts: new Map(),
-    /** What each step of the clean-up did: `{ id, parts, removed }`. */
+    /** Waiting stores and those handed over: `{ id, importId, documentId, rows }`. */
+    stores: new Map(),
+    links: [],
+    /** The workbooks made: `{ id, folderId, title, tables }`. */
+    workbooks: [],
+    /** The times of erasures in the workspace. */
+    erasures: [],
+    /** Rows of other tables in the workspace. */
+    otherRows: 0,
+    /** Codes the next statements about stores fail with, one each. */
+    failures: [],
+    /** What each step of the clean-up did: `{ id, rows, parts, removed }`. */
     steps: [],
     /** Words for an error every step of the clean-up ends with, or null. */
     refuseClean: null,
@@ -315,7 +473,14 @@ export function importWorld({
   const transact = (fn) => {
     const run = queue.then(async () => {
       db.transactions += 1;
-      const before = structuredClone({ imports: db.imports, parts: db.parts });
+      const { imports, parts, stores, links, workbooks } = db;
+      const before = structuredClone({
+        imports,
+        parts,
+        stores,
+        links,
+        workbooks,
+      });
       const tx = {
         policyEpoch: 9,
         canWrite: () => true,
@@ -337,6 +502,7 @@ export function importWorld({
           }),
         },
         tableImports: tableImports(db),
+        query: waitingStores(db),
       };
       try {
         return await fn(tx);
@@ -364,7 +530,23 @@ export function importWorld({
         },
       },
       importLimits: limits,
-      ...(tableLimits ? { tableLimits } : {}),
+      tableLimits: { ...TABLE_LIMIT_DEFAULTS, ...tableLimits },
+      prepareImportedWorkbook({ title, tables }) {
+        const named = tables.map(({ key }) => ({
+          key,
+          id: randomUUID(),
+          title: key,
+        }));
+        return {
+          tables: named,
+          async make(_tx, { actor, folderId, requestId }) {
+            const id = randomUUID();
+            const ownerId = actor.id;
+            db.workbooks.push({ id, ownerId, folderId, title, requestId });
+            return id;
+          },
+        };
+      },
       logger: (event) => events.push(event),
       startWorker: startWorker ?? handWorker(workers),
       timers: {

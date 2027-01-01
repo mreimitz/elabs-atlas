@@ -10331,14 +10331,26 @@ const tableImport = record(
   {
     importId: (v, w) => uuid(v, w),
     folderId: (v, w) => uuid(v, w),
-    fileName: importText,
+    fileName: orNull(importText),
     ...importNumbers("bytes", "parts"),
     partBytes: (v, w) => integer(v, w, 1, Number.MAX_SAFE_INTEGER),
-    state: among("uploading", "planning", "ready", "failed"),
+    state: among(
+      "uploading",
+      "planning",
+      "ready",
+      "committing",
+      "done",
+      "failed",
+    ),
     progress: record(
       {
-        ...importNumbers("bytesReceived", "rowsRead", "rowsCompared"),
-        stage: orNull(among("reading", "comparing")),
+        ...importNumbers(
+          "bytesReceived",
+          "rowsRead",
+          "rowsCompared",
+          "rowsWritten",
+        ),
+        stage: orNull(among("reading", "comparing", "writing")),
       },
       { partsReceived: items(importNumber) },
     ),
@@ -10357,6 +10369,13 @@ const tableImport = record(
       }),
     ),
     plan: orNull(tableImportPlan),
+    result: orNull(
+      record({
+        documentId: (v, w) => uuid(v, w),
+        ...importNumbers("tables", "rows", "notFitting"),
+        unlinked: record(importNumbers("missing", "twice")),
+      }),
+    ),
   },
   { replayed: importFlag },
 );

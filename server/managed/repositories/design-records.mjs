@@ -471,6 +471,18 @@ export function designRecordRepositories(tx) {
         );
       },
       /**
+       * DG-682: the default kinds the tenant has rows for, none of which counts
+       * (`countingDefaults`): the seed leaves such a kind alone and no default applies.
+       */
+      async defaultKindsWithoutEffect(tenantId) {
+        return (
+          await tx.query(
+            `${WITH_DESIGN_AREA} SELECT DISTINCT r.kind FROM design_defaults r WHERE r.tenant_id=$1 AND r.kind NOT IN (SELECT f.kind FROM ${countingDefaults()} WHERE f.tenant_id=$1) ORDER BY r.kind`,
+            [uuid(tenantId)],
+          )
+        ).rows.map((row) => row.kind);
+      },
+      /**
        * DG-323: writes the tenant's first default of `kind` (chosen by `actorId` in `requestId`)
        * unless that kind already has a row: the first of `documentIds` that is live and lies where
        * a default counts (`whereDefaultsCount`, DG-682), so the seed never records a default that

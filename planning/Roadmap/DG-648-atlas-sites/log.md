@@ -6,6 +6,10 @@
 
 * **Decision (D81, D82)**: on the [mockups of the shared editor parts](/Research/RS-52-atlas-sites/outputs/2027-01-01-editor-parts-mockups.md), ten words are the vocabulary of every Atlas editor, and the next mockup is three editors in context.
 
+* **Decision (D83 to D85) and a contract draft for the shared editor parts**: the stamp is filled, Cancel, Save and Discard join the vocabulary (thirteen words), and "Take back" replaces "Withdraw". The [contract draft](/Research/RS-52-atlas-sites/outputs/2027-01-01-shared-editor-parts-contract-draft.md) lists the 41 parts with their checks and the order in which editors take them; it is research, not a roadmap item.
+
+* **Decision (D86 to D88)**: what lands may overshoot once (one new easing token), MCP names stay while their descriptions follow the words, and Create stays a word, fourteen in all. The [contract draft](/Research/RS-52-atlas-sites/outputs/2027-01-01-shared-editor-parts-contract-draft.md) now carries a ruling for each of the 580 counted strings and the keys checked against the editors.
+
 ## 2026-12-31
 
 * **Decision (D70 to D78, after the plan audit and the second market comparison)**: a site is the front page of a folder; assistants may publish sites and no act is for a person only; "published" everywhere; the name stays Sites; one shared set of editor parts, built first; the audit's twenty-one rules approved. See [section 17 of the decision record](/Research/RS-52-atlas-sites/outputs/2026-12-31-sites-decision-record.md) and the second edition of the [spec](/Research/RS-52-atlas-sites/outputs/2026-12-31-sites-spec.md).

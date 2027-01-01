@@ -18,9 +18,9 @@ body{margin:0}
 .card{background:#fff;border:1px solid var(--line);border-radius:4px}
 .ib{width:32px;height:32px;display:inline-grid;place-items:center;border:0;background:none;border-radius:4px;color:var(--ink2);padding:0}
 .i{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round;flex:none}
-.btn{height:32px;padding:0 14px;border-radius:4px;font:600 14px/1 "Source Sans 3",sans-serif;border:1px solid var(--edge);background:#fff;color:var(--ink)}
-.pri{background:var(--pen);border-color:var(--pen);color:oklch(0.24 0.015 285)}
-.stamp{display:inline-flex;align-items:center;gap:6px;height:20px;padding:0 7px;border:1px solid currentColor;border-radius:2px;font:500 11px/1 "Source Code Pro",monospace;letter-spacing:.04em;text-transform:uppercase;background:#fff}
+.btn{height:32px;padding:0 14px;border-radius:4px;font:600 14px/1 "Source Sans 3",sans-serif;border:0;background:var(--tray);color:var(--ink)}
+.pri{background:var(--pen);color:oklch(0.24 0.015 285)}
+.stamp{display:inline-flex;align-items:center;gap:6px;height:20px;padding:0 7px;border:0;border-radius:2px;font:500 11px/1 "Source Code Pro",monospace;letter-spacing:.04em;text-transform:uppercase;background:color-mix(in oklab,currentColor 13%,#fff)}
 .stamp::before{content:"";width:5px;height:5px;background:currentColor}
 .hatch{background-image:repeating-linear-gradient(135deg,transparent 0 5px,oklch(0.3 0.021 257/.1) 5px 6px)}
 .dot{background:radial-gradient(oklch(0.3 0.021 257/.16) 1px,transparent 1px) 0 0/16px 16px var(--bg)}
@@ -53,7 +53,7 @@ h2{margin:0;font:600 16px/20px "Source Sans 3",sans-serif}
 <div class="dot" style="height: 88px; position: relative; border-radius: 2px">
 <div style="position: absolute; left: 24px; right: 24px; top: 44px; height: 1px; background: var(--ink)"></div>
 <i class="tk" style="left: 24px; top: 40px"></i><i class="tk" style="right: 24px; top: 40px"></i>
-<span style="position: absolute; left: 50%; top: 34px; margin-left: -10px; width: 20px; height: 20px; background: #fff; border: 1px solid var(--ink); border-radius: 2px; display: grid; place-items: center"><svg class="i" style="width: 12px; height: 12px" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></span>
+<span style="position: absolute; left: 50%; top: 34px; margin-left: -10px; width: 20px; height: 20px; background: var(--bg); border-radius: 2px; display: grid; place-items: center"><svg class="i" style="width: 16px; height: 16px; stroke-width: 2" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></span>
 </div>
 <div><h2>Tick</h2><p class="cap" style="margin: 4px 0 0">A place. Where a thing will go, where a line ends, which tab is open.</p></div>
 </div>
@@ -86,7 +86,7 @@ h2{margin:0;font:600 16px/20px "Source Sans 3",sans-serif}
 <span class="stamp" style="color: var(--warn)">Waiting</span>
 <span class="stamp" style="color: var(--bad)">Broken</span>
 </div>
-<div><h2>Stamp</h2><p class="cap" style="margin: 4px 0 0">State, once. A word in a frame with a square dot; colour never alone.</p></div>
+<div><h2>Stamp</h2><p class="cap" style="margin: 4px 0 0">State, once. A word on a light plate with a square dot; colour never alone.</p></div>
 </div>
 
 <div class="card" style="padding: 16px; display: flex; flex-direction: column; gap: 12px">
@@ -110,18 +110,22 @@ h2{margin:0;font:600 16px/20px "Source Sans 3",sans-serif}
 </div>
 
 <div class="card" style="width: 316px; flex: none; padding: 18px 18px 14px; display: flex; flex-direction: column; gap: 10px">
-<span class="m">One vocabulary · approved 1 January 2027 (D81)</span>
+<span class="m">Fourteen words · approved 1 January 2027</span>
 <div style="display: grid; grid-template-columns: 76px minmax(0, 1fr); row-gap: 9px; column-gap: 12px; font-size: 13px; line-height: 18px">
-<b>Add</b><span style="color: var(--ink2)">Put a new thing here. Not Insert, New or Create.</span>
-<b>New</b><span style="color: var(--ink2)">Only for a new asset in the tree.</span>
+<b>Add</b><span style="color: var(--ink2)">Put a part into what you are editing. Never Insert.</span>
+<b>New</b><span style="color: var(--ink2)">A new asset, in menus and titles.</span>
+<b>Create</b><span style="color: var(--ink2)">The button that makes a new asset or key.</span>
 <b>Delete</b><span style="color: var(--ink2)">The thing is gone. Undo brings it back.</span>
 <b>Remove</b><span style="color: var(--ink2)">Out of this place. The thing stays.</span>
 <b>Done</b><span style="color: var(--ink2)">Leave editing. Everything is saved.</span>
 <b>Close</b><span style="color: var(--ink2)">Shut a dialog that changed nothing.</span>
 <b>Undo</b><span style="color: var(--ink2)">Your own last step.</span>
 <b>Restore</b><span style="color: var(--ink2)">Bring back an earlier version.</span>
-<b>Take back</b><span style="color: var(--ink2)">Undo what already reached others.</span>
+<b>Take back</b><span style="color: var(--ink2)">Undo what already reached others. Never Withdraw.</span>
 <b>Publish</b><span style="color: var(--ink2)">Readers see it. Never Release.</span>
+<b>Cancel</b><span style="color: var(--ink2)">Leave a dialog without doing what it offers.</span>
+<b>Save</b><span style="color: var(--ink2)">Keep a form that is not kept as you type.</span>
+<b>Discard</b><span style="color: var(--ink2)">Throw away changes not yet kept.</span>
 </div>
 </div>
 </div>
@@ -140,7 +144,7 @@ h2{margin:0;font:600 16px/20px "Source Sans 3",sans-serif}
 </span>
 <div style="position: absolute; left: 150px; width: 500px; top: 140px; height: 1px; background: var(--ink)"></div>
 <i class="tk" style="left: 150px; top: 136px"></i><i class="tk" style="left: 649px; top: 136px"></i>
-<button type="button" aria-label="Add a block here" style="position: absolute; left: 390px; top: 130px; width: 20px; height: 20px; padding: 0; background: #fff; border: 1px solid var(--ink); border-radius: 2px; display: grid; place-items: center; color: var(--ink)"><svg class="i" style="width: 12px; height: 12px" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+<button type="button" aria-label="Add a block here" style="position: absolute; left: 390px; top: 130px; width: 20px; height: 20px; padding: 0; background: var(--bg); border: 0; border-radius: 2px; display: grid; place-items: center; color: var(--ink)"><svg class="i" style="width: 16px; height: 16px; stroke-width: 2" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
 <div class="hatch" style="position: absolute; left: 150px; top: 162px; width: 500px; height: 34px; border: 1px dashed var(--edge); box-sizing: border-box; display: flex; align-items: center; padding: 0 12px; gap: 10px"><span class="stamp" style="color: var(--warn)">Waiting</span><span class="cap" style="color: var(--ink2)">A form that writes into Partners waits for its owner's yes.</span></div>
 <div style="position: absolute; left: 690px; top: 62px; bottom: 18px; width: 1px; background: var(--ink)"></div>
 <i style="position: absolute; left: 686px; top: 62px; width: 9px; height: 1px; background: var(--ink)"></i><i style="position: absolute; left: 686px; bottom: 18px; width: 9px; height: 1px; background: var(--ink)"></i>

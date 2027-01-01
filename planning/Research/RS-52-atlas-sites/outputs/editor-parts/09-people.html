@@ -18,12 +18,12 @@ body{margin:0}
 .card{background:#fff;border:1px solid var(--line);border-radius:4px}
 .ib{width:32px;height:32px;display:inline-grid;place-items:center;border:0;background:none;border-radius:4px;color:var(--ink2);padding:0;flex:none}
 .i{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round;flex:none}
-.btn{height:32px;padding:0 14px;border-radius:4px;font:600 14px/1 "Source Sans 3",sans-serif;border:1px solid var(--edge);background:#fff;color:var(--ink);white-space:nowrap}
-.pri{background:var(--pen);border-color:var(--pen);color:oklch(0.24 0.015 285)}
-.stamp{display:inline-flex;align-items:center;gap:6px;height:20px;padding:0 7px;border:1px solid currentColor;border-radius:2px;font:500 11px/1 "Source Code Pro",monospace;letter-spacing:.04em;text-transform:uppercase;background:#fff;white-space:nowrap}
+.btn{height:32px;padding:0 14px;border-radius:4px;font:600 14px/1 "Source Sans 3",sans-serif;border:0;background:var(--tray);color:var(--ink);white-space:nowrap}
+.pri{background:var(--pen);color:oklch(0.24 0.015 285)}
+.stamp{display:inline-flex;align-items:center;gap:6px;height:20px;padding:0 7px;border:0;border-radius:2px;font:500 11px/1 "Source Code Pro",monospace;letter-spacing:.04em;text-transform:uppercase;background:color-mix(in oklab,currentColor 13%,#fff);white-space:nowrap}
 .stamp::before{content:"";width:5px;height:5px;background:currentColor;flex:none}
 .hatch{background-image:repeating-linear-gradient(135deg,transparent 0 5px,oklch(0.3 0.021 257/.1) 5px 6px)}
-.dot{background:radial-gradient(oklch(0.3 0.021 257/.16) 1px,transparent 1px) 0 0/16px 16px var(--bg)}
+.dot{--pb:var(--bg);background:radial-gradient(oklch(0.3 0.021 257/.16) 1px,transparent 1px) 0 0/16px 16px var(--bg)}
 .float{background:#fff;border-radius:8px;box-shadow:0 0 0 1px oklch(0.3 0.02 257/.07),0 1px 2px oklch(0.3 0.02 257/.08),0 8px 24px -6px oklch(0.3 0.02 257/.18)}
 .c{position:absolute;width:10px;height:10px;border:0 solid var(--ink)}
 .tl{left:-1px;top:-1px;border-width:2px 0 0 2px}.tr{right:-1px;top:-1px;border-width:2px 2px 0 0}

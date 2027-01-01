@@ -81,4 +81,10 @@
 * [Move a folder that has a file in the Trash](DG-673-move-folder-with-trashed-file/) - Browse move a folder that has a file in the trash.
 * [Formulas see a person's name, not an internal id](DG-674-formulas-see-person-names/) - Browse formulas see a person's name, not an internal id.
 * [The app's own files are compressed and kept by the browser](DG-675-app-files-compressed-and-cached/) - Browse the app's own files are compressed and kept by the browser.
+* [Shared editor parts: the ground](DG-676-shared-editor-parts-ground/) - Browse shared editor parts: the ground.
+* [Shared editor parts in the table editor](DG-677-shared-editor-parts-table-editor/) - Browse shared editor parts in the table editor.
+* [Shared editor parts in documents](DG-678-shared-editor-parts-documents/) - Browse shared editor parts in documents.
+* [Shared editor parts for pages of a site](DG-679-shared-editor-parts-pages/) - Browse shared editor parts for pages of a site.
+* [Shared editor parts on canvases](DG-680-shared-editor-parts-canvases/) - Browse shared editor parts on canvases.
+* [Shared editor parts where people meet](DG-681-shared-editor-parts-people/) - Browse shared editor parts where people meet.
 * [Plans and Delivery Order](plans/) - Browse plans and delivery order.

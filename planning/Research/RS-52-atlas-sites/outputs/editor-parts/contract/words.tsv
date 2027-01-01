@@ -1,0 +1,581 @@
+word	file	line	text
+Insert	src/managed/block-insert-dialog.tsx	24	Insert a block
+Insert	src/managed/block-insert-dialog.tsx	28	Insert block
+Insert	src/managed/charts/chart-insert-dialog.tsx	42	Insert a new chart
+Insert	src/managed/authoring/commands.ts	44	Insert reference…
+Insert	src/managed/authoring/commands.ts	54	Insert diagram
+Insert	src/managed/authoring/media-upload-dialog.tsx	69	Insert
+Insert	src/managed/reference-picker/reference-picker-dialog.tsx	157	Insert a reference
+Insert	src/managed/reference-picker/reference-picker-dialog.tsx	180	Insert
+Insert	src/compat/flow/lib/flow-messages.ts	30	Insert node on edge
+Insert	src/document-editor/document-tools.tsx	312	Insert
+Insert	src/document-editor/document-tools.tsx	338	Insert block
+Insert	src/document-editor/mention-menu.tsx	29	Insert a reference
+Insert	src/document-editor/slash-menu.tsx	23	Insert a block
+Insert	src/document-editor/views/chart-editor/labels.ts	16	Insert chart
+Insert	src/shell/search-modal/labels.ts	200	Insert into
+Insert	src/shell/search-modal/labels.ts	213	Insert
+Insert	src/chart/chart-editor-fields.tsx	415	Insert a value or a suggested text
+Insert	src/chart/chart-editor-fields.tsx	416	Insert a value
+Insert	src/story-editor/slot-editor.tsx	97	Insert
+Insert	src/story-editor/slot-editor.tsx	101	Insert
+Insert	src/story-editor/insert-menu.tsx	42	Insert
+Insert	src/story-editor/insert-menu.tsx	52	Insert
+Insert	src/story-studio/studio-chooser.tsx	258	Insert shared section
+Insert	src/story-studio/studio-chooser.tsx	273	Insert stop
+Insert	src/story-studio/studio-chooser.tsx	274	Insert route
+Insert	src/story-studio/studio-outline.tsx	542	Insert
+Insert	src/editor/language-service.ts	375	Insert a story step
+Insert	src/editor/language-service.ts	408	Insert a ${snippet.label}
+New	src/settings/notifications-section.tsx	38	New comments
+New	src/settings/release-notes-document.ts	24	New
+New	src/settings/announcements-labels.ts	11	New announcement
+New	src/settings/release-timeline-labels.ts	9	New
+New	src/home/browser-toolbar-controls.tsx	50	New
+New	src/home/browser-toolbar-controls.tsx	359	New component
+New	src/home/create/labels.ts	27	New asset
+New	src/home/create/labels.ts	28	New template
+New	src/home/create/labels.ts	29	New component
+New	src/home/create/labels.ts	113	New component…
+New	src/managed/reviews-view.tsx	100	New document in ${path}
+New	src/managed/reviews-view.tsx	101	New document in a Public folder that no longer exists
+New	src/managed/story-page-edit.tsx	120	New route
+New	src/managed/story-page-edit.tsx	121	New slide
+New	src/managed/story-page-edit.tsx	135	New section
+New	src/managed/block-insert-dialog.tsx	29	New block…
+New	src/managed/nav-labels.ts	50	New asset…
+New	src/managed/nav-labels.ts	52	New folder…
+New	src/managed/nav-labels.ts	70	New diagram
+New	src/managed/nav-labels.ts	75	New folder
+New	src/managed/nav-labels.ts	82	New component…
+New	src/managed/nav-labels.ts	83	New template…
+New	src/managed/access-choice.ts	41	New · not shared until Done
+New	src/managed/menu-entries.tsx	161	New
+New	src/managed/folder-design-model.ts	25	New work in this folder and its subfolders uses it.
+New	src/managed/shared-tree.ts	29	New folder…
+New	src/managed/shared-tree.ts	38	New folder in Shared with me
+New	src/managed/publish-steps.tsx	120	New
+New	src/managed/markdown-import.ts	244	New
+New	src/managed/managed-home.tsx	70	New asset
+New	src/managed/design-properties-labels.ts	27	New published versions apply the next time the ${NOUN[section]}
+New	src/managed/sidebar-blocks.tsx	41	New block…
+New	src/managed/folder-publications.ts	729	New folders in Public
+New	src/managed/folder-publications.ts	730	New in Public
+New	src/managed/folder-publications.ts	735	New
+New	src/managed/folder-publications.ts	782	New folder
+New	src/managed/folder-publications.ts	783	New
+New	src/managed/folder-publications.ts	1458	New in Public
+New	src/managed/access-owner.tsx	39	New owner: ${name}
+New	src/managed/block-dialogs.tsx	46	New block
+New	src/managed/new-folder-dialog.tsx	21	New folder
+New	src/managed/home/model.ts	197	New for you
+New	src/managed/home/slot-loader.ts	44	New in Public
+New	src/managed/home/page-model.ts	34	New in Public
+New	src/managed/tables/labels.ts	36	New row
+New	src/managed/tables/labels.ts	37	New row
+New	src/managed/tables/labels.ts	163	New view
+New	src/managed/tables/labels.ts	176	New view
+New	src/managed/tables/labels.ts	177	New board
+New	src/managed/tables/labels.ts	815	New tables can then start from it. Later changes here or there
+New	src/managed/tables/labels.ts	840	New table template: ${name}
+New	src/managed/admin/handover-tab.tsx	80	New owner
+New	src/managed/product/product-create.ts	109	New product…
+New	src/managed/product/product-create.ts	110	New product
+New	src/managed/product/product-edit.tsx	147	New…
+New	src/managed/project/project-create.ts	96	New project…
+New	src/managed/project/project-create.ts	97	New project
+New	src/managed/project/project-page.tsx	195	New…
+New	src/managed/authoring/media-upload-dialog.tsx	64	New folder
+New	src/managed/profile/package-draft-page.tsx	81	New draft
+New	src/managed/reference-picker/reference-picker-dialog.tsx	182	New chart
+New	src/design/design-overview.tsx	404	New theme
+New	src/design/design-overview.tsx	406	New story design
+New	src/design/design-overview.tsx	410	New document design
+New	src/design/design-overview.tsx	624	New draft
+New	src/design/design-overview.tsx	692	New draft
+New	src/design/design-overview.tsx	788	New draft
+New	src/design/design-overview.tsx	858	New draft
+New	src/design/new-system-dialog.tsx	64	New design system
+New	src/design/new-draft-dialog.tsx	66	New ${SECTION_NOUN[section].toLowerCase()} draft
+New	src/design/design-picker.tsx	86	New story
+New	src/design/design-picker.tsx	261	New published versions apply the next time the story opens.
+New	src/design/new-theme-dialog.tsx	21	New theme
+New	src/design/new-story-design-dialog.tsx	13	New story design
+New	src/design/design-system-page.tsx	569	New story design
+New	src/design/design-system-page.tsx	569	New document design
+New	src/design/design-system-page.tsx	580	New draft
+New	src/design/new-document-design-dialog.tsx	18	New document design
+New	src/comments/thread-card.tsx	71	New
+New	src/comments/comments-panel.tsx	102	New comment on ${label}
+New	src/shell/search-modal/labels.ts	87	New document “${typed}”
+New	src/shell/search-modal/labels.ts	236	New diagram
+New	src/shell/search-modal/labels.ts	237	New document
+New	src/shell/search-modal/labels.ts	238	New story
+New	src/shell/search-modal/labels.ts	239	New project
+New	src/shell/search-modal/labels.ts	240	New product
+New	src/shell/search-modal/labels.ts	241	New folder
+New	src/catalog/catalog-folder-tree.tsx	105	New catalog folder
+New	src/spec/story-ops/scene-structure-ops.ts	574	New detail scene ${String(sceneId)} from ${args.from}, labelled
+New	src/spec/story-ops/story-ops.ts	2030	New ${describe(ctx.story, { id: args.id, from: args.from, to: a
+New	src/story-player/explore/story-board-model.ts	539	New route
+New	src/story-player/explore/story-board-model.ts	544	New section
+New	src/story-player/explore/page-edit-tools.tsx	90	New route
+New	src/story-player/explore/story-board-flow-model.ts	17	New route
+New	src/explorer/catalog-new-items.tsx	25	New folder…
+New	src/explorer/explorer-labels.ts	18	New
+New	src/explorer/explorer-media.ts	41	New folder…
+New	src/explorer/explorer-media.ts	63	New folder
+New	src/state/element-edit.ts	2675	New node
+New	src/story-studio/story-studio.tsx	121	New slide
+New	src/story-studio/route-model.ts	37	New route
+New	src/story-studio/studio-chooser.tsx	192	New slide
+New	src/story-studio/studio-chooser.tsx	195	New section
+New	src/story-studio/studio-chooser.tsx	199	New slide
+New	src/story-studio/studio-chooser.tsx	225	New section
+New	src/story-studio/map-drop.ts	469	New ${word} from ${a} to ${b}
+New	src/story-studio/studio-outline.tsx	90	New title for ${title}
+New	src/story-studio/page-plans.ts	26	New route
+New	src/reviews/design-impact-model.ts	117	New
+New	src/reviews/reviews-model.ts	146	New
+Create	src/settings/provisioning-tab.tsx	79	Create token…
+Create	src/settings/provisioning-tab.tsx	97	Create a provisioning token
+Create	src/settings/provisioning-tab.tsx	111	Create token
+Create	src/settings/release-notes.ts	80	Create a whiteboard, blank or from a starter, and edit it in the b
+Create	src/settings/release-notes.ts	96	Create a chart from a starter, pasted data, or a CSV or Excel file
+Create	src/settings/release-notes.ts	198	Create a separate document design without replacing an existing de
+Create	src/settings/release-notes.ts	593	Create offers a blank start, a template or an example for every ki
+Create	src/settings/mcp-tab.tsx	46	Create a key under Personal → API keys, then put it where the snip
+Create	src/home/browser-preview.tsx	45	Create from template
+Create	src/home/create/labels.ts	30	Create
+Create	src/home/create/labels.ts	112	Create…
+Create	src/managed/nav-labels.ts	74	Create
+Create	src/managed/shared-tree.ts	42	Create
+Create	src/managed/block-dialogs.tsx	51	Create block
+Create	src/managed/new-folder-dialog.tsx	23	Create
+Create	src/managed/home/setup-model.ts	51	Create or import your first asset
+Create	src/managed/charts/chart-insert-dialog.tsx	58	Create and insert
+Create	src/managed/charts/labels.ts	12	Create chart and open
+Create	src/managed/api-keys/api-keys-section.tsx	65	Create key…
+Create	src/managed/api-keys/api-keys-section.tsx	100	Create an API key
+Create	src/managed/api-keys/api-keys-section.tsx	118	Create key
+Create	src/managed/product/product-create.ts	122	Create
+Create	src/managed/product/product-create.ts	128	Create product from this entry
+Create	src/managed/project/project-create.ts	107	Create
+Create	src/managed/authoring/media-upload-dialog.tsx	66	Create
+Create	src/design/new-system-dialog.tsx	71	Create and edit
+Create	src/shell/access-section.tsx	73	Create folders
+Create	src/shell/access-section.tsx	77	Create documents
+Create	src/shell/access-section.tsx	90	Create exports
+Create	src/catalog/catalog-folder-tree.tsx	106	Create a shared folder in ${parent ?? openedFrom}.
+Create	src/catalog/catalog-folder-tree.tsx	116	Create folder
+Create	src/catalog/entry-view.tsx	56	Create component
+Create	src/chart/chart-create.tsx	125	Create chart and open
+Create	src/story-player/follow-up/follow-up-action.tsx	37	Create follow-up draft
+Create	src/story-player/follow-up/follow-up-action.tsx	41	Create draft with links
+Create	src/explorer/explorer-media.ts	64	Create a folder in this Media folder.
+Create	src/explorer/explorer-media.ts	65	Create folder
+Create	src/story-studio/route-model.ts	41	Create route
+Create	src/chrome/build-legend.ts	108	Create
+Remove	src/settings/profile-section.tsx	56	Remove picture
+Remove	src/managed/reviews-view.tsx	146	Remove unsupported characters or shorten the comment.
+Remove	src/managed/story-page-edit.tsx	126	Remove the description
+Remove	src/managed/story-page-edit.tsx	139	Remove a stop
+Remove	src/managed/story-page-edit.tsx	144	Remove a detour
+Remove	src/managed/design-edit-layer.tsx	51	Remove picture
+Remove	src/managed/access-people.tsx	88	Remove ${name}? They lose this access when you press Done.
+Remove	src/managed/access-people.tsx	91	Remove
+Remove	src/managed/access-people.tsx	92	Remove access
+Remove	src/managed/share-dialog.tsx	54	Remove ${name}
+Remove	src/managed/block-form.tsx	79	Remove ${item}
+Remove	src/managed/folder-publications.ts	708	Remove ${name}
+Remove	src/managed/proposals.tsx	209	Remove unsupported characters.
+Remove	src/managed/import-review-model.ts	40	Remove link
+Remove	src/managed/home/pins-model.ts	28	Remove ${name}
+Remove	src/managed/tables/labels.ts	60	Remove filter
+Remove	src/managed/tables/labels.ts	62	Remove sorting
+Remove	src/managed/tables/labels.ts	63	Remove grouping
+Remove	src/managed/tables/labels.ts	235	Remove rule
+Remove	src/managed/tables/labels.ts	358	Remove choice
+Remove	src/managed/tables/labels.ts	933	Remove ${name}
+Remove	src/managed/admin/invite-dialog.tsx	69	Remove ${name}
+Remove	src/managed/admin/roles-tab.tsx	52	Remove role…
+Remove	src/managed/admin/roles-tab.tsx	53	Remove the administrator role from ${name}
+Remove	src/managed/admin/roles-tab.tsx	70	Remove the administrator role from ${name}?
+Remove	src/managed/admin/roles-tab.tsx	75	Remove role
+Remove	src/managed/api-keys/api-keys-section.tsx	87	Remove…
+Remove	src/managed/api-keys/api-keys-section.tsx	89	Remove ${name}
+Remove	src/managed/api-keys/api-keys-section.tsx	93	Remove “${name}”?
+Remove	src/managed/api-keys/api-keys-section.tsx	96	Remove key
+Remove	src/managed/product/product-edit.tsx	146	Remove
+Remove	src/managed/product/product-edit.tsx	162	Remove icon
+Remove	src/managed/product/product-edit.tsx	178	Remove ${name}
+Remove	src/managed/product/product-edit.tsx	187	Remove ${keyLabel(key)}
+Remove	src/managed/project/project-page.tsx	180	Remove the logo
+Remove	src/managed/project/project-page.tsx	187	Remove link ${n}
+Remove	src/managed/project/project-page.tsx	197	Remove
+Remove	src/managed/project/project-people.tsx	91	Remove ${name}
+Remove	src/managed/project/project-people.tsx	95	Remove ${name}: they stop being a contributor and a co-owner
+Remove	src/managed/authoring/media-upload-dialog.tsx	73	Remove
+Remove	src/managed/profile/organizer.tsx	25	Remove ${name}
+Remove	src/comments/comment-composer.tsx	75	Remove picture
+Remove	src/document-editor/formula-card.tsx	71	Remove
+Remove	src/document-editor/document-tools.tsx	356	Remove this column
+Remove	src/document-editor/document-tools.tsx	357	Remove the grid, keep the text
+Remove	src/document-editor/visual-editor.tsx	142	Remove link
+Remove	src/document-editor/views/chart-editor/labels.ts	115	Remove
+Remove	src/whiteboard/walkthrough.ts	40	Remove step
+Remove	src/whiteboard/walkthrough.ts	56	Remove step
+Remove	src/whiteboard/tiles/tile-model.ts	109	Remove
+Remove	src/whiteboard/editor/editor-labels.ts	37	Remove guide
+Remove	src/whiteboard/editor/editor-labels.ts	42	Remove guide at ${coordinate}
+Remove	src/whiteboard/editor/editor-labels.ts	154	Remove
+Remove	src/whiteboard/editor/editor-labels.ts	269	Remove layout
+Remove	src/whiteboard/editor/editor-labels.ts	270	Remove layout and keep its content?
+Remove	src/whiteboard/editor/editor-labels.ts	274	Remove everything
+Remove	src/shell/search-modal/labels.ts	112	Remove this filter
+Remove	src/layout/layout-controls.tsx	49	Remove positions
+Remove	src/chart/chart-editor-data.tsx	478	Remove column ${column.label}
+Remove	src/chart/chart-editor-data.tsx	558	Remove
+Remove	src/chart/chart-editor-data.tsx	606	Remove row ${r + 1}
+Remove	src/chart/chart-editor-toolbar.tsx	183	Remove
+Remove	src/chart/chart-editor-steps.tsx	119	Remove the step
+Remove	src/chart/chart-editor-fields.tsx	513	Remove
+Remove	src/chart/chart-editor-cards.tsx	472	Remove ${called}
+Remove	src/chart/chart-editor-cards.tsx	732	Remove the status
+Remove	src/chart/chart-editor-cards.tsx	793	Remove the limit
+Remove	src/story-player/explore/page-edit-tools.tsx	113	Remove detour ${label}
+Remove	src/story-player/explore/line-map.tsx	71	Remove ${scene} from ${route}
+Remove	src/story-editor/build-layer.tsx	22	Remove ${label} from the build (step ${step})
+Remove	src/story-editor/build-panel.tsx	63	Remove from the build
+Remove	src/story-editor/link-control.tsx	71	Remove link
+Remove	src/state/element-edit.ts	222	Remove
+Remove	src/state/element-edit.ts	246	Remove ${title}
+Remove	src/state/element-edit.ts	253	Remove icon
+Remove	src/feedback/labels.ts	48	Remove mark ${n}
+Remove	src/feedback/labels.ts	51	Remove
+Remove	src/story-studio/studio-map.tsx	284	Remove stop
+Remove	src/story-studio/studio-map.tsx	2413	Remove from route
+Remove	src/story-studio/scene-steps.tsx	26	Remove ${label}
+Remove	src/story-studio/route-model.ts	28	Remove ${title} from this route
+Remove	src/story-studio/section-studio.tsx	154	Remove
+Remove	src/story-studio/section-studio.tsx	158	Remove
+Remove	src/story-studio/section-studio.tsx	203	Remove input ${name ||
+Remove	src/story-studio/flow-route.ts	256	Remove ${name} from ${routeTitle}
+Remove	src/story-studio/scene-panel.tsx	86	Remove stop
+Remove	src/reviews/design-impact-model.ts	168	Remove ${title}
+Delete	src/managed/story-page-edit.tsx	131	Delete a route
+Delete	src/managed/story-page-edit.tsx	137	Delete a scene
+Delete	src/managed/nav-labels.ts	57	Delete folder…
+Delete	src/managed/shared-tree.ts	33	Delete folder…
+Delete	src/managed/shared-tree.ts	53	Delete ${name}?
+Delete	src/managed/shared-tree.ts	56	Delete folder
+Delete	src/managed/block-page.tsx	106	Delete…
+Delete	src/managed/design-edit.ts	104	Delete
+Delete	src/managed/delete-folder.tsx	29	Delete folder “${name}”?
+Delete	src/managed/delete-folder.tsx	32	Delete folder
+Delete	src/managed/section-editing.ts	301	Delete
+Delete	src/managed/block-dialogs.tsx	58	Delete block “${title}”?
+Delete	src/managed/block-dialogs.tsx	61	Delete block
+Delete	src/managed/tables/table-grid.tsx	378	Delete
+Delete	src/managed/tables/table-column-card.tsx	147	Delete
+Delete	src/managed/tables/table-column-card.tsx	412	Delete
+Delete	src/managed/tables/labels.ts	173	Delete this view
+Delete	src/managed/tables/labels.ts	347	Delete
+Delete	src/managed/tables/labels.ts	371	Delete
+Delete	src/managed/tables/labels.ts	377	Delete
+Delete	src/managed/tables/labels.ts	378	Delete
+Delete	src/managed/tables/labels.ts	379	Delete
+Delete	src/managed/tables/labels.ts	521	Delete row
+Delete	src/managed/tables/labels.ts	521	Delete ${count} rows
+Delete	src/managed/tables/labels.ts	564	Delete ${count} rows?
+Delete	src/managed/tables/labels.ts	567	Delete
+Delete	src/comments/thread-view.tsx	71	Delete
+Delete	src/documentation/documentation-editor.tsx	146	Delete
+Delete	src/whiteboard-study/study-surface.tsx	1462	Delete
+Delete	src/document-editor/document-tools.tsx	378	Delete this row
+Delete	src/document-editor/document-tools.tsx	379	Delete this column
+Delete	src/document-editor/document-tools.tsx	380	Delete the table
+Delete	src/document-editor/document-tools.tsx	385	Delete block
+Delete	src/document-editor/block-handle.tsx	99	Delete
+Delete	src/whiteboard/part-uses.ts	120	Delete this ${shown[0]}?
+Delete	src/whiteboard/part-uses.ts	122	Delete anyway?
+Delete	src/whiteboard/part-uses.ts	123	Delete what is shown elsewhere?
+Delete	src/whiteboard/part-uses.ts	135	Delete anyway
+Delete	src/whiteboard/editor/editor-controller.ts	521	Delete
+Delete	src/whiteboard/editor/editor-controller.ts	2045	Delete
+Delete	src/whiteboard/editor/editor-controller.ts	3264	Delete
+Delete	src/whiteboard/editor/editor-controller.ts	3302	Delete
+Delete	src/whiteboard/editor/editor-controller.ts	3378	Delete
+Delete	src/whiteboard/editor/editor-labels.ts	57	Delete 1 object
+Delete	src/whiteboard/editor/editor-labels.ts	57	Delete ${n} objects
+Delete	src/whiteboard/editor/editor-labels.ts	382	Delete
+Delete	src/whiteboard/editor/editor-labels.ts	383	Delete
+Delete	src/whiteboard/editor/walkthrough-panel.tsx	264	Delete
+Delete	src/shell/diagram-tools.ts	58	Delete…
+Delete	src/shell/keymap.ts	332	Delete
+Delete	src/shell/copy.ts	43	Delete
+Delete	src/shell/doc-tabs.tsx	300	Delete
+Delete	src/shell/doc-tabs.tsx	427	Delete
+Delete	src/shell/access-section.tsx	79	Delete documents
+Delete	src/catalog/entry-editor.tsx	39	Delete entry
+Delete	src/catalog/entry-editor.tsx	61	Delete “${label}”?
+Delete	src/chart/chart-editor-toolbar.tsx	188	Delete
+Delete	src/chart/chart-editor.tsx	587	Delete
+Delete	src/chart/chart-editor-arrange.tsx	375	Delete
+Delete	src/story-player/explore/storyline-grid.tsx	35	Delete
+Delete	src/story-player/explore/story-board-model.ts	522	Delete scene
+Delete	src/story-player/explore/page-edit-tools.tsx	87	Delete route
+Delete	src/story-player/explore/page-edit-tools.tsx	114	Delete scene
+Delete	src/story-player/explore/story-board-flow-model.ts	26	Delete route
+Delete	src/story-player/explore/story-board-flow-model.ts	36	Delete link
+Delete	src/story-player/explore/opening.tsx	87	Delete
+Delete	src/story-player/explore/story-board-flow.tsx	348	Delete Backspace
+Delete	src/explorer/explorer-blocks.ts	26	Delete…
+Delete	src/explorer/explorer-keys.ts	95	Delete
+Delete	src/explorer/explorer-media.ts	76	Delete picture “${name}”?
+Delete	src/explorer/explorer-media.ts	77	Delete folder “${name}”?
+Delete	src/explorer/explorer-browser.tsx	481	Delete
+Delete	src/story-editor/filmstrip.tsx	56	Delete slide
+Delete	src/state/element-edit.ts	204	Delete…
+Delete	src/state/element-edit.ts	293	Delete ${label}?
+Delete	src/state/element-edit.ts	294	Delete
+Delete	src/feedback/labels.ts	22	Delete selected mark
+Delete	src/story-studio/studio-map.tsx	290	Delete the unavailable stop
+Delete	src/story-studio/studio-map.tsx	293	Delete this unavailable stop${at}, with its connections.
+Delete	src/story-studio/studio-map.tsx	4830	Delete
+Delete	src/story-studio/studio-map.tsx	5598	Delete
+Delete	src/story-studio/route-model.ts	89	Delete connection
+Delete	src/story-studio/connection-panel.tsx	275	Delete
+Delete	src/story-studio/connection-panel.tsx	282	Delete Backspace
+Delete	src/story-studio/studio-outline.tsx	94	Delete
+Delete	src/story-studio/studio-outline.tsx	108	Delete ${title}
+Delete	src/story-studio/studio-outline.tsx	130	Delete
+Delete	src/story-studio/studio-outline.tsx	554	Delete
+Delete	src/story-studio/studio-outline.tsx	561	Delete
+Delete	src/story-studio/studio-outline.tsx	581	Delete
+Delete	src/story-studio/studio-model.ts	784	Delete ${name(op.id)}${at}${links}
+Delete	src/panes/use-canvas-delete.ts	15	Delete
+Discard	src/managed/block-page.tsx	94	Discard your changes?
+Discard	src/managed/block-page.tsx	108	Discard changes
+Discard	src/managed/document-labels.ts	29	Discard changes and open
+Discard	src/managed/document-labels.ts	33	Discard changes
+Discard	src/whiteboard-study/hosted-board.ts	52	Discard my changes
+Discard	src/document-editor/block-editor-shell.tsx	59	Discard your changes?
+Discard	src/document-editor/block-editor-shell.tsx	63	Discard changes
+Discard	src/whiteboard/labels.ts	76	Discard
+Discard	src/whiteboard/labels.ts	77	Discard your unsaved changes?
+Discard	src/catalog/image-picker.tsx	48	Discard
+Discard	src/state/element-edit.ts	274	Discard your changes?
+Discard	src/state/element-edit.ts	278	Discard changes
+Discard	src/feedback/labels.ts	60	Discard this feedback?
+Discard	src/feedback/labels.ts	62	Discard
+Finish	src/managed/design-edit-layer.tsx	50	Finish artwork
+Finish	src/managed/document-view.tsx	1256	Finish the current edit before presenting.
+Finish	src/managed/starter-content.tsx	25	Finish adding starter content
+Finish	src/managed/home/page-model.ts	290	Finish adding
+Finish	src/managed/setup/setup-labels.ts	14	Finish setup
+Finish	src/story-player/navigation.ts	436	Finish ${instanceTitle(finishing)}
+Finish	src/story-player/navigation.ts	458	Finish ${inst.title}
+Finish	src/story-player/navigation.ts	470	Finish ${instanceTitle(finishing)}
+Finish	src/story-player/chrome/pad-model.ts	68	Finish
+Cancel	src/settings/sign-in-settings-tab.tsx	60	Cancel test
+Cancel	src/settings/provisioning-tab.tsx	95	Cancel
+Cancel	src/settings/operations-tabs.tsx	520	Cancel
+Cancel	src/settings/announcements-labels.ts	56	Cancel
+Cancel	src/managed/reviews-view.tsx	133	Cancel
+Cancel	src/managed/block-insert-dialog.tsx	30	Cancel
+Cancel	src/managed/move-dialog.tsx	81	Cancel
+Cancel	src/managed/name-dialog.tsx	18	Cancel
+Cancel	src/managed/proposal-reconcile-model.ts	16	Cancel
+Cancel	src/managed/folder-design-model.ts	67	Cancel
+Cancel	src/managed/share-dialog.tsx	87	Cancel
+Cancel	src/managed/source-update-model.ts	46	Cancel
+Cancel	src/managed/markdown-import.ts	242	Cancel
+Cancel	src/managed/folder-publications.ts	818	Cancel
+Cancel	src/managed/proposals.tsx	212	Cancel
+Cancel	src/managed/import-review-model.ts	57	Cancel
+Cancel	src/managed/block-dialogs.tsx	63	Cancel
+Cancel	src/managed/copy-rows.ts	20	Cancel
+Cancel	src/managed/home/edit-pins-dialog.tsx	79	Cancel
+Cancel	src/managed/tables/labels.ts	368	Cancel
+Cancel	src/managed/tables/labels.ts	554	Cancel
+Cancel	src/managed/tables/labels.ts	566	Cancel
+Cancel	src/managed/tables/labels.ts	704	Cancel
+Cancel	src/managed/tables/labels.ts	830	Cancel
+Cancel	src/managed/document-export/export-actions.ts	65	Cancel
+Cancel	src/managed/admin/handover-tab.tsx	115	Cancel
+Cancel	src/managed/admin/users-tab.tsx	172	Cancel
+Cancel	src/managed/admin/bulk-dialogs.tsx	49	Cancel
+Cancel	src/managed/admin/invite-dialog.tsx	112	Cancel
+Cancel	src/managed/admin/roles-tab.tsx	88	Cancel
+Cancel	src/managed/whiteboard-combine/combine-labels.ts	48	Cancel
+Cancel	src/managed/charts/chart-insert-dialog.tsx	59	Cancel
+Cancel	src/managed/api-keys/api-keys-section.tsx	98	Cancel
+Cancel	src/managed/product/product-create.ts	124	Cancel
+Cancel	src/managed/project/decline-application-dialog.tsx	20	Cancel
+Cancel	src/managed/project/archive-reason-dialog.tsx	20	Cancel
+Cancel	src/managed/project/project-create.ts	109	Cancel
+Cancel	src/managed/project/project-person-dialog.tsx	37	Cancel
+Cancel	src/managed/project/project-people.tsx	100	Cancel
+Cancel	src/managed/authoring/image-promote.ts	36	Cancel
+Cancel	src/managed/authoring/media-upload-dialog.tsx	67	Cancel
+Cancel	src/managed/profile/my-answers-model.ts	52	Cancel
+Cancel	src/managed/reference-picker/reference-picker-dialog.tsx	183	Cancel
+Cancel	src/design/new-system-dialog.tsx	73	Cancel
+Cancel	src/design/new-draft-dialog.tsx	84	Cancel
+Cancel	src/design/new-theme-dialog.tsx	31	Cancel
+Cancel	src/design/new-story-design-dialog.tsx	22	Cancel
+Cancel	src/design/new-document-design-dialog.tsx	27	Cancel
+Cancel	src/design/new-package-member-dialog.tsx	26	Cancel
+Cancel	src/comments/comment-composer.tsx	72	Cancel
+Cancel	src/comments/thread-view.tsx	73	Cancel
+Cancel	src/comments/comments-panel.tsx	108	Cancel
+Cancel	src/whiteboard-study/hosted-board.ts	53	Cancel
+Cancel	src/whiteboard-study/asset-picker.tsx	23	Cancel
+Cancel	src/whiteboard-study/quick-ui.tsx	37	Cancel
+Cancel	src/document-editor/formula-card.tsx	72	Cancel
+Cancel	src/document-editor/document-tools.tsx	339	Cancel
+Cancel	src/document-editor/visual-editor.tsx	138	Cancel
+Cancel	src/document-editor/media-editor.tsx	176	Cancel
+Cancel	src/document-editor/block-editor-shell.tsx	56	Cancel
+Cancel	src/document-editor/views/chart-editor/labels.ts	18	Cancel
+Cancel	src/whiteboard/export/board-export.ts	64	Cancel
+Cancel	src/whiteboard/editor/editor-labels.ts	26	Cancel
+Cancel	src/whiteboard/editor/editor-labels.ts	78	Cancel
+Cancel	src/whiteboard/editor/editor-labels.ts	87	Cancel
+Cancel	src/whiteboard/editor/editor-labels.ts	140	Cancel
+Cancel	src/whiteboard/editor/editor-labels.ts	295	Cancel
+Cancel	src/shell/dialog-shell.tsx	409	Cancel
+Cancel	src/catalog/image-picker.tsx	54	Cancel
+Cancel	src/catalog/catalog-folder-tree.tsx	114	Cancel
+Cancel	src/catalog/entry-editor.tsx	58	Cancel
+Cancel	src/explorer/explorer-media.ts	74	Cancel
+Cancel	src/explorer/catalog-icon-upload-dialog.tsx	145	Cancel
+Cancel	src/story-editor/insert-menu.tsx	53	Cancel
+Cancel	src/state/element-edit.ts	203	Cancel
+Cancel	src/feedback/labels.ts	23	Cancel
+Cancel	src/story-studio/scene-steps.tsx	32	Cancel
+Cancel	src/story-studio/route-model.ts	42	Cancel
+Cancel	src/components/component-workflow.tsx	509	Cancel
+Cancel	src/visual/visual-layout-controls.tsx	39	Cancel
+Cancel	src/history/timeline-entry.tsx	75	Cancel
+Close	src/managed/details-panel.tsx	73	Close details
+Close	src/managed/access-dialog.tsx	270	Close
+Close	src/managed/template-proposal-review.tsx	64	Close
+Close	src/managed/proposal-reconcile-model.ts	17	Close
+Close	src/managed/document-contents-panel.tsx	65	Close document panel
+Close	src/managed/design-properties-labels.ts	75	Close
+Close	src/managed/proposal-compare-preview.tsx	58	Close comparison
+Close	src/managed/reader-marks.ts	29	Close what changed
+Close	src/managed/document-section-link.tsx	62	Close
+Close	src/managed/story-template-panel.tsx	103	Close
+Close	src/managed/document-labels.ts	41	Close
+Close	src/managed/document-properties-dialog.tsx	129	Close
+Close	src/managed/whiteboard-merge/merge-labels.ts	25	Close
+Close	src/managed/admin/handover-tab.tsx	68	Close
+Close	src/managed/admin/users-panel.tsx	18	Close details
+Close	src/managed/whiteboard-combine/combine-labels.ts	49	Close
+Close	src/managed/editing/save-status.tsx	61	Close
+Close	src/design/new-system-dialog.tsx	74	Close
+Close	src/design/new-draft-dialog.tsx	85	Close
+Close	src/design/design-picker.tsx	331	Close
+Close	src/design/new-theme-dialog.tsx	32	Close
+Close	src/design/new-story-design-dialog.tsx	23	Close
+Close	src/design/new-document-design-dialog.tsx	28	Close
+Close	src/design/new-package-member-dialog.tsx	27	Close
+Close	src/comments/comments-reader.tsx	17	Close comments
+Close	src/comments/comment-composer.tsx	73	Close
+Close	src/comments/comments-panel.tsx	82	Close comments
+Close	src/whiteboard-study/walkthrough.ts	71	Close Story stage
+Close	src/document-editor/search-panel.tsx	43	Close search
+Close	src/whiteboard/editor/editor-labels.ts	123	Close
+Close	src/whiteboard/editor/editor-labels.ts	306	Close outline
+Close	src/shell/dialog-shell.tsx	410	Close
+Close	src/shell/keymap.ts	75	Close the current tab
+Close	src/shell/doc-tabs.tsx	95	Close “${title}”?
+Close	src/shell/doc-tabs.tsx	96	Close “${title}”
+Close	src/shell/doc-tabs.tsx	102	Close without saving
+Close	src/shell/doc-tabs.tsx	323	Close
+Close	src/chart/chart-tree-view.tsx	258	Close
+Close	src/chart/chart-editor-upload.tsx	256	Close the report
+Close	src/story-player/present/labels.ts	38	Close
+Close	src/story-player/explore/story-board-model.ts	523	Close
+Close	src/story-player/explore/page-edit-tools.tsx	96	Close
+Close	src/story-player/explore/story-board-flow-model.ts	37	Close
+Close	src/story-player/explore/explore-model.ts	135	Close full screen
+Close	src/explorer/explorer-labels.ts	10	Close explorer
+Close	src/explorer/explorer-media.ts	75	Close
+Close	src/explorer/folder-design-banner.tsx	272	Close
+Close	src/state/element-edit.ts	292	Close
+Close	src/feedback/labels.ts	147	Close
+Close	src/components/component-workflow.tsx	483	Close
+Close	src/interaction/drill-down-view.tsx	94	Close node details
+Withdraw	src/managed/reviews-view.tsx	115	Withdraw…
+Withdraw	src/managed/reviews-view.tsx	125	Withdraw this proposal?
+Withdraw	src/managed/reviews-view.tsx	132	Withdraw
+Withdraw	src/managed/folder-publications.ts	1469	Withdraw…
+Withdraw	src/managed/folder-publications.ts	1478	Withdraw this request?
+Withdraw	src/managed/folder-publications.ts	1481	Withdraw
+Withdraw	src/managed/project/project-people.tsx	109	Withdraw
+Restore	src/managed/trash-view.tsx	70	Restore
+Restore	src/managed/trash-view.tsx	71	Restore ${title}
+Restore	src/managed/trash-view.tsx	78	Restore is not available right now.
+Restore	src/managed/trash-view.tsx	81	Restore is not enabled yet.
+Restore	src/managed/trash-view.tsx	83	Restore is not available right now.
+Restore	src/managed/history-panel.tsx	113	Restore this version as a new draft?
+Restore	src/managed/history-panel.tsx	116	Restore as new draft
+Restore	src/managed/tables/labels.ts	689	Restore the row as it was before
+Restore	src/managed/tables/labels.ts	691	Restore
+Restore	src/managed/tables/labels.ts	692	Restore the table to a moment
+Restore	src/managed/tables/labels.ts	694	Restore table
+Restore	src/managed/tables/labels.ts	703	Restore
+Restore	src/managed/tables/labels.ts	717	Restore a deleted row
+Restore	src/managed/tables/labels.ts	730	Restore “${name}”
+Restore	src/managed/tables/labels.ts	734	Restore ${column} to “${value}”
+Restore	src/whiteboard/labels.ts	73	Restore my changes
+Restore	src/whiteboard/compare/compare-labels.ts	21	Restore selected (${count})
+Restore	src/whiteboard/compare/compare-labels.ts	21	Restore selected
+Restore	src/shell/access-section.tsx	87	Restore earlier versions
+Restore	src/shell/access-section.tsx	104	Restore deleted documents
+Restore	src/history/timeline-entry.tsx	69	Restore as new draft…
+Restore	src/history/timeline-entry.tsx	71	Restore the version of ${when} as a new draft
+Restore	src/history/compare/compare-review.tsx	51	Restore the ${side} version as a new draft?
+Restore	src/history/compare/compare-review.tsx	54	Restore as new draft
+Restore	src/history/compare/compare-header.tsx	16	Restore left as new draft…
+Restore	src/history/compare/compare-header.tsx	17	Restore right as new draft…
+Save	src/settings/profile-section.tsx	50	Save name
+Save	src/settings/brand-settings-tab.tsx	49	Save
+Save	src/settings/operations-tabs.tsx	399	Save settings
+Save	src/settings/operations-messages.ts	9	Save a private backup repository and access token first.
+Save	src/managed/stale-pins.ts	33	Save or undo your changes first, then update the pins.
+Save	src/managed/markdown-import.ts	290	Save or discard your open edits first, then replace the text.
+Save	src/managed/block-page.tsx	100	Save
+Save	src/managed/document-view.tsx	1266	Save your changes before presenting. Resolve the save problem an
+Save	src/managed/component-publication.tsx	54	Save this component and resolve any file conflict before publish
+Save	src/managed/home/pins-model.ts	27	Save
+Save	src/managed/tables/labels.ts	69	Save for everyone
+Save	src/managed/tables/labels.ts	812	Save as a template
+Save	src/managed/tables/labels.ts	813	Save as a template
+Save	src/managed/tables/labels.ts	831	Save
+Save	src/managed/setup/setup-labels.ts	259	Save
+Save	src/managed/authoring/images.ts	38	Save the document once, then add the image.
+Save	src/managed/reference-picker/reference-picker-dialog.tsx	244	Save
+Save	src/comments/comment-composer.tsx	83	Save
+Save	src/comments/thread-view.tsx	72	Save
+Save	src/document-editor/views/chart-editor/labels.ts	17	Save chart
+Save	src/whiteboard/walkthrough.ts	36	Save step
+Save	src/catalog/entry-editor.tsx	56	Save
+Save	src/state/element-edit.ts	202	Save changes
+Save	src/feedback/labels.ts	114	Save settings
+Save	src/feedback/labels.ts	123	Save changes before testing.
+Save	src/components/component-workflow.tsx	166	Save and publish a stable version. Reused instances show its dia
+Save	src/visual/visual-layout-controls.tsx	30	Save a visual layout
+Save	src/history/timeline-entry.tsx	74	Save
+Save	src/interaction/presentation-mode.ts	96	Save your changes and try again.
+Release	src/settings/about-tab.tsx	89	Release
+Release	src/settings/about-tab.tsx	99	Release notes
+Release	src/settings/operations-tabs.tsx	308	Release repository
+Release	src/settings/operations-tabs.tsx	412	Release status
+Release	src/settings/announcements-labels.ts	24	Release
+Take back	src/managed/tables/labels.ts	862	Take back from Public…
+Take back	src/managed/tables/labels.ts	877	Take back

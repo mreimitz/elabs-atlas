@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-12-31T21:00:48Z"
+timestamp: "2027-01-01T00:34:40Z"
 status: "active"
 ---
 
@@ -119,6 +119,12 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-673-move-folder-with-trashed-file](DG-673-move-folder-with-trashed-file/item.md) — Move a folder that has a file in the Trash · `planned`
 * [DG-674-formulas-see-person-names](DG-674-formulas-see-person-names/item.md) — Formulas see a person's name, not an internal id · `planned`
 * [DG-675-app-files-compressed-and-cached](DG-675-app-files-compressed-and-cached/item.md) — The app's own files are compressed and kept by the browser · `planned`
+* [DG-676-shared-editor-parts-ground](DG-676-shared-editor-parts-ground/item.md) — Shared editor parts: the ground · `planned`
+* [DG-677-shared-editor-parts-table-editor](DG-677-shared-editor-parts-table-editor/item.md) — Shared editor parts in the table editor · `planned`
+* [DG-678-shared-editor-parts-documents](DG-678-shared-editor-parts-documents/item.md) — Shared editor parts in documents · `planned`
+* [DG-679-shared-editor-parts-pages](DG-679-shared-editor-parts-pages/item.md) — Shared editor parts for pages of a site · `planned`
+* [DG-680-shared-editor-parts-canvases](DG-680-shared-editor-parts-canvases/item.md) — Shared editor parts on canvases · `planned`
+* [DG-681-shared-editor-parts-people](DG-681-shared-editor-parts-people/item.md) — Shared editor parts where people meet · `planned`
 
 ## Completed Roadmap Items
 

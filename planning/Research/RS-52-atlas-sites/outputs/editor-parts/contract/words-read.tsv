@@ -1,0 +1,581 @@
+word	file	line	text	ruling	why
+Insert	src/managed/block-insert-dialog.tsx	24	Insert a block	becomes Add	
+Insert	src/managed/block-insert-dialog.tsx	28	Insert block	becomes Add	
+Insert	src/managed/charts/chart-insert-dialog.tsx	42	Insert a new chart	becomes Add	
+Insert	src/managed/authoring/commands.ts	44	Insert reference…	becomes Add	
+Insert	src/managed/authoring/commands.ts	54	Insert diagram	becomes Add	
+Insert	src/managed/authoring/media-upload-dialog.tsx	69	Insert	becomes Add	
+Insert	src/managed/reference-picker/reference-picker-dialog.tsx	157	Insert a reference	becomes Add	
+Insert	src/managed/reference-picker/reference-picker-dialog.tsx	180	Insert	becomes Add	
+Insert	src/compat/flow/lib/flow-messages.ts	30	Insert node on edge	becomes Add	in a bridged package: change at the bridge
+Insert	src/document-editor/document-tools.tsx	312	Insert	becomes Add	
+Insert	src/document-editor/document-tools.tsx	338	Insert block	becomes Add	
+Insert	src/document-editor/mention-menu.tsx	29	Insert a reference	becomes Add	
+Insert	src/document-editor/slash-menu.tsx	23	Insert a block	becomes Add	
+Insert	src/document-editor/views/chart-editor/labels.ts	16	Insert chart	becomes Add	
+Insert	src/shell/search-modal/labels.ts	200	Insert into	becomes Add	
+Insert	src/shell/search-modal/labels.ts	213	Insert	becomes Add	
+Insert	src/chart/chart-editor-fields.tsx	415	Insert a value or a suggested text	becomes Add	
+Insert	src/chart/chart-editor-fields.tsx	416	Insert a value	becomes Add	
+Insert	src/story-editor/slot-editor.tsx	97	Insert	becomes Add	
+Insert	src/story-editor/slot-editor.tsx	101	Insert	becomes Add	
+Insert	src/story-editor/insert-menu.tsx	42	Insert	becomes Add	
+Insert	src/story-editor/insert-menu.tsx	52	Insert	becomes Add	
+Insert	src/story-studio/studio-chooser.tsx	258	Insert shared section	becomes Add	
+Insert	src/story-studio/studio-chooser.tsx	273	Insert stop	becomes Add	
+Insert	src/story-studio/studio-chooser.tsx	274	Insert route	becomes Add	
+Insert	src/story-studio/studio-outline.tsx	542	Insert	becomes Add	
+Insert	src/editor/language-service.ts	375	Insert a story step	becomes Add	
+Insert	src/editor/language-service.ts	408	Insert a ${snippet.label}	becomes Add	
+New	src/settings/notifications-section.tsx	38	New comments	stays	an adjective or a sentence, not an act
+New	src/settings/release-notes-document.ts	24	New	stays	an adjective (new, updated, unread), not an act
+New	src/settings/announcements-labels.ts	11	New announcement	stays	a new asset
+New	src/settings/release-timeline-labels.ts	9	New	stays	an adjective (new, updated, unread), not an act
+New	src/home/browser-toolbar-controls.tsx	50	New	stays	the menu of new assets
+New	src/home/browser-toolbar-controls.tsx	359	New component	stays	a new asset
+New	src/home/create/labels.ts	27	New asset	stays	a new asset
+New	src/home/create/labels.ts	28	New template	stays	a new asset
+New	src/home/create/labels.ts	29	New component	stays	a new asset
+New	src/home/create/labels.ts	113	New component…	stays	a new asset
+New	src/managed/reviews-view.tsx	100	New document in ${path}	stays	an adjective or a sentence, not an act
+New	src/managed/reviews-view.tsx	101	New document in a Public folder that no longer exists	stays	an adjective or a sentence, not an act
+New	src/managed/story-page-edit.tsx	120	New route	becomes Add	a part put in a place
+New	src/managed/story-page-edit.tsx	121	New slide	becomes Add	a part put in a place
+New	src/managed/story-page-edit.tsx	135	New section	becomes Add	a part put in a place
+New	src/managed/block-insert-dialog.tsx	29	New block…	stays	a new asset
+New	src/managed/nav-labels.ts	50	New asset…	stays	a new asset
+New	src/managed/nav-labels.ts	52	New folder…	stays	a new asset
+New	src/managed/nav-labels.ts	70	New diagram	stays	a new asset
+New	src/managed/nav-labels.ts	75	New folder	stays	a new asset
+New	src/managed/nav-labels.ts	82	New component…	stays	a new asset
+New	src/managed/nav-labels.ts	83	New template…	stays	a new asset
+New	src/managed/access-choice.ts	41	New · not shared until Done	stays	an adjective or a sentence, not an act
+New	src/managed/menu-entries.tsx	161	New	stays	the menu of new assets
+New	src/managed/folder-design-model.ts	25	New work in this folder and its subfolders uses it.	stays	an adjective or a sentence, not an act
+New	src/managed/shared-tree.ts	29	New folder…	stays	a new asset
+New	src/managed/shared-tree.ts	38	New folder in Shared with me	stays	a new asset
+New	src/managed/publish-steps.tsx	120	New	stays	an adjective (new, updated, unread), not an act
+New	src/managed/markdown-import.ts	244	New	stays	an adjective (new, updated, unread), not an act
+New	src/managed/managed-home.tsx	70	New asset	stays	a new asset
+New	src/managed/design-properties-labels.ts	27	New published versions apply the next time the ${NOUN[section]}	stays	an adjective or a sentence, not an act
+New	src/managed/sidebar-blocks.tsx	41	New block…	stays	a new asset
+New	src/managed/folder-publications.ts	729	New folders in Public	stays	a new asset
+New	src/managed/folder-publications.ts	730	New in Public	stays	an adjective or a sentence, not an act
+New	src/managed/folder-publications.ts	735	New	stays	an adjective (new, updated, unread), not an act
+New	src/managed/folder-publications.ts	782	New folder	stays	a new asset
+New	src/managed/folder-publications.ts	783	New	stays	an adjective (new, updated, unread), not an act
+New	src/managed/folder-publications.ts	1458	New in Public	stays	an adjective or a sentence, not an act
+New	src/managed/access-owner.tsx	39	New owner: ${name}	stays	an adjective or a sentence, not an act
+New	src/managed/block-dialogs.tsx	46	New block	stays	a new asset
+New	src/managed/new-folder-dialog.tsx	21	New folder	stays	a new asset
+New	src/managed/home/model.ts	197	New for you	stays	an adjective or a sentence, not an act
+New	src/managed/home/slot-loader.ts	44	New in Public	stays	an adjective or a sentence, not an act
+New	src/managed/home/page-model.ts	34	New in Public	stays	an adjective or a sentence, not an act
+New	src/managed/tables/labels.ts	36	New row	becomes Add	a part put in a place
+New	src/managed/tables/labels.ts	37	New row	becomes Add	a part put in a place
+New	src/managed/tables/labels.ts	163	New view	becomes Add	a part put in a place
+New	src/managed/tables/labels.ts	176	New view	becomes Add	a part put in a place
+New	src/managed/tables/labels.ts	177	New board	stays	a new asset
+New	src/managed/tables/labels.ts	815	New tables can then start from it. Later changes here or there	stays	an adjective or a sentence, not an act
+New	src/managed/tables/labels.ts	840	New table template: ${name}	stays	an adjective or a sentence, not an act
+New	src/managed/admin/handover-tab.tsx	80	New owner	stays	an adjective or a sentence, not an act
+New	src/managed/product/product-create.ts	109	New product…	stays	a new asset
+New	src/managed/product/product-create.ts	110	New product	stays	a new asset
+New	src/managed/product/product-edit.tsx	147	New…	stays	the menu of new assets
+New	src/managed/project/project-create.ts	96	New project…	stays	a new asset
+New	src/managed/project/project-create.ts	97	New project	stays	a new asset
+New	src/managed/project/project-page.tsx	195	New…	stays	the menu of new assets
+New	src/managed/authoring/media-upload-dialog.tsx	64	New folder	stays	a new asset
+New	src/managed/profile/package-draft-page.tsx	81	New draft	stays	a new asset
+New	src/managed/reference-picker/reference-picker-dialog.tsx	182	New chart	stays	a new asset
+New	src/design/design-overview.tsx	404	New theme	stays	a new asset
+New	src/design/design-overview.tsx	406	New story design	stays	a new asset
+New	src/design/design-overview.tsx	410	New document design	stays	a new asset
+New	src/design/design-overview.tsx	624	New draft	stays	a new asset
+New	src/design/design-overview.tsx	692	New draft	stays	a new asset
+New	src/design/design-overview.tsx	788	New draft	stays	a new asset
+New	src/design/design-overview.tsx	858	New draft	stays	a new asset
+New	src/design/new-system-dialog.tsx	64	New design system	stays	a new asset
+New	src/design/new-draft-dialog.tsx	66	New ${SECTION_NOUN[section].toLowerCase()} draft	stays	a new asset
+New	src/design/design-picker.tsx	86	New story	stays	a new asset
+New	src/design/design-picker.tsx	261	New published versions apply the next time the story opens.	stays	an adjective or a sentence, not an act
+New	src/design/new-theme-dialog.tsx	21	New theme	stays	a new asset
+New	src/design/new-story-design-dialog.tsx	13	New story design	stays	a new asset
+New	src/design/design-system-page.tsx	569	New story design	stays	a new asset
+New	src/design/design-system-page.tsx	569	New document design	stays	a new asset
+New	src/design/design-system-page.tsx	580	New draft	stays	a new asset
+New	src/design/new-document-design-dialog.tsx	18	New document design	stays	a new asset
+New	src/comments/thread-card.tsx	71	New	stays	an adjective (new, updated, unread), not an act
+New	src/comments/comments-panel.tsx	102	New comment on ${label}	stays	an adjective or a sentence, not an act
+New	src/shell/search-modal/labels.ts	87	New document “${typed}”	stays	an adjective or a sentence, not an act
+New	src/shell/search-modal/labels.ts	236	New diagram	stays	a new asset
+New	src/shell/search-modal/labels.ts	237	New document	stays	a new asset
+New	src/shell/search-modal/labels.ts	238	New story	stays	a new asset
+New	src/shell/search-modal/labels.ts	239	New project	stays	a new asset
+New	src/shell/search-modal/labels.ts	240	New product	stays	a new asset
+New	src/shell/search-modal/labels.ts	241	New folder	stays	a new asset
+New	src/catalog/catalog-folder-tree.tsx	105	New catalog folder	stays	a new asset
+New	src/spec/story-ops/scene-structure-ops.ts	574	New detail scene ${String(sceneId)} from ${args.from}, labelled	stays	an adjective or a sentence, not an act
+New	src/spec/story-ops/story-ops.ts	2030	New ${describe(ctx.story, { id: args.id, from: args.from, to: a	stays	an adjective or a sentence, not an act
+New	src/story-player/explore/story-board-model.ts	539	New route	becomes Add	a part put in a place
+New	src/story-player/explore/story-board-model.ts	544	New section	becomes Add	a part put in a place
+New	src/story-player/explore/page-edit-tools.tsx	90	New route	becomes Add	a part put in a place
+New	src/story-player/explore/story-board-flow-model.ts	17	New route	becomes Add	a part put in a place
+New	src/explorer/catalog-new-items.tsx	25	New folder…	stays	a new asset
+New	src/explorer/explorer-labels.ts	18	New	stays	the menu of new assets
+New	src/explorer/explorer-media.ts	41	New folder…	stays	a new asset
+New	src/explorer/explorer-media.ts	63	New folder	stays	a new asset
+New	src/state/element-edit.ts	2675	New node	becomes Add	a part put in a place
+New	src/story-studio/story-studio.tsx	121	New slide	becomes Add	a part put in a place
+New	src/story-studio/route-model.ts	37	New route	becomes Add	a part put in a place
+New	src/story-studio/studio-chooser.tsx	192	New slide	becomes Add	a part put in a place
+New	src/story-studio/studio-chooser.tsx	195	New section	becomes Add	a part put in a place
+New	src/story-studio/studio-chooser.tsx	199	New slide	becomes Add	a part put in a place
+New	src/story-studio/studio-chooser.tsx	225	New section	becomes Add	a part put in a place
+New	src/story-studio/map-drop.ts	469	New ${word} from ${a} to ${b}	stays	an adjective or a sentence, not an act
+New	src/story-studio/studio-outline.tsx	90	New title for ${title}	stays	an adjective or a sentence, not an act
+New	src/story-studio/page-plans.ts	26	New route	becomes Add	a part put in a place
+New	src/reviews/design-impact-model.ts	117	New	stays	an adjective (new, updated, unread), not an act
+New	src/reviews/reviews-model.ts	146	New	stays	an adjective (new, updated, unread), not an act
+Create	src/settings/provisioning-tab.tsx	79	Create token…	stays	D88: makes a new asset or key, or names the right to
+Create	src/settings/provisioning-tab.tsx	97	Create a provisioning token	stays	D88: makes a new asset or key, or names the right to
+Create	src/settings/provisioning-tab.tsx	111	Create token	stays	D88: makes a new asset or key, or names the right to
+Create	src/settings/release-notes.ts	80	Create a whiteboard, blank or from a starter, and edit it in the b	stays	a sentence, not a control
+Create	src/settings/release-notes.ts	96	Create a chart from a starter, pasted data, or a CSV or Excel file	stays	a sentence, not a control
+Create	src/settings/release-notes.ts	198	Create a separate document design without replacing an existing de	stays	a sentence, not a control
+Create	src/settings/release-notes.ts	593	Create offers a blank start, a template or an example for every ki	stays	a sentence, not a control
+Create	src/settings/mcp-tab.tsx	46	Create a key under Personal → API keys, then put it where the snip	stays	a sentence, not a control
+Create	src/home/browser-preview.tsx	45	Create from template	stays	D88: makes a new asset or key, or names the right to
+Create	src/home/create/labels.ts	30	Create	stays	D88: makes a new asset or key, or names the right to
+Create	src/home/create/labels.ts	112	Create…	stays	D88: makes a new asset or key, or names the right to
+Create	src/managed/nav-labels.ts	74	Create	stays	D88: makes a new asset or key, or names the right to
+Create	src/managed/shared-tree.ts	42	Create	stays	D88: makes a new asset or key, or names the right to
+Create	src/managed/block-dialogs.tsx	51	Create block	stays	D88: makes a new asset or key, or names the right to
+Create	src/managed/new-folder-dialog.tsx	23	Create	stays	D88: makes a new asset or key, or names the right to
+Create	src/managed/home/setup-model.ts	51	Create or import your first asset	stays	a sentence, not a control
+Create	src/managed/charts/chart-insert-dialog.tsx	58	Create and insert	becomes Create and add	makes a chart and adds it to the document
+Create	src/managed/charts/labels.ts	12	Create chart and open	stays	D88: makes a new asset or key, or names the right to
+Create	src/managed/api-keys/api-keys-section.tsx	65	Create key…	stays	D88: makes a new asset or key, or names the right to
+Create	src/managed/api-keys/api-keys-section.tsx	100	Create an API key	stays	D88: makes a new asset or key, or names the right to
+Create	src/managed/api-keys/api-keys-section.tsx	118	Create key	stays	D88: makes a new asset or key, or names the right to
+Create	src/managed/product/product-create.ts	122	Create	stays	D88: makes a new asset or key, or names the right to
+Create	src/managed/product/product-create.ts	128	Create product from this entry	stays	D88: makes a new asset or key, or names the right to
+Create	src/managed/project/project-create.ts	107	Create	stays	D88: makes a new asset or key, or names the right to
+Create	src/managed/authoring/media-upload-dialog.tsx	66	Create	stays	D88: makes a new asset or key, or names the right to
+Create	src/design/new-system-dialog.tsx	71	Create and edit	stays	D88: makes a new asset or key, or names the right to
+Create	src/shell/access-section.tsx	73	Create folders	stays	D88: makes a new asset or key, or names the right to
+Create	src/shell/access-section.tsx	77	Create documents	stays	D88: makes a new asset or key, or names the right to
+Create	src/shell/access-section.tsx	90	Create exports	stays	D88: makes a new asset or key, or names the right to
+Create	src/catalog/catalog-folder-tree.tsx	106	Create a shared folder in ${parent ?? openedFrom}.	stays	a sentence, not a control
+Create	src/catalog/catalog-folder-tree.tsx	116	Create folder	stays	D88: makes a new asset or key, or names the right to
+Create	src/catalog/entry-view.tsx	56	Create component	stays	D88: makes a new asset or key, or names the right to
+Create	src/chart/chart-create.tsx	125	Create chart and open	stays	D88: makes a new asset or key, or names the right to
+Create	src/story-player/follow-up/follow-up-action.tsx	37	Create follow-up draft	stays	D88: makes a new asset or key, or names the right to
+Create	src/story-player/follow-up/follow-up-action.tsx	41	Create draft with links	stays	D88: makes a new asset or key, or names the right to
+Create	src/explorer/explorer-media.ts	64	Create a folder in this Media folder.	stays	a sentence, not a control
+Create	src/explorer/explorer-media.ts	65	Create folder	stays	D88: makes a new asset or key, or names the right to
+Create	src/story-studio/route-model.ts	41	Create route	becomes Add	a route is a part of a story
+Create	src/chrome/build-legend.ts	108	Create	stays	a kind of message in a sequence diagram
+Remove	src/settings/profile-section.tsx	56	Remove picture	stays	out of a place, the thing stays
+Remove	src/managed/reviews-view.tsx	146	Remove unsupported characters or shorten the comment.	stays	a sentence, not a control
+Remove	src/managed/story-page-edit.tsx	126	Remove the description	stays	out of a place, the thing stays
+Remove	src/managed/story-page-edit.tsx	139	Remove a stop	stays	out of a place, the thing stays
+Remove	src/managed/story-page-edit.tsx	144	Remove a detour	looks like Delete	the thing itself goes
+Remove	src/managed/design-edit-layer.tsx	51	Remove picture	stays	out of a place, the thing stays
+Remove	src/managed/access-people.tsx	88	Remove ${name}? They lose this access when you press Done.	stays	out of a place, the thing stays
+Remove	src/managed/access-people.tsx	91	Remove	stays	by its neighbours
+Remove	src/managed/access-people.tsx	92	Remove access	stays	out of a place, the thing stays
+Remove	src/managed/share-dialog.tsx	54	Remove ${name}	stays	out of a place, the thing stays
+Remove	src/managed/block-form.tsx	79	Remove ${item}	looks like Delete	the thing itself goes
+Remove	src/managed/folder-publications.ts	708	Remove ${name}	stays	out of a place, the thing stays
+Remove	src/managed/proposals.tsx	209	Remove unsupported characters.	stays	a sentence, not a control
+Remove	src/managed/import-review-model.ts	40	Remove link	stays	out of a place, the thing stays
+Remove	src/managed/home/pins-model.ts	28	Remove ${name}	stays	out of a place, the thing stays
+Remove	src/managed/tables/labels.ts	60	Remove filter	stays	out of a place, the thing stays
+Remove	src/managed/tables/labels.ts	62	Remove sorting	stays	out of a place, the thing stays
+Remove	src/managed/tables/labels.ts	63	Remove grouping	stays	out of a place, the thing stays
+Remove	src/managed/tables/labels.ts	235	Remove rule	looks like Delete	the thing itself goes
+Remove	src/managed/tables/labels.ts	358	Remove choice	looks like Delete	the thing itself goes
+Remove	src/managed/tables/labels.ts	933	Remove ${name}	stays	out of a place, the thing stays
+Remove	src/managed/admin/invite-dialog.tsx	69	Remove ${name}	stays	out of a place, the thing stays
+Remove	src/managed/admin/roles-tab.tsx	52	Remove role…	stays	out of a place, the thing stays
+Remove	src/managed/admin/roles-tab.tsx	53	Remove the administrator role from ${name}	stays	out of a place, the thing stays
+Remove	src/managed/admin/roles-tab.tsx	70	Remove the administrator role from ${name}?	stays	out of a place, the thing stays
+Remove	src/managed/admin/roles-tab.tsx	75	Remove role	stays	out of a place, the thing stays
+Remove	src/managed/api-keys/api-keys-section.tsx	87	Remove…	looks like Delete	the key itself goes
+Remove	src/managed/api-keys/api-keys-section.tsx	89	Remove ${name}	looks like Delete	the key itself goes
+Remove	src/managed/api-keys/api-keys-section.tsx	93	Remove “${name}”?	looks like Delete	the key itself goes
+Remove	src/managed/api-keys/api-keys-section.tsx	96	Remove key	looks like Delete	the key itself goes
+Remove	src/managed/product/product-edit.tsx	146	Remove	stays	by its neighbours
+Remove	src/managed/product/product-edit.tsx	162	Remove icon	stays	out of a place, the thing stays
+Remove	src/managed/product/product-edit.tsx	178	Remove ${name}	stays	out of a place, the thing stays
+Remove	src/managed/product/product-edit.tsx	187	Remove ${keyLabel(key)}	stays	out of a place, the thing stays
+Remove	src/managed/project/project-page.tsx	180	Remove the logo	stays	out of a place, the thing stays
+Remove	src/managed/project/project-page.tsx	187	Remove link ${n}	stays	out of a place, the thing stays
+Remove	src/managed/project/project-page.tsx	197	Remove	stays	by its neighbours
+Remove	src/managed/project/project-people.tsx	91	Remove ${name}	stays	out of a place, the thing stays
+Remove	src/managed/project/project-people.tsx	95	Remove ${name}: they stop being a contributor and a co-owner	stays	out of a place, the thing stays
+Remove	src/managed/authoring/media-upload-dialog.tsx	73	Remove	stays	by its neighbours
+Remove	src/managed/profile/organizer.tsx	25	Remove ${name}	stays	out of a place, the thing stays
+Remove	src/comments/comment-composer.tsx	75	Remove picture	stays	out of a place, the thing stays
+Remove	src/document-editor/formula-card.tsx	71	Remove	stays	by its neighbours
+Remove	src/document-editor/document-tools.tsx	356	Remove this column	looks like Delete	the thing itself goes
+Remove	src/document-editor/document-tools.tsx	357	Remove the grid, keep the text	stays	out of a place, the thing stays
+Remove	src/document-editor/visual-editor.tsx	142	Remove link	stays	out of a place, the thing stays
+Remove	src/document-editor/views/chart-editor/labels.ts	115	Remove	stays	by its neighbours
+Remove	src/whiteboard/walkthrough.ts	40	Remove step	looks like Delete	the thing itself goes
+Remove	src/whiteboard/walkthrough.ts	56	Remove step	looks like Delete	the thing itself goes
+Remove	src/whiteboard/tiles/tile-model.ts	109	Remove	stays	by its neighbours
+Remove	src/whiteboard/editor/editor-labels.ts	37	Remove guide	looks like Delete	the thing itself goes
+Remove	src/whiteboard/editor/editor-labels.ts	42	Remove guide at ${coordinate}	looks like Delete	the thing itself goes
+Remove	src/whiteboard/editor/editor-labels.ts	154	Remove	stays	by its neighbours
+Remove	src/whiteboard/editor/editor-labels.ts	269	Remove layout	stays	out of a place, the thing stays
+Remove	src/whiteboard/editor/editor-labels.ts	270	Remove layout and keep its content?	stays	out of a place, the thing stays
+Remove	src/whiteboard/editor/editor-labels.ts	274	Remove everything	looks like Delete	the thing itself goes
+Remove	src/shell/search-modal/labels.ts	112	Remove this filter	stays	out of a place, the thing stays
+Remove	src/layout/layout-controls.tsx	49	Remove positions	stays	out of a place, the thing stays
+Remove	src/chart/chart-editor-data.tsx	478	Remove column ${column.label}	looks like Delete	the thing itself goes
+Remove	src/chart/chart-editor-data.tsx	558	Remove	not placed	needs a look at the screen
+Remove	src/chart/chart-editor-data.tsx	606	Remove row ${r + 1}	looks like Delete	the thing itself goes
+Remove	src/chart/chart-editor-toolbar.tsx	183	Remove	not placed	needs a look at the screen
+Remove	src/chart/chart-editor-steps.tsx	119	Remove the step	looks like Delete	the thing itself goes
+Remove	src/chart/chart-editor-fields.tsx	513	Remove	not placed	needs a look at the screen
+Remove	src/chart/chart-editor-cards.tsx	472	Remove ${called}	looks like Delete	the thing itself goes
+Remove	src/chart/chart-editor-cards.tsx	732	Remove the status	stays	out of a place, the thing stays
+Remove	src/chart/chart-editor-cards.tsx	793	Remove the limit	stays	out of a place, the thing stays
+Remove	src/story-player/explore/page-edit-tools.tsx	113	Remove detour ${label}	looks like Delete	the thing itself goes
+Remove	src/story-player/explore/line-map.tsx	71	Remove ${scene} from ${route}	stays	out of a place, the thing stays
+Remove	src/story-editor/build-layer.tsx	22	Remove ${label} from the build (step ${step})	stays	out of a place, the thing stays
+Remove	src/story-editor/build-panel.tsx	63	Remove from the build	stays	out of a place, the thing stays
+Remove	src/story-editor/link-control.tsx	71	Remove link	stays	out of a place, the thing stays
+Remove	src/state/element-edit.ts	222	Remove	stays	by its neighbours
+Remove	src/state/element-edit.ts	246	Remove ${title}	stays	out of a place, the thing stays
+Remove	src/state/element-edit.ts	253	Remove icon	stays	out of a place, the thing stays
+Remove	src/feedback/labels.ts	48	Remove mark ${n}	looks like Delete	the thing itself goes
+Remove	src/feedback/labels.ts	51	Remove	looks like Delete	the thing itself goes
+Remove	src/story-studio/studio-map.tsx	284	Remove stop	stays	out of a place, the thing stays
+Remove	src/story-studio/studio-map.tsx	2413	Remove from route	stays	out of a place, the thing stays
+Remove	src/story-studio/scene-steps.tsx	26	Remove ${label}	looks like Delete	the thing itself goes
+Remove	src/story-studio/route-model.ts	28	Remove ${title} from this route	stays	out of a place, the thing stays
+Remove	src/story-studio/section-studio.tsx	154	Remove	stays	by its neighbours
+Remove	src/story-studio/section-studio.tsx	158	Remove	stays	by its neighbours
+Remove	src/story-studio/section-studio.tsx	203	Remove input ${name ||	looks like Delete	the thing itself goes
+Remove	src/story-studio/flow-route.ts	256	Remove ${name} from ${routeTitle}	stays	out of a place, the thing stays
+Remove	src/story-studio/scene-panel.tsx	86	Remove stop	stays	out of a place, the thing stays
+Remove	src/reviews/design-impact-model.ts	168	Remove ${title}	stays	out of a place, the thing stays
+Delete	src/managed/story-page-edit.tsx	131	Delete a route	stays	
+Delete	src/managed/story-page-edit.tsx	137	Delete a scene	stays	
+Delete	src/managed/nav-labels.ts	57	Delete folder…	stays	
+Delete	src/managed/shared-tree.ts	33	Delete folder…	stays	
+Delete	src/managed/shared-tree.ts	53	Delete ${name}?	stays	
+Delete	src/managed/shared-tree.ts	56	Delete folder	stays	
+Delete	src/managed/block-page.tsx	106	Delete…	stays	
+Delete	src/managed/design-edit.ts	104	Delete	stays	
+Delete	src/managed/delete-folder.tsx	29	Delete folder “${name}”?	stays	
+Delete	src/managed/delete-folder.tsx	32	Delete folder	stays	
+Delete	src/managed/section-editing.ts	301	Delete	stays	
+Delete	src/managed/block-dialogs.tsx	58	Delete block “${title}”?	stays	
+Delete	src/managed/block-dialogs.tsx	61	Delete block	stays	
+Delete	src/managed/tables/table-grid.tsx	378	Delete	stays	
+Delete	src/managed/tables/table-column-card.tsx	147	Delete	stays	
+Delete	src/managed/tables/table-column-card.tsx	412	Delete	stays	
+Delete	src/managed/tables/labels.ts	173	Delete this view	stays	
+Delete	src/managed/tables/labels.ts	347	Delete	stays	
+Delete	src/managed/tables/labels.ts	371	Delete	stays	
+Delete	src/managed/tables/labels.ts	377	Delete	stays	
+Delete	src/managed/tables/labels.ts	378	Delete	stays	
+Delete	src/managed/tables/labels.ts	379	Delete	stays	
+Delete	src/managed/tables/labels.ts	521	Delete row	stays	
+Delete	src/managed/tables/labels.ts	521	Delete ${count} rows	stays	
+Delete	src/managed/tables/labels.ts	564	Delete ${count} rows?	stays	
+Delete	src/managed/tables/labels.ts	567	Delete	stays	
+Delete	src/comments/thread-view.tsx	71	Delete	stays	
+Delete	src/documentation/documentation-editor.tsx	146	Delete	stays	
+Delete	src/whiteboard-study/study-surface.tsx	1462	Delete	stays	
+Delete	src/document-editor/document-tools.tsx	378	Delete this row	stays	
+Delete	src/document-editor/document-tools.tsx	379	Delete this column	stays	
+Delete	src/document-editor/document-tools.tsx	380	Delete the table	stays	
+Delete	src/document-editor/document-tools.tsx	385	Delete block	stays	
+Delete	src/document-editor/block-handle.tsx	99	Delete	stays	
+Delete	src/whiteboard/part-uses.ts	120	Delete this ${shown[0]}?	stays	
+Delete	src/whiteboard/part-uses.ts	122	Delete anyway?	stays	
+Delete	src/whiteboard/part-uses.ts	123	Delete what is shown elsewhere?	stays	
+Delete	src/whiteboard/part-uses.ts	135	Delete anyway	stays	
+Delete	src/whiteboard/editor/editor-controller.ts	521	Delete	stays	
+Delete	src/whiteboard/editor/editor-controller.ts	2045	Delete	stays	
+Delete	src/whiteboard/editor/editor-controller.ts	3264	Delete	stays	
+Delete	src/whiteboard/editor/editor-controller.ts	3302	Delete	stays	
+Delete	src/whiteboard/editor/editor-controller.ts	3378	Delete	stays	
+Delete	src/whiteboard/editor/editor-labels.ts	57	Delete 1 object	stays	
+Delete	src/whiteboard/editor/editor-labels.ts	57	Delete ${n} objects	stays	
+Delete	src/whiteboard/editor/editor-labels.ts	382	Delete	stays	
+Delete	src/whiteboard/editor/editor-labels.ts	383	Delete	stays	
+Delete	src/whiteboard/editor/walkthrough-panel.tsx	264	Delete	stays	
+Delete	src/shell/diagram-tools.ts	58	Delete…	stays	
+Delete	src/shell/keymap.ts	332	Delete	stays	
+Delete	src/shell/copy.ts	43	Delete	stays	
+Delete	src/shell/doc-tabs.tsx	300	Delete	stays	
+Delete	src/shell/doc-tabs.tsx	427	Delete	stays	
+Delete	src/shell/access-section.tsx	79	Delete documents	stays	
+Delete	src/catalog/entry-editor.tsx	39	Delete entry	stays	
+Delete	src/catalog/entry-editor.tsx	61	Delete “${label}”?	stays	
+Delete	src/chart/chart-editor-toolbar.tsx	188	Delete	stays	
+Delete	src/chart/chart-editor.tsx	587	Delete	stays	
+Delete	src/chart/chart-editor-arrange.tsx	375	Delete	stays	
+Delete	src/story-player/explore/storyline-grid.tsx	35	Delete	stays	
+Delete	src/story-player/explore/story-board-model.ts	522	Delete scene	stays	
+Delete	src/story-player/explore/page-edit-tools.tsx	87	Delete route	stays	
+Delete	src/story-player/explore/page-edit-tools.tsx	114	Delete scene	stays	
+Delete	src/story-player/explore/story-board-flow-model.ts	26	Delete route	stays	
+Delete	src/story-player/explore/story-board-flow-model.ts	36	Delete link	stays	
+Delete	src/story-player/explore/opening.tsx	87	Delete	stays	
+Delete	src/story-player/explore/story-board-flow.tsx	348	Delete Backspace	stays	
+Delete	src/explorer/explorer-blocks.ts	26	Delete…	stays	
+Delete	src/explorer/explorer-keys.ts	95	Delete	stays	
+Delete	src/explorer/explorer-media.ts	76	Delete picture “${name}”?	stays	
+Delete	src/explorer/explorer-media.ts	77	Delete folder “${name}”?	stays	
+Delete	src/explorer/explorer-browser.tsx	481	Delete	stays	
+Delete	src/story-editor/filmstrip.tsx	56	Delete slide	stays	
+Delete	src/state/element-edit.ts	204	Delete…	stays	
+Delete	src/state/element-edit.ts	293	Delete ${label}?	stays	
+Delete	src/state/element-edit.ts	294	Delete	stays	
+Delete	src/feedback/labels.ts	22	Delete selected mark	stays	
+Delete	src/story-studio/studio-map.tsx	290	Delete the unavailable stop	stays	
+Delete	src/story-studio/studio-map.tsx	293	Delete this unavailable stop${at}, with its connections.	stays	
+Delete	src/story-studio/studio-map.tsx	4830	Delete	stays	
+Delete	src/story-studio/studio-map.tsx	5598	Delete	stays	
+Delete	src/story-studio/route-model.ts	89	Delete connection	stays	
+Delete	src/story-studio/connection-panel.tsx	275	Delete	stays	
+Delete	src/story-studio/connection-panel.tsx	282	Delete Backspace	stays	
+Delete	src/story-studio/studio-outline.tsx	94	Delete	stays	
+Delete	src/story-studio/studio-outline.tsx	108	Delete ${title}	stays	
+Delete	src/story-studio/studio-outline.tsx	130	Delete	stays	
+Delete	src/story-studio/studio-outline.tsx	554	Delete	stays	
+Delete	src/story-studio/studio-outline.tsx	561	Delete	stays	
+Delete	src/story-studio/studio-outline.tsx	581	Delete	stays	
+Delete	src/story-studio/studio-model.ts	784	Delete ${name(op.id)}${at}${links}	stays	
+Delete	src/panes/use-canvas-delete.ts	15	Delete	stays	
+Discard	src/managed/block-page.tsx	94	Discard your changes?	stays	
+Discard	src/managed/block-page.tsx	108	Discard changes	stays	
+Discard	src/managed/document-labels.ts	29	Discard changes and open	stays	
+Discard	src/managed/document-labels.ts	33	Discard changes	stays	
+Discard	src/whiteboard-study/hosted-board.ts	52	Discard my changes	stays	
+Discard	src/document-editor/block-editor-shell.tsx	59	Discard your changes?	stays	
+Discard	src/document-editor/block-editor-shell.tsx	63	Discard changes	stays	
+Discard	src/whiteboard/labels.ts	76	Discard	stays	
+Discard	src/whiteboard/labels.ts	77	Discard your unsaved changes?	stays	
+Discard	src/catalog/image-picker.tsx	48	Discard	stays	
+Discard	src/state/element-edit.ts	274	Discard your changes?	stays	
+Discard	src/state/element-edit.ts	278	Discard changes	stays	
+Discard	src/feedback/labels.ts	60	Discard this feedback?	stays	
+Discard	src/feedback/labels.ts	62	Discard	stays	
+Finish	src/managed/design-edit-layer.tsx	50	Finish artwork	becomes Done	leaves editing
+Finish	src/managed/document-view.tsx	1256	Finish the current edit before presenting.	stays	ends a story walk or a setup, or stands in a sentence
+Finish	src/managed/starter-content.tsx	25	Finish adding starter content	stays	ends a story walk or a setup, or stands in a sentence
+Finish	src/managed/home/page-model.ts	290	Finish adding	stays	ends a story walk or a setup, or stands in a sentence
+Finish	src/managed/setup/setup-labels.ts	14	Finish setup	stays	ends a story walk or a setup, or stands in a sentence
+Finish	src/story-player/navigation.ts	436	Finish ${instanceTitle(finishing)}	stays	ends a story walk or a setup, or stands in a sentence
+Finish	src/story-player/navigation.ts	458	Finish ${inst.title}	stays	ends a story walk or a setup, or stands in a sentence
+Finish	src/story-player/navigation.ts	470	Finish ${instanceTitle(finishing)}	stays	ends a story walk or a setup, or stands in a sentence
+Finish	src/story-player/chrome/pad-model.ts	68	Finish	stays	ends a story walk or a setup, or stands in a sentence
+Cancel	src/settings/sign-in-settings-tab.tsx	60	Cancel test	looks like another act	stops something that is running
+Cancel	src/settings/provisioning-tab.tsx	95	Cancel	stays	D84
+Cancel	src/settings/operations-tabs.tsx	520	Cancel	stays	D84
+Cancel	src/settings/announcements-labels.ts	56	Cancel	stays	D84
+Cancel	src/managed/reviews-view.tsx	133	Cancel	stays	D84
+Cancel	src/managed/block-insert-dialog.tsx	30	Cancel	stays	D84
+Cancel	src/managed/move-dialog.tsx	81	Cancel	stays	D84
+Cancel	src/managed/name-dialog.tsx	18	Cancel	stays	D84
+Cancel	src/managed/proposal-reconcile-model.ts	16	Cancel	stays	D84
+Cancel	src/managed/folder-design-model.ts	67	Cancel	stays	D84
+Cancel	src/managed/share-dialog.tsx	87	Cancel	stays	D84
+Cancel	src/managed/source-update-model.ts	46	Cancel	stays	D84
+Cancel	src/managed/markdown-import.ts	242	Cancel	stays	D84
+Cancel	src/managed/folder-publications.ts	818	Cancel	stays	D84
+Cancel	src/managed/proposals.tsx	212	Cancel	stays	D84
+Cancel	src/managed/import-review-model.ts	57	Cancel	stays	D84
+Cancel	src/managed/block-dialogs.tsx	63	Cancel	stays	D84
+Cancel	src/managed/copy-rows.ts	20	Cancel	stays	D84
+Cancel	src/managed/home/edit-pins-dialog.tsx	79	Cancel	stays	D84
+Cancel	src/managed/tables/labels.ts	368	Cancel	stays	D84
+Cancel	src/managed/tables/labels.ts	554	Cancel	stays	D84
+Cancel	src/managed/tables/labels.ts	566	Cancel	stays	D84
+Cancel	src/managed/tables/labels.ts	704	Cancel	stays	D84
+Cancel	src/managed/tables/labels.ts	830	Cancel	stays	D84
+Cancel	src/managed/document-export/export-actions.ts	65	Cancel	stays	D84
+Cancel	src/managed/admin/handover-tab.tsx	115	Cancel	stays	D84
+Cancel	src/managed/admin/users-tab.tsx	172	Cancel	stays	D84
+Cancel	src/managed/admin/bulk-dialogs.tsx	49	Cancel	stays	D84
+Cancel	src/managed/admin/invite-dialog.tsx	112	Cancel	stays	D84
+Cancel	src/managed/admin/roles-tab.tsx	88	Cancel	stays	D84
+Cancel	src/managed/whiteboard-combine/combine-labels.ts	48	Cancel	stays	D84
+Cancel	src/managed/charts/chart-insert-dialog.tsx	59	Cancel	stays	D84
+Cancel	src/managed/api-keys/api-keys-section.tsx	98	Cancel	stays	D84
+Cancel	src/managed/product/product-create.ts	124	Cancel	stays	D84
+Cancel	src/managed/project/decline-application-dialog.tsx	20	Cancel	stays	D84
+Cancel	src/managed/project/archive-reason-dialog.tsx	20	Cancel	stays	D84
+Cancel	src/managed/project/project-create.ts	109	Cancel	stays	D84
+Cancel	src/managed/project/project-person-dialog.tsx	37	Cancel	stays	D84
+Cancel	src/managed/project/project-people.tsx	100	Cancel	stays	D84
+Cancel	src/managed/authoring/image-promote.ts	36	Cancel	stays	D84
+Cancel	src/managed/authoring/media-upload-dialog.tsx	67	Cancel	stays	D84
+Cancel	src/managed/profile/my-answers-model.ts	52	Cancel	stays	D84
+Cancel	src/managed/reference-picker/reference-picker-dialog.tsx	183	Cancel	stays	D84
+Cancel	src/design/new-system-dialog.tsx	73	Cancel	stays	D84
+Cancel	src/design/new-draft-dialog.tsx	84	Cancel	stays	D84
+Cancel	src/design/new-theme-dialog.tsx	31	Cancel	stays	D84
+Cancel	src/design/new-story-design-dialog.tsx	22	Cancel	stays	D84
+Cancel	src/design/new-document-design-dialog.tsx	27	Cancel	stays	D84
+Cancel	src/design/new-package-member-dialog.tsx	26	Cancel	stays	D84
+Cancel	src/comments/comment-composer.tsx	72	Cancel	stays	D84
+Cancel	src/comments/thread-view.tsx	73	Cancel	stays	D84
+Cancel	src/comments/comments-panel.tsx	108	Cancel	stays	D84
+Cancel	src/whiteboard-study/hosted-board.ts	53	Cancel	stays	D84
+Cancel	src/whiteboard-study/asset-picker.tsx	23	Cancel	stays	D84
+Cancel	src/whiteboard-study/quick-ui.tsx	37	Cancel	stays	D84
+Cancel	src/document-editor/formula-card.tsx	72	Cancel	stays	D84
+Cancel	src/document-editor/document-tools.tsx	339	Cancel	stays	D84
+Cancel	src/document-editor/visual-editor.tsx	138	Cancel	stays	D84
+Cancel	src/document-editor/media-editor.tsx	176	Cancel	stays	D84
+Cancel	src/document-editor/block-editor-shell.tsx	56	Cancel	stays	D84
+Cancel	src/document-editor/views/chart-editor/labels.ts	18	Cancel	stays	D84
+Cancel	src/whiteboard/export/board-export.ts	64	Cancel	stays	D84
+Cancel	src/whiteboard/editor/editor-labels.ts	26	Cancel	stays	D84
+Cancel	src/whiteboard/editor/editor-labels.ts	78	Cancel	stays	D84
+Cancel	src/whiteboard/editor/editor-labels.ts	87	Cancel	stays	D84
+Cancel	src/whiteboard/editor/editor-labels.ts	140	Cancel	stays	D84
+Cancel	src/whiteboard/editor/editor-labels.ts	295	Cancel	stays	D84
+Cancel	src/shell/dialog-shell.tsx	409	Cancel	stays	D84
+Cancel	src/catalog/image-picker.tsx	54	Cancel	stays	D84
+Cancel	src/catalog/catalog-folder-tree.tsx	114	Cancel	stays	D84
+Cancel	src/catalog/entry-editor.tsx	58	Cancel	stays	D84
+Cancel	src/explorer/explorer-media.ts	74	Cancel	stays	D84
+Cancel	src/explorer/catalog-icon-upload-dialog.tsx	145	Cancel	stays	D84
+Cancel	src/story-editor/insert-menu.tsx	53	Cancel	stays	D84
+Cancel	src/state/element-edit.ts	203	Cancel	stays	D84
+Cancel	src/feedback/labels.ts	23	Cancel	stays	D84
+Cancel	src/story-studio/scene-steps.tsx	32	Cancel	stays	D84
+Cancel	src/story-studio/route-model.ts	42	Cancel	stays	D84
+Cancel	src/components/component-workflow.tsx	509	Cancel	stays	D84
+Cancel	src/visual/visual-layout-controls.tsx	39	Cancel	stays	D84
+Cancel	src/history/timeline-entry.tsx	75	Cancel	stays	D84
+Close	src/managed/details-panel.tsx	73	Close details	stays	
+Close	src/managed/access-dialog.tsx	270	Close	stays	
+Close	src/managed/template-proposal-review.tsx	64	Close	stays	
+Close	src/managed/proposal-reconcile-model.ts	17	Close	stays	
+Close	src/managed/document-contents-panel.tsx	65	Close document panel	stays	
+Close	src/managed/design-properties-labels.ts	75	Close	stays	
+Close	src/managed/proposal-compare-preview.tsx	58	Close comparison	stays	
+Close	src/managed/reader-marks.ts	29	Close what changed	stays	
+Close	src/managed/document-section-link.tsx	62	Close	stays	
+Close	src/managed/story-template-panel.tsx	103	Close	stays	
+Close	src/managed/document-labels.ts	41	Close	stays	
+Close	src/managed/document-properties-dialog.tsx	129	Close	stays	
+Close	src/managed/whiteboard-merge/merge-labels.ts	25	Close	stays	
+Close	src/managed/admin/handover-tab.tsx	68	Close	stays	
+Close	src/managed/admin/users-panel.tsx	18	Close details	stays	
+Close	src/managed/whiteboard-combine/combine-labels.ts	49	Close	stays	
+Close	src/managed/editing/save-status.tsx	61	Close	stays	
+Close	src/design/new-system-dialog.tsx	74	Close	stays	
+Close	src/design/new-draft-dialog.tsx	85	Close	stays	
+Close	src/design/design-picker.tsx	331	Close	stays	
+Close	src/design/new-theme-dialog.tsx	32	Close	stays	
+Close	src/design/new-story-design-dialog.tsx	23	Close	stays	
+Close	src/design/new-document-design-dialog.tsx	28	Close	stays	
+Close	src/design/new-package-member-dialog.tsx	27	Close	stays	
+Close	src/comments/comments-reader.tsx	17	Close comments	stays	
+Close	src/comments/comment-composer.tsx	73	Close	stays	
+Close	src/comments/comments-panel.tsx	82	Close comments	stays	
+Close	src/whiteboard-study/walkthrough.ts	71	Close Story stage	stays	
+Close	src/document-editor/search-panel.tsx	43	Close search	stays	
+Close	src/whiteboard/editor/editor-labels.ts	123	Close	stays	
+Close	src/whiteboard/editor/editor-labels.ts	306	Close outline	stays	
+Close	src/shell/dialog-shell.tsx	410	Close	stays	
+Close	src/shell/keymap.ts	75	Close the current tab	stays	
+Close	src/shell/doc-tabs.tsx	95	Close “${title}”?	stays	
+Close	src/shell/doc-tabs.tsx	96	Close “${title}”	stays	
+Close	src/shell/doc-tabs.tsx	102	Close without saving	becomes Discard	throws away what was not kept
+Close	src/shell/doc-tabs.tsx	323	Close	stays	
+Close	src/chart/chart-tree-view.tsx	258	Close	stays	
+Close	src/chart/chart-editor-upload.tsx	256	Close the report	stays	
+Close	src/story-player/present/labels.ts	38	Close	stays	
+Close	src/story-player/explore/story-board-model.ts	523	Close	stays	
+Close	src/story-player/explore/page-edit-tools.tsx	96	Close	stays	
+Close	src/story-player/explore/story-board-flow-model.ts	37	Close	stays	
+Close	src/story-player/explore/explore-model.ts	135	Close full screen	stays	
+Close	src/explorer/explorer-labels.ts	10	Close explorer	stays	
+Close	src/explorer/explorer-media.ts	75	Close	stays	
+Close	src/explorer/folder-design-banner.tsx	272	Close	stays	
+Close	src/state/element-edit.ts	292	Close	stays	
+Close	src/feedback/labels.ts	147	Close	stays	
+Close	src/components/component-workflow.tsx	483	Close	stays	
+Close	src/interaction/drill-down-view.tsx	94	Close node details	stays	
+Withdraw	src/managed/reviews-view.tsx	115	Withdraw…	becomes Take back	D85
+Withdraw	src/managed/reviews-view.tsx	125	Withdraw this proposal?	becomes Take back	D85
+Withdraw	src/managed/reviews-view.tsx	132	Withdraw	becomes Take back	D85
+Withdraw	src/managed/folder-publications.ts	1469	Withdraw…	becomes Take back	D85
+Withdraw	src/managed/folder-publications.ts	1478	Withdraw this request?	becomes Take back	D85
+Withdraw	src/managed/folder-publications.ts	1481	Withdraw	becomes Take back	D85
+Withdraw	src/managed/project/project-people.tsx	109	Withdraw	becomes Take back	D85
+Restore	src/managed/trash-view.tsx	70	Restore	stays	
+Restore	src/managed/trash-view.tsx	71	Restore ${title}	stays	
+Restore	src/managed/trash-view.tsx	78	Restore is not available right now.	stays	
+Restore	src/managed/trash-view.tsx	81	Restore is not enabled yet.	stays	
+Restore	src/managed/trash-view.tsx	83	Restore is not available right now.	stays	
+Restore	src/managed/history-panel.tsx	113	Restore this version as a new draft?	stays	
+Restore	src/managed/history-panel.tsx	116	Restore as new draft	stays	
+Restore	src/managed/tables/labels.ts	689	Restore the row as it was before	stays	
+Restore	src/managed/tables/labels.ts	691	Restore	stays	
+Restore	src/managed/tables/labels.ts	692	Restore the table to a moment	stays	
+Restore	src/managed/tables/labels.ts	694	Restore table	stays	
+Restore	src/managed/tables/labels.ts	703	Restore	stays	
+Restore	src/managed/tables/labels.ts	717	Restore a deleted row	stays	
+Restore	src/managed/tables/labels.ts	730	Restore “${name}”	stays	
+Restore	src/managed/tables/labels.ts	734	Restore ${column} to “${value}”	stays	
+Restore	src/whiteboard/labels.ts	73	Restore my changes	stays	
+Restore	src/whiteboard/compare/compare-labels.ts	21	Restore selected (${count})	stays	
+Restore	src/whiteboard/compare/compare-labels.ts	21	Restore selected	stays	
+Restore	src/shell/access-section.tsx	87	Restore earlier versions	stays	
+Restore	src/shell/access-section.tsx	104	Restore deleted documents	stays	
+Restore	src/history/timeline-entry.tsx	69	Restore as new draft…	stays	
+Restore	src/history/timeline-entry.tsx	71	Restore the version of ${when} as a new draft	stays	
+Restore	src/history/compare/compare-review.tsx	51	Restore the ${side} version as a new draft?	stays	
+Restore	src/history/compare/compare-review.tsx	54	Restore as new draft	stays	
+Restore	src/history/compare/compare-header.tsx	16	Restore left as new draft…	stays	
+Restore	src/history/compare/compare-header.tsx	17	Restore right as new draft…	stays	
+Save	src/settings/profile-section.tsx	50	Save name	stays	
+Save	src/settings/brand-settings-tab.tsx	49	Save	stays	
+Save	src/settings/operations-tabs.tsx	399	Save settings	stays	
+Save	src/settings/operations-messages.ts	9	Save a private backup repository and access token first.	stays	
+Save	src/managed/stale-pins.ts	33	Save or undo your changes first, then update the pins.	stays	
+Save	src/managed/markdown-import.ts	290	Save or discard your open edits first, then replace the text.	stays	
+Save	src/managed/block-page.tsx	100	Save	stays	
+Save	src/managed/document-view.tsx	1266	Save your changes before presenting. Resolve the save problem an	stays	
+Save	src/managed/component-publication.tsx	54	Save this component and resolve any file conflict before publish	stays	
+Save	src/managed/home/pins-model.ts	27	Save	stays	
+Save	src/managed/tables/labels.ts	69	Save for everyone	stays	
+Save	src/managed/tables/labels.ts	812	Save as a template	stays	
+Save	src/managed/tables/labels.ts	813	Save as a template	stays	
+Save	src/managed/tables/labels.ts	831	Save	stays	
+Save	src/managed/setup/setup-labels.ts	259	Save	stays	
+Save	src/managed/authoring/images.ts	38	Save the document once, then add the image.	stays	
+Save	src/managed/reference-picker/reference-picker-dialog.tsx	244	Save	stays	
+Save	src/comments/comment-composer.tsx	83	Save	stays	
+Save	src/comments/thread-view.tsx	72	Save	stays	
+Save	src/document-editor/views/chart-editor/labels.ts	17	Save chart	stays	
+Save	src/whiteboard/walkthrough.ts	36	Save step	stays	
+Save	src/catalog/entry-editor.tsx	56	Save	stays	
+Save	src/state/element-edit.ts	202	Save changes	stays	
+Save	src/feedback/labels.ts	114	Save settings	stays	
+Save	src/feedback/labels.ts	123	Save changes before testing.	stays	
+Save	src/components/component-workflow.tsx	166	Save and publish a stable version. Reused instances show its dia	stays	
+Save	src/visual/visual-layout-controls.tsx	30	Save a visual layout	stays	
+Save	src/history/timeline-entry.tsx	74	Save	stays	
+Save	src/interaction/presentation-mode.ts	96	Save your changes and try again.	stays	
+Release	src/settings/about-tab.tsx	89	Release	stays	Atlas's own software releases, another meaning
+Release	src/settings/about-tab.tsx	99	Release notes	stays	Atlas's own software releases, another meaning
+Release	src/settings/operations-tabs.tsx	308	Release repository	stays	Atlas's own software releases, another meaning
+Release	src/settings/operations-tabs.tsx	412	Release status	stays	Atlas's own software releases, another meaning
+Release	src/settings/announcements-labels.ts	24	Release	stays	Atlas's own software releases, another meaning
+Take back	src/managed/tables/labels.ts	862	Take back from Public…	stays	
+Take back	src/managed/tables/labels.ts	877	Take back	stays	

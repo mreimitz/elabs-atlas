@@ -29,7 +29,7 @@ Atlas's design north star is the drafting table (`DESIGN.md`). The language take
 | Tick | A place | Where a new thing will go, where a line ends, which tab or tool is open |
 | Corner | Selected | Four ink corners and the thing's name; never a coloured box |
 | Dimension | How far | A size, a spacing step, a budget, how far a change reaches |
-| Stamp | State, once | A word in a hairline frame with a square dot; colour never alone |
+| Stamp | State, once | A word on a filled plate with a square dot, no border (D83); colour never alone |
 | Hatch | Not yours yet | A place that waits, a landing place, a thing edited elsewhere |
 | Pen | The next step | The one lime mark on a surface: the next step, the open tab, the focus ring |
 
@@ -39,10 +39,10 @@ Everything else is ink on paper: hairlines, mono capitals for labels, no fill co
 
 | Sheet | Parts | Already in the code | New |
 | --- | --- | --- | --- |
-| 1 Language | The six marks, all six at work on one block, a proposed vocabulary | | The language |
+| 1 Language | The six marks, all six at work on one block, the fourteen words | | The language |
 | 2 Motion | Nine behaviours that can be switched on and off, a table of how each mark arrives and leaves, six rules | | The motion system |
 | 3 The frame | The bar in seven states, view switch, problems on Done, undo and redo | The asset bar (DG-454), save status, edit problems | One stamp for the state, lime only for the next step |
-| 4 Add | Insert point in four places and four states, Add menu with a typed start, reference menu, catalog, tool tray | Slash and at-sign menus, Insert gallery, the plus after a table's last column, whiteboard tools | The plus on a tick line between blocks and sections |
+| 4 Add | Add point in four places and four states, Add menu with a typed start, reference menu, catalog, tool tray | Slash and at-sign menus, the gallery of previews, the plus after a table's last column, whiteboard tools | The plus on a tick line between blocks and sections |
 | 5 Move and select | Handle, landing line, selected (one, several, by keyboard, not yours), size and snap, position fields, zoom, keys | Drag handle, a landing line, snap on slides | The landing place said in words, the hatched place left behind, one set of keys |
 | 6 Act | Four tools and all commands, bubble on a selection, right-click, tabs with a menu, header menu | Block menu, selection bubble, context menus, view tabs | One list of commands reached three ways (D77) |
 | 7 Settings | Edit dialog, docked panel, record modal, field control per kind of column | Block dialog, docked panels, the opened row | One dialog for a block (D79), one record view (D80), one field control |
@@ -107,11 +107,15 @@ What is not wired: tools on blocks other than Key figures, dragging, typing, the
 
 - The three screens in context were driven in Chrome through 51 steps (17 on the document, 21 on the page, 13 on the table), each step checked by what is visible afterwards: all as expected, no page error, nothing scrolls. A look at the canvas shows all three drawn; it also shows a faint short line under the bar of the table screen that Chrome does not draw from the same file, and its cause was not found.
 
+- After the restyle against the controls rule, the 29 part switches and the 51 steps of the three screens were driven again with the same result. Three wording changes made after that run (Add on the asset picker, the name of part 4.1, one source label) were not driven again; the contract's checker reads all thirteen files and passes.
+
 Not checked: Firefox, Safari, touch, a screen reader, a dark theme, the part switches on the canvas itself (they were driven on the plain copies), and anything in the app.
 
 ## 8. Decided, and what is open
 
-Decided by the owner on 1 January 2027 ([decision record](2026-12-31-sites-decision-record.md), section 19): the ten words of sheet 1 are the vocabulary of every Atlas editor (D81), and the next mockup is three editors in context (D82), which is section 6.
+Decided by the owner on 1 January 2027 ([decision record](2026-12-31-sites-decision-record.md), section 19): the ten words of sheet 1 are the vocabulary of every Atlas editor (D81), and the next mockup is three editors in context (D82), which is section 6. Section 20 of the same record: the stamp is filled (D83), Cancel, Save and Discard join the vocabulary (D84), and "Take back" replaces "Withdraw" (D85). Section 21: what lands may overshoot once (D86), MCP names stay while their descriptions follow the words (D87), and Create stays a word, fourteen in all (D88).
+
+Corrected against `.claude/rules/ui-controls.md` on the same day, on every sheet and screen: labelled buttons that are not the accent are gray plates and no longer outlined, the plus of an add point is a bare icon, a choice is a filled chip, the stamp is filled, and the asset picker's button reads Add. What each part must do is in the [contract draft](2027-01-01-shared-editor-parts-contract-draft.md).
 
 - **The plus line the owner remembers in documents** was not found in this checkout ([inventory](../notes/2027-01-01-editor-parts-inventory.md)). Sheet 4 draws it as new.
 - **More editors in context.** Slides, the whiteboard, charts and diagrams are not drawn in context; their docked panel and tool tray exist only on the sheets.

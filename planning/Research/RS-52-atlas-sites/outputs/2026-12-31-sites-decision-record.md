@@ -327,6 +327,26 @@ Taken on 1 January 2027 on the [mockups of the shared editor parts](2027-01-01-e
 | D81 | **One vocabulary for every Atlas editor, ten words.** Add: put a new thing here (not Insert, New or Create). New: only for a new asset in the tree. Delete: the thing is gone, and Undo brings it back. Remove: out of this place, the thing stays. Done: leave editing, everything is saved. Close: shut a dialog that changed nothing. Undo: your own last step. Restore: bring back an earlier version. Take back: undo what already reached others. Publish: readers see it (D72). This settles the open word for undoing someone's act. (Not chosen: one word for Undo, Restore and Take back, which loses the difference between an own edit and something others saw; deciding later, in context.) |
 | D82 | **The next mockup is three editors in context**: a document, a page canvas and a table drawn with the shared parts, to show whether the marks hold together at full size. (Not chosen: a dark theme of the sheets first; going straight to the roadmap item.) |
 
+## 20. After reading the controls rule and counting the words
+
+Taken on 1 January 2027, before the [contract for the shared editor parts](2027-01-01-shared-editor-parts-contract-draft.md) was written. Reading `.claude/rules/ui-controls.md` showed that the first mockups broke it in four places (outline buttons, a boxed plus, bordered chips, a bordered stamp); three were corrected without a ruling because the rule is clear, the stamp was put to the owner. A count of the on-screen strings showed three acts the ten words did not cover, and a second word for taking something back.
+
+| | Decision |
+| --- | --- |
+| D83 | **The stamp is filled.** A state is a square dot and mono capitals on a light plate of its own colour, without a border, as the controls rule asks of a badge. (Not chosen: a bordered stamp with an exception to the rule.) |
+| D84 | **Cancel, Save and Discard join the vocabulary**, thirteen words in all. Cancel: leave a dialog without doing what it offers. Save: keep a form that is not kept as you type. Discard: throw away changes not yet kept. (Not chosen: Cancel only, with everything kept as typed; leaving the three out of the contract.) |
+| D85 | **"Take back" everywhere, "Withdraw" nowhere.** A proposal, a request and an application are taken back; a page that is no longer published reads "Taken back". Adds to D81. (Not chosen: Withdraw for an own ask and Take back for what was done.) |
+
+## 21. While the contract's open points were closed
+
+Taken on 1 January 2027, when the strings were read one by one and the keys were checked against the editors.
+
+| | Decision |
+| --- | --- |
+| D86 | **What lands may overshoot once.** One new easing token, `--ease-land`, for the plus, a dropped block and the landing line, with a single overshoot of about 6 per cent. Everything else keeps `--ease-standard`. (Not chosen: no overshoot, which stays inside "damped motion" without an exception.) |
+| D87 | **MCP names stay, their descriptions follow the words.** Tool and argument names are not renamed (`withdraw` as an action, the names with `insert` and `create`); the text an assistant reads about them uses the vocabulary. (Not chosen: new names with aliases; leaving MCP as it is.) |
+| D88 | **Create stays a word, fourteen in all.** New names a new asset in menus and titles; Create is the button that makes an asset or a key; Add puts a part into the asset being edited. Changes D81, which had Add in place of Create. (Not chosen: Add everywhere, which renames the Create window and three permission names; Create for assets only.) |
+
 # Citations
 
 - This topic: [review](../notes/2026-12-31-concept-review.md), [market comparison](../notes/2026-12-31-governed-composition-market.md), [code, format and static drawing note](../notes/2026-12-31-code-format-and-static-drawing.md), [product spec](2026-12-29-sites-prd.md), [library RFC](2026-12-29-elabs-components-rfc.md), [launch kit](2026-12-29-launch-kit.md).

@@ -1,0 +1,1384 @@
+{
+ "contract": "shared editor parts, draft 1",
+ "vocabulary": [
+  "Add",
+  "New",
+  "Create",
+  "Delete",
+  "Remove",
+  "Done",
+  "Close",
+  "Undo",
+  "Restore",
+  "Take back",
+  "Publish",
+  "Cancel",
+  "Save",
+  "Discard"
+ ],
+ "banned": {
+  "Insert": "Add",
+  "Withdraw": "Take back",
+  "Release": "Publish",
+  "Unpublish": "Take back",
+  "Revert": "Restore or Undo",
+  "Place": "Add"
+ },
+ "tokens": {
+  "--t-fast": "120 ms, exists",
+  "--t-base": "160 ms, exists",
+  "--t-slow": "200 ms, exists",
+  "--ease-standard": "exists",
+  "--ease-land": "approved, D86"
+ },
+ "parts": [
+  {
+   "id": "3.1",
+   "name": "The bar",
+   "sheet": "03-frame",
+   "status": "change",
+   "today": [
+    "src/shell/asset-bar.tsx",
+    "src/managed/editing/save-status.tsx"
+   ],
+   "first_user": "table",
+   "states": [
+    "editing",
+    "saving",
+    "not valid",
+    "offline",
+    "someone else edits",
+    "changed since publication",
+    "reading"
+   ],
+   "inputs": [
+    "location",
+    "state",
+    "save status",
+    "views",
+    "tools",
+    "next step"
+   ],
+   "keys": [],
+   "motion": {
+    "arrive": "--t-base --ease-standard: the stamp's word turns",
+    "leave": "--t-slow --ease-standard: the accent button leaves when nothing is left to do"
+   },
+   "words": [
+    "Done",
+    "Publish"
+   ],
+   "rules": [],
+   "accept": [
+    "Every asset view draws its bar through AssetBar (the existing test stays)",
+    "The bar holds exactly one stamp",
+    "The bar holds at most one accent control, and none while reading",
+    "The saving line shows only after 400 ms",
+    "A person who edits is drawn by PersonFace with the state editing"
+   ]
+  },
+  {
+   "id": "3.2",
+   "name": "View switch",
+   "sheet": "03-frame",
+   "status": "keep",
+   "today": [
+    "src/shell/asset-bar.tsx",
+    "src/chart/chart-view-switch.tsx"
+   ],
+   "first_user": "document",
+   "states": [
+    "one view open"
+   ],
+   "inputs": [],
+   "keys": [
+    "Left and Right move between views"
+   ],
+   "motion": {
+    "arrive": "--t-base --ease-standard: the tick slides to the open view",
+    "leave": "none"
+   },
+   "words": [],
+   "rules": [],
+   "accept": [
+    "The open view carries the tick and no filled pill",
+    "Document, chart and diagram use the same component"
+   ]
+  },
+  {
+   "id": "3.3",
+   "name": "Problems",
+   "sheet": "03-frame",
+   "status": "keep",
+   "today": [
+    "src/shell/edit-problems.tsx"
+   ],
+   "first_user": "document",
+   "states": [
+    "none",
+    "some",
+    "list open"
+   ],
+   "inputs": [],
+   "keys": [
+    "Enter on a problem jumps to its place"
+   ],
+   "motion": {
+    "arrive": "--t-base --ease-standard: the list opens from the button",
+    "leave": "--t-fast --ease-standard"
+   },
+   "words": [
+    "Done"
+   ],
+   "rules": [],
+   "accept": [
+    "Problems never disable Done",
+    "Each problem names its place and jumps there"
+   ]
+  },
+  {
+   "id": "3.4",
+   "name": "Undo, redo, tooltip",
+   "sheet": "03-frame",
+   "status": "keep",
+   "today": [
+    "src/shell/with-tooltip.tsx",
+    "src/shell/keymap.ts"
+   ],
+   "first_user": "table",
+   "states": [
+    "nothing to undo",
+    "can undo",
+    "can redo"
+   ],
+   "inputs": [],
+   "keys": [
+    "Mod+Z undoes",
+    "Shift+Mod+Z redoes"
+   ],
+   "motion": {
+    "arrive": "--t-fast --ease-standard after 400 ms",
+    "leave": "at once"
+   },
+   "words": [
+    "Undo"
+   ],
+   "rules": [],
+   "accept": [
+    "The tooltip names what will be undone and the key",
+    "One string serves the control's name and its tooltip"
+   ]
+  },
+  {
+   "id": "4.1",
+   "name": "Add point",
+   "sheet": "04-add",
+   "status": "new",
+   "today": [
+    "src/managed/tables/table-add-column.tsx",
+    "src/story-studio/studio-chooser.tsx"
+   ],
+   "first_user": "table",
+   "states": [
+    "far",
+    "near",
+    "on it",
+    "by keyboard",
+    "menu open"
+   ],
+   "inputs": [
+    "place",
+    "what may be added there"
+   ],
+   "keys": [
+    "Tab reaches every add point",
+    "Enter or Space opens the Add menu",
+    "Slash opens it at a text caret; outside a text field slash stays the search"
+   ],
+   "motion": {
+    "arrive": "--t-base --ease-standard after the pointer rests 150 ms: the line draws from its centre; --t-slow --ease-land: the plus lands",
+    "leave": "--t-fast --ease-standard"
+   },
+   "words": [
+    "Add"
+   ],
+   "rules": [],
+   "accept": [
+    "Nothing is drawn until the pointer rests 150 ms near the place",
+    "The plus is a bare icon without border",
+    "It opens the Add menu at that place",
+    "It exists between two blocks, two sections, two columns, after the last column and under the last row",
+    "Where tools show above a selected block, blocks stand at least 38 px apart"
+   ]
+  },
+  {
+   "id": "4.2",
+   "name": "Add menu",
+   "sheet": "04-add",
+   "status": "change",
+   "today": [
+    "src/document-editor/slash-menu.tsx",
+    "src/managed/block-insert-dialog.tsx",
+    "src/story-editor/insert-menu.tsx",
+    "src/story-studio/studio-chooser.tsx",
+    "src/document-editor/document-tools.tsx"
+   ],
+   "first_user": "document",
+   "states": [
+    "closed",
+    "open",
+    "filtered",
+    "nothing matches"
+   ],
+   "inputs": [],
+   "keys": [
+    "Up and Down move",
+    "Enter adds",
+    "Esc closes and returns focus",
+    "Typing filters"
+   ],
+   "motion": {
+    "arrive": "--t-base --ease-standard from the caret or the plus; rows 14 ms apart",
+    "leave": "--t-fast --ease-standard"
+   },
+   "words": [
+    "Add"
+   ],
+   "rules": [],
+   "accept": [
+    "The plus, the bar and a typed slash open the same list",
+    "Its title is Add",
+    "The first row is active when it opens",
+    "Esc returns focus to where it was"
+   ]
+  },
+  {
+   "id": "4.3",
+   "name": "Reference menu",
+   "sheet": "04-add",
+   "status": "keep",
+   "today": [
+    "src/document-editor/mention-menu.tsx",
+    "src/managed/authoring/source-mention-menu.tsx",
+    "src/managed/reference-picker/use-mentions.ts"
+   ],
+   "first_user": "document",
+   "states": [
+    "closed",
+    "open",
+    "filtered"
+   ],
+   "inputs": [],
+   "keys": [
+    "Enter adds the asset",
+    "Tab mentions only"
+   ],
+   "motion": {
+    "arrive": "--t-base --ease-standard",
+    "leave": "--t-fast --ease-standard"
+   },
+   "words": [
+    "Add"
+   ],
+   "rules": [],
+   "accept": [
+    "A person's row draws PersonFace",
+    "An asset's row shows its kind and version",
+    "A mentioned person is told"
+   ]
+  },
+  {
+   "id": "4.4",
+   "name": "Catalog",
+   "sheet": "04-add",
+   "status": "change",
+   "today": [
+    "src/document-editor/toolbar/insert-previews.tsx",
+    "src/managed/reference-picker/catalog-chooser.tsx",
+    "src/story-studio/studio-chooser.tsx"
+   ],
+   "first_user": "page",
+   "states": [
+    "all",
+    "scoped",
+    "searched"
+   ],
+   "inputs": [],
+   "keys": [
+    "Arrow keys move between tiles",
+    "Enter adds"
+   ],
+   "motion": {
+    "arrive": "--t-slow --ease-standard: the dialog rises",
+    "leave": "--t-fast --ease-standard"
+   },
+   "words": [
+    "Add"
+   ],
+   "rules": [],
+   "accept": [
+    "Every kind has a drawing of itself in the theme's colours",
+    "Choosing adds with defaults and opens no second dialog"
+   ]
+  },
+  {
+   "id": "4.5",
+   "name": "Tool tray",
+   "sheet": "04-add",
+   "status": "keep",
+   "today": [
+    "src/whiteboard/"
+   ],
+   "first_user": "whiteboard",
+   "states": [
+    "a tool in hand"
+   ],
+   "inputs": [],
+   "keys": [
+    "One letter picks each tool"
+   ],
+   "motion": {
+    "arrive": "--t-base --ease-standard: the tick slides between tools",
+    "leave": "none"
+   },
+   "words": [],
+   "rules": [],
+   "accept": [
+    "The tool in hand carries the tick",
+    "A tool's letter is in its tooltip, not beside it"
+   ]
+  },
+  {
+   "id": "5.1",
+   "name": "Handle",
+   "sheet": "05-move",
+   "status": "change",
+   "today": [
+    "src/document-editor/block-handle.tsx"
+   ],
+   "first_user": "document",
+   "states": [
+    "hidden",
+    "on the block",
+    "on the grip",
+    "carried"
+   ],
+   "inputs": [],
+   "keys": [
+    "Alt+Up and Alt+Down move the block",
+    "Tab reaches the grip from the text"
+   ],
+   "motion": {
+    "arrive": "--t-base --ease-standard",
+    "leave": "--t-fast --ease-standard"
+   },
+   "words": [],
+   "rules": [],
+   "accept": [
+    "The grip only moves",
+    "Its former menu is the command menu of part 6.1",
+    "It shows on hover and by keyboard"
+   ]
+  },
+  {
+   "id": "5.2",
+   "name": "Landing line",
+   "sheet": "05-move",
+   "status": "change",
+   "today": [
+    "src/document-editor/block-handle.tsx",
+    "src/story-editor/snap-lines.tsx"
+   ],
+   "first_user": "document",
+   "states": [
+    "not dragging",
+    "dragging",
+    "landed"
+   ],
+   "inputs": [],
+   "keys": [
+    "Alt+Up and Alt+Down show the same line"
+   ],
+   "motion": {
+    "arrive": "--t-base --ease-land: the line jumps between places; --t-slow --ease-standard: the drop settles",
+    "leave": "--t-fast --ease-standard"
+   },
+   "words": [],
+   "rules": [],
+   "accept": [
+    "Exactly one line shows where the thing will land",
+    "Words beside it say where",
+    "A hatched place stays where the thing was"
+   ]
+  },
+  {
+   "id": "5.3",
+   "name": "Selected",
+   "sheet": "05-move",
+   "status": "change",
+   "today": [
+    "src/document-editor/",
+    "src/whiteboard/",
+    "src/chart/",
+    "src/managed/tables/"
+   ],
+   "first_user": "table",
+   "states": [
+    "not selected",
+    "one",
+    "several",
+    "by keyboard",
+    "not yours to change"
+   ],
+   "inputs": [],
+   "keys": [
+    "Arrow keys move the selection",
+    "Esc lets go and never leaves editing"
+   ],
+   "motion": {
+    "arrive": "--t-base --ease-standard: corners travel 8 px inward; the name follows by 40 ms",
+    "leave": "--t-fast --ease-standard"
+   },
+   "words": [],
+   "rules": [],
+   "accept": [
+    "Selection is four corners and the thing's name, never a coloured box or fill",
+    "Several things each get corners and one count",
+    "Keyboard focus adds the focus ring",
+    "A thing edited elsewhere is hatched and says where"
+   ]
+  },
+  {
+   "id": "5.4",
+   "name": "Size, snap and rulers",
+   "sheet": "05-move",
+   "status": "keep",
+   "today": [
+    "src/story-editor/snap-lines.tsx",
+    "src/story-editor/box-layer.tsx",
+    "src/spec/whiteboard-snap.d.mts"
+   ],
+   "first_user": "slides",
+   "states": [
+    "resting",
+    "resizing",
+    "snapped"
+   ],
+   "inputs": [],
+   "keys": [
+    "Arrow keys nudge by one step"
+   ],
+   "motion": {
+    "arrive": "at once",
+    "leave": "--t-fast --ease-standard: a snap line leaves"
+   },
+   "words": [],
+   "rules": [],
+   "accept": [
+    "Nothing eases while a thing is dragged",
+    "A snap says what met"
+   ]
+  },
+  {
+   "id": "5.5",
+   "name": "Position and size",
+   "sheet": "05-move",
+   "status": "keep",
+   "today": [
+    "src/story-editor/geometry-fields.tsx"
+   ],
+   "first_user": "slides",
+   "states": [
+    "resting",
+    "in use"
+   ],
+   "inputs": [],
+   "keys": [
+    "Arrow keys step by one, with Shift by ten"
+   ],
+   "motion": {
+    "arrive": "none",
+    "leave": "none"
+   },
+   "words": [],
+   "rules": [],
+   "accept": [
+    "Four fields: letter, number, unit"
+   ]
+  },
+  {
+   "id": "5.6",
+   "name": "Zoom",
+   "sheet": "05-move",
+   "status": "keep",
+   "today": [
+    "src/whiteboard/zoom-control.tsx"
+   ],
+   "first_user": "whiteboard",
+   "states": [
+    "a zoom level"
+   ],
+   "inputs": [],
+   "keys": [
+    "Mod+0 fits"
+   ],
+   "motion": {
+    "arrive": "--t-slow --ease-standard: the view glides to fit",
+    "leave": "none"
+   },
+   "words": [],
+   "rules": [],
+   "accept": [
+    "Fit, minus, the number, plus, at the bottom right of every canvas",
+    "Mod+0 fits on every canvas, as on the whiteboard today"
+   ]
+  },
+  {
+   "id": "5.7",
+   "name": "Keys",
+   "sheet": "05-move",
+   "status": "new",
+   "today": [
+    "src/shell/keymap.ts",
+    "src/document-editor/engine/keymap.ts"
+   ],
+   "first_user": "table",
+   "states": [],
+   "inputs": [],
+   "keys": [
+    "Alt+Up and Alt+Down move",
+    "Enter edits the selected thing",
+    "Shift+F10 opens all commands",
+    "Slash adds at a text caret",
+    "Esc lets go"
+   ],
+   "motion": {
+    "arrive": "none",
+    "leave": "none"
+   },
+   "words": [],
+   "rules": [],
+   "accept": [
+    "The five keys do the same in a document, on a page, a slide, a board and a table",
+    "No editor binds one of them to something else",
+    "Slash outside a text field stays the search, as docs/keyboard.md says"
+   ]
+  },
+  {
+   "id": "6.1",
+   "name": "Four tools and all commands",
+   "sheet": "06-act",
+   "status": "change",
+   "today": [
+    "src/document-editor/block-handle.tsx",
+    "src/chart/chart-editor-toolbar.tsx",
+    "src/document-editor/toolbar/floating-toolbar.tsx"
+   ],
+   "first_user": "document",
+   "states": [
+    "hidden",
+    "tools shown",
+    "menu open"
+   ],
+   "inputs": [],
+   "keys": [
+    "Shift+F10 or the Menu key opens all commands",
+    "Esc closes"
+   ],
+   "motion": {
+    "arrive": "--t-base --ease-standard: the tools follow the corners by 40 ms; the menu opens from its button",
+    "leave": "--t-fast --ease-standard"
+   },
+   "words": [
+    "Delete"
+   ],
+   "rules": [],
+   "accept": [
+    "At most four tools, then one button for all commands",
+    "The menu holds every action, the four tools included (D77)",
+    "Order: change, arrange, then Delete last",
+    "Every row shows its key"
+   ]
+  },
+  {
+   "id": "6.2",
+   "name": "Bubble on a selection",
+   "sheet": "06-act",
+   "status": "keep",
+   "today": [
+    "src/document-editor/toolbar/floating-toolbar.tsx"
+   ],
+   "first_user": "document",
+   "states": [
+    "hidden",
+    "shown"
+   ],
+   "inputs": [],
+   "keys": [
+    "Esc closes"
+   ],
+   "motion": {
+    "arrive": "--t-base --ease-standard from the selection",
+    "leave": "--t-fast --ease-standard"
+   },
+   "words": [],
+   "rules": [],
+   "accept": [
+    "Text and a picture get the same bar",
+    "It ends with all commands"
+   ]
+  },
+  {
+   "id": "6.3",
+   "name": "Right-click",
+   "sheet": "06-act",
+   "status": "keep",
+   "today": [
+    "src/interaction/context-menu.tsx",
+    "src/interaction/context-menu-entries.tsx"
+   ],
+   "first_user": "diagram",
+   "states": [
+    "closed",
+    "open"
+   ],
+   "inputs": [],
+   "keys": [
+    "Shift+F10 opens it at the selection"
+   ],
+   "motion": {
+    "arrive": "--t-base --ease-standard from the pointer",
+    "leave": "--t-fast --ease-standard"
+   },
+   "words": [
+    "Delete"
+   ],
+   "rules": [],
+   "accept": [
+    "Its entries come from the same list as the command menu",
+    "It is headed by what was clicked"
+   ]
+  },
+  {
+   "id": "6.4",
+   "name": "Tabs with a menu",
+   "sheet": "06-act",
+   "status": "keep",
+   "today": [
+    "src/managed/tables/table-tabs.tsx",
+    "src/managed/tables/table-strip.tsx"
+   ],
+   "first_user": "table",
+   "states": [
+    "a tab open",
+    "menu open"
+   ],
+   "inputs": [],
+   "keys": [
+    "Left and Right move between tabs",
+    "Shift+F10 opens the tab's menu"
+   ],
+   "motion": {
+    "arrive": "--t-base --ease-standard: the tick slides",
+    "leave": "--t-fast --ease-standard"
+   },
+   "words": [
+    "Add",
+    "Delete"
+   ],
+   "rules": [],
+   "accept": [
+    "Only the open tab shows a menu button",
+    "Adding is the plus after the last tab"
+   ]
+  },
+  {
+   "id": "6.5",
+   "name": "Header menu",
+   "sheet": "06-act",
+   "status": "keep",
+   "today": [
+    "src/managed/tables/table-column-menu.tsx"
+   ],
+   "first_user": "table",
+   "states": [
+    "closed",
+    "open"
+   ],
+   "inputs": [],
+   "keys": [
+    "Enter opens",
+    "Esc closes"
+   ],
+   "motion": {
+    "arrive": "--t-base --ease-standard",
+    "leave": "--t-fast --ease-standard"
+   },
+   "words": [
+    "Delete"
+   ],
+   "rules": [],
+   "accept": [
+    "Same order as the command menu: change, arrange, Delete last"
+   ]
+  },
+  {
+   "id": "7.1",
+   "name": "Edit dialog",
+   "sheet": "07-settings",
+   "status": "change",
+   "today": [
+    "src/document-editor/block-editor-shell.tsx",
+    "src/shell/dialog-shell.tsx",
+    "src/document-editor/block-panel-dock.tsx"
+   ],
+   "first_user": "document",
+   "states": [
+    "closed",
+    "open",
+    "a field not valid"
+   ],
+   "inputs": [],
+   "keys": [
+    "Enter on a selected block opens it",
+    "Esc closes",
+    "Tab stays inside"
+   ],
+   "motion": {
+    "arrive": "--t-fast --ease-standard: the scrim; --t-slow --ease-standard: the sheet rises 10 px, then its rule draws",
+    "leave": "--t-fast --ease-standard"
+   },
+   "words": [
+    "Done"
+   ],
+   "rules": [],
+   "accept": [
+    "A block is edited in this one dialog in documents and on pages (D79)",
+    "Every change is kept as typed and Undo undoes it",
+    "Done closes and is the dialog's one accent",
+    "The block is drawn beside the fields and follows every key",
+    "Closing returns focus to the block"
+   ]
+  },
+  {
+   "id": "7.2",
+   "name": "Docked panel",
+   "sheet": "07-settings",
+   "status": "keep",
+   "today": [
+    "src/panes/panel-chrome.ts",
+    "src/chart/",
+    "src/story-studio/"
+   ],
+   "first_user": "chart",
+   "states": [
+    "nothing selected",
+    "following the selection"
+   ],
+   "inputs": [],
+   "keys": [],
+   "motion": {
+    "arrive": "--t-fast --ease-standard: its content cross-fades",
+    "leave": "none"
+   },
+   "words": [],
+   "rules": [],
+   "accept": [
+    "Chart, slides and whiteboard keep a docked panel (D79)",
+    "It uses the same field controls as the dialog"
+   ]
+  },
+  {
+   "id": "7.3",
+   "name": "Record modal",
+   "sheet": "07-settings",
+   "status": "change",
+   "today": [
+    "src/managed/tables/table-row-panel.tsx"
+   ],
+   "first_user": "table",
+   "states": [
+    "closed",
+    "open",
+    "first record",
+    "last record"
+   ],
+   "inputs": [],
+   "keys": [
+    "Enter on a row opens it",
+    "Alt+Up and Alt+Down go to the previous and next record",
+    "Esc closes"
+   ],
+   "motion": {
+    "arrive": "as the edit dialog; --t-fast --ease-standard: the next record cross-fades and the frame stays",
+    "leave": "--t-fast --ease-standard"
+   },
+   "words": [
+    "Close"
+   ],
+   "rules": [],
+   "accept": [
+    "A row opens the same modal from the table and from a page (D80)",
+    "It shows where the record is among its neighbours",
+    "It can copy a link to the record",
+    "The table's own buttons stand in its foot"
+   ]
+  },
+  {
+   "id": "7.4",
+   "name": "Field control",
+   "sheet": "07-settings",
+   "status": "change",
+   "today": [
+    "src/managed/tables/table-cell-editors.tsx",
+    "src/managed/tables/table-cell-picker.tsx",
+    "src/managed/tables/table-cell-link-picker.tsx"
+   ],
+   "first_user": "table",
+   "states": [
+    "at rest",
+    "in use",
+    "not valid",
+    "not yours to change"
+   ],
+   "inputs": [],
+   "keys": [
+    "Enter starts editing",
+    "Esc gives the old value back"
+   ],
+   "motion": {
+    "arrive": "--t-base --ease-standard: a choice opens its list from the field; --t-fast --ease-standard: an error line slides in",
+    "leave": "--t-fast --ease-standard"
+   },
+   "words": [],
+   "rules": [],
+   "accept": [
+    "One control per kind of column, used in a cell, a record, a form and a dialog",
+    "A person is drawn by PersonFace",
+    "A choice is a filled chip without border",
+    "A value that may not be changed is hatched and says who can change it",
+    "An error says what is wrong and gives an example"
+   ]
+  },
+  {
+   "id": "8.1",
+   "name": "Stamp",
+   "sheet": "08-state",
+   "status": "change",
+   "today": [
+    "src/shell/asset-bar.tsx"
+   ],
+   "first_user": "table",
+   "states": [
+    "Draft",
+    "Published",
+    "Changes not published",
+    "Waits for approval",
+    "Waits for the owner",
+    "Held at N",
+    "On the web",
+    "Taken back"
+   ],
+   "inputs": [],
+   "keys": [],
+   "motion": {
+    "arrive": "--t-slow --ease-standard: the new word rolls up while the old one rolls out",
+    "leave": "with the arriving word"
+   },
+   "words": [
+    "Publish",
+    "Take back"
+   ],
+   "rules": [],
+   "accept": [
+    "A state is a square dot and mono capitals on a filled plate without border (D83)",
+    "An asset's state shows once on a screen, in the bar",
+    "The word is always there: colour never carries a state alone",
+    "The eight states use exactly these words"
+   ]
+  },
+  {
+   "id": "8.2",
+   "name": "Block states",
+   "sheet": "08-state",
+   "status": "change",
+   "today": [
+    "src/document-editor/",
+    "src/managed/"
+   ],
+   "first_user": "document",
+   "states": [
+    "fine",
+    "loading",
+    "empty",
+    "source is gone",
+    "waits for the owner",
+    "hidden from you"
+   ],
+   "inputs": [],
+   "keys": [],
+   "motion": {
+    "arrive": "--t-fast --ease-standard: the content fades in over the loading bars",
+    "leave": "none"
+   },
+   "words": [
+    "Restore",
+    "Add"
+   ],
+   "rules": [],
+   "accept": [
+    "Every kind of block draws the six states the same way",
+    "A block that cannot show its content keeps its place and height",
+    "A problem is one line and offers one way out"
+   ]
+  },
+  {
+   "id": "8.3",
+   "name": "Source line",
+   "sheet": "08-state",
+   "status": "new",
+   "today": [],
+   "first_user": "page",
+   "states": [
+    "live",
+    "a fixed publication",
+    "held",
+    "a newer publication exists"
+   ],
+   "inputs": [],
+   "keys": [],
+   "motion": {
+    "arrive": "--t-slow --ease-standard: the line draws from the left when the block is first shown",
+    "leave": "none"
+   },
+   "words": [],
+   "rules": [],
+   "accept": [
+    "Every block that shows a table, a diagram or a shared block carries it",
+    "It names the source, its view or publication, and live or held",
+    "It stands in the same place under every such block"
+   ]
+  },
+  {
+   "id": "8.4",
+   "name": "Toast with the way back",
+   "sheet": "08-state",
+   "status": "change",
+   "today": [
+    "src/managed/move-design-toast.ts",
+    "src/managed/trash-design-toast.ts"
+   ],
+   "first_user": "table",
+   "states": [
+    "shown",
+    "pointer or focus on it",
+    "gone"
+   ],
+   "inputs": [],
+   "keys": [
+    "Mod+Z does what Undo on the toast does"
+   ],
+   "motion": {
+    "arrive": "--t-base --ease-standard: rises 8 px",
+    "leave": "--t-fast --ease-standard"
+   },
+   "words": [
+    "Undo",
+    "Take back",
+    "Delete",
+    "Publish"
+   ],
+   "rules": [],
+   "accept": [
+    "It says what happened, to what, and who was reached",
+    "The way back is named Undo for an own edit and Take back for what others saw",
+    "It stays 10 s and waits while the pointer or focus is on it",
+    "Its line shows the time left"
+   ]
+  },
+  {
+   "id": "8.5",
+   "name": "Saved, and the budget",
+   "sheet": "08-state",
+   "status": "change",
+   "today": [
+    "src/managed/editing/save-status.tsx"
+   ],
+   "first_user": "page",
+   "states": [
+    "saved",
+    "saving",
+    "not saved",
+    "near the limit"
+   ],
+   "inputs": [],
+   "keys": [],
+   "motion": {
+    "arrive": "--t-fast --ease-standard: the fill follows typing",
+    "leave": "none"
+   },
+   "words": [
+    "Save"
+   ],
+   "rules": [],
+   "accept": [
+    "Saving is said once, in the bar, in words",
+    "A page's size in the definition language is a dimension with its limit",
+    "Near the limit it says what to move out"
+   ]
+  },
+  {
+   "id": "9.1",
+   "name": "The face",
+   "sheet": "09-people",
+   "status": "keep",
+   "today": [
+    "src/managed/person-face.tsx",
+    "src/managed/person-face-stack.tsx",
+    "src/managed/person-face-parts.ts"
+   ],
+   "first_user": "table",
+   "states": [
+    "the states of DG-664"
+   ],
+   "inputs": [],
+   "keys": [],
+   "motion": {
+    "arrive": "as DG-664: the ring draws once in 480 ms",
+    "leave": "at once"
+   },
+   "words": [],
+   "rules": [],
+   "accept": [
+    "No shared part draws a person in another way",
+    "The person-surfaces test covers every shared part that shows a person"
+   ]
+  },
+  {
+   "id": "9.2",
+   "name": "Comment mark and card",
+   "sheet": "09-people",
+   "status": "keep",
+   "today": [
+    "src/comments/marks/comment-chip.tsx",
+    "src/comments/marks/comment-mark.tsx"
+   ],
+   "first_user": "page",
+   "states": [
+    "open",
+    "resolved",
+    "several close together",
+    "thread open"
+   ],
+   "inputs": [],
+   "keys": [
+    "Enter or Space opens the thread"
+   ],
+   "motion": {
+    "arrive": "--t-base --ease-standard: the card opens from the chip",
+    "leave": "--t-fast --ease-standard"
+   },
+   "words": [],
+   "rules": [],
+   "accept": [
+    "The mark is the one Atlas has; nothing is redrawn",
+    "It can stand on a page's block and on a record's field"
+   ]
+  },
+  {
+   "id": "9.3",
+   "name": "Record of changes",
+   "sheet": "09-people",
+   "status": "change",
+   "today": [
+    "src/managed/history-panel.tsx"
+   ],
+   "first_user": "page",
+   "states": [
+    "a change",
+    "a change that can be taken back",
+    "the current one"
+   ],
+   "inputs": [],
+   "keys": [
+    "Enter on a row opens what changed"
+   ],
+   "motion": {
+    "arrive": "--t-slow --ease-standard: a new row slides in",
+    "leave": "none"
+   },
+   "words": [
+    "Take back",
+    "Restore",
+    "Publish"
+   ],
+   "rules": [],
+   "accept": [
+    "A row says who, what, how far it reached and the way back",
+    "Who is drawn by PersonFace, an assistant as an assistant",
+    "The same row serves a document's history and a site's changes"
+   ]
+  },
+  {
+   "id": "9.4",
+   "name": "Request card",
+   "sheet": "09-people",
+   "status": "change",
+   "today": [
+    "src/managed/proposals.tsx",
+    "src/reviews/proposal-entry.tsx",
+    "src/managed/inbox.ts"
+   ],
+   "first_user": "table",
+   "states": [
+    "waits for you",
+    "allowed",
+    "declined",
+    "taken back"
+   ],
+   "inputs": [],
+   "keys": [
+    "Enter allows only when the accent button has focus"
+   ],
+   "motion": {
+    "arrive": "--t-base --ease-standard",
+    "leave": "--t-slow --ease-standard: the card folds to one line"
+   },
+   "words": [
+    "Take back"
+   ],
+   "rules": [],
+   "accept": [
+    "It says who asks, what exactly, who gains, and that it can be taken back",
+    "It looks the same in the inbox and at the place it concerns",
+    "The one who asked can take the request back"
+   ]
+  },
+  {
+   "id": "9.5",
+   "name": "Publish check",
+   "sheet": "09-people",
+   "status": "change",
+   "today": [
+    "src/managed/publish-folder-dialog.tsx",
+    "src/managed/publish-to-public.tsx",
+    "src/managed/publish-steps.tsx",
+    "src/managed/tables/publish-table.tsx"
+   ],
+   "first_user": "page",
+   "states": [
+    "ready",
+    "with a warning",
+    "blocked by a broken reference"
+   ],
+   "inputs": [],
+   "keys": [
+    "Esc cancels"
+   ],
+   "motion": {
+    "arrive": "--t-slow --ease-standard: the dialog rises; lines appear 60 ms apart",
+    "leave": "--t-fast --ease-standard"
+   },
+   "words": [
+    "Publish",
+    "Cancel",
+    "Take back"
+   ],
+   "rules": [],
+   "accept": [
+    "It says what changed, who sees it, what is not ready, and the way back",
+    "A warning never blocks; only a broken reference does",
+    "Its buttons read Cancel and Publish"
+   ]
+  },
+  {
+   "id": "10.1",
+   "name": "Asset picker",
+   "sheet": "10-find",
+   "status": "change",
+   "today": [
+    "src/managed/reference-picker/reference-picker-dialog.tsx",
+    "src/catalog/image-picker.tsx",
+    "src/managed/tables/table-cell-link-picker.tsx"
+   ],
+   "first_user": "document",
+   "states": [
+    "searching",
+    "a row chosen",
+    "nothing found"
+   ],
+   "inputs": [],
+   "keys": [
+    "Up and Down move",
+    "Enter adds"
+   ],
+   "motion": {
+    "arrive": "--t-fast --ease-standard: the preview cross-fades",
+    "leave": "--t-fast --ease-standard"
+   },
+   "words": [
+    "Add",
+    "Cancel"
+   ],
+   "rules": [],
+   "accept": [
+    "Picking anything from Atlas is one dialog",
+    "A result shows where it lives and its version",
+    "The chosen one is drawn before it is added",
+    "Its button reads Add"
+   ]
+  },
+  {
+   "id": "10.2",
+   "name": "Find and replace",
+   "sheet": "10-find",
+   "status": "keep",
+   "today": [
+    "src/shell/find-marks/find-bar.tsx"
+   ],
+   "first_user": "document",
+   "states": [
+    "closed",
+    "finding",
+    "replacing"
+   ],
+   "inputs": [],
+   "keys": [
+    "F3 goes to the next finding, Shift+F3 to the previous",
+    "Esc clears the marks"
+   ],
+   "motion": {
+    "arrive": "--t-base --ease-standard: drops 6 px",
+    "leave": "--t-fast --ease-standard"
+   },
+   "words": [],
+   "rules": [],
+   "accept": [
+    "One bar at the top right of the content in every editor",
+    "The current match differs from the others by more than colour"
+   ]
+  },
+  {
+   "id": "10.3",
+   "name": "Strip and outline",
+   "sheet": "10-find",
+   "status": "keep",
+   "today": [
+    "src/story-editor/filmstrip.tsx",
+    "src/managed/document-web/web-outline-rail.tsx",
+    "src/story-studio/studio-outline.tsx"
+   ],
+   "first_user": "document",
+   "states": [
+    "a part current"
+   ],
+   "inputs": [],
+   "keys": [
+    "Up and Down move between parts"
+   ],
+   "motion": {
+    "arrive": "--t-base --ease-standard: the tick slides",
+    "leave": "none"
+   },
+   "words": [
+    "Add"
+   ],
+   "rules": [],
+   "accept": [
+    "The current part carries corners or the tick",
+    "Adding between two parts is the add point of 4.1"
+   ]
+  },
+  {
+   "id": "10.4",
+   "name": "Walk-through",
+   "sheet": "10-find",
+   "status": "keep",
+   "today": [
+    "src/chart/chart-walkthrough.tsx"
+   ],
+   "first_user": "page",
+   "states": [
+    "a step",
+    "skipped for good"
+   ],
+   "inputs": [],
+   "keys": [
+    "Esc skips"
+   ],
+   "motion": {
+    "arrive": "--t-slow --ease-standard: the note travels along its tick line",
+    "leave": "--t-fast --ease-standard"
+   },
+   "words": [],
+   "rules": [],
+   "accept": [
+    "It points at the real part and never dims the screen",
+    "Skip ends it for good"
+   ]
+  },
+  {
+   "id": "10.5",
+   "name": "Drop from outside",
+   "sheet": "10-find",
+   "status": "keep",
+   "today": [
+    "src/document-editor/",
+    "src/whiteboard/"
+   ],
+   "first_user": "document",
+   "states": [
+    "nothing held",
+    "a file held over it"
+   ],
+   "inputs": [],
+   "keys": [],
+   "motion": {
+    "arrive": "at once",
+    "leave": "--t-fast --ease-standard"
+   },
+   "words": [
+    "Add"
+   ],
+   "rules": [],
+   "accept": [
+    "A file shows the same landing place as a moved block",
+    "Words say what will happen"
+   ]
+  },
+  {
+   "id": "10.6",
+   "name": "Crop",
+   "sheet": "10-find",
+   "status": "keep",
+   "today": [
+    "src/whiteboard/board-crop-picture.tsx",
+    "src/whiteboard/picture-crop.ts",
+    "src/document-editor/views/image-view.tsx"
+   ],
+   "first_user": "document",
+   "states": [
+    "free",
+    "a fixed ratio"
+   ],
+   "inputs": [],
+   "keys": [
+    "Enter applies",
+    "Esc gives the old crop back"
+   ],
+   "motion": {
+    "arrive": "--t-slow --ease-standard: the frame eases to a chosen ratio",
+    "leave": "none"
+   },
+   "words": [
+    "Done",
+    "Cancel"
+   ],
+   "rules": [],
+   "accept": [
+    "What is cut away is hatched, not darkened",
+    "The size stands under the frame"
+   ]
+  }
+ ]
+}

@@ -745,11 +745,13 @@ test("hosted MCP document write tools on PostgreSQL: the person's own permission
         );
       for (const who of [owner, reader]) {
         const missing = await answer(who, unknown, "not-found");
-        // A document the person may not read.
+        // What the person may not read: a document of a closed folder, and the
+        // diagram, which is another person's unpublished draft.
         if (who !== owner)
-          assert.deepEqual(await answer(who, hidden.id, "not-found"), missing);
-        // DG-557: a doc outside Templates and a diagram, both readable.
-        for (const id of [note.id, shop.id])
+          for (const id of [hidden.id, shop.id])
+            assert.deepEqual(await answer(who, id, "not-found"), missing, id);
+        // DG-557: a readable doc outside Templates, and a readable diagram.
+        for (const id of who === owner ? [note.id, shop.id] : [note.id])
           assert.equal(
             (await answer(who, id, "conflict")).error,
             OWNED_CHART_REFUSALS["template-kind"],

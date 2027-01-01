@@ -56,10 +56,17 @@ const TRASHED_FOLDERS =
  * the root of Public. A document's `grants` are its own sharing, a map of person to role, and
  * `parent` is the document it belongs to.
  * `mover` is the person who moves, by default Dana, and `administrator` whether they are one.
+ * `design` names the folders below Design > Document designs.
  */
 function world(
   files,
-  { limits = LIMITS, folders = {}, mover = "dana", administrator = false } = {},
+  {
+    limits = LIMITS,
+    folders = {},
+    mover = "dana",
+    administrator = false,
+    design = [],
+  } = {},
 ) {
   const rows = { folders: {}, documents: {}, revisions: {}, publications: {} };
   const person = (id) => ({
@@ -302,7 +309,10 @@ function world(
       },
       personalArea: async ({ id, maxDepth }) =>
         root(id, maxDepth).personalOwnerId,
-      areaSlots: async ({ id }) => chain(id).map(({ slot }) => slot),
+      areaSlots: async ({ id }) =>
+        design.some((name) => uid(name) === id)
+          ? [null, "design-documents", "design-root"]
+          : chain(id).map(({ slot }) => slot),
     },
     documents: {
       getProjectionRecord: async ({ id }) => record(id, false),
@@ -374,7 +384,8 @@ function world(
   };
 
   const previews = new Map(),
-    moved = [];
+    moved = [],
+    entered = [];
   const w = brandWorld({
     edit(f) {
       f.subjects.dana.id = uid(mover);
@@ -408,6 +419,18 @@ function world(
             version: "2",
           };
         },
+      },
+      documents: {
+        lockMany: async () => [],
+        enteredDesignArea: async ({ documentIds }) =>
+          entered.push({ documentIds, afterMoves: moved.length }),
+      },
+      designRecords: {
+        defaults: async () => ({
+          theme: null,
+          "story-template": null,
+          "document-design": null,
+        }),
       },
       projects: undefined,
       products: undefined,
@@ -450,6 +473,7 @@ function world(
   return {
     rows,
     moved,
+    entered,
     decide: (
       facts,
       to = "Same",
@@ -1578,5 +1602,33 @@ test("a move out of Public is denied without the facts of a published file's own
     const copy = structuredClone(facts);
     change(copy);
     assert.equal(w.decide(copy, "Hall").allowed, false, String(change));
+  }
+});
+
+// DG-682: only a move from outside the Design area can make a former default the default again,
+// so only such a move, and only one that carries a design, asks for the notice, once and after the
+// move. The database cases are in scripts/integration/hosted-design-defaults.test.mjs.
+test("a move of designs from outside the Design area asks once, after the move, whether a default changed", async () => {
+  const designs = {
+    Plan: {},
+    Look: { kind: "document-design" },
+    Paper: { kind: "document-design", folder: "Inner" },
+  };
+  const into = world(designs, { design: ["Same"] });
+  await assertMoves(into);
+  assert.equal(into.entered.length, 1);
+  assert.equal(into.entered[0].afterMoves, 1);
+  assert.deepEqual(
+    [...into.entered[0].documentIds].sort(),
+    [uid("Look"), uid("Paper")].sort(),
+  );
+  for (const [files, design] of [
+    [{ Plan: {} }, ["Same"]],
+    [designs, ["Team", "Box", "Same"]],
+    [designs, ["Team", "Box"]],
+  ]) {
+    const w = world(files, { design });
+    await assertMoves(w);
+    assert.deepEqual(w.entered, [], design.join());
   }
 });

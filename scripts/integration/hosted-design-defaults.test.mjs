@@ -693,7 +693,13 @@ test("DG-325: an administrator sets a design default; owners and readers cannot"
       destinationFolderId,
       requestId: requestId(),
     });
-  const commitMove = (actor, kind, resourceId, preview) =>
+  const commitMove = (
+    actor,
+    kind,
+    resourceId,
+    preview,
+    acknowledgeExposure = false,
+  ) =>
     moves.commit({
       actor,
       kind,
@@ -704,7 +710,7 @@ test("DG-325: an administrator sets a design default; owners and readers cannot"
         previewId: preview.id,
         destinationFolderId: preview.destinationFolderId,
         expectedDestinationEtag: preview.destinationEtag,
-        acknowledgeExposure: false,
+        acknowledgeExposure,
       },
     });
   const move = async (actor, kind, resourceId, destinationFolderId) =>
@@ -821,4 +827,213 @@ test("DG-325: an administrator sets a design default; owners and readers cannot"
     previewMove(erin, "document", areaStory, erinsHome),
     inUse,
   );
+
+  // A design in the Trash is no default, so its folder may leave the area with it (DG-673). Its
+  // `design_defaults` row is still the newest, so restoring it out there must not make it the
+  // default again: the default is a design of the Design area.
+  const standing = (await area(chris))["document-design"];
+  const campaign = (
+    await folders.create({
+      actor: erin,
+      input: {
+        parentId: documentsSection,
+        name: "Leaves with its Trash",
+        accessMode: "inherited",
+        owners: [selection(erin)],
+        grants: [{ principal: selection(erin), role: "folder-owner" }],
+      },
+      requestId: requestId(),
+    })
+  ).value.id;
+  const former = await publishedDesign(
+    "document-design",
+    campaign,
+    "trashed-former",
+  );
+  await set(erin, { kind: "document-design", name: "trashed-former" });
+  await deletion.deleteDocument({
+    actor: erin,
+    documentId: former,
+    ifMatch: aggregateEtag({
+      tenantId,
+      kind: "document",
+      id: former,
+      version: await version(former),
+    }),
+    requestId: requestId(),
+  });
+  assert.equal((await area(erin))["document-design"], standing);
+  await move(erin, "folder", campaign, erinsHome);
+  await deletion.restoreDeleted({
+    actor: erin,
+    documentId: former,
+    input: {},
+    ifMatch: (
+      await deletion.deletedDocument({ actor: erin, documentId: former })
+    ).etag,
+    requestId: requestId(),
+  });
+  assert.equal((await placeOf(former)).folder_id, campaign);
+  assert.equal(
+    (await area(erin))["document-design"],
+    standing,
+    "a design restored outside the Design area is not the default",
+  );
+
+  // DG-682: the same rule from every side. Into the area a design meets more readers, which the
+  // mover acknowledges.
+  const moveIn = async (actor, kind, resourceId, destinationFolderId) =>
+    commitMove(
+      actor,
+      kind,
+      resourceId,
+      await previewMove(actor, kind, resourceId, destinationFolderId),
+      true,
+    );
+  const trash = async (documentId) =>
+    deletion.deleteDocument({
+      actor: erin,
+      documentId,
+      ifMatch: aggregateEtag({
+        tenantId,
+        kind: "document",
+        id: documentId,
+        version: await version(documentId),
+      }),
+      requestId: requestId(),
+    });
+  const restore = async (documentId) =>
+    deletion.restoreDeleted({
+      actor: erin,
+      documentId,
+      input: {},
+      ifMatch: (await deletion.deletedDocument({ actor: erin, documentId }))
+        .etag,
+      requestId: requestId(),
+    });
+  const newFolder = async (parentId, name) =>
+    (
+      await folders.create({
+        actor: erin,
+        input: {
+          parentId,
+          name,
+          accessMode: "inherited",
+          owners: [selection(erin)],
+          grants: [{ principal: selection(erin), role: "folder-owner" }],
+        },
+        requestId: requestId(),
+      })
+    ).value.id;
+  // Straight through the repository: data as an earlier release could leave it, and no notice.
+  const putInto = (id, folderId) =>
+    store.transaction(
+      async (tx) => {
+        const { version: expectedVersion } = await tx.documents.get(id);
+        await tx.documents.move({
+          id,
+          expectedVersion,
+          folderId,
+          audit: { actorId: erin.id, action: "fixture", requestId: "m" },
+        });
+      },
+      { policyMutation: true },
+    );
+  let mark = await outboxHead();
+  /** Who is the default, for a reader, for content and in the notices since the last look. */
+  const defaultIs = async (documentId, notices, why) => {
+    assert.equal((await area(chris))["document-design"], documentId, why);
+    assert.equal(
+      (await store.read((tx) => tx.designRecords.defaults(tenantId)))[
+        "document-design"
+      ],
+      documentId,
+      why,
+    );
+    assert.deepEqual(await designNotices(mark), notices, why);
+    mark = await outboxHead();
+  };
+  const rowsBefore = (await counts()).defaults;
+
+  // Its folder moved back: the design counts again, without a new row.
+  await moveIn(erin, "folder", campaign, documentsSection);
+  await defaultIs(former, [former], "a folder brings the default back");
+  assert.equal((await documentDefault()).name, "trashed-former");
+  assert.equal((await counts()).defaults, rowsBefore);
+
+  // An old default moved out and the current one trashed: the newest earlier default inside the
+  // area applies, not the one outside.
+  const earlier = await publishedDesign(
+    "document-design",
+    documentsSection,
+    "earlier-inside",
+  );
+  for (const name of ["earlier-inside", "trashed-former", "move-next"])
+    await set(erin, { kind: "document-design", name });
+  mark = await outboxHead();
+  await move(erin, "folder", campaign, erinsHome);
+  await defaultIs(next, [], "a move of a design that is no default");
+  await trash(next);
+  await defaultIs(earlier, [earlier], "the newest earlier default inside");
+  assert.equal((await documentDefault()).name, "earlier-inside");
+
+  // Moving an older default into the area changes nothing and says nothing.
+  await moveIn(bob, "document", current, documentsSection);
+  await defaultIs(earlier, [], "an older default moved in");
+
+  // Data already in that state: the newest default lies outside, put there by no move of today.
+  await putInto(earlier, erinsHome);
+  await defaultIs(current, [], "the state an earlier release left");
+  // One design moved back counts again; then the folder with a newer choice.
+  await moveIn(erin, "document", earlier, documentsSection);
+  await defaultIs(earlier, [earlier], "the design moved back");
+  await moveIn(erin, "folder", campaign, documentsSection);
+  await defaultIs(former, [former], "the folder moved back");
+  // A folder moved inside the area changes nothing.
+  const wrapper = await newFolder(documentsSection, "Wrapper");
+  await move(erin, "folder", campaign, wrapper);
+  await defaultIs(former, [], "a move inside the area");
+
+  // A folder in the Trash takes the default with it, and its restore brings it back: the folder
+  // is in its place before the default is read.
+  const trashFolder = async (folderId) =>
+    folders.deleteFolder({
+      actor: erin,
+      folderId,
+      ifMatch: (await reads.folder({ actor: erin, folderId })).etag,
+      requestId: requestId(),
+    });
+  const restoreFolder = async (folderId) =>
+    deletion.restoreDeletedFolder({
+      actor: erin,
+      folderId,
+      input: {},
+      ifMatch: (await deletion.deletedFolder({ actor: erin, folderId })).etag,
+      requestId: requestId(),
+    });
+  await trashFolder(campaign);
+  await defaultIs(earlier, [earlier], "the folder went to the Trash");
+  await restoreFolder(campaign);
+  await defaultIs(former, [former], "the folder came back");
+  // Restored after the folder above it left the area, it does not count.
+  await trashFolder(campaign);
+  await defaultIs(earlier, [earlier], "the folder went to the Trash again");
+  await move(erin, "folder", wrapper, erinsHome);
+  await restoreFolder(campaign);
+  assert.equal((await placeOf(former)).folder_id, campaign);
+  await defaultIs(earlier, [], "the folder came back outside the area");
+
+  // The trashed design comes back inside: it is the newest choice that counts.
+  await restore(next);
+  await defaultIs(next, [next], "restored inside the area");
+
+  // With no default left inside the area there is none, as if none was ever set, and nobody is
+  // told; a story that names no design is refused as before the first default.
+  for (const id of [story, areaStory]) await putInto(id, erinsHome);
+  assert.equal((await area(erin))["story-template"], null);
+  await assert.rejects(saveStory(namingNone), { code: "invalid-content" });
+  assert.deepEqual(await designNotices(mark), []);
+  await moveIn(erin, "document", areaStory, storiesSection);
+  assert.equal((await area(chris))["story-template"], areaStory);
+  assert.deepEqual(await designNotices(mark), [areaStory]);
 });

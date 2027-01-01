@@ -62,8 +62,10 @@ const later = (a, b) =>
 /**
  * DG-572 C6a: which of a backup's design default choices (`choices`, each `{id, kind,
  * documentId, actorId, createdAt}`) come back, and what becomes the current default of each kind.
- * `here` is what the server holds (`defaultsHere`): `ids`, `documents` (id to `{kind, live}`),
- * `current` and `chosen` (by kind). `written` maps each document this restore creates to its kind;
+ * `here` is what the server holds (`defaultsHere`): `ids`, `documents` (id to `{kind, live}`,
+ * `live` only inside the Design area: elsewhere a design is no default, DG-682),
+ * `designFolders`, `current` and `chosen` (by kind). `written` maps each document this restore
+ * creates to `{kind, folderId}`: it counts as a default only when that folder is a design folder;
  * `people` is the set of this tenant's people; `operatorId` is who runs the restore.
  *
  * A choice comes back under its own id and time when the document it names is here, or comes back
@@ -87,9 +89,13 @@ export function planDesignDefaults({
   let alreadyHere = 0,
     actorsReplaced = 0;
   const kindOf = (documentId) =>
-    written.get(documentId) ?? here.documents.get(documentId)?.kind ?? null;
+    written.get(documentId)?.kind ??
+    here.documents.get(documentId)?.kind ??
+    null;
   const live = (documentId) =>
-    written.has(documentId) || here.documents.get(documentId)?.live === true;
+    written.has(documentId)
+      ? here.designFolders.has(written.get(documentId).folderId)
+      : here.documents.get(documentId)?.live === true;
   const chooser = (c) =>
     c.actorId && people.has(c.actorId) ? c.actorId : null;
   const usable = (c) =>

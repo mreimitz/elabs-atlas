@@ -37,7 +37,7 @@ import {
   REQUEST_WAITING,
 } from "../table-keys.mjs";
 import { documentBoardScopes } from "../document-board-scopes.mjs";
-import { DESIGN_RECORD_KINDS } from "./design-records.mjs";
+import { changedDefaults, DESIGN_RECORD_KINDS } from "./design-records.mjs";
 
 import { requireUuid } from "../facts.mjs";
 import { runAfterRevision, runBeforeRevision } from "../revision-hooks.mjs";
@@ -563,26 +563,24 @@ export function contentRepositories(tx) {
       ? audit
       : { ...audit, details: { ...audit.details, downloadAllowed } };
   /**
-   * DG-339 carry-over: trashing a design document that is a default, or
-   * restoring one that becomes the default again, changes the tenant's
-   * design state without a new design_defaults row (the default is the
-   * newest row of its kind whose document is live). Called after the
-   * deleted_at update: one statement compares the default of each kind and
-   * tenant that ever named `doc` before and after it, and a changed default
+   * DG-339 carry-over: trashing a design document that is a default,
+   * restoring one that becomes the default again, or moving a former default
+   * back into the Design area (DG-682) changes the tenant's design state
+   * without a new design_defaults row: the default is the newest row of its
+   * kind whose document is live and lies in the Design area
+   * (`changedDefaults` reads that one definition). Called after the change:
+   * one statement compares the default of each kind and tenant that ever
+   * named one of `documentIds` before and after it, and a changed default
    * that is a document tells the readers of that document's publication
    * (`design.changed`, the same notice setting a default writes), once per
-   * document and transaction. When the default falls back to the built-in
-   * design (no live row of the kind) there is no document to name and no
-   * notice goes out. Other kinds read nothing.
+   * document and transaction. When no default is left (the built-in design
+   * applies) there is no document to name and no notice goes out.
    */
   const designNotices = new Set();
-  async function announceDefaultChange(doc, deleting, requestId) {
-    if (!DEFAULT_KINDS.has(doc.kind)) return;
-    const { rows } = await tx.query(
-      "WITH t AS (SELECT DISTINCT tenant_id,kind FROM design_defaults WHERE document_id=$1) SELECT (SELECT f.document_id FROM design_defaults f JOIN documents d ON d.id=f.document_id AND d.kind=f.kind AND CASE WHEN $2 THEN d.deleted_at IS NULL OR d.id=$1 ELSE d.deleted_at IS NULL AND d.id<>$1 END WHERE f.tenant_id=t.tenant_id AND f.kind=t.kind ORDER BY f.created_at DESC,f.id DESC LIMIT 1) AS was,(SELECT f.document_id FROM design_defaults f JOIN documents d ON d.id=f.document_id AND d.kind=f.kind AND d.deleted_at IS NULL WHERE f.tenant_id=t.tenant_id AND f.kind=t.kind ORDER BY f.created_at DESC,f.id DESC LIMIT 1) AS now FROM t",
-      [doc.id, deleting],
-    );
-    for (const { was, now } of rows) {
+  async function announceDefaultChange(documentIds, { trashed, requestId }) {
+    for (const { was, now } of await changedDefaults(tx, documentIds, {
+      trashed,
+    })) {
       if (now === null || now === was || designNotices.has(now)) continue;
       designNotices.add(now);
       tx.outbox.enqueue({ type: "design.changed", resourceId: now, requestId });
@@ -1062,6 +1060,15 @@ export function contentRepositories(tx) {
         return audited(await document(id), audit);
       },
       /**
+       * DG-682: the designs `documentIds` came into the Design area in this
+       * transaction, alone or in a moved folder: tells the readers of each
+       * design that is a default again (`announceDefaultChange`). One
+       * statement, however many there are.
+       */
+      async enteredDesignArea({ documentIds, requestId }) {
+        await announceDefaultChange(documentIds, { trashed: false, requestId });
+      },
+      /**
        * Moves a live document to the Trash. `withFolderId` (GitHub #16)
        * names the Trash entry of the folder it goes with: such a document
        * is restored with that folder, never as its own entry. `alone`
@@ -1097,7 +1104,11 @@ export function contentRepositories(tx) {
             [id, withFolderId],
           );
         const deleted = await audited(await document(id), audit);
-        await announceDefaultChange(deleted, true, audit.requestId);
+        if (DEFAULT_KINDS.has(deleted.kind))
+          await announceDefaultChange([deleted.id], {
+            trashed: true,
+            requestId: audit.requestId,
+          });
         return deleted;
       },
       async restoreDeleted({ id, expectedVersion, audit }) {
@@ -1132,7 +1143,11 @@ export function contentRepositories(tx) {
           await document(id),
           withSwitch(audit, carried),
         );
-        await announceDefaultChange(restored, false, audit.requestId);
+        if (DEFAULT_KINDS.has(restored.kind))
+          await announceDefaultChange([restored.id], {
+            trashed: false,
+            requestId: audit.requestId,
+          });
         return restored;
       },
       async append({

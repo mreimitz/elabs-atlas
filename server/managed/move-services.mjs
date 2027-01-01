@@ -227,8 +227,17 @@ export function createMoveServices(config) {
     await requireKindsPlaceable(tx, c, state, destinationFolderId, kinds, {
       folderMove: r.kind === "folder",
     });
-    await defaultMove(tx, state, facts, r, destinationFolderId, ids, kinds);
+    const designs = await defaultMove(
+      tx,
+      state,
+      facts,
+      r,
+      destinationFolderId,
+      ids,
+      kinds,
+    );
     await profileMove(tx, state, facts, r, destinationFolderId);
+    return designs;
   }
   /**
    * DG-325: the current default of its kind stays in the Design area, alone
@@ -236,6 +245,12 @@ export function createMoveServices(config) {
    * default..."), until another design is made the default. A move inside the
    * area is free, as is a design that is no default. Deleting one is not a
    * move: the resolver falls back to the previous default.
+   *
+   * DG-682: answers the designs that move from outside the Design area. Only
+   * such a move can change a default (a former one that comes back into the
+   * area counts again): what leaves the area was no default, and a move
+   * inside it changes none. Whether the new place is in the area is not asked
+   * here: the one statement `commit` then sends answers that as well.
    */
   async function defaultMove(
     tx,
@@ -246,16 +261,21 @@ export function createMoveServices(config) {
     ids,
     kinds,
   ) {
-    if (!kinds.some((kind) => DESIGN_RECORD_KINDS.includes(kind))) return;
+    if (!kinds.some((kind) => DESIGN_RECORD_KINDS.includes(kind))) return [];
     const from = r.kind === "document" ? facts.documents[r.id].folderId : r.id;
     const inArea = async (folderId) =>
       (await areaSlotsOf(tx, c, state, folderId)).includes(DESIGN_ROOT_SLOT);
-    if (!(await inArea(from)) || (await inArea(destinationFolderId))) return;
+    if (!(await inArea(from)))
+      return ids.filter((id) =>
+        DESIGN_RECORD_KINDS.includes(facts.documents[id]?.kind),
+      );
+    if (await inArea(destinationFolderId)) return [];
     const defaults = Object.values(
       await tx.designRecords.defaults(settings.tenantId),
     );
     if (ids.some((id) => defaults.includes(id)))
       throw new StoreError("design-default-in-use");
+    return [];
   }
   /**
    * DG-260 (RS-22 §5 applied to projects): a moved project file lands only
@@ -454,7 +474,13 @@ export function createMoveServices(config) {
           const owned = facts.ownedCharts?.[resourceId] ?? [];
           const locked = await lock(tx, r, input.destinationFolderId, owned);
           await catalogMove(tx, state, facts, r, input.destinationFolderId);
-          await kindMove(tx, state, facts, r, input.destinationFolderId);
+          const designs = await kindMove(
+            tx,
+            state,
+            facts,
+            r,
+            input.destinationFolderId,
+          );
           // DG-610: under the locks and before the preview is looked at: a setting or a
           // publication changed since then is refused by its rule.
           await requireMoveIntoPublic(tx, c, actor, state, {
@@ -557,6 +583,11 @@ export function createMoveServices(config) {
             folderId: input.destinationFolderId,
             audit,
           });
+          if (designs.length)
+            await tx.documents.enteredDesignArea({
+              documentIds: designs,
+              requestId,
+            });
           if (
             !(await tx.movePreviews.consume({
               tenantId: settings.tenantId,

@@ -450,11 +450,10 @@ test("Design area: provisioning, reading and design owners on PostgreSQL", async
   // the seeded release designs everyone reads all of them. Policy keeps the Design area's sections
   // readable by everyone (a section is always inherited), so a default turns unreadable only when
   // its design sits in a folder the reader is not admitted to. A move refuses to take the current
-  // default out of the area (`design-default-in-use`), but a default can still get there: old
-  // default A moves out, then current default B is trashed, so `defaults` falls back to A; a
-  // restore after its folder moved does the same. Older data can hold it too. The test goes
-  // through the repository to reach that state. Its ID stays with the people that folder admits,
-  // and the theme's is unaffected. Moving it back brings it back.
+  // default out of the area (`design-default-in-use`), but older data can hold one outside, and a
+  // former default can be restored there. The test goes through the repository to reach that
+  // state. DG-682: outside the area it is the default for nobody, also not for the people its
+  // folder admits; the theme's is unaffected. Moving it back brings it back.
   const starter = await mkdtemp(join(tmpdir(), "atlas-design-area-"));
   t.after(() => rm(starter, { recursive: true, force: true }));
   const staged = join(starter, "starter-content");
@@ -510,7 +509,10 @@ test("Design area: provisioning, reading and design owners on PostgreSQL", async
     ...seeded,
     "document-design": null,
   });
-  assert.deepEqual((await area(carol)).defaults, seeded);
+  assert.deepEqual((await area(carol)).defaults, {
+    ...seeded,
+    "document-design": null,
+  });
   await moveDefaultDesign(designHome[0].folder_id);
   assert.deepEqual((await area(alice)).defaults, seeded);
 

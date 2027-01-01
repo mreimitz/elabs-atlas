@@ -1088,17 +1088,19 @@ test("design defaults: own ids and times, chooser or operator, and which default
     createdAt: "2026-12-19T08:00:00.000Z",
     kind,
   });
-  const plan = (over = {}) =>
+  const [designFolder, otherFolder] = [31, 32].map(id);
+  const plan = (over = {}, folderId = designFolder) =>
     planDesignDefaults({
       choices,
       here: {
         ids: new Set(),
         documents,
+        designFolders: new Set([designFolder]),
         current: new Map(),
         chosen: new Map(),
         ...over,
       },
-      written: new Map([[written, "story-template"]]),
+      written: new Map([[written, { kind: "story-template", folderId }]]),
       people: new Set([ann, operator]),
       operatorId: operator,
     });
@@ -1133,6 +1135,18 @@ test("design defaults: own ids and times, chooser or operator, and which default
     { kind: "story-template", documentId: written, actorId: ann },
   ]);
   assert.equal(fresh.actorsReplaced, 2);
+
+  // DG-682: a design that comes back outside the Design area brings its choice back, but is not
+  // the default, so the release's first default stays.
+  const outside = plan(
+    {
+      current: new Map([["story-template", seeded("story-template", id(81))]]),
+    },
+    otherFolder,
+  );
+  assert.ok(outside.restore.some((r) => r.documentId === written));
+  assert.deepEqual(outside.madeCurrent, []);
+  assert.deepEqual(outside.keptCurrent, []);
 
   // A default a person chose here after the backup stays current.
   const later = plan({

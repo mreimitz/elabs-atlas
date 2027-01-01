@@ -1,5 +1,9 @@
 # DC-07 log
 
+## 2027-01-01
+
+* **Increment**: Recorded DG-673 delivery in [doc.md](doc.md).
+
 ## 2026-12-31
 
 * **Increment**: Recorded DG-607 delivery in [doc.md](doc.md).

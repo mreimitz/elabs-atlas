@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Workspace, catalog and MCP"
 description: "Local workspace and catalog services, examples and templates, the MCP server and the live view URL."
 tags: ["documentation", "DC-07"]
-timestamp: "2026-12-31T19:53:33Z"
+timestamp: "2027-01-01T04:06:04Z"
 status: "current"
 ---
 
@@ -1304,6 +1304,22 @@ Completed 2026-12-31. Roadmap item: [DG-629](/Roadmap/completed/DG-629-design-sy
 
 - `server/managed/repositories/design-records.mjs`
 - `src/design/`
+
+### DG-673 — Move a folder that has a file in the Trash
+
+Completed 2027-01-01. Roadmap item: [DG-673](/Roadmap/completed/DG-673-move-folder-with-trashed-file/item.md).
+
+**Shipped:** A folder can be moved while files in it are in the Trash; shared files travel along and are restored in the new place, and preview, move and assistant answer the same.
+
+**Planned vs delivered:** Delivered as planned.
+
+**Known gaps:** A living document that uses someone's private file in the Trash, or a part in a subfolder that is itself in the Trash, still stops the move with not-found.
+
+**Where the code lives:**
+
+- `server/managed/policy.mjs`
+- `server/managed/facts.mjs`
+- `server/managed/repositories/read-models.mjs`
 
 ### DG-69 — catalog_update creates entries that have no icon (and new vendors) — the MCP can extend the catalog, not only fill it
 

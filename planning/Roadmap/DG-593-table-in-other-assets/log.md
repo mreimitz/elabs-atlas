@@ -1,5 +1,9 @@
 # Tables in documents, stories and charts Update Log
 
+## 2027-01-01
+
+* **Moves and the Trash**: moving a document or chart counts other people's unpublished drafts in its tables that lie in the Trash, as a folder move does; a chart moves together with the table of its own. The database cases pass, and fail with the server change taken out.
+
 ## 2026-12-31
 
 * **Started**: the first slice is rules and database only (migration 175). A table can belong to a chart, one per chart, and follows it in rights, Trash, restore, purge, move and backup. Nothing creates such a table yet, so no milestone is ticked and no screen changes.

@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2027-01-01T00:36:44Z"
+timestamp: "2027-01-01T04:06:04Z"
 status: "active"
 ---
 
@@ -117,7 +117,6 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-670-team-mentions-grouped-notifications](DG-670-team-mentions-grouped-notifications/item.md) — Team mentions and grouped notifications · `planned`
 * [DG-671-profile-panel](DG-671-profile-panel/item.md) — Profile panel · `planned`
 * [DG-672-presence-beyond-the-open-asset](DG-672-presence-beyond-the-open-asset/item.md) — Presence beyond the open asset · `planned`
-* [DG-673-move-folder-with-trashed-file](DG-673-move-folder-with-trashed-file/item.md) — Move a folder that has a file in the Trash · `planned`
 * [DG-674-formulas-see-person-names](DG-674-formulas-see-person-names/item.md) — Formulas see a person's name, not an internal id · `planned`
 * [DG-675-app-files-compressed-and-cached](DG-675-app-files-compressed-and-cached/item.md) — The app's own files are compressed and kept by the browser · `planned`
 * [DG-676-shared-editor-parts-ground](DG-676-shared-editor-parts-ground/item.md) — Shared editor parts: the ground · `planned`
@@ -679,6 +678,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-649-neon-db-roles-plaintext](completed/DG-649-neon-db-roles-plaintext/item.md) — Database roles on Neon: plaintext password literal · `done`
 * [DG-65-data-classification-retention](completed/DG-65-data-classification-retention/item.md) — Data lifecycle, deletion recovery, and approved retention · `done`
 * [DG-650-owner-sign-in-hidden](completed/DG-650-owner-sign-in-hidden/item.md) — Owner sign-in form hidden until asked for · `done`
+* [DG-673-move-folder-with-trashed-file](completed/DG-673-move-folder-with-trashed-file/item.md) — Move a folder that has a file in the Trash · `done`
 * [DG-68-shell-polish-title](completed/DG-68-shell-polish-title/item.md) — Shell polish: one title on screen, title block at reading size with description, examples carry descriptions · `done`
 * [DG-69-catalog-update-new-entries](completed/DG-69-catalog-update-new-entries/item.md) — catalog_update creates entries that have no icon (and new vendors) — the MCP can extend the catalog, not only fill it · `done`
 * [DG-70-live-view-url](completed/DG-70-live-view-url/item.md) — Live view URL: a chrome-less, read-only `#v/<path>` that redraws as the MCP session writes — returned by every writing tool · `done`

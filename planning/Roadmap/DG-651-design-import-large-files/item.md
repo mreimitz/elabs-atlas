@@ -5,6 +5,7 @@ description: "A person can start a design system from a PowerPoint or PDF file l
 tags: ["roadmap", "DG-651"]
 timestamp: "2026-12-31T12:05:12Z"
 status: "planned"
+milestone: "Now"
 depends_on: ["DG-609"]
 mcp: "in-item"
 ---

@@ -5,6 +5,7 @@ description: "Prove on a named desktop and a named physical tablet, through the 
 tags: ["roadmap", "DG-532"]
 timestamp: "2026-12-20T09:52:04Z"
 status: "active"
+milestone: "R2-C"
 mcp: "n/a: interaction study and foundation decision, no hosted behavior ships"
 ---
 

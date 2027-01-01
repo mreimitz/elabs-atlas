@@ -5,6 +5,7 @@ description: "An Excel or CSV file of any shape becomes a connected workbook: At
 tags: ["roadmap", "DG-592"]
 timestamp: "2026-12-31T19:23:52Z"
 status: "active"
+milestone: "R1-A"
 depends_on: ["DG-587", "DG-583"]
 mcp: "in-item"
 ---

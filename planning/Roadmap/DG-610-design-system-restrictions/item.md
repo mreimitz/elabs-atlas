@@ -5,6 +5,7 @@ description: "On brand is the default: every asset stays on its design system's 
 tags: ["roadmap", "DG-610"]
 timestamp: "2026-12-19T12:15:00Z"
 status: "planned"
+milestone: "Alongside"
 depends_on: ["DG-604", "DG-608", "DG-611"]
 mcp: "in-item"
 ---

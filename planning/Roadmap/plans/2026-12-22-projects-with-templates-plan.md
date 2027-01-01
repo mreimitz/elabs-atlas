@@ -3,11 +3,13 @@ type: "Roadmap"
 title: "Projects with templates: delivery order, dependencies and release points"
 description: "Delivery order of DG-630 to DG-647: a small read-only project picture and its trial first, then, if the owner decides so, project contract, folder copy, pins, open export and import, agent identity, the project page, templates, plan rules, Plan and Review, the agent brief, the repository link and launch acceptance, with four release points and the questions still open."
 tags: ["roadmap", "plan"]
-timestamp: "2026-12-22T21:22:05Z"
+timestamp: "2027-01-01T17:40:00Z"
 status: "planned"
 ---
 
 # Projects with templates
+
+**Place in the order (owner decisions 2027-01-01):** DG-634, DG-646 and the trial DG-647 are round 2, lane A. The other fifteen items are round 3, lane B, and only if the trial says build. DG-632 also needs DG-690 and DG-691. See the [implementation plan](2027-01-01-implementation-plan.md).
 
 The owner asked on 2026-12-22 for the roadmap items of the [draft structure](../../Research/RS-51-projects-with-templates/outputs/2026-12-21-roadmap-structure.md) in [RS-51](../../Research/RS-51-projects-with-templates/topic.md). Nothing here is shipped; every item is `planned`. The items hold the commitments; this page holds only their order.
 
@@ -33,7 +35,7 @@ Levels count from the owner's decision at the end of DG-647.
 | --- | --- | --- | --- | --- | --- | --- |
 | 0 | [DG-630](../DG-630-project-contract-v2/item.md) Project contract, version two | A | DG-647 | none | M | in-item |
 | 0 | [DG-631](../DG-631-folder-copy-relinking/item.md) Folder copy with relinking | B | DG-647 | none | L | in-item |
-| 0 | [DG-632](../DG-632-reference-pins/item.md) Pins on every reference | C | DG-647 | 04 | L | in-item |
+| 0 | [DG-632](../DG-632-reference-pins/item.md) Pins on every reference | C | DG-647, DG-690, DG-691 | 04 | L | in-item |
 | 0 | [DG-633](../DG-633-open-export/item.md) Open export of a folder, project or workspace | D | DG-647 | none | L | in-item |
 | before | [DG-634](../DG-634-import-planning-bundle/item.md) Import a planning bundle | E | none | none | M | excluded |
 | 0 | [DG-635](../DG-635-agent-identity-keys/item.md) Agent identity on keys | F | DG-647 | none | M | in-item |

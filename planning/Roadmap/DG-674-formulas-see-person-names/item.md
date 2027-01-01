@@ -5,6 +5,7 @@ description: "A formula that reads a person column works with the name people se
 tags: ["roadmap", "DG-674"]
 timestamp: "2026-12-31T17:10:05Z"
 status: "planned"
+milestone: "Now"
 mcp: "in-item"
 ---
 

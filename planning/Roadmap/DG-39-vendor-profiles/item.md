@@ -3,14 +3,14 @@ type: "Roadmap Item"
 title: "Vendor profiles from public material: SAP (repo), AWS, Azure, GCP technical + visual; Databricks pill set; the organization deck's 11 diagrams reproduced side by side"
 description: "Vendor profiles from public material: SAP (repo), AWS, Azure, GCP technical + visual; Databricks pill set; the organization deck's 11 diagrams reproduced side by side"
 tags: ["roadmap","DG-39","v2","V2","P2"]
-timestamp: "2026-11-11T08:56:59Z"
-status: "planned"
+timestamp: "2027-01-01T17:10:00Z"
+status: "blocked"
 priority: "P2"
 release: "v2"
-milestone: "V2"
+milestone: "Later"
 track: "v2"
 effort: "L (5 days)"
-depends_on: ["DG-83","DG-38"]
+depends_on: ["DG-38"]
 source: "planning/Research/RS-04-visual-lens/outputs/2026-09-27-visual-lens-concept.md, planning/Research/RS-05-style-system/outputs/2026-09-27-style-system-concept.md — style-system concept §1, §4, S6, S7"
 deferred_by: "Owner decision 2026-10-02; professional organization internal platform first"
 mcp: "n/a: profile data, no new capability"
@@ -18,6 +18,8 @@ mcp: "n/a: profile data, no new capability"
 
 
 # DG-39 Vendor profiles from public material
+
+On hold (owner decision 2027-01-01): parked in "Later", outside the order of delivery ([implementation plan](/Roadmap/plans/2027-01-01-implementation-plan.md)). Status `blocked` stands for the hold, since a roadmap item has no `proposed` status; it comes back only when the owner lifts the hold. Its dependency on DG-83 was removed the same day: DG-83 exists neither as an open nor as a retired item in this repository.
 
 > **V2 backlog — explicitly postponed by the owner on 2026-10-02.** This work starts after the internal platform release and is not a direct or indirect V1 launch gate. Its historical feature scope remains design input.
 
@@ -64,7 +66,7 @@ status: planned
 track: v2
 priority: P2
 effort: L (5 days)
-depends_on: [DG-83, DG-38]
+depends_on: [DG-38]
 touches:
   - profiles/{sap-btp,sap-btp-solution,aws-reference,aws-solution,azure-reference,azure-solution,gcp-reference,gcp-solution,databricks-medallion}.yaml (new)
   - workspace/examples/org-marketecture/*.yaml (new — the deck's 11 diagrams)

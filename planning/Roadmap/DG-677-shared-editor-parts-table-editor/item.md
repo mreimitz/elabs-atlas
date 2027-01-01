@@ -5,6 +5,7 @@ description: "The table editor is the first editor built from the shared parts: 
 tags: ["roadmap", "DG-677"]
 timestamp: "2027-01-01T00:33:27Z"
 status: "planned"
+milestone: "R1-B"
 depends_on: ["DG-676"]
 mcp: "n/a: display components and on-screen words; no hosted capability is added or changed"
 ---

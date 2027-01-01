@@ -5,6 +5,7 @@ description: "A kind's default design is always a live design inside the Design 
 tags: ["roadmap", "DG-682"]
 timestamp: "2027-01-01T04:13:53Z"
 status: "planned"
+milestone: "Now"
 mcp: "n/a: no new capability, existing reads answer the corrected default"
 ---
 

@@ -5,6 +5,7 @@ description: "A comment can mention a team of up to 50 members, and the inbox fo
 tags: ["roadmap", "DG-670"]
 timestamp: "2027-01-01T05:11:37Z"
 status: "planned"
+milestone: "R3-A"
 depends_on: ["DG-663", "DG-665"]
 mcp: "in-item"
 ---

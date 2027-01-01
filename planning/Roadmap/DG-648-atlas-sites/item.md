@@ -3,8 +3,9 @@ type: "Roadmap Item"
 title: "Atlas Sites: websites composed from owned assets and approved blocks"
 description: "Pages and sites as asset kinds in Atlas. A site is the front page of a folder; a page is sections of approved elabs blocks, stored as YAML, with lists, records and forms that read a table. Each has a draft and a publication, a record of what every change reaches with a way back, and a static export. An assistant builds and publishes one over MCP within its key's scope. Built from the shared editor parts."
 tags: ["roadmap", "DG-648"]
-timestamp: "2027-01-01T00:45:00Z"
+timestamp: "2027-01-01T16:30:00Z"
 status: "planned"
+milestone: "R2-B"
 depends_on: ["DG-676", "DG-677", "DG-678", "DG-679"]
 mcp: "in-item"
 ---
@@ -75,7 +76,7 @@ The sections after this one ("Launch blockers", "Scope", "Dashboards", "Assistan
 
 ### What reaches others
 
-- [ ] The record of changes, what a change reaches, the way back and the hold; the administrator's screen. Needs DG-632; the record's row is DG-679
+- [ ] The record of changes, what a change reaches, the way back and the hold; the administrator's screen. Needs DG-632; the hold is DG-690 and covers every use of an asset on the page, not one block (owner decision 2027-01-01); the record's row is DG-679
 - [ ] Notices to people
 - [ ] Export: drawing on the server, the static ZIP, the full archive, the export plan. Needs [DG-591](/Roadmap/DG-591-table-downloads/item.md)
 

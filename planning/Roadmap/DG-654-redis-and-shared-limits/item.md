@@ -5,6 +5,7 @@ description: "Every Atlas installation runs Redis beside the app and PostgreSQL,
 tags: ["roadmap", "DG-654"]
 timestamp: "2026-12-31T15:19:11Z"
 status: "planned"
+milestone: "R2-C"
 mcp: "n/a: no new hosted capability; existing limits keep their documented answers"
 ---
 

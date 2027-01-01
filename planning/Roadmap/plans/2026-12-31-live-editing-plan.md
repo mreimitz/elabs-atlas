@@ -3,11 +3,13 @@ type: "Roadmap"
 title: "Live editing: delivery order, dependencies and proof before build"
 description: "Delivery order of DG-653 to DG-662 with DG-530 as their parent and DG-627 rewritten: lock counters, Redis and more than one replica, four spikes, the contract with its work packages, then live documents, the kinds with objects, the field pages and every remaining kind, and long offline. Nothing is shipped; nothing is built before the spikes and the contract."
 tags: ["roadmap", "plan"]
-timestamp: "2026-12-31T17:02:57Z"
+timestamp: "2027-01-01T17:40:00Z"
 status: "planned"
 ---
 
 # Live editing
+
+**Place in the order (owner decisions 2027-01-01):** Round 2, lane C, after governed reuse. DG-653 starts in "Now", because its counters need weeks of use. DG-660 waits for DG-665 of the people parts. See the [implementation plan](2027-01-01-implementation-plan.md).
 
 The owner asked on 2026-12-31 for the roadmap items of the live-editing plan. Nothing here is shipped; every new item is `planned`, and [DG-530](/Roadmap/DG-530-real-time-asset-collaboration/item.md) stays `active` as their parent.
 

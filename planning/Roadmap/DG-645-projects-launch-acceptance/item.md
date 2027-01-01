@@ -5,6 +5,7 @@ description: "This repository's own research and plans run in an Atlas project f
 tags: ["roadmap", "DG-645"]
 timestamp: "2026-12-22T08:21:25Z"
 status: "planned"
+milestone: "R3-B"
 depends_on: ["DG-634", "DG-638", "DG-639", "DG-641", "DG-642", "DG-644"]
 mcp: "n/a: an acceptance run, no hosted capability of its own"
 ---

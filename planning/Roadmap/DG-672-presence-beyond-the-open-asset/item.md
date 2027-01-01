@@ -5,6 +5,7 @@ description: "The tree, cards, the mention picker and comment threads show who i
 tags: ["roadmap", "DG-672"]
 timestamp: "2027-01-01T05:11:37Z"
 status: "planned"
+milestone: "R2-C"
 depends_on: ["DG-660", "DG-663", "DG-665"]
 mcp: "in-item"
 ---

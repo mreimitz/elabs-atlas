@@ -5,6 +5,7 @@ description: "The six parts a page of a site needs beyond a document's exist as 
 tags: ["roadmap", "DG-679"]
 timestamp: "2027-01-01T00:34:02Z"
 status: "planned"
+milestone: "R1-B"
 depends_on: ["DG-676"]
 mcp: "n/a: display components and on-screen words; no hosted capability is added or changed"
 ---

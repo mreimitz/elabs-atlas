@@ -5,6 +5,7 @@ description: "A whole DB run takes 20 minutes or less, a focused fix rerun start
 tags: ["roadmap", "DG-597"]
 timestamp: "2026-12-19T15:00:00Z"
 status: "active"
+milestone: "Now"
 mcp: "n/a: test tooling only, no hosted capability changes"
 ---
 

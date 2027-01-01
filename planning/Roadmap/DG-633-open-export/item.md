@@ -5,6 +5,7 @@ description: "A person can take everything they can read out of Atlas, for a fol
 tags: ["roadmap", "DG-633"]
 timestamp: "2026-12-22T18:31:00Z"
 status: "planned"
+milestone: "R3-B"
 depends_on: ["DG-647"]
 mcp: "in-item"
 ---

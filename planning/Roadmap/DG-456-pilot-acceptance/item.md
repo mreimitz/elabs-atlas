@@ -5,6 +5,7 @@ description: "One list of every acceptance step that no local check can prove (o
 tags: ["roadmap", "DG-456"]
 timestamp: "2026-12-31T12:15:00Z"
 status: "active"
+milestone: "Alongside"
 mcp: "n/a: an acceptance checklist, no hosted capability"
 ---
 

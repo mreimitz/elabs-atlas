@@ -5,6 +5,7 @@ description: "Let an editor keep working on a shared Atlas draft while offline f
 tags: ["roadmap", "DG-627"]
 timestamp: "2026-12-31T15:22:21Z"
 status: "planned"
+milestone: "R2-C"
 depends_on: ["DG-660"]
 mcp: "in-item"
 ---

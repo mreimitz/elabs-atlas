@@ -3,11 +3,13 @@ type: "Roadmap"
 title: "Shared editor parts: delivery order and dependencies"
 description: "Delivery order of DG-676 to DG-681: the ground (words, token, rule tests and the eleven parts every editor needs first), then the table editor, documents and the parts for pages of a site, then the canvases and the parts where people meet. Atlas Sites (DG-648) needs four of them. Nothing is shipped."
 tags: ["roadmap", "plan"]
-timestamp: "2027-01-01T00:40:00Z"
+timestamp: "2027-01-01T17:40:00Z"
 status: "planned"
 ---
 
 # Shared editor parts
+
+**Place in the order (owner decisions 2027-01-01):** Round 1, lane B. DG-676 first and alone; DG-679 and DG-681 before DG-678 and DG-680, because Atlas Sites and governed reuse wait for them. See the [implementation plan](2027-01-01-implementation-plan.md).
 
 The owner decided on 31 December 2026 that all Atlas editors are built from one shared set of parts (D70), built first as its own work with the table editor as first user (D71), and asked on 1 January 2027 for the roadmap items, six, each written in full. Nothing here is shipped; every item is `planned`.
 

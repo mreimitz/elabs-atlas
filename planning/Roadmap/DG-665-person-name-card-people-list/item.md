@@ -5,6 +5,7 @@ description: "A face is a button: it unrolls into a name with one line, opens in
 tags: ["roadmap", "DG-665"]
 timestamp: "2027-01-01T10:34:07Z"
 status: "active"
+milestone: "R2-A"
 depends_on: ["DG-664"]
 mcp: "n/a: shows what each surface already holds; no hosted capability changes"
 ---

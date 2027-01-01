@@ -3,14 +3,14 @@ type: "Roadmap Item"
 title: "Catalog panel with drag-to-canvas and ⌘K command palette insert"
 description: "Catalog panel with drag-to-canvas and ⌘K command palette insert"
 tags: ["roadmap","DG-29","v2","V2","P2"]
-timestamp: "2026-11-11T08:56:59Z"
-status: "planned"
+timestamp: "2027-01-01T17:10:00Z"
+status: "blocked"
 priority: "P2"
 release: "v2"
-milestone: "V2"
+milestone: "Later"
 track: "v2"
 effort: "M (2 days)"
-depends_on: ["DG-83","DG-24","DG-26"]
+depends_on: ["DG-24","DG-26"]
 source: "planning/Roadmap/plans/2026-09-27-atlas-v2-plan.md V10, §3.4"
 deferred_by: "Owner decision 2026-10-02; professional organization internal platform first"
 mcp: "n/a: catalog panel UI over existing catalog reads"
@@ -18,6 +18,8 @@ mcp: "n/a: catalog panel UI over existing catalog reads"
 
 
 # DG-29 Catalog panel with drag-to-canvas and ⌘K command palette insert
+
+On hold (owner decision 2027-01-01): parked in "Later", outside the order of delivery ([implementation plan](/Roadmap/plans/2027-01-01-implementation-plan.md)). Status `blocked` stands for the hold, since a roadmap item has no `proposed` status; it comes back only when the owner lifts the hold. Its dependency on DG-83 was removed the same day: DG-83 exists neither as an open nor as a retired item in this repository.
 
 > **V2 backlog — explicitly postponed by the owner on 2026-10-02.** This work starts after the internal platform release and is not a direct or indirect V1 launch gate. Its historical feature scope remains design input.
 
@@ -62,7 +64,7 @@ status: planned
 track: v2
 priority: P2
 effort: M (2 days)
-depends_on: [DG-83, DG-24, DG-26]
+depends_on: [DG-24, DG-26]
 touches:
   - src/catalog/catalog-panel.tsx (new — left panel in edit mode)
   - src/catalog/drag-insert.ts (new — drop → YAML write)

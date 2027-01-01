@@ -5,6 +5,7 @@ description: "A card says who a person is: role and team, their local time, whet
 tags: ["roadmap", "DG-666"]
 timestamp: "2026-12-31T17:01:00Z"
 status: "planned"
+milestone: "R3-A"
 depends_on: ["DG-663", "DG-665"]
 mcp: "in-item"
 ---

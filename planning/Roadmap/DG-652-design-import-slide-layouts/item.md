@@ -5,6 +5,7 @@ description: "Starting a design system from a PowerPoint also gives the person t
 tags: ["roadmap", "DG-652"]
 timestamp: "2026-12-31T12:55:03Z"
 status: "active"
+milestone: "Now"
 mcp: "in-item"
 ---
 

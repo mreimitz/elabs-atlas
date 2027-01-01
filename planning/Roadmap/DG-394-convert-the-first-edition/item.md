@@ -5,6 +5,7 @@ description: "The first edition is built from the edition template on a released
 tags: ["roadmap", "DG-394"]
 timestamp: "2026-11-21T17:16:55Z"
 status: "planned"
+milestone: "Alongside"
 depends_on: ["DG-392", "DG-393", "DG-402", "DG-529", "DG-531"]
 mcp: "n/a: repository conversion, no hosted capability"
 ---

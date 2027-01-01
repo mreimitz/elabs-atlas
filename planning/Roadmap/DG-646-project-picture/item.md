@@ -5,6 +5,7 @@ description: "A person who keeps plans in a repository opens one read-only page 
 tags: ["roadmap", "DG-646"]
 timestamp: "2026-12-22T18:31:00Z"
 status: "planned"
+milestone: "R2-A"
 depends_on: ["DG-634"]
 mcp: "in-item"
 ---

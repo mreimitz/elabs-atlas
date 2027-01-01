@@ -3,11 +3,13 @@ type: "Roadmap"
 title: "V2 backlog — after the organization internal platform"
 description: "Items the owner postponed to V2 on 2026-10-02 and why."
 tags: ["roadmap", "plan"]
-timestamp: "2026-11-23T09:44:45Z"
+timestamp: "2027-01-01T17:10:00Z"
 status: "planned"
 ---
 
 # V2 backlog — after the organization internal platform
+
+On 2027-01-01 the owner parked the six items of this backlog that are still open (DG-29, DG-32, DG-33, DG-39, DG-40, DG-63) in "Later" of the [implementation plan](2027-01-01-implementation-plan.md); each is on hold until he lifts it.
 
 The owner explicitly postponed these seven items on 2026-10-02, and on 2026-10-04 allocated six further authoring items (DG-91…DG-96, diagram kinds from RS-08) directly into this backlog in delivery order spine → sequence → marketecture → process → ERD → tree; on 2026-10-10 six layout-intent items (DG-117…DG-122, from RS-09) followed in the order plan/report → zone floors → label budget → peers/stages → marketecture roles → relative flow/acts; on 2026-10-14 the document track (DG-136…DG-148, from RS-10) followed as a parallel authoring track, DG-136…DG-141 forming the presales solution-design slice; on 2026-10-25 seven editorial-layout items (DG-231…DG-237, from RS-19) followed in the order focal emphasis → cross-cutting bars → stages banner → detail level → budget advisories and port metrics → deployment chips → illustration archetypes and motion; on 2026-10-26 four Products-area items (DG-256…DG-259, from RS-22) followed in the order foundation → Product page → catalog binding → seeding, scheduled after the RS-16 UI-review and RS-17 collaboration items and after the first version of Presentations (DG-223…DG-230) is in production; later the same day four Projects-area items (DG-260…DG-263, from RS-23) were placed **before** Products, DG-260 carrying the shared profile-kind foundation both areas use (DG-256 depends on DG-260); that afternoon the owner moved the four Projects items out of this backlog into the Projects track of the [current plan](current.md) so that Projects ships with the held release (Products stays here). They remain open and are excluded from every Internal V1 release dependency. Each depends on DG-83 as the completed platform baseline. V2 execution still requires scheduling and refreshed scope; no new feature or onboarding work starts merely because the files were moved.
 

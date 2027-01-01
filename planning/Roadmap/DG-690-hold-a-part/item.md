@@ -3,9 +3,10 @@ type: "Roadmap Item"
 title: "Hold a part, and hold all for today"
 description: "A person who uses a part can keep it at the version they know, let it go again, or hold every part of a deck until the end of the day."
 tags: ["roadmap", "DG-690"]
-timestamp: "2027-01-01T16:00:00Z"
+timestamp: "2027-01-01T16:30:00Z"
 status: "planned"
-depends_on: ["DG-632", "DG-689"]
+milestone: "R1-C"
+depends_on: ["DG-689"]
 mcp: "in-item"
 ---
 # Hold a part, and hold all for today
@@ -20,8 +21,9 @@ A person ten minutes before a meeting needs a way to freeze a deck without copyi
 
 ## Milestones
 
-- [ ] **One rule with [DG-632](/Roadmap/DG-632-reference-pins/item.md).** A hold is that item's "keep this version" set by a person on a reference that follows, with an optional end. The two items describe one mechanism, and both say so. Proof: the decision in both items
+- [ ] **One rule.** Every reference follows the latest published version, and a hold is the one way to keep a version (owner decision 2027-01-01). A hold records who or what set it: a person here, an approval later in [DG-632](/Roadmap/DG-632-reference-pins/item.md). It may carry an end. The rule is written into `docs/managed-platform-contract.md`. Proof: database suite; the contract's diff
 - [ ] **Holds are stored beside the using asset.** One hold covers every use of that part in the asset, so an asset never shows two versions of one part. Proof: database suite
+- [ ] **A removed part.** When a new version no longer has a part that is in use, each use stays at the last version that had it, shown as held with the reason, and its owner is told. The rule that refuses such a version for shared story sections is lifted. Proof: database suite; walk step
 - [ ] **What is shown honours a hold** for the kinds that follow, in reading, presenting and export. A held version that no longer exists has a named outcome. Proof: database suite
 - [ ] **Correct under concurrency:** a hold while the part is published; an approval while a user saves; two server processes. Proof: database suite with two processes, no deadlock in 1,000 interleavings
 - [ ] **Hold all for today** holds every part of an asset at what it shows now, ends by itself at the end of the person's day, and says so; the note of [DG-689](/Roadmap/DG-689-changed-since-last-shown/item.md) then returns. Proof: database suite that moves the clock
@@ -35,18 +37,27 @@ A person ten minutes before a meeting needs a way to freeze a deck without copyi
 
 ## Scope
 
-In: the hold, its end, what is shown, the controls. Out: making diagrams and tables follow; Replace.
+In: the hold, its end, what is shown, the controls, a removed part. Out: holds set by an approval ([DG-632](/Roadmap/DG-632-reference-pins/item.md)); making diagrams and tables follow; Replace.
 
 **Size:** L: two to three weeks.
 
-**Needs:** [DG-632](/Roadmap/DG-632-reference-pins/item.md), and through it the trial [DG-647](/Roadmap/DG-647-project-picture-trial/item.md): the owner decides there whether the reference rule is built. [DG-689](/Roadmap/DG-689-changed-since-last-shown/item.md) for the note the hold lives in.
+**Needs:** [DG-689](/Roadmap/DG-689-changed-since-last-shown/item.md) for the note the hold lives in. It no longer waits for [DG-632](/Roadmap/DG-632-reference-pins/item.md) or the trial [DG-647](/Roadmap/DG-647-project-picture-trial/item.md) (owner decision 2027-01-01).
 
-**Needed by:** nothing yet.
+**Needed by:** [DG-632](/Roadmap/DG-632-reference-pins/item.md), which sets the same hold when a spec is approved; [DG-648](/Roadmap/DG-648-atlas-sites/item.md) Atlas Sites, for the hold on a page.
+
+## Settled by the owner on 1 January 2027
+
+Recorded in the [owner decisions of 1 January 2027](/Research/RS-53-governed-reuse-trust-reuse/notes/2027-01-01-owner-decisions-for-the-roadmap.md).
+
+- One rule: everything follows, and an approval sets holds. Not chosen: follow everywhere with no exception for specs; a default by kind as [DG-632](/Roadmap/DG-632-reference-pins/item.md) was written.
+- The hold starts before the trial is decided. This changes the rule of 22 December that the trial decides all reference work; it still decides [DG-632](/Roadmap/DG-632-reference-pins/item.md).
+- One hold covers every use of that part in the asset. This replaces "one block" of the Sites decision D66, so a hold is stored beside the asset and not in a block.
+- A version that removes a part in use is warned about and let through; its users stay on the last version that had the part.
+- "Hold all for today" ends by itself at the end of the day, as an exception to D66. A hold on a single part stays until someone lets it go. Not chosen: "Hold all" until let go; no "Hold all".
 
 ## To settle at the start
 
-- The owner decided on 1 January 2027: a reference follows the latest published version, with a hold. [DG-632](/Roadmap/DG-632-reference-pins/item.md) was written before, with a default by kind. The two must be made one rule before either is built. This is the owner's.
-- What a hold covers was decided under delegation as "every use of that part in my asset"; the Sites decision D66 says one block. The owner can overturn it.
+- The risk the owner accepted: if the trial reshapes specs, the approval side may need rework. Keep "who or what set this hold" open for a second source from the first migration on.
 
 ## MCP
 
@@ -58,7 +69,6 @@ In: the hold, its end, what is shown, the controls. Out: making diagrams and tab
 
 ## For the coding agent
 
-- Do not start before [DG-632](/Roadmap/DG-632-reference-pins/item.md) is retired or the owner has joined the two items.
 - Build from this item and slice 4 of the [contract draft](/Research/RS-53-governed-reuse-trust-reuse/outputs/2027-01-01-first-release-contract-draft.md); the table follows section 3.4 of the [backend design](/Research/RS-53-governed-reuse-trust-reuse/notes/2027-01-01-lineage-backend-design.md), the concurrency cases its spike S5.
 - Held is never a colour on a line (`src/edges/edge-style.ts`: kinds differ by arrowhead and dash only).
 - The words: Hold, Let go, "Hold all for today". Not Pin, not Freeze, not Release.

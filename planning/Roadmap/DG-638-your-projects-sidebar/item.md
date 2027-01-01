@@ -5,6 +5,7 @@ description: "The sidebar shows the projects a person works on in one group at t
 tags: ["roadmap", "DG-638"]
 timestamp: "2026-12-22T08:21:25Z"
 status: "planned"
+milestone: "R3-B"
 depends_on: ["DG-636"]
 mcp: "in-item"
 ---

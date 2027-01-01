@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Current roadmap"
 description: "Current delivery order and direction of Atlas."
 tags: ["roadmap", "plan"]
-timestamp: "2027-01-01T16:00:00Z"
+timestamp: "2027-01-01T17:40:00Z"
 status: "active"
 ---
 
@@ -14,6 +14,8 @@ Imported on 2026-11-15 from the source repository, reworded without the previous
 Updated 2026-10-03 with reviewed implementation progress; the owner's reprioritization remains unchanged.
 
 ## Direction and authorization
+
+**Order of open work (owner decisions 2027-01-01).** All 89 open items are grouped into eleven deliverables and ordered in "Ordered delivery" below: close what is open, then three lanes side by side over three rounds, the pilot steps alongside, eight items parked. The [implementation plan](2027-01-01-implementation-plan.md) explains it and the [execution guidance](execution-guidance.md) says how builders work in it. The paragraphs that follow record how V1 was directed; they stay as the record.
 
 **Internal V1 is the professional organization employee platform.** The immediate outcome is secure sign-in, managed folder access, durable collaboration/history, automatic safe releases, and recoverable operation. New authoring conveniences, presenter features, vendor expansion, library harvest, and formal onboarding/adoption do not compete with that outcome.
 
@@ -28,6 +30,8 @@ The owner authorized implementation with subagents on 2026-10-02. DG-71 and DG-5
 **Three areas (owner decision 2026-10-10, evening).** Content is organised as Personal (permanent Diagrams and Components folders plus the person's own folders), Shared (folders the person was invited to) and Public (one administrator-owned area per server with the fixed folders Diagrams, Components, Templates, Examples and Catalog). Publishing means proposing a Personal document into a Public folder for administrator approval in Review; Review and Trash close the sidebar above the account footer and Recent is removed. [DG-126](../completed/DG-126-public-area-personal-folders/item.md) built the areas, [DG-127](../completed/DG-127-sidebar-personal-shared-public/item.md) reorganised the sidebar and [DG-128](../completed/DG-128-publish-into-public-folders/item.md) lets proposals create new Public documents; all three are in main and retired (2026-10-11). The in-place Docker Desktop upgrade was dropped because Atlas is live on Azure (owner decision 2026-10-11). [DG-129](../completed/DG-129-catalog-as-governed-documents/item.md) moved the catalog into the same model and was retired on 2026-10-26, accepted as built; the plan is [2026-10-10-personal-shared-public-areas-plan.md](2026-10-10-personal-shared-public-areas-plan.md).
 
 ## Reading order and release vocabulary
+
+Since 2027-01-01: [PRODUCT.md](../../../PRODUCT.md) -> "Ordered delivery" in this file -> [implementation plan](2027-01-01-implementation-plan.md) -> [execution guidance](execution-guidance.md) -> the plan of the deliverable -> the selected item, with the [open item index](item-index.md) for what it needs. The chain for V1 was:
 
 [PRODUCT.md](../../../PRODUCT.md) -> [internal V1 delivery plan](2026-10-02-internal-v1-delivery-plan.md) -> [Azure architecture](../../Research/RS-07-hosted-platform-architecture/outputs/2026-10-02-azure-deployment-concept.md) -> this file -> [item index](item-index.md) -> the selected work package.
 
@@ -52,6 +56,27 @@ Modest single-region hosting on Azure Container Apps with one production environ
 Preserve shipped local functionality, the organization Bright/Dark/System, src/compat, patches, and read-only guards. Do not expose Vite middleware or unauthenticated local MCP. Security, audit, migration safety, accessibility, and operations are acceptance criteria from the first slice, not late optional additions.
 
 ## Ordered delivery
+
+Order set by the owner on 2027-01-01, from the [implementation plan](2027-01-01-implementation-plan.md): close what is open, then three lanes side by side; when a lane is free, its next deliverable starts. Item dependencies win over this order. The runner takes it for release `all`.
+
+Runner order, the three lanes interleaved: DG-597, DG-529, DG-531, DG-578, DG-164, DG-557, DG-62, DG-625, DG-624, DG-652, DG-651, DG-674, DG-675, DG-682, DG-683, DG-653, DG-593, DG-676, DG-684, DG-590, DG-677, DG-685, DG-591, DG-679, DG-687, DG-592, DG-678, DG-686, DG-595, DG-681, DG-692, DG-680, DG-688, DG-689, DG-691, DG-690, DG-634, DG-648, DG-532, DG-646, DG-655, DG-647, DG-656, DG-663, DG-654, DG-665, DG-657, DG-658, DG-659, DG-660, DG-627, DG-661, DG-662, DG-672, DG-530, DG-666, DG-630, DG-667, DG-631, DG-668, DG-635, DG-669, DG-633, DG-670, DG-632, DG-671, DG-636, DG-637, DG-638, DG-639, DG-640, DG-641, DG-642, DG-643, DG-644, DG-645, DG-456, DG-125, DG-610, DG-404, DG-394.
+
+| Stage | Items in order | Done when |
+| --- | --- | --- |
+| Now: close what is open | DG-597, DG-529, DG-531, DG-578, DG-164, DG-557, DG-62, DG-625, DG-624, DG-652, DG-651, DG-674, DG-675, DG-682, DG-683 | Every started item is retired or its blocker is named. Test time comes first, because it shortens every later proof run. |
+| Round 1, lane A: User tables launch | DG-593, DG-590, DG-591, DG-592, DG-595 | DG-595, the launch acceptance, is retired. |
+| Round 1, lane B: Shared editor parts | DG-676, DG-677, DG-679, DG-678, DG-681, DG-680 | All six retired. DG-679 and DG-681 come before DG-678 and DG-680, because Sites and reuse wait for them. |
+| Round 1, lane C: Governed reuse and Lineage | DG-684, DG-685, DG-687, DG-686, DG-692, DG-688, DG-689, DG-691, DG-690 | All nine retired. The first five need no editor parts; DG-688 and DG-691 start when DG-676, DG-679 and DG-681 have landed. |
+| Round 2, lane A: Projects: picture and trial | DG-634, DG-646, DG-647 | The trial is decided: build, change or drop for each held project item. |
+| Round 2, lane B: Atlas Sites | DG-648 | DG-648 is split into its items first, then built. It needs DG-676 to DG-679. |
+| Round 2, lane C: Live editing | DG-653, DG-532, DG-655, DG-656, DG-654, DG-657, DG-658, DG-659, DG-660, DG-627, DG-661, DG-662, DG-672, DG-530 | DG-530, the parent, is retired. DG-653 starts now, because its counters need weeks of use before they say anything. |
+| Round 3, lane A: People in the interface | DG-663, DG-665, DG-666, DG-667, DG-668, DG-669, DG-670, DG-671 | All eight retired. DG-663 and DG-665 are pulled forward if live editing reaches DG-660 first. |
+| Round 3, lane B: Projects with templates | DG-630, DG-631, DG-635, DG-633, DG-632, DG-636, DG-637, DG-638, DG-639, DG-640, DG-641, DG-642, DG-643, DG-644, DG-645 | Only what the trial says to build. DG-645, the launch acceptance, is retired. |
+| Alongside: pilot and operations | DG-456, DG-125, DG-610, DG-404, DG-394 | Runs beside the lanes at the owner's pace. DG-610 and DG-404 are ordinary build work and fill a gap in any lane. |
+
+Parked by the owner, outside the order: DG-29, DG-32, DG-33, DG-39, DG-40, DG-63, DG-455, DG-148.
+
+## V1 stages M0 to M5 (the order until 2027-01-01)
 
 | Stage                                            | Items in order                           | Exit                                                                                                         |
 | ------------------------------------------------ | ---------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
@@ -219,7 +244,7 @@ There are 22 required V1 items (DG-100 added on 2026-10-05), thirteen V2 items (
 
 ## Governed reuse and Lineage (2027-01-01)
 
-[DG-684 to DG-692 delivery plan](2027-01-01-governed-reuse-plan.md): reuse of assets in other assets as a governed capability (owner request of 2027-01-01, research RS-53): two measurements and a design study first, then Lineage as a large modal, look-alikes on create, standing and Confirm, what changed since a person last presented, reach and the weekly note, the reuse rate, and the hold, which waits for DG-632. Not placed in the ordered delivery above: an item starts when the owner names it. Nothing is shipped.
+[DG-684 to DG-692 delivery plan](2027-01-01-governed-reuse-plan.md): reuse of assets in other assets as a governed capability (owner request of 2027-01-01, research RS-53): two measurements and a design study first, then Lineage as a large modal, look-alikes on create, standing and Confirm, what changed since a person last presented, reach and the weekly note, the reuse rate, and the hold. Thirteen owner decisions of that day are recorded with the plan; DG-632 now builds on the hold. Placed in the ordered delivery above as lane C of round 1 (owner decision 2027-01-01). Nothing is shipped.
 
 ## People in the interface (2026-12-31)
 

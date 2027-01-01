@@ -52,12 +52,16 @@ function facts() {
 
 /**
  * `own` limits contributors to their own rows (`rows.own`). `config` goes to the services.
+ * `home` is the document that holds the store once it is locked, null for the table itself, and
+ * `stored: false` a table without a store that cannot get one (it went to Public meanwhile).
  * Answers `{ services, people, events, sent }`:
  * `events` the audit events in order, `sent` every statement's text.
  */
 export function eraseWorld({
   own = false,
   config = { tableErasure: true },
+  home = null,
+  stored = true,
 } = {}) {
   const f = facts();
   const revision = own ? REVISIONS.own : REVISIONS.all;
@@ -69,6 +73,8 @@ export function eraseWorld({
     publicationId: null,
     folderId: "team",
   };
+  // The services keep a table's store by its version, from one world to the next.
+  if (!stored) f.facts.documents[IDS.table].version += 1;
   f.facts.revisions[revision] = {
     ...structuredClone(f.facts.revisions.draft),
     id: revision,
@@ -129,8 +135,15 @@ export function eraseWorld({
     [/FROM revisions/, () => [{ source_bytes: Buffer.from(yaml(own)) }]],
     [
       /^SELECT id FROM table_stores WHERE document_id/,
-      () => [{ id: IDS.store }],
+      () => (stored ? [{ id: IDS.store }] : []),
     ],
+    [/^SELECT id FROM table_stores WHERE id=/, () => [{ id: IDS.store }]],
+    [
+      /^SELECT d\.head_revision_id AS id/,
+      () => [{ id: revision, shown: null, home }],
+    ],
+    [/^INSERT INTO table_stores/, () => []],
+    [/^SELECT ts\.id FROM table_stores/, () => []],
   ];
   const subject = (uuid) => ({
     ...f.actors[uuid],

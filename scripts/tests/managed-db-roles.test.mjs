@@ -259,8 +259,14 @@ const LOCK_SITES = {
   // DG-586: a definition save that changes a link column does the same.
   // DG-593: a delete locks its table's store first, so it finds the copies
   // committed while it waited. A save that changes a column's type locks the
-  // store also when it rewrites no cell.
-  "table-row-services.mjs": ["table_stores", "table_stores", "table_stores"],
+  // store also when it rewrites no cell. An erase locks the store before it
+  // asks whether the table moved to Public meanwhile (DG-593).
+  "table-row-services.mjs": [
+    "table_stores",
+    "table_stores",
+    "table_stores",
+    "table_stores",
+  ],
   // DG-143: a reader's marks for one document, locked before they are replaced.
   "reader-marks-services.mjs": ["reader_marks"],
   // DG-397 B3: an open email invitation, locked by the sign-in that

@@ -150,7 +150,7 @@ async function measureEdits(connect, { id, store }, people, actor) {
                 },
               ],
               via: "browser",
-              check: checked ? typeCheck(tx, opened) : null,
+              check: checked ? typeCheck(tx, opened, opened.d.id) : null,
             });
             await client.query("COMMIT");
             rows[i].version = written.rows[0].version;

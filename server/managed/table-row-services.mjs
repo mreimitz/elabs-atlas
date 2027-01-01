@@ -740,8 +740,9 @@ export function createTableRowServices(config) {
   }
 
   /**
-   * The store whose rows the table `d` shows, `{ id, kind, documentId, asOf
-   * }`, or null while it has none: its own, else what `storeBehind` finds.
+   * The store whose rows the table `d` shows, `{ id, kind, documentId,
+   * ownerId, asOf }`, or null while it has none: its own, else what
+   * `storeBehind` finds. `ownerId` is the document that holds it.
    * Only a table's own store is kept, under the document's version: a move
    * to or from Public changes the version of the document it leaves.
    * `found` is its own store as `withPublicTypes` read it, null for none.
@@ -752,6 +753,7 @@ export function createTableRowServices(config) {
       id,
       kind: "table",
       documentId: d.id,
+      ownerId: d.id,
       asOf: null,
       sourceId: id,
     });
@@ -903,10 +905,13 @@ export function createTableRowServices(config) {
    * One write: decide, run, and with `dryRun` roll back. `run(tx, ctx)`
    * returns the answer; `ctx` holds `{ actor, table, columns, ownOnly,
    * store, guard, check, sent, via, graph }`, `graph()` the table's `graphOf`,
-   * `check` what every write of cells hands to the row store (`typeCheck`),
+   * `check` what every write hands to the row store or calls itself once it
+   * holds the store (`typeCheck`): also whether the rows are still those of
+   * the document the right was decided for,
    * `sent(rows)` the sent rows as the columns are now (`asSent`), refused
    * when one names a column that is of another type in Public.
-   * When a column changed its type meanwhile, all of it is done again.
+   * When a column changed its type meanwhile, or the table moved to Public,
+   * all of it is done again, the decision and the question included.
    */
   function write(input, options, run) {
     return repeatOnTypeChange((people, texts) =>
@@ -952,7 +957,13 @@ export function createTableRowServices(config) {
         let found = right.store;
         if (!found && create)
           found = {
-            id: (await createStore(tx, { tenantId, documentId })).storeId,
+            id: (
+              await createStore(tx, {
+                tenantId,
+                documentId,
+                publishedAs: d.publishedAs ?? null,
+              })
+            ).storeId,
           };
         if (beforeWrite) await beforeWrite(tx, { actor, documentId });
         const result = await run(tx, {
@@ -962,7 +973,8 @@ export function createTableRowServices(config) {
           ownOnly,
           store: found?.id ?? null,
           guard: guardOf(tx, actor),
-          check: typeCheck(tx, opened),
+          // A store made above is the table's own, as one found here is.
+          check: typeCheck(tx, opened, right.store?.ownerId ?? d.id),
           sent: (rows) => {
             refuseRetyped(
               opened.behind,
@@ -3458,6 +3470,30 @@ export function createTableRowServices(config) {
      * `counted` only: which rows were whose stays out of the audit, for an
      * answer with a hidden name and an ordinary row alike (DG-590).
      * A row id the table does not hold counts 0.
+     *
+     * The store is locked first, as every write of rows does, and then it is
+     * asked whether the table moved to Public meanwhile (`check`): its rows
+     * would be erased there by a right of the draft. This erase and an approval
+     * of its table, or the Trash, take their locks in one order, so neither
+     * can wait for the other in a circle:
+     *
+     *   policy, then documents and folders, then table stores (the table
+     *   before its copies, each by id), then rows, comments and pictures.
+     *
+     * - This erase: policy (shared), this store, then in `erase_table_rows`
+     *   (migration 174) the comments on the rows and the copies of this table
+     *   by id. It locks no document, before or after.
+     * - An approval: policy (shared), the documents (`lockPublished`,
+     *   review-services.mjs), then the stores (`hold` and `move`,
+     *   table-publishing.mjs).
+     * - Emptying the Trash: the documents and folders, then everything of them
+     *   in one statement (`lockEntry` and `removeSet`, trash-purge.mjs). This
+     *   erase never meets it: a table in the Trash is refused here.
+     * - An erase of a person's answers, their own or an administrator's:
+     *   policy, then store by store in id order (`eraseAnswerBatches`). It
+     *   takes several stores, and the approval of a workbook moves its tables
+     *   in the workbook's order: those two can meet in a circle. PostgreSQL
+     *   then ends one, which wrote nothing and is done again (DG-593, log).
      */
     async erase(input) {
       const enabled = config.tableErasure === true;
@@ -3480,6 +3516,14 @@ export function createTableRowServices(config) {
         const audit = dryRun
           ? null
           : commandAudit(w.actor, ERASE_AUDIT_ACTION, input.requestId);
+        if (w.store) {
+          await runStatement(
+            tx,
+            "SELECT id FROM table_stores WHERE id=$1::uuid FOR NO KEY UPDATE",
+            [w.store],
+          );
+          await w.check([]);
+        }
         const counts = w.store
           ? await countErasure(tx, {
               storeId: w.store,

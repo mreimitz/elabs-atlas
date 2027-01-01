@@ -180,12 +180,16 @@ export async function openLoadNode({ url }) {
   const inflight = new Set();
   let counter = 0;
 
-  const fresh = (person) => ({
-    ...person,
-    verifiedAt: Date.now() - 1,
-    expiresAt: Date.now() + 3_600_000,
-    writableUntil: Date.now() + 3_600_000,
-  });
+  const fresh = (person) => {
+    // One reading of the clock: a session writable past its end is refused.
+    const now = Date.now();
+    return {
+      ...person,
+      verifiedAt: now - 1,
+      expiresAt: now + 3_600_000,
+      writableUntil: now + 3_600_000,
+    };
+  };
   function remember(people) {
     for (const p of people)
       evidence.set(p.objectId, {

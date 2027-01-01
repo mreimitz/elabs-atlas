@@ -3,6 +3,10 @@ import { randomUUID } from "node:crypto";
 import { test } from "node:test";
 import { FACTS_READ_BUDGET } from "../../server/managed/facts.mjs";
 import { createManagedReadServices } from "../../server/managed/read-services.mjs";
+import {
+  requestCost,
+  withRequestCost,
+} from "../../server/managed/request-cost.mjs";
 import { tenantId } from "../tests/helpers/identity-harness.mjs";
 import { createDesignDefaultServices } from "../../server/managed/design-default-services.mjs";
 import { clearDesignResolutionCache } from "../../server/managed/design-resolution.mjs";
@@ -248,6 +252,61 @@ test("DG-603 design systems over HTTP and MCP on PostgreSQL", async (t) => {
     assert.deepEqual(
       [await total(w.owner), await total(w.stranger), await total(nick)],
       [1, 1, 0],
+    );
+  });
+
+  // DG-625: the page draws from `view=without-usage`, then asks for the counts.
+  await t.test("view=without-usage answers the system uncounted", async () => {
+    const aboutUse = ["adoption", "usage-partial"];
+    /** A body with every field that depends on content emptied. */
+    const uncounted = (body) => {
+      const copy = structuredClone(body);
+      copy.usage = null;
+      for (const row of colourRows(copy.colours)) row.usedBy.count = null;
+      for (const group of copy.artwork.kinds)
+        for (const piece of group.pieces) piece.usage = null;
+      for (const design of copy.slides.designs)
+        for (const layout of design.layouts) {
+          layout.usage = null;
+          layout.stories = null;
+        }
+      for (const design of copy.documents.designs)
+        design.usage = { documents: null, assets: [] };
+      copy.health = copy.health.filter((i) => !aboutUse.includes(i.id));
+      return copy;
+    };
+    for (const who of [w.owner, nick])
+      for (const id of [packageId, "base"]) {
+        const plain = await detail(who, `${id}?view=without-usage`);
+        assert.equal(plain.usage, null, id);
+        assert.deepEqual(plain, uncounted(plain), `${id} holds no count`);
+        assert.deepEqual(plain, uncounted(await detail(who, id)), id);
+      }
+    // Refused alike: an unknown system, and a view nobody defined.
+    for (const query of ["", "?view=without-usage"])
+      assert.equal(
+        (await w.get(nick, `/api/v1/design-systems/${randomUUID()}${query}`))
+          .status,
+        404,
+      );
+    assert.equal(
+      (await w.get(w.owner, `/api/v1/design-systems/${packageId}?view=names`))
+        .status,
+      400,
+    );
+    const reads = createManagedReadServices({
+      store: w.store,
+      tenantId,
+      clock: Date.now,
+      administratorEvidence: w.administratorEvidence,
+    });
+    await assert.rejects(
+      reads.designSystem({
+        actor: w.owner.actor,
+        system: packageId,
+        view: "names",
+      }),
+      { code: "invalid-input" },
     );
   });
 
@@ -823,6 +882,37 @@ test("DG-603 design systems over HTTP and MCP on PostgreSQL", async (t) => {
         folderId: nested.id,
         path: ["Hidden", "Nested"],
       });
+    },
+  );
+
+  // Last, because it adds stories the cases above would count.
+  await t.test(
+    "view=without-usage: more content, no more statements",
+    async () => {
+      const reads = createManagedReadServices({
+        store: w.store,
+        tenantId,
+        clock: Date.now,
+        administratorEvidence: w.administratorEvidence,
+      });
+      const statements = (form = { view: "without-usage" }) =>
+        withRequestCost(async () => {
+          clearDesignResolutionCache();
+          const body = await reads.designSystem({
+            actor: nick.actor,
+            system: packageId,
+            ...form,
+          });
+          assert.equal(body.usage === null, form.view !== undefined);
+          return requestCost().dbStatements;
+        });
+      const before = await statements();
+      assert.ok(before > 0);
+      // The control: the whole read of the same system does more.
+      const whole = await statements({});
+      assert.ok(before < whole, `${before} of ${whole}`);
+      for (let i = 1; i <= 4; i++) await d.story(`Uncounted ${i}`);
+      assert.equal(await statements(), before);
     },
   );
 });

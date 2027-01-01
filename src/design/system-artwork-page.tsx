@@ -39,6 +39,7 @@ import {
   type ArtworkPiece,
   type Ground,
 } from "./system-artwork-logos-model";
+import { countsText, useSystemCounts } from "./system-counts";
 
 /** A bare icon link that downloads a picture; the tooltip is its name. */
 export function DownloadLink({
@@ -129,12 +130,16 @@ function Row({
 export function ArtworkDetail({
   piece,
   theme,
+  shared = false,
 }: {
   piece: ArtworkPiece;
+  /** A catalog piece: no system counts it, so it never says that its count is coming. */
+  shared?: boolean;
   /** The viewed system's theme, whose surface roles draw the grounds. */
   theme?: string;
 }) {
   const note = groundNote(piece);
+  const waiting = countsText(useSystemCounts(), "value");
   return (
     <div className="flex flex-col gap-4" data-artwork-detail={piece.id}>
       <div className="grid grid-cols-2 gap-2">
@@ -187,6 +192,12 @@ export function ArtworkDetail({
                   {asset.title}
                 </a>
               ))}
+            </span>
+          </Row>
+        ) : waiting && !shared ? (
+          <Row label="Used by">
+            <span className="text-muted-foreground" data-artwork-usage="">
+              {waiting}
             </span>
           </Row>
         ) : null}
@@ -301,6 +312,9 @@ export function SystemArtworkPage({
   const piece =
     kinds.flatMap((group) => group.pieces).find((p) => p.id === selected) ??
     null;
+  const waiting = countsText(useSystemCounts());
+  const usageOf = (item: ArtworkPiece, group: string) =>
+    usageLabel(item.usage) ?? (group === catalog?.kind ? null : waiting);
   const snippet = piece ? decorationSnippet(piece) : null;
   // The drawer is an app layer: Escape closes it, as it closes the details panel (keymap.ts).
   useLayer(piece !== null, "artwork-detail", () => setSelected(null));
@@ -409,9 +423,9 @@ export function SystemArtworkPage({
                       />
                       <span className="flex flex-col p-2">
                         <span className="text-label">{item.label}</span>
-                        {usageLabel(item.usage) ? (
+                        {usageOf(item, group.kind) ? (
                           <span className="text-caption text-muted-foreground">
-                            {usageLabel(item.usage)}
+                            {usageOf(item, group.kind)}
                           </span>
                         ) : null}
                       </span>
@@ -439,7 +453,13 @@ export function SystemArtworkPage({
           ) : null
         }
       >
-        {piece ? <ArtworkDetail piece={piece} theme={theme} /> : null}
+        {piece ? (
+          <ArtworkDetail
+            piece={piece}
+            theme={theme}
+            shared={catalog?.pieces.includes(piece)}
+          />
+        ) : null}
       </SideDock>
     </div>
   );

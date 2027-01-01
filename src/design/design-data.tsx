@@ -25,6 +25,8 @@ import type {
   DesignHealthItem,
   DesignSystem,
   DesignSystemSummary,
+  DesignSystemWithoutUsage,
+  ShownDesignSystem,
 } from "../managed/guards";
 import type { DesignPackage, ThemeLayer } from "./design-model";
 import {
@@ -70,15 +72,24 @@ export interface DesignData {
   /** DG-603: one design system's read (`GET /api/v1/design-systems/{system}`). */
   loadSystem?: (id: string, signal?: AbortSignal) => Promise<DesignSystem>;
   /**
-   * DG-603, DG-611: "New design system" (its own dialog). Absent: no such control. DG-608 (C2):
-   * given the system whose page it is on, the dialog starts at a copy of that system.
+   * DG-625: the same read without its usage counts (`?view=without-usage`). The system's page
+   * draws from it and asks `loadSystem` for the counts after. Absent: one read, `loadSystem`.
    */
-  startNewSystem?: (from?: DesignSystem) => void;
+  loadSystemWithoutUsage?: (
+    id: string,
+    signal?: AbortSignal,
+  ) => Promise<DesignSystemWithoutUsage>;
+  /**
+   * DG-603, DG-611: "New design system" (its own dialog). Absent: no such control. DG-608 (C2):
+   * given the system whose page it is on, the dialog starts at a copy of that system. A method, as
+   * `editSystem`: the page may hold the system before its usage is counted, which neither reads.
+   */
+  startNewSystem?(from?: ShownDesignSystem): void;
   /**
    * DG-603: "Edit" on a system's pages. DG-608 (C1): opens the person's draft of the system's
    * theme, starting it first when there is none.
    */
-  editSystem?: (system: DesignSystem) => void;
+  editSystem?(system: ShownDesignSystem): void;
   /** The named design owners and what each owns, for the restricted notice. */
   owners: readonly { person: Person; scope: string }[];
   proposals: readonly DesignProposal[];

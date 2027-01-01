@@ -159,3 +159,110 @@ for (const [name, component, target] of [
     }
   });
 }
+
+// DG-625: what uses a design system decides whether its removal is harmless, so the action waits
+// for the count, and a count that failed is said rather than passed off as no use.
+async function designTrash(
+  getDesignSystem,
+  run,
+  { publicationId = "p1" } = {},
+) {
+  const deleted = [];
+  ui.configureManaged({
+    client: {
+      getDesignSystem,
+      getDocument: async () => ({ etag: '"1"' }),
+      deleteDocument: (id) => {
+        deleted.push(id);
+        return new Promise(() => {});
+      },
+    },
+  });
+  try {
+    await render(
+      h(ui.DeleteDocumentDialog, {
+        target: {
+          id: "d1",
+          title: "Tide",
+          folderId: "f0",
+          kind: "design-package",
+          publicationId,
+        },
+        onOpenChange: () => {},
+      }),
+    );
+    await settle();
+    await run({ dialog: dialogOf("alertdialog"), deleted });
+  } finally {
+    await render(null);
+    ui.configureManaged({});
+  }
+}
+
+test("DG-625: a design system cannot be moved to the Trash before its uses are counted", async () => {
+  let answer;
+  const held = new Promise((resolve) => {
+    answer = resolve;
+  });
+  await designTrash(
+    () => held,
+    async ({ dialog, deleted }) => {
+      assert.match(dialog.textContent, /Atlas is counting what uses it\./);
+      assert.equal(primaryOf(dialog).getAttribute("aria-busy"), "true");
+      await act(async () => primaryOf(dialog).click());
+      await settle();
+      assert.deepEqual(deleted, [], "the click before the count does nothing");
+      assert.equal(cancelOf(dialog).disabled, false, "Cancel needs no count");
+
+      await act(async () =>
+        answer({ usage: { total: 4, chosen: 1 }, health: [] }),
+      );
+      await settle();
+      assert.match(dialog.textContent, /3 assets follow it; 1 chose it\./);
+      assert.doesNotMatch(dialog.textContent, /counting/);
+      await act(async () => primaryOf(dialog).click());
+      await settle();
+      assert.deepEqual(deleted, ["d1"]);
+    },
+  );
+});
+
+test("DG-625: a count that failed is said in the Trash dialog, not shown as no use", async () => {
+  await designTrash(
+    async () => {
+      // A published design system this person may not read, for one.
+      throw new ui.ManagedApiError(404, "not-found", "Not found.");
+    },
+    async ({ dialog, deleted }) => {
+      assert.match(
+        dialog.textContent,
+        /Atlas could not count what uses it\. Stories, documents and diagrams may draw with it\./,
+      );
+      assert.doesNotMatch(dialog.textContent, /counting|0 chose it/);
+      // The answer is in: the person may go on, knowing that the count is missing.
+      assert.notEqual(primaryOf(dialog).getAttribute("aria-busy"), "true");
+      await act(async () => primaryOf(dialog).click());
+      await settle();
+      assert.deepEqual(deleted, ["d1"]);
+    },
+  );
+});
+
+test("DG-625: a design system that was never published is moved without a word about uses", async () => {
+  const asked = [];
+  await designTrash(
+    async (id) => {
+      asked.push(id);
+      throw new ui.ManagedApiError(404, "not-found", "Not found.");
+    },
+    async ({ dialog, deleted }) => {
+      assert.doesNotMatch(dialog.textContent, /count|draw with/);
+      assert.deepEqual(asked, [], "nothing draws with it, so nothing is asked");
+      assert.notEqual(primaryOf(dialog).getAttribute("aria-busy"), "true");
+      await act(async () => primaryOf(dialog).click());
+      await settle();
+      assert.deepEqual(deleted, ["d1"]);
+    },
+    { publicationId: null },
+  );
+});

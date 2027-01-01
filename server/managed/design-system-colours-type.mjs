@@ -237,7 +237,8 @@ const roleTitle = (role) => BRAND_LABEL[role] ?? roleLabel(role);
 /**
  * The Colours part. `effective` is the system's effective theme, `baseEffective` the base
  * system's (`mergeThemeLayers([])`, or null for the base system itself), `usage` its
- * `usageSummary` (only `total` and `byKind` are read), `baseLabel` the base system's name.
+ * `usageSummary` (only `total` and `byKind` are read), `baseLabel` the base system's name. DG-625:
+ * a null `usage` is a read that did not count, so every role's `usedBy.count` is null.
  */
 export function coloursPart({
   effective,
@@ -300,7 +301,12 @@ export function coloursPart({
       drawnOn: pair ? pair.on : null,
       contrast,
       usedBy: {
-        count: EVERYWHERE.has(role) ? total : Math.min(count, total),
+        count:
+          usage === null
+            ? null
+            : EVERYWHERE.has(role)
+              ? total
+              : Math.min(count, total),
         everywhere: EVERYWHERE.has(role),
       },
       differs: differs(role),

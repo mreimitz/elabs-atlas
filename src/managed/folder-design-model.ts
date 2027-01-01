@@ -75,6 +75,9 @@ export const FOLDER_DESIGN_LABELS = {
     fallBack:
       "Until it is restored, they draw with the next folder up or the workspace default.",
     chosenHealth: "Design home lists the ones that chose it.",
+    counting: "Atlas is counting what uses it.",
+    uncounted:
+      "Atlas could not count what uses it. Stories, documents and diagrams may draw with it.",
     undo: "Undo",
   },
 } as const;
@@ -268,25 +271,31 @@ export interface TrashDesignCounts {
  * The counts a design system's Move to Trash dialog shows first (RS-50 §5), from its one-system
  * read: `usage.total` is every readable asset it draws, `usage.chosen` those that name it
  * themselves, and a `usage-partial` health item says the read stopped early. Null when nothing
- * readable uses it, so the dialog says nothing more.
+ * readable uses it, so the dialog says nothing more. DG-625: `failed` when the read stopped early
+ * before it found a use, because that is not the same as no use.
  */
 export function trashDesignCounts(
   system: Pick<DesignSystem, "usage" | "health">,
-): TrashDesignCounts | null {
+): TrashDesignRead {
   const total = system.usage.total;
-  if (total <= 0) return null;
+  const partial = system.health.some((item) => item.id === "usage-partial");
+  if (total <= 0) return partial ? "failed" : null;
   const chosen = Math.min(Math.max(system.usage.chosen ?? 0, 0), total);
   return {
     follow: total - chosen,
     chosen,
-    partial: system.health.some((item) => item.id === "usage-partial"),
+    partial,
   };
 }
 
-/** The dialog's added sentences for `counts`, or "" when there are none. */
-export function trashDesignSentence(counts: TrashDesignCounts | null): string {
+/** DG-625: `failed` is a count that is not known, which is not the same as nothing using it. */
+export type TrashDesignRead = TrashDesignCounts | null | "failed";
+
+/** The dialog's added sentences for `counts`, or "" when nothing uses the design system. */
+export function trashDesignSentence(counts: TrashDesignRead): string {
   if (!counts) return "";
   const words = FOLDER_DESIGN_LABELS.trash;
+  if (counts === "failed") return [words.uncounted, words.fallBack].join(" ");
   return [
     words.counts(counts.follow, counts.chosen, counts.partial),
     words.fallBack,

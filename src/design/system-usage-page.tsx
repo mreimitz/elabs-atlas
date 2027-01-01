@@ -19,10 +19,11 @@ import {
   managedErrorMessage,
   type DesignExportTextFormat,
 } from "../managed/client";
-import type { DesignSystem } from "../managed/guards";
+import type { ShownDesignSystem } from "../managed/guards";
 import { managedClient } from "../managed/store";
 import { HEALTH_EMPTY, HealthList } from "./design-health-list";
 import { downloadBlob, downloadFile } from "./design-system-download";
+import { countsText, useSystemCounts } from "./system-counts";
 import {
   DESIGN_MD_NAME,
   healthBadge,
@@ -169,9 +170,14 @@ function UsageBar({ segments }: { segments: UsageSegment[] }) {
   );
 }
 
-export function SystemUsagePage({ system }: { system: DesignSystem }) {
-  const segments = usageSegments(system.usage);
-  const rows = kindRows(system.usage);
+export function SystemUsagePage({ system }: { system: ShownDesignSystem }) {
+  const waiting = countsText(useSystemCounts());
+  const { usage } = system;
+  // A count that stopped early before it found a use does not know that there is none.
+  const unknown =
+    usage?.total === 0 &&
+    system.health.some((item) => item.id === "usage-partial");
+  const rows = usage ? kindRows(usage) : [];
   const badge = healthBadge(system.health);
   const healthRows = usageHealthRows(system.id, system.health);
   const lines = mcpLines(system.id).join("\n");
@@ -230,12 +236,20 @@ export function SystemUsagePage({ system }: { system: DesignSystem }) {
     >
       <Card className="gap-3 p-4" data-usage-card="who">
         <h2 className="text-subtitle">{USAGE_LABELS.who}</h2>
-        {system.usage.total === 0 ? (
+        {!usage || unknown ? (
+          // DG-625: not counted is never drawn as "Not used yet".
+          <p
+            className="text-caption text-muted-foreground"
+            data-usage-counts=""
+          >
+            {unknown ? countsText("failed") : waiting}
+          </p>
+        ) : usage.total === 0 ? (
           <p className="text-caption text-muted-foreground" data-usage-empty="">
             {USAGE_LABELS.notUsed}
           </p>
         ) : (
-          <UsageBar segments={segments} />
+          <UsageBar segments={usageSegments(usage)} />
         )}
         <ul className="flex flex-col" data-usage-kinds="">
           {rows.map((row) => {

@@ -18,6 +18,7 @@ import { parse } from "yaml";
 import { storyStage } from "../spec/story-stage.mjs";
 import type { ManagedClient } from "../managed/client";
 import { isManagedApiError } from "../managed/client";
+import { managedClient } from "../managed/store";
 import type {
   DesignAreaBody,
   DocumentKind,
@@ -684,6 +685,12 @@ export async function loadWaitingDesignProposals(
   });
 }
 
+/** DG-625: one function for every read of the area, so reading it again starts no system anew. */
+const loadSystemWithoutUsage: DesignData["loadSystemWithoutUsage"] = (
+  id,
+  signal,
+) => managedClient().getDesignSystemWithoutUsage(id, signal);
+
 /** Nothing to show yet (loading, or the area not opened): the shipped base and the artwork. */
 export function emptyHostedDesign(
   artwork: readonly DesignPiece[],
@@ -701,6 +708,7 @@ export function emptyHostedDesign(
       proposals: [],
       changes: { themes: false, stories: false, documents: false },
       administrator: false,
+      loadSystemWithoutUsage,
     },
   };
 }
@@ -855,6 +863,7 @@ export async function loadHostedDesign(
         documents: sectionView("documents")?.changes === true,
       },
       administrator: viewer?.administrator === true,
+      loadSystemWithoutUsage,
     },
   };
 }

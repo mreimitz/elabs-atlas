@@ -37,7 +37,8 @@ export interface ColourRow {
     dark: ContrastMeasure;
     level: "AAA" | "AA" | "graphics" | null;
   } | null;
-  usedBy: { count: number; everywhere: boolean };
+  /** `count` is null while the system's usage is not counted (DG-625). */
+  usedBy: { count: number | null; everywhere: boolean };
   /** Whether either mode's value differs from the base system's. */
   differs: boolean;
 }
@@ -141,9 +142,10 @@ export function contrastChip(
   };
 }
 
-/** The used-by link text: "everywhere", "61 assets", "1 asset", "none". */
-export function usedByText(usedBy: ColourRow["usedBy"]): string {
+/** The used-by link text: "everywhere", "61 assets", "1 asset", "none"; null when not counted. */
+export function usedByText(usedBy: ColourRow["usedBy"]): string | null {
   if (usedBy.everywhere) return "everywhere";
+  if (usedBy.count === null) return null;
   if (usedBy.count === 0) return "none";
   return `${usedBy.count} ${usedBy.count === 1 ? "asset" : "assets"}`;
 }

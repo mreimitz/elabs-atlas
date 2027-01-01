@@ -1489,3 +1489,66 @@ test("DG-619: the names listing reads no content and counts no usage, and answer
   assert.deepEqual(usageWork, []);
   forgetPackagePublication();
 });
+
+// DG-625: `?view=without-usage` on the one-system route.
+test("DG-625: the one-system route passes its view on, and refuses any other value", async () => {
+  const { personalAdapter, personalRoutes } =
+    await import("../../server/managed/routes/personal.mjs");
+  const { COOKIE_NAMES } =
+    await import("../../server/managed/routes/transport.mjs");
+  const ACTOR = { id: "reader", tenantId: "T" };
+  const calls = [];
+  const personal = personalAdapter({
+    folderServices: {
+      async ensurePersonalArea() {},
+      async ensurePublicArea() {},
+    },
+    readServices: {
+      async personal() {},
+      async shared() {},
+      async public() {},
+      async designSystem(input) {
+        calls.push(input);
+        return { system: input.system };
+      },
+    },
+    pagination: { begin() {}, page() {} },
+    tenantId: "T",
+  });
+  const route = personalRoutes.find((r) => r.name === "design-system-get");
+  const call = async (query) => {
+    let status = null;
+    await route.handler({
+      req: {
+        method: "GET",
+        url: `/api/v1/design-systems/base${query}`,
+        headersDistinct: { cookie: [`${COOKIE_NAMES.session}=session-token`] },
+      },
+      res: {
+        setHeader() {},
+        writeHead(code) {
+          status = code;
+        },
+        end() {},
+      },
+      params: { system: "base" },
+      dependencies: {
+        identity: { authenticate: async () => ACTOR },
+        personal,
+      },
+    });
+    return status;
+  };
+  assert.equal(await call(""), 200);
+  assert.equal(await call("?view=without-usage"), 200);
+  assert.deepEqual(calls, [
+    { actor: ACTOR, system: "base" },
+    { actor: ACTOR, system: "base", view: "without-usage" },
+  ]);
+  // A value the route does not know never reaches the read, let alone the whole answer.
+  for (const query of ["?view=names", "?view=", "?view=Without-usage"]) {
+    const answer = await call(query).catch((error) => error.status);
+    assert.equal(answer, 400, query);
+  }
+  assert.equal(calls.length, 2);
+});

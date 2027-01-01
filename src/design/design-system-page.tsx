@@ -12,7 +12,7 @@
  * "coming soon".
  * Read-only: nothing here changes a design; Edit opens the existing draft start.
  */
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import {
   Badge,
   Button,
@@ -36,8 +36,7 @@ import {
   Pencil,
   Plus,
 } from "lucide-react";
-import { isManagedApiError } from "../managed/client";
-import type { DesignSystem } from "../managed/guards";
+import type { ShownDesignSystem } from "../managed/guards";
 import { WithTooltip } from "../shell/with-tooltip";
 import { managedClient } from "../managed/store";
 import {
@@ -92,14 +91,13 @@ import {
 import { SystemOverviewSlides } from "./system-overview-slides";
 import { HealthList } from "./design-health-list";
 import { SystemSlidesPage } from "./system-slides-page";
+import {
+  SystemCountsProvider,
+  countsText,
+  useSystemCounts,
+} from "./system-counts";
+import { useSystem } from "./system-read";
 import { SystemUsagePage } from "./system-usage-page";
-
-type Read =
-  | { status: "none" }
-  | { status: "loading" }
-  | { status: "missing" }
-  | { status: "error" }
-  | { status: "ready"; system: DesignSystem };
 
 /** The screens that are editors (they draw their read-only state). */
 const EDITOR_SURFACES = new Set([
@@ -108,40 +106,6 @@ const EDITOR_SURFACES = new Set([
   "story",
   "document",
 ]);
-
-function useSystem(id: string): { read: Read; retry: () => void } {
-  const { loadSystem } = useDesignData();
-  const [read, setRead] = useState<Read>({ status: "loading" });
-  const [attempt, setAttempt] = useState(0);
-  useEffect(() => {
-    // `unfiled` is no design system: it has no record to read, only lists.
-    if (id === UNFILED_DESIGN_SYSTEM) return;
-    const controller = new AbortController();
-    setRead({ status: "loading" });
-    (loadSystem ?? (() => Promise.reject(new Error("no reader"))))(
-      id,
-      controller.signal,
-    ).then(
-      (system) => {
-        if (!controller.signal.aborted) setRead({ status: "ready", system });
-      },
-      (error: unknown) => {
-        if (controller.signal.aborted) return;
-        setRead({
-          status:
-            isManagedApiError(error) && error.status === 404
-              ? "missing"
-              : "error",
-        });
-      },
-    );
-    return () => controller.abort();
-  }, [id, loadSystem, attempt]);
-  return {
-    read: id === UNFILED_DESIGN_SYSTEM ? { status: "none" } : read,
-    retry: () => setAttempt((value) => value + 1),
-  };
-}
 
 function LocalNavigation({
   id,
@@ -235,11 +199,12 @@ function OverviewBody({
   variables,
 }: {
   overview: SystemOverview;
-  system: DesignSystem;
+  system: ShownDesignSystem;
   /** The system's theme as CSS variables, so the document thumbnails draw under it. */
   variables: Record<string, string>;
 }) {
   const base = `#m/design/${overview.id}`;
+  const counts = useSystemCounts();
   return (
     <div
       className="flex flex-col gap-4 p-4 md:p-6"
@@ -251,7 +216,7 @@ function OverviewBody({
         owners={overview.owners}
         ownersLabel={overview.ownersLabel}
         published={overview.published}
-        usage={overview.usage}
+        usage={overview.usage ?? countsText(counts)}
         colours={system.colours}
       />
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
@@ -316,7 +281,8 @@ function OverviewBody({
   );
 }
 
-function SystemActions({ system }: { system: DesignSystem }) {
+function SystemActions({ system }: { system: ShownDesignSystem }) {
+  const counts = useSystemCounts();
   const { editSystem } = useDesignData();
   const { canEdit, phone } = useDesignView();
   const address = `${location.origin}${location.pathname}#m/design/${system.id}`;
@@ -335,6 +301,8 @@ function SystemActions({ system }: { system: DesignSystem }) {
         icon={<Download />}
         variant="ghost"
         size="icon-sm"
+        // The file holds the counts: it waits for them, and says null when they did not load.
+        disabled={counts === "loading"}
         onClick={() =>
           downloadFile(
             `${system.name}.json`,
@@ -656,7 +624,7 @@ export function colourCreateActions(
   data: DesignData,
   system: string,
   view: { canEdit: boolean; phone?: boolean; state?: string },
-  from?: DesignSystem | null,
+  from?: ShownDesignSystem | null,
 ): { newSystem: (() => void) | null } {
   const none = { newSystem: null };
   if (system === "base" || system === UNFILED_DESIGN_SYSTEM || view.phone)
@@ -691,6 +659,7 @@ export function DesignSystemPage({
   const view = useDesignView();
   const { read, retry } = useSystem(id);
   const system = read.status === "ready" ? read.system : null;
+  const counts = read.status === "ready" ? read.counts : "ready";
   const overview = useMemo(
     () => (system ? systemOverview(system) : null),
     [system],
@@ -1096,26 +1065,29 @@ export function DesignSystemPage({
     ) : null;
 
   return (
-    <div
-      className="flex min-h-0 flex-1 flex-col"
-      data-surface="system"
-      data-system={id}
-      data-system-view={page ?? "overview"}
-      data-system-ready={settled ? "" : undefined}
-      aria-busy={settled ? undefined : true}
-    >
-      {bar}
-      <div className="flex min-h-0 flex-1 flex-col md:flex-row">
-        <LocalNavigation
-          id={id}
-          page={page}
-          heading={heading}
-          only={unfiled ? UNFILED_PAGES : undefined}
-        />
-        <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto">
-          {body}
+    <SystemCountsProvider value={counts}>
+      <div
+        className="flex min-h-0 flex-1 flex-col"
+        data-surface="system"
+        data-system={id}
+        data-system-view={page ?? "overview"}
+        data-system-ready={settled ? "" : undefined}
+        data-system-counts={read.status === "ready" ? counts : undefined}
+        aria-busy={settled ? undefined : true}
+      >
+        {bar}
+        <div className="flex min-h-0 flex-1 flex-col md:flex-row">
+          <LocalNavigation
+            id={id}
+            page={page}
+            heading={heading}
+            only={unfiled ? UNFILED_PAGES : undefined}
+          />
+          <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto">
+            {body}
+          </div>
         </div>
       </div>
-    </div>
+    </SystemCountsProvider>
   );
 }

@@ -2420,11 +2420,18 @@ export function createManagedReadServices(config) {
     /**
      * DG-603: one design system's overview (`DesignSystem`); `system` is a package document ID
      * or `base`. A package the actor may not read answers `not-found`, as an unknown one does.
+     *
+     * DG-625: `view: "without-usage"` answers the same system, decided the same way, without
+     * counting its uses (`DesignSystemWithoutUsage`): no content is read.
      */
     designSystem(input) {
-      return execute(input, ["actor", "system"], (tx, actor, now) =>
-        designSystemDetail(tx, actor, now, input.system),
-      );
+      return execute(input, ["actor", "system", "view"], (tx, actor, now) => {
+        if (input.view !== undefined && input.view !== "without-usage")
+          throw new ManagedReadError("invalid-input");
+        return designSystemDetail(tx, actor, now, input.system, {
+          countsUsage: input.view === undefined,
+        });
+      });
     },
     /**
      * DG-607: one design system as DESIGN.md (`design-md.mjs`), `{ name, version, text }`: the
@@ -4222,11 +4229,12 @@ export function createManagedReadServices(config) {
   }
   /**
    * DG-603: one design system's overview (`DesignSystem`); `system` is a package document ID or
-   * `base`. Shared by `designSystem` and its DESIGN.md export (DG-607).
+   * `base`. Shared by `designSystem` and its DESIGN.md export (DG-607). DG-625: `countsUsage`
+   * false leaves the usage counts out.
    */
-  async function designSystemDetail(tx, actor, now, system) {
+  async function designSystemDetail(tx, actor, now, system, options) {
     const only = system === BASE_SYSTEM ? BASE_SYSTEM : requireUuid(system);
-    const [found] = await designSystemsOf(tx, actor, now, only);
+    const [found] = await designSystemsOf(tx, actor, now, only, options);
     if (!found) throw new ManagedReadError("not-found");
     // DG-605: the artwork's usage, authors and colours, measured on this one-system read.
     // DG-606: the members' stored manifests draw the Slides and Documents parts.
@@ -4337,15 +4345,21 @@ export function createManagedReadServices(config) {
    * to one scan ledger: packages by `publication.read` on their current publication, content
    * by `followerReader`.
    */
-  async function designSystemsOf(tx, actor, now, only) {
-    return (await designHomeOf(tx, actor, now, only)).systems;
+  async function designSystemsOf(tx, actor, now, only, options) {
+    return (await designHomeOf(tx, actor, now, only, options)).systems;
   }
   /**
    * DG-611-c (milestone 5): `designSystemsOf` with the Design home's health (`loadDesignHome`).
    * A folder counts there only when the actor may read it (`folder.read`), an asset only when
    * `followerReader` admits it, the rule of `usage.total`.
    */
-  async function designHomeOf(tx, actor, now, only) {
+  async function designHomeOf(
+    tx,
+    actor,
+    now,
+    only,
+    { countsUsage = true } = {},
+  ) {
     const ledger = scanLedger(tx);
     const { placed, mayRead } = systemReader(tx, actor, now, ledger);
     const authorized = async (action, resource) => {
@@ -4379,6 +4393,7 @@ export function createManagedReadServices(config) {
       readsContent: followerReader(authorized),
       prepare: (documentIds) => designSetReads(tx, ledger, documentIds),
       readsFolder,
+      countsUsage,
       place: (entry) =>
         systemPlace(
           tx,

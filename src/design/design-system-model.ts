@@ -8,6 +8,7 @@ import type {
   DesignAreaPackage,
   DesignHealthItem,
   DesignSystem,
+  ShownDesignSystem,
   DesignSystemSummary,
 } from "../managed/guards";
 import {
@@ -452,7 +453,8 @@ export interface SystemOverview {
   ownersLabel: string | null;
   /** "Published 1.4, 17 Dec". */
   published: string | null;
-  usage: string;
+  /** "Used by 12 assets"; null while its usage is not counted (DG-625). */
+  usage: string | null;
   /** The six hero colours, each with its label and hex. */
   hero: { role: string; label: string; hex: string }[];
   allColours: string;
@@ -472,7 +474,7 @@ export interface SystemOverview {
 }
 
 export function systemOverview(
-  system: DesignSystem,
+  system: ShownDesignSystem,
   now?: Date,
 ): SystemOverview {
   const base = system.id === BASE_DESIGN_SYSTEM;
@@ -509,7 +511,7 @@ export function systemOverview(
       system.version !== null && system.lastPublished
         ? `Version ${system.version} · ${shortDate(system.lastPublished.at, now)}`
         : null,
-    usage: usedByLabel(system.usage.total),
+    usage: system.usage ? usedByLabel(system.usage.total) : null,
     hero: system.board.swatches.slice(0, 6).map((swatch) => ({
       role: swatch.role,
       label: labels.get(swatch.role) ?? swatch.role,

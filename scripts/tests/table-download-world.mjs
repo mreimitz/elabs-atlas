@@ -205,6 +205,10 @@ export function world(tables, { switches = {} } = {}) {
       "FROM table_stores WHERE document_id",
       ([id]) => (docs[id]?.text ? [{ id: docs[id].store }] : []),
     ],
+    [
+      "FROM table_stores s WHERE s.document_id",
+      ([id]) => (docs[id]?.text ? [{ id: docs[id].store }] : []),
+    ],
     ["pg_collation", () => [{ icu: true }]],
     ["set_config('enable_nestloop'", () => [{}]],
     [

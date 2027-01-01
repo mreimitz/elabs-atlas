@@ -21,6 +21,8 @@ import { TABLE_LABELS } from "./labels";
 import { askExposure, readExposures, type Exposure } from "./table-exposure";
 
 export const ROWS_PAGE_SIZE = 100;
+/** The most rows one page may ask for. */
+export const ROWS_PAGE_MAX = 200;
 
 export interface TableColumn {
   readonly key: string;
@@ -895,6 +897,8 @@ export async function fetchTableFit(
 /** DG-586: a column of another table that links to this one, and the rows that name one row here. */
 export interface LinkingColumn {
   readonly table: { readonly id: string; readonly title: string };
+  /** DG-593: a draft's published table, when it links here too: an "Add up" column may name either. */
+  readonly publishedTableId?: string;
   readonly key: string;
   readonly label: string;
   /** What that table has to add up. */
@@ -933,6 +937,7 @@ export async function fetchLinkingColumns(
     const table = readTableRef(l?.table);
     const key = asText(l?.key);
     if (!l || !table || key === "") return [];
+    const published = asText(l.publishedTableId);
     const rows = (Array.isArray(l.rows) ? l.rows : []).flatMap(
       (entry: unknown) => {
         const r = record(entry);
@@ -943,6 +948,7 @@ export async function fetchLinkingColumns(
     return [
       {
         table,
+        ...(published === "" ? {} : { publishedTableId: published }),
         key,
         label: asText(l.label) || key,
         columns: (Array.isArray(l.columns) ? l.columns : []).flatMap(

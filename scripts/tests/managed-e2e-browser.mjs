@@ -71222,6 +71222,197 @@ async function diagramCommentsWalk(browser, origin, { ownerName }) {
       dana.locator("[data-comment-mark], [data-comment-chip]"),
     ).toHaveCount(0),
   );
+
+  // DG-665: on a phone an open panel covers the canvas and everything drawn on it, and the
+  // options menu's Comments opens the panel as the toolbar button does.
+  // Of the selectors with an element lying in `frame`: whether there is any (`some`), and those
+  // whose element is painted over it (`over`).
+  const paintedOver = (frame, selectors) =>
+    frame.evaluate((host, wanted) => {
+      const area = host.getBoundingClientRect();
+      let some = false;
+      const over = wanted.flatMap((selector) =>
+        [...document.querySelectorAll(selector)].flatMap((element) => {
+          const box = element.getBoundingClientRect();
+          const x = box.left + box.width / 2;
+          const y = box.top + box.height / 2;
+          if (
+            !box.width ||
+            x <= area.left ||
+            x >= area.right ||
+            y <= area.top ||
+            y >= area.bottom ||
+            getComputedStyle(element).visibility === "hidden"
+          )
+            return [];
+          some = true;
+          return host.contains(document.elementFromPoint(x, y))
+            ? []
+            : [selector];
+        }),
+      );
+      return { some, over };
+    }, selectors);
+  const hitsItself = (locator) =>
+    locator.evaluate((element) => {
+      const box = element.getBoundingClientRect();
+      return element.contains(
+        document.elementFromPoint(
+          box.left + box.width / 2,
+          box.top + box.height / 2,
+        ),
+      );
+    });
+  const chrome = [
+    '[data-lens-chrome="technical"] [data-slot="diagram-title"]',
+    '[data-lens-chrome="technical"] [data-slot="diagram-legend"]',
+    '[data-lens-chrome="technical"] [data-slot="zoom-controls"]',
+    '[data-lens-chrome="technical"] [data-comment-chip]',
+  ];
+  const chips = dana.locator(
+    '[data-lens-chrome="technical"] [data-comment-chip]',
+  );
+  const commentsEntry = async () => {
+    await expect(dana.getByRole("menu")).toHaveCount(0, { timeout: 10000 });
+    await expect(async () => {
+      if ((await dana.getByRole("menu").count()) === 0)
+        await dana
+          .locator(
+            '[data-slot="diagram-toolbar"] [data-slot="document-file-menu"]',
+          )
+          .click();
+      await expect(dana.getByRole("menu")).toBeVisible({ timeout: 3000 });
+    }).toPass({ timeout: 20000 });
+    return dana.getByRole("menuitemcheckbox", { name: "Comments" });
+  };
+  await dana.setViewportSize(PHONE);
+  await open(dana);
+  let entry = await commentsEntry();
+  await expect(entry).toHaveAttribute("aria-checked", "false");
+  await entry.click();
+  await verify(
+    "Reader (phone): with the marks off, the menu's Comments shows them and opens the panel",
+    () => expect(panel(dana)).toBeVisible({ timeout: 15000 }),
+  );
+  await open(dana);
+  await expect(chips.first()).toBeVisible({ timeout: 30000 });
+  await expect(panel(dana)).toBeHidden();
+  entry = await commentsEntry();
+  await expect(entry).toHaveAttribute("aria-checked", "true");
+  await entry.click();
+  await verify(
+    "Reader (phone): with the marks shown, one press of the menu's Comments opens the panel and keeps them",
+    async () => {
+      await expect(panel(dana)).toBeVisible({ timeout: 15000 });
+      await expect(chips.first()).toBeAttached();
+    },
+  );
+  const lastFace = panel(dana)
+    .locator('[data-slot="comment-author-face"]')
+    .last();
+  await expect(lastFace).toBeVisible({ timeout: 25000 });
+  await verify(
+    "Reader (phone): the last comment's face is on top at its own centre, over no mark",
+    async () => {
+      await lastFace.scrollIntoViewIfNeeded();
+      await expect
+        .poll(() => hitsItself(lastFace), { timeout: 10000 })
+        .toBe(true);
+    },
+  );
+  await verify(
+    "Reader (phone): nothing of the canvas is painted over the open Comments panel",
+    () =>
+      expect
+        .poll(() => paintedOver(panel(dana), chrome), { timeout: 10000 })
+        .toEqual({ some: true, over: [] }),
+  );
+  await shot(dana, "diagram-comments-phone-panel");
+  await panel(dana).getByRole("button", { name: "Close comments" }).click();
+  await expect(panel(dana)).toBeHidden({ timeout: 10000 });
+  // A chip that is the element at its own centre, once the panel has slid away.
+  let mark = null;
+  await verify(
+    "Reader (phone): with the panel closed, a mark on the canvas is the element at its own centre",
+    () =>
+      expect
+        .poll(
+          async () => {
+            mark = null;
+            for (const chip of await chips.all())
+              if (await hitsItself(chip)) {
+                mark = chip;
+                return true;
+              }
+            return false;
+          },
+          { timeout: 15000 },
+        )
+        .toBe(true),
+  );
+  if (mark) {
+    const thread = await mark.getAttribute("data-thread");
+    const box = await mark.boundingBox();
+    await dana.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    await verify("Reader (phone): a press on the mark opens its thread", () =>
+      expect(
+        panel(dana).locator(`[data-thread="${thread}"]`).first(),
+      ).toBeVisible({ timeout: 15000 }),
+    );
+  }
+  await dana.setViewportSize(VIEWPORT);
+
+  await owner.setViewportSize(PHONE);
+  await open(owner);
+  const titleBox = owner.locator(chrome[0]);
+  await expect(titleBox).toBeVisible({ timeout: 60000 });
+  const covered = await titleBox.boundingBox();
+  await fileMenu(owner, "Saved versions");
+  const details = owner.locator('[data-slot="details-panel"]');
+  await expect(details).toBeVisible({ timeout: 30000 });
+  await verify(
+    "Owner (phone): the open Details panel is on top where the title box lies, and so are its controls",
+    () =>
+      expect
+        .poll(
+          () =>
+            details.evaluate((host, box) => {
+              const inside = (x, y) =>
+                host.contains(document.elementFromPoint(x, y));
+              const blocked = [
+                ...host.querySelectorAll('button, [role="tab"]'),
+              ].filter((control) => {
+                const own = control.getBoundingClientRect();
+                const x = own.left + own.width / 2;
+                const y = own.top + own.height / 2;
+                return (
+                  x > box.x &&
+                  x < box.x + box.width &&
+                  y > box.y &&
+                  y < box.y + box.height &&
+                  !control.contains(document.elementFromPoint(x, y))
+                );
+              });
+              return {
+                underTitleBox: inside(
+                  box.x + box.width / 2,
+                  box.y + box.height / 2,
+                ),
+                blocked: blocked.map((control) => control.textContent),
+              };
+            }, covered),
+          { timeout: 10000 },
+        )
+        .toEqual({ underTitleBox: true, blocked: [] }),
+  );
+  await verify(
+    "Owner (phone): nothing of the canvas is painted over the open Details panel",
+    () =>
+      expect
+        .poll(() => paintedOver(details, chrome), { timeout: 10000 })
+        .toEqual({ some: true, over: [] }),
+  );
+  await owner.setViewportSize(VIEWPORT);
 }
 
 /**

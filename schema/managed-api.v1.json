@@ -2147,7 +2147,7 @@
         "x-status": "implemented",
         "x-authorization-action": "document.read",
         "x-work-item": "DG-586",
-        "description": "Since contract 1.149.0 (DG-586). The link columns of other tables, and of this one, that name this table: what an \"Add up\" column can add up. With row, also the rows whose column links to that row, at most 100 of each column in their table's order; count counts all of them. Decided document.read on the head (else 404 not-found). Only tables the caller can open are answered, each decided document.read before any of its rows is read, and nothing is said of any other; a table where people see only their own rows, and rows given as private answers, are left out. columns holds the columns there the caller can read, link columns left out. An answer that would take longer than 2 seconds to find is 503. Accepts a browser session or one personal API key, as the other table routes do.",
+        "description": "Since contract 1.149.0 (DG-586). The link columns of other tables, and of this one, that name this table: what an \"Add up\" column can add up. With row, also the rows whose column links to that row, at most 100 of each column in their table's order; count counts all of them. Decided document.read on the head (else 404 not-found). Only tables the caller can open are answered, each decided document.read before any of its rows is read, and nothing is said of any other; a table where people see only their own rows, and rows given as private answers, are left out. columns holds the columns there the caller can read, link columns left out. A table that stands in Public beside its draft is answered once, as the draft, to a caller who can open the draft; since API contract 1.169.0 publishedTableId then names the published table, only when the caller can open it too and it has the same link column naming this table, and is absent in every other case. An answer that would take longer than 2 seconds to find is 503. Accepts a browser session or one personal API key, as the other table routes do.",
         "parameters": [
           {
             "name": "tableId",
@@ -40386,6 +40386,12 @@
                       "type": "string"
                     }
                   }
+                },
+                "publishedTableId": {
+                  "type": "string",
+                  "format": "uuid",
+                  "maxLength": 36,
+                  "description": "Since API contract 1.169.0. The published table of a draft, whose id an \"Add up\" column may hold instead. Only when the caller can open it and it has the same link column naming this table; otherwise absent."
                 },
                 "key": {
                   "type": "string",

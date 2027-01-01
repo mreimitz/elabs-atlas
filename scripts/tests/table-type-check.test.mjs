@@ -1,7 +1,8 @@
 /**
  * DG-593: a row write beside a save that changes a column's type
  * (server/managed/table-type-check.mjs): what stops a write and what does not, how often the
- * server does it again, what it sends then, and that no writer of cells goes without. Over a
+ * server does it again, what it sends then, and that no writer of cells goes without. Also that
+ * the write's own statement asks first whether anything changed (migration 183). Over a
  * recording database double, which runs no SQL: that the lock and the second read really order the
  * two is proven in scripts/integration/managed-table-links.test.mjs, with two connections.
  *
@@ -12,6 +13,7 @@ import { randomUUID } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
 import test from "node:test";
 import { loadTable } from "../../src/spec/table-source.mjs";
+import { SHOWN_IN_PUBLIC } from "../../server/managed/table-in-public.mjs";
 import {
   addRows,
   createStore,
@@ -239,6 +241,153 @@ test("a write checks its columns after its statement and before it reads the ans
       write.name,
     );
   }
+});
+
+/** The three writers of cells, each with a row of its own. */
+const WRITES = (cells) => [
+  [addRows, [{ cells }]],
+  [setRows, [{ id: randomUUID(), version: 1, cells }]],
+  [restoreRows, [{ id: randomUUID(), position: "1", cells, createdBy: null }]],
+];
+/** Runs `write` with `check` over a database that answers `answer`; `{ sent, asked }`. */
+async function written(write, rows, answer, prepared) {
+  const sent = [];
+  const asked = [];
+  const check = async (keys) => {
+    asked.push(keys);
+  };
+  if (prepared !== undefined) check.prepared = prepared;
+  const db = {
+    async query(text, values) {
+      // A prepared statement is sent as one object.
+      sent.push(
+        typeof text === "string"
+          ? { text, values }
+          : { text: text.text, values: text.values ?? values },
+      );
+      return { rows: [answer] };
+    },
+  };
+  await write(db, {
+    storeId: randomUUID(),
+    guard: {
+      actorId: randomUUID(),
+      epoch: 1,
+      credential: { kind: "session", id: randomUUID(), version: "1" },
+    },
+    columns: [{ key: "no", type: "text" }],
+    rows,
+    via: "browser",
+    check,
+    // What follows the check is not asked here: the answer names no rows.
+  }).catch(() => {});
+  return { sent, asked };
+}
+
+test("a write asks in its own statement whether the definition still stands", async () => {
+  const prepared = {
+    document: randomUUID(),
+    head: randomUUID(),
+    shown: null,
+  };
+  for (const [write, rows] of WRITES({ no: "V-1" })) {
+    for (const [unchanged, asks] of [
+      [true, 0],
+      [false, 1],
+      [null, 1],
+      [undefined, 1],
+    ]) {
+      const { sent, asked } = await written(
+        write,
+        rows,
+        { admitted: 1, unchanged },
+        prepared,
+      );
+      assert.equal(asked.length, asks, `${write.name}: ${unchanged}`);
+      assert.ok(sent[0].text.startsWith("WITH "), write.name);
+    }
+    // Called on the row of the locking step, never inside it: that step is
+    // materialized, so it answers only once the lock is granted.
+    const { sent } = await written(write, rows, { admitted: 1 }, prepared);
+    const { text, values } = sent[0];
+    const lock = text.match(/^s AS MATERIALIZED \((.*)\),?$/m);
+    assert.ok(lock, write.name);
+    assert.match(lock[1], / FOR NO KEY UPDATE OF st$/);
+    assert.ok(!lock[1].includes("table_definition_unchanged"), write.name);
+    const call = text.match(
+      /^fits AS MATERIALIZED \(SELECT public\.table_definition_unchanged\(s\.id, \$(\d+)::uuid, \$(\d+)::uuid, \$(\d+)::uuid\) AS unchanged FROM s\),?$/m,
+    );
+    assert.ok(call, text);
+    assert.deepEqual(
+      call.slice(1).map((n) => values[n - 1]),
+      [prepared.document, prepared.head, prepared.shown],
+    );
+    assert.equal(text.match(/table_definition_unchanged/g).length, 1);
+    // A check that cannot name what it was prepared from is always asked.
+    const plain = await written(write, rows, { admitted: 1 }, null);
+    assert.ok(!plain.sent[0].text.includes("table_definition_unchanged"));
+    assert.equal(plain.asked.length, 1);
+  }
+});
+
+test("what a write was prepared from, where it writes", () => {
+  const id = randomUUID();
+  const [old, shown] = [randomUUID(), randomUUID()];
+  const table = tableOf(BEFORE);
+  const opened = { d: { id }, table, revisionId: old };
+  const behind = (documentId) => ({
+    documentId,
+    revisionId: shown,
+    columns: table.columns,
+    retyped: new Map(),
+  });
+  const of = (more) => typeCheck(null, { ...opened, ...more }).prepared;
+  assert.deepEqual(of({}), { document: id, head: old, shown: null });
+  // A draft whose rows are in Public: both versions count, and the draft is asked about.
+  assert.deepEqual(of({ behind: behind(randomUUID()) }), {
+    document: id,
+    head: old,
+    shown,
+  });
+  // Read as published, its rows here: the newest version of that moment counts.
+  assert.deepEqual(of({ publicationId: randomUUID(), behind: behind(id) }), {
+    document: id,
+    head: shown,
+    shown: null,
+  });
+  // Read as published, its rows with the table in Public: its own text does not count.
+  assert.deepEqual(
+    of({ publicationId: randomUUID(), behind: behind(randomUUID()) }),
+    { document: id, head: null, shown },
+  );
+  // Without a version only the check itself can tell.
+  assert.equal(of({ revisionId: null }), null);
+});
+
+// What the rule answers is held in scripts/integration/managed-table-publishing.test.mjs.
+test("migration 183 reads by the rule of SHOWN_IN_PUBLIC, with a snapshot of its own", () => {
+  const sql = readFileSync(
+    new URL(
+      "../../server/managed/migrations/183-table-definition-unchanged.sql",
+      import.meta.url,
+    ),
+    "utf8",
+  );
+  const code = sql.replace(/^--.*$/gm, "");
+  const plain = (text) => text.replaceAll("public.", "").replace(/\s+/g, " ");
+  assert.ok(plain(code).includes(plain(SHOWN_IN_PUBLIC)));
+  assert.match(
+    code,
+    /RETURNS boolean\s+LANGUAGE plpgsql VOLATILE SECURITY INVOKER SET search_path=pg_catalog,public AS/,
+  );
+  assert.doesNotMatch(
+    code,
+    /\b(?:STABLE|IMMUTABLE|SECURITY DEFINER|EXECUTE)\b/,
+  );
+  assert.match(
+    code,
+    /REVOKE ALL ON FUNCTION public\.table_definition_unchanged\(uuid, uuid, uuid, uuid\) FROM PUBLIC;/,
+  );
 });
 
 test("the first row's store is made under a shared lock on its document", async () => {

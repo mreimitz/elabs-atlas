@@ -1405,13 +1405,19 @@ views:`,
     }
   });
 
+  // The name stands in the number column and does not fit there: the page sorted
+  // by it counts it. Expected red without `sortNotFit` in `notFit` (readPage,
+  // table-rows.mjs): marked 0. And without `isPerson(old) !== isPerson(column) ||`
+  // in `turned` (applyDefinition, table-row-services.mjs): the id stays.
   await t.test("a value that does not fit says so", async () => {
     const id = await table("Visits", visitsText(PERSON));
     await add(id, [{ no: "V-1", who: me }]);
     await saved(id, visitsText("type: number"));
-    const asNumber = await read(id);
+    const asNumber = await read(id, { sort: "who" });
     assert.equal(asNumber.marked, 1);
-    assert.ok(JSON.stringify(asNumber.rows[0].cells.who).includes("Author"));
+    const cell = JSON.stringify(asNumber.rows[0].cells.who);
+    assert.ok(cell.includes("Author"), cell);
+    assert.ok(!cell.includes(me), cell);
   });
 
   await t.test(
@@ -1638,23 +1644,37 @@ views:`,
     done.catch(() => {});
     return { waited: await waitsForLock(() => over), done };
   };
-  /** Saves `id` as `yaml`; before that save commits, `call` starts and waits for it. */
+  /** The store's row as `db` sees it: another `xmin` once it was written, the same while it is only locked. */
+  const storeRow = async (db, id) =>
+    (
+      await db.query(
+        "SELECT xmin::text AS xmin FROM table_stores WHERE document_id=$1::uuid",
+        [id],
+      )
+    ).rows[0]?.xmin;
+  /**
+   * Saves `id` as `yaml`; before that save commits, `call` starts and waits for it.
+   * `wrote` in the answer: whether the save changed the store's row, or only held it.
+   */
   const saveFirst = async (id, yaml, call) => {
     const at = await head(id);
+    const row = await storeRow(w.db, id);
+    let wrote;
     let write;
     let tries = 0;
     duringWrite = () => {
       tries += 1;
     };
-    duringSave = async () => {
+    duringSave = async (tx) => {
       duringSave = null;
+      wrote = (await storeRow(tx, id)) !== row;
       write = await startUntilLocked(call);
     };
     try {
       const res = await saveOn(at, yaml);
       assert.ok([200, 201].includes(res.status), res.body);
       const answer = await write.done;
-      return { answer, waited: write.waited, tries: () => tries };
+      return { answer, waited: write.waited, wrote, tries: () => tries };
     } finally {
       duringWrite = duringSave = null;
     }
@@ -1722,6 +1742,43 @@ views:`,
       assert.equal((await whoOf(id)).length, 2);
     },
   );
+
+  // The statement that waited asks for the definition itself (migration 183).
+  // Expected red, each of the two alone, with STABLE for VOLATILE there: the
+  // definition from before the wait still fits, and the value is stored as the
+  // old type has it: an id as text, "7" instead of 7. A Person column writes
+  // the store row whatever its cells hold; text to number writes no cell.
+  for (const [held, [from, first], [to, sent], after, wrote] of [
+    [
+      "changed the table's store row",
+      [PERSON, { who: me }],
+      [TEXT, her],
+      ["Author", "Eva"],
+      true,
+    ],
+    [
+      "only locked the store row",
+      [TEXT, {}],
+      ["type: number", "7"],
+      [undefined, 7],
+      false,
+    ],
+  ])
+    await t.test(
+      `a write that waited sees the new definition: the save ${held}`,
+      async () => {
+        const id = await table("Visits", visitsText(from));
+        await add(id, [{ no: "V-1", ...first }]);
+        const added = await saveFirst(id, visitsText(to), () =>
+          addWho(id, sent),
+        );
+        assert.equal(added.answer.status, 201, added.answer.body);
+        assert.equal(added.waited, true);
+        assert.equal(added.wrote, wrote);
+        assert.equal(added.tries(), 2);
+        assert.deepEqual(await whoOf(id), after);
+      },
+    );
 
   await t.test(
     "the write comes first: the type change waits and rewrites its cell",

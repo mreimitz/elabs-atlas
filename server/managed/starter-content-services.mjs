@@ -697,6 +697,22 @@ export function createStarterContentServices(config) {
       await completePackages(actor);
     }
   }
+  // DG-682: once per process, by the delivery's first read: a default kind whose every choice
+  // lies outside the Design area (or in the Trash) is logged. The seed skips a kind that has a
+  // row, so without this entry nothing would say that no default applies.
+  let defaultsReported = false;
+  async function reportDefaultsWithoutEffect(tx) {
+    if (defaultsReported) return;
+    const kinds = await tx.designRecords.defaultKindsWithoutEffect(tenantId);
+    if (defaultsReported) return;
+    defaultsReported = true;
+    for (const kind of kinds)
+      logSafely(logger, {
+        event: "design-default-without-effect",
+        kind,
+        result: "no-default-applies",
+      });
+  }
   // DG-337 (owner decision 2026-11-11): how often a delivery started or ended in this
   // process. Facts read in another transaction (the Public page's own read) are used only
   // while it is unchanged; otherwise the delivery reads them again (`deliver`).
@@ -707,6 +723,7 @@ export function createStarterContentServices(config) {
   async function deliveryFacts(tx, files, designs) {
     const record = await tx.starterContent.get({ tenantId });
     if (record?.state !== "complete") return null;
+    await reportDefaultsWithoutEffect(tx);
     const delivered = new Set(
       await tx.starterDeliveries.delivered({ tenantId }),
     );

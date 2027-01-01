@@ -87,6 +87,8 @@ const REPEATED_EDIT_STATEMENTS = 9;
  * 12 while a write transaction walked the folder tree itself.
  */
 const HTTP_EDIT_STATEMENTS = 11;
+/** DG-593: what one added row sends, with or without a Person column: 10 measured. */
+const ADDED_ROW_STATEMENTS = 10;
 const apiKeyPepper = Buffer.alloc(32, 7).toString("base64url");
 
 test("DG-584 rows API: rights, writes, cursors and sums over HTTP", async (t) => {
@@ -1136,6 +1138,74 @@ views:
     },
   );
 
+  /** `tableText` with a Person column. */
+  const withPerson = (settings) => {
+    const days = "  - { key: days, label: Days, type: number }\n";
+    const text = tableText(settings).replace(
+      days,
+      `${days}  - { key: who, label: Who, type: person }\n`,
+    );
+    assert.notEqual(text, tableText(settings));
+    return text;
+  };
+
+  // DG-593. Expected red with the definition looked up in a statement of its
+  // own (`unchangedSql` answering null in table-rows.mjs): an added row passes
+  // ADDED_ROW_STATEMENTS and a repeated edit REPEATED_EDIT_STATEMENTS by one. The
+  // table without the Person column then sends one more too, so the comparison
+  // with it stays green: it only says that the Person column costs nothing.
+  await t.test(
+    "a Person column costs an added and a changed row no statement (statement budget)",
+    async () => {
+      const settings = { change: "contributors" };
+      const id = await table("Lean people", settings, withPerson(settings));
+      const counted = (call) =>
+        withRequestCost(async () => {
+          const out = await call();
+          return { row: out.rows[0], sent: requestCost().dbStatements };
+        });
+      const adds = (no, documentId = id, who = { who: author.actor.id }) =>
+        counted(() =>
+          rowServices.add({
+            actor: owner.actor,
+            documentId,
+            rows: [{ cells: { no, ...who } }],
+          }),
+        );
+      const plain = await table("Lean plain", settings);
+      await adds("N-0", plain, {});
+      const without = await adds("N-1", plain, {});
+      await adds("P-0");
+      const added = await adds("P-1");
+      assert.ok(
+        added.sent <= ADDED_ROW_STATEMENTS,
+        `an added row sent ${added.sent} statements`,
+      );
+      assert.ok(
+        added.sent <= without.sent,
+        `an added row sent ${added.sent} statements, ${without.sent} without a Person column`,
+      );
+      const edit = (version, who) =>
+        counted(() =>
+          rowServices.change({
+            actor: owner.actor,
+            documentId: id,
+            rows: [{ rowId: added.row.id, version, cells: { who } }],
+          }),
+        );
+      const first = await edit(added.row.version, reader.actor.id);
+      const repeated = await edit(first.row.version, chooser.actor.id);
+      assert.ok(
+        repeated.sent <= REPEATED_EDIT_STATEMENTS,
+        `a repeated edit sent ${repeated.sent} statements`,
+      );
+      assert.equal(
+        (await list(owner, id)).json.rows[1].cells.who,
+        chooser.actor.id,
+      );
+    },
+  );
+
   /** DG-584: a Brand contributor whose session the real identity checks. */
   const signedIn = async (name) => {
     const who = await w.employee(name, [], { realSession: true });
@@ -1180,13 +1250,21 @@ views:
     "a signed-in person's repeated edit checks the session once, in the edit's transaction (HTTP statement budget)",
     async () => {
       const editor = await signedIn("Editor");
-      const lean = await table("Lean over HTTP", { change: "contributors" });
+      const settings = { change: "contributors" };
+      const lean = await table(
+        "Lean over HTTP",
+        settings,
+        withPerson(settings),
+      );
       // The first request checks the session in full (the directory, the
       // evidence written to the session); later ones reuse that evidence.
       const [id] = created(await add(editor, lean, [{ no: "H-0" }]));
       let version = (await list(editor, lean)).json.rows[0].version;
       const edit = async (no) => {
-        const res = await patchRow(editor, lean, id, version, { no });
+        const res = await patchRow(editor, lean, id, version, {
+          no,
+          who: editor.actor.id,
+        });
         assert.equal(res.status, 200, res.body);
         version = res.json.rows[0].version;
         return statementsOf(res);

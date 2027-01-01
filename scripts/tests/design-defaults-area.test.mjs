@@ -60,6 +60,7 @@ test("every lookup of the default sends the one definition, and walks the Design
   const lookups = {
     defaults: (r) => r.defaults(id(1)),
     defaultPublications: (r) => r.defaultPublications(id(1)),
+    defaultKindsWithoutEffect: (r) => r.defaultKindsWithoutEffect(id(1)),
     listingReads: (r) =>
       r.listingReads({
         revisionIds: [id(2)],

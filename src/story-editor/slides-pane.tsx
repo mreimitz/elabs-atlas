@@ -69,6 +69,7 @@ import {
   useStoryCommentActions,
   useThreadPlace,
 } from "../comments/story-comments";
+import { closeCoveringPanels } from "../comments/phone-panels";
 import { slideElementIds } from "../comments/story-anchors";
 import { useComments } from "../comments/use-comments";
 import type { PointMenuHandle } from "../interaction/context-menu-entries";
@@ -768,9 +769,11 @@ export function SlidesPane({
                     onFocusedSlotChange={(slot) =>
                       storyEditorActions.setFocusedSlot(path, slot)
                     }
-                    onOpenPanel={(tab) =>
-                      storyEditorActions.setPanelTab(path, tab)
-                    }
+                    onOpenPanel={(tab) => {
+                      // The panel may be open already, under what covers the page.
+                      if (phone) closeCoveringPanels();
+                      storyEditorActions.setPanelTab(path, tab);
+                    }}
                     onRequestPicture={setPictureFor}
                   />
                   <BoxLayer

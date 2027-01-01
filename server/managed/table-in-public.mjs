@@ -25,8 +25,9 @@ import {
  * until the draft gives it the type it has in Public, which converts no cell.
  *
  * Only a Person or a link on one side counts: these cells are ids and lists of
- * links. Every other pair of types keeps its cells as typed in any table, and
- * a draft may change them itself before it is published.
+ * links. Such a column may take the type it has in Public and no other. Every
+ * other pair of types keeps its cells as typed in any table, and a draft may
+ * change them itself before it is published.
  *
  * The same happens without a draft in Public: whoever may only read a
  * publication reads its columns, and the cells follow the table's newest
@@ -132,6 +133,8 @@ async function lastInPublic(tx, { documentId, revisionId }, keys) {
  * The document in Public whose store table `$1` shows, as a join on
  * `documents d`: never for a table with a store of its own. While that
  * document is in the Trash its cells stay as they are, and so does this.
+ * `table_definition_unchanged` (migration 183) holds the same rule: a change
+ * here needs a migration that changes it there.
  */
 export const SHOWN_IN_PUBLIC = `LEFT JOIN documents o ON o.id=d.published_as
    AND EXISTS (SELECT 1 FROM table_stores s WHERE s.document_id=o.id AND s.kind='table')
@@ -322,18 +325,22 @@ export const asInPublic = (table, retyped) =>
  * stored. A draft whose rows are in Public also gets `own`, its own
  * definition, and `behind` (`{ documentId, revisionId, columns, retyped }`): Public's
  * head now and the columns it reads otherwise. Any other table is answered as it is.
+ * A published draft also says its own store, `ownStore` (`{ id, from,
+ * tenant }` or null),
+ * so that a write asks once.
  * `definitionOf(revisionId, documentId)` is the caller's `{ table }` or null.
  */
 export async function withPublicTypes(tx, read, definitionOf) {
   const { d } = read;
   if (!d.publishedAs) return read;
   const { rows } = await tx.query(
-    `SELECT o.id, o.head_revision_id AS revision_id FROM documents d ${SHOWN_IN_PUBLIC} WHERE d.id=$1::uuid`,
+    `SELECT o.id, o.head_revision_id AS revision_id, (SELECT jsonb_build_object('id', own.id, 'from', own.history_from, 'tenant', own.tenant_id) FROM table_stores own WHERE own.document_id=d.id) AS own FROM documents d ${SHOWN_IN_PUBLIC} WHERE d.id=$1::uuid`,
     [d.id],
   );
-  if (!rows[0]?.revision_id) return read;
+  const found = rows.length ? { ...read, ownStore: rows[0].own } : read;
+  if (!rows[0]?.revision_id) return found;
   const shown = await definitionOf(rows[0].revision_id, rows[0].id);
-  return asStored(tx, read, {
+  return asStored(tx, found, {
     documentId: rows[0].id,
     revisionId: rows[0].revision_id,
     columns: shown?.table.columns ?? [],

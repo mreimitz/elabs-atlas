@@ -1,0 +1,280 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Atlas · Reuse people feel · the three moments</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource-variable/source-sans-3@5/index.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource-variable/source-code-pro@5/index.css">
+<style>
+/* Type, motion and measures. No colour here. Same tokens as prototype 2. */
+html{--ss:"Source Sans 3 Variable","Source Sans 3",system-ui,sans-serif;--mo:"Source Code Pro Variable","Source Code Pro",ui-monospace,monospace;
+--t1:120ms;--t2:160ms;--t3:200ms;--tl:100ms;--o:cubic-bezier(.16,1,.3,1);--x:cubic-bezier(.4,0,1,1)}
+:root{--paper:oklch(1 0 0);--onpen:oklch(0.24 0.015 285);--bg:oklch(0.985 0.002 257);--ink:oklch(0.3 0.021 257);--ink2:oklch(0.4 0.021 257);--mut:oklch(0.5 0.012 257);--line:oklch(0.88 0.004 257);--edge:oklch(0.63 0.008 257);--tray:oklch(0.945 0.004 257);--ground:oklch(0.955 0.003 257);--pen:oklch(0.875 0.148 116.5);--pent:oklch(0.44 0.14 116.5);--warn:oklch(0.5 0.14 50);--bad:oklch(0.5 0.2 25);--info:oklch(0.482 0.114 237.3);--side:oklch(0.3 0.021 257);--onside:oklch(0.985 0.002 257);--shade:oklch(0.3 0.02 257);
+--pk0:oklch(0.626 0.188 256);--pk1:oklch(0.627 0.107 194);--pk2:oklch(0.429 0.142 143);--pk3:oklch(0.64 0.13 100);--pk4:oklch(0.534 0.147 47);--pk5:oklch(0.67 0.215 19);--pk6:oklch(0.576 0.235 342);--pk7:oklch(0.455 0.192 304)}
+[data-theme="dark"]{--paper:oklch(0.325 0.006 257);--onpen:oklch(0.24 0.015 285);--bg:oklch(0.275 0.005 257);--ink:oklch(0.97 0.002 257);--ink2:oklch(0.87 0.004 257);--mut:oklch(0.74 0.006 257);--line:oklch(0.43 0.006 257);--edge:oklch(0.62 0.008 257);--tray:oklch(0.38 0.006 257);--ground:oklch(0.235 0.005 257);--pen:oklch(0.86 0.16 118);--pent:oklch(0.86 0.16 118);--warn:oklch(0.82 0.14 64);--bad:oklch(0.81 0.13 20);--info:oklch(0.82 0.1 240);--side:oklch(0.93 0.004 257);--onside:oklch(0.24 0.015 285);--shade:oklch(0.08 0.005 257);
+--pk0:oklch(0.74 0.13 256);--pk1:oklch(0.76 0.1 194);--pk2:oklch(0.76 0.14 143);--pk3:oklch(0.8 0.12 100);--pk4:oklch(0.76 0.13 47);--pk5:oklch(0.76 0.15 19);--pk6:oklch(0.74 0.17 342);--pk7:oklch(0.74 0.14 304)}
+[data-theme="ex"]{--paper:oklch(0.995 0.006 85);--onpen:oklch(0.99 0 0);--bg:oklch(0.975 0.012 85);--ink:oklch(0.27 0.045 300);--ink2:oklch(0.38 0.04 300);--mut:oklch(0.5 0.03 300);--line:oklch(0.87 0.02 85);--edge:oklch(0.62 0.03 300);--tray:oklch(0.94 0.016 85);--ground:oklch(0.945 0.014 85);--pen:oklch(0.52 0.2 300);--pent:oklch(0.52 0.2 300);--warn:oklch(0.52 0.15 45);--bad:oklch(0.5 0.2 25);--info:oklch(0.46 0.12 215);--side:oklch(0.27 0.045 300);--onside:oklch(0.99 0.004 85);--shade:oklch(0.27 0.045 300)}
+[data-rm]{--t1:.01ms;--t2:.01ms;--t3:.01ms;--tl:.01ms}
+[data-rm] *,[data-rm] *::before,[data-rm] *::after{animation-duration:.01ms!important;animation-delay:0s!important;transition-duration:.01ms!important}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;font:14px/20px var(--ss);color:var(--ink);background:var(--ground);--cb:color-mix(in oklab,var(--edge) 55%,var(--line))}
+button{font:inherit;color:inherit;cursor:pointer}
+[hidden]{display:none!important}
+:focus{outline:0}
+:focus-visible{outline:2px solid var(--pent);outline-offset:1px}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.m{font:500 11px/16px var(--mo);letter-spacing:.04em;text-transform:uppercase;color:var(--mut);font-variant-numeric:tabular-nums}
+.i{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.ib{width:32px;height:32px;display:inline-grid;place-items:center;border:0;background:none;border-radius:4px;color:var(--ink2);padding:0;flex:none}
+.ib:hover{background:var(--tray);color:var(--ink)}
+.btn{height:32px;padding:0 14px;border-radius:4px;font:600 14px/1 var(--ss);border:0;background:var(--tray);color:var(--ink);white-space:nowrap;flex:none}
+.btn:hover{background:color-mix(in oklab,var(--ink) 7%,var(--tray))}
+.btn.sm{height:26px;padding:0 10px;font-size:13px}
+.btn[disabled]{color:var(--mut);cursor:default;background:var(--tray)}
+.stamp{display:inline-flex;align-items:center;gap:6px;height:20px;padding:0 7px;border-radius:2px;font:500 11px/1 var(--mo);letter-spacing:.04em;text-transform:uppercase;background:color-mix(in oklab,currentColor 13%,var(--paper));white-space:nowrap;flex:none}
+.stamp::before{content:"";width:5px;height:5px;background:currentColor;flex:none}
+.stamp.dr::before{background:none;box-shadow:inset 0 0 0 1px currentColor;width:6px;height:6px}
+.stamp.nr::before{background:linear-gradient(90deg,currentColor 50%,transparent 0);box-shadow:inset 0 0 0 1px currentColor;width:6px;height:6px}
+.c{position:absolute;width:10px;height:10px;border:0 solid var(--ink);pointer-events:none;opacity:0;transition:opacity 90ms var(--x),transform 90ms var(--x)}
+.tl{left:-4px;top:-4px;border-width:2px 0 0 2px;transform:translate(-8px,-8px)}.tr{right:-4px;top:-4px;border-width:2px 2px 0 0;transform:translate(8px,-8px)}
+.bl{left:-4px;bottom:-4px;border-width:0 0 2px 2px;transform:translate(-8px,8px)}.br{right:-4px;bottom:-4px;border-width:0 2px 2px 0;transform:translate(8px,8px)}
+.sel>.c{opacity:1;transform:none;transition:opacity var(--t1) linear,transform var(--t2) var(--o)}
+.fc{position:relative;display:inline-flex;flex:none;border-radius:999px;--fs:18px;width:var(--fs);height:var(--fs)}
+.fc>.fi{position:absolute;inset:0;border-radius:inherit;display:grid;place-items:center;overflow:hidden;white-space:nowrap;font:500 8px/1 var(--ss);background:color-mix(in oklab,var(--fk) 24%,var(--paper));color:color-mix(in oklab,var(--fk) 45%,var(--ink))}
+
+/* Prototype controls: not part of Atlas */
+.pc{display:flex;flex-wrap:wrap;gap:6px 8px;align-items:center;padding:6px 16px 0}
+.pc button{display:inline-flex;align-items:center;gap:6px;height:26px;padding:0 10px;border:1px solid var(--line);border-radius:4px;background:var(--paper);font:500 12px/1 var(--ss);color:var(--ink2)}
+.pc button[aria-pressed="true"]{border-color:var(--ink);color:var(--ink)}
+.pc .fill{flex:1 1 0}
+.ph{padding:4px 16px 8px;border-bottom:1px dashed var(--edge);font-size:13px;line-height:18px;color:var(--ink2);margin:0}
+.tabs{display:flex;flex-wrap:wrap;gap:6px;padding:10px 16px 0}
+.tab{display:flex;flex-direction:column;align-items:flex-start;gap:1px;padding:7px 12px 8px;border:1px solid var(--line);border-radius:4px;background:var(--paper);text-align:left;min-width:150px}
+.tab b{font:600 14px/18px var(--ss)}
+.tab span{font-size:12px;line-height:16px;color:var(--ink2)}
+.tab[aria-pressed="true"]{border-color:var(--ink);box-shadow:0 0 0 1px var(--ink)}
+.app{margin:12px 16px 16px;background:var(--bg);border:1px solid var(--line);border-radius:4px}
+.bar{display:flex;align-items:center;gap:10px;min-height:48px;padding:6px 12px 6px 16px;border-bottom:1px dashed var(--edge);background:var(--paper);flex-wrap:wrap}
+.bar h1{margin:0;font:600 16px/20px var(--ss)}
+.bar .kd{display:inline-flex;color:var(--ink2)}
+.ow{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--ink2);white-space:nowrap}
+.stage{padding:24px 16px 40px;display:flex;justify-content:center;background:var(--ground);min-height:560px}
+.col{width:min(760px,100%);display:flex;flex-direction:column;gap:14px}
+.two{width:min(1040px,100%);display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px;align-items:start}
+.card{background:var(--paper);border:1px solid var(--line);padding:16px 18px}
+.card h2{margin:0 0 2px;font:600 16px/22px var(--ss)}
+.card .sub{margin:0;font-size:13px;line-height:18px;color:var(--ink2)}
+.lbl{display:block;margin:12px 0 4px}
+.inp{width:100%;height:36px;padding:0 10px;border:1px solid var(--edge);border-radius:4px;background:var(--paper);font:inherit;color:var(--ink)}
+.inp:focus-visible{outline-offset:0}
+.err{min-height:18px;font-size:13px;line-height:18px;color:var(--bad)}
+.rows{display:flex;flex-direction:column;margin-top:10px}
+.row{display:grid;grid-template-columns:18px minmax(0,1fr) auto;column-gap:10px;row-gap:4px;align-items:start;padding:10px 0;border-top:1px dashed var(--line)}
+.row>.i{margin-top:2px;color:var(--ink2)}
+.rt{display:flex;flex-direction:column;gap:2px;min-width:0}
+.rt b{font-weight:600}
+.meta{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;font-size:13px;line-height:20px;color:var(--ink2)}
+.why{font-size:13px;line-height:18px;color:var(--ink2)}
+.acts{display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end}
+.wide{grid-column:2/-1}
+.foot{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:12px;padding-top:12px;border-top:1px dashed var(--line);font-size:13px;color:var(--ink2)}
+.btn.pri{background:var(--pen);color:var(--onpen)}
+.btn.pri:hover{background:color-mix(in oklab,var(--onpen) 8%,var(--pen))}
+.lnk{border:0;background:none;padding:2px;font-size:13px;color:var(--ink2);text-decoration:underline;text-underline-offset:3px;text-decoration-color:var(--edge)}
+.lnk:hover{color:var(--ink)}
+.src{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;padding:6px 10px;border-top:1px dashed var(--line);font-size:13px;line-height:20px;color:var(--ink2)}
+.blk{border:1px solid var(--line);background:var(--paper);display:flex;flex-direction:column}
+.blk .ar{height:70px;display:flex;flex-direction:column;justify-content:center;gap:7px;padding:0 14px;background:var(--bg)}
+.blk .ar i{display:block;height:5px;background:var(--line)}
+.blk .ar i:first-child{height:8px;width:42%;background:var(--ink2)}
+.blk.new .src{color:var(--mut)}
+.deck{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}
+.say{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;background:var(--tray);font-size:14px;line-height:20px}
+.say>.i{margin-top:2px;flex:none}
+.say.ok{background:color-mix(in oklab,var(--pen) 22%,var(--paper))}
+.say.warn{background:color-mix(in oklab,var(--warn) 12%,var(--paper))}
+.msg{display:grid;grid-template-columns:28px minmax(0,1fr);gap:10px;align-items:start}
+.msg .av{width:28px;height:28px;border-radius:30%;display:grid;place-items:center;background:var(--tray);color:var(--ink2);font:600 10px/1 var(--mo)}
+.msg.atlas .av{background:var(--ink);color:var(--bg)}
+.msg .bub{border:1px solid var(--line);background:var(--paper);padding:10px 12px;min-width:0}
+.msg .who2{display:block;margin-bottom:2px}
+.msg.in{animation:in var(--t2) var(--o) both}
+@keyframes in{from{opacity:0;transform:translateY(5px)}}
+.diff{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:6px}
+.diff div{border:1px solid var(--line);background:var(--bg);padding:6px 8px;font-size:13px;line-height:18px;color:var(--ink2)}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}
+.tile{background:var(--paper);border:1px solid var(--line);padding:14px 16px;display:flex;flex-direction:column;gap:4px}
+.tile .n{font:600 34px/38px var(--ss);font-variant-numeric:tabular-nums}
+.tile .d{font-size:13px;line-height:18px;color:var(--ink2)}
+.split{display:flex;height:8px;margin-top:6px;background:var(--tray)}
+.split i{display:block;background:var(--ink)}
+.sec{display:flex;align-items:center;gap:8px;margin-top:14px;padding-bottom:4px;border-bottom:1px solid var(--ink)}
+.sec .m{color:var(--ink)}
+.toast{position:sticky;bottom:12px;margin:0 16px;padding:9px 14px;background:var(--side);color:var(--onside);border-radius:4px;font-size:14px;line-height:20px;width:fit-content;max-width:calc(100% - 32px)}
+@media (max-width:820px){.two{grid-template-columns:minmax(0,1fr)}.row{grid-template-columns:18px minmax(0,1fr)}.acts{grid-column:2;justify-content:flex-start}.diff{grid-template-columns:1fr}}
+@media (max-width:639px){.app{margin:8px}.pc,.tabs{padding-left:8px;padding-right:8px}.ph{padding:6px 8px 10px}.stage{padding:12px 8px 32px}.tab{min-width:0;flex:1 1 45%}}
+</style>
+</head>
+<body>
+
+<div class="pc" role="group" aria-label="Prototype controls, not part of Atlas">
+  <span class="m">Prototype controls · not part of Atlas</span>
+  <span class="fill"></span><span class="m">Theme</span>
+  <button data-a="theme" data-v="" aria-pressed="true">Neutral</button><button data-a="theme" data-v="dark" aria-pressed="false">Dark</button><button data-a="theme" data-v="ex" aria-pressed="false">Another brand</button>
+  <button data-a="reset">Start this scene again</button>
+</div>
+<p class="ph">The three moments when reuse pays a person back, and the number a team watches. Invented data, nothing is connected to Atlas. Every button works.</p>
+<div class="tabs" role="group" aria-label="Scenes" id="tabs"></div>
+
+<div class="app"><header class="bar" id="bar"></header><main class="stage" id="stage"></main><div class="toast" id="toast" role="status" hidden></div></div>
+
+<script>
+'use strict';
+const $=(s,r=document)=>r.querySelector(s),$$=(s,r=document)=>[...r.querySelectorAll(s)];
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const IC={
+ story:'<rect x="2.5" y="3" width="11" height="8" rx="1"/><path d="M8 11v2.5M5.5 13.5h5"/>',
+ chart:'<path d="M3 13V3M3 13h10M6 10.5V8M9 10.5V5.5M12 10.5V7"/>',
+ table:'<rect x="2.5" y="3" width="11" height="10" rx="1"/><path d="M2.5 6.5h11M2.5 9.75h11M6.5 3v10"/>',
+ doc:'<path d="M4 2.5h5l3 3v8H4z"/><path d="M9 2.5v3h3M6 8.5h4M6 11h4"/>',
+ image:'<rect x="2.5" y="3" width="11" height="10" rx="1"/><path d="M2.5 11l3.5-3.5 2.5 2.5 2-2 3 3"/><circle cx="6" cy="6" r="1"/>',
+ lin:'<path d="M2 8h12M2 4.5v7M14 4.5v7"/><rect x="6.5" y="6.5" width="3" height="3" fill="currentColor"/>',
+ check:'<path d="M3 8.5l3.2 3.2L13 4.5"/>',warn:'<path d="M8 2.5l6 11H2zM8 7v3M8 12v.01"/>',
+ hold:'<path d="M2 8h6M10.5 3v10"/>',ask:'<path d="M2.5 3.5h11v7h-6l-3 2.5v-2.5h-2z"/>',plus:'<path d="M8 3.5v9M3.5 8h9"/>'
+};
+const ic=n=>`<svg class="i" viewBox="0 0 16 16" aria-hidden="true">${IC[n]}</svg>`;
+const STW={c:'Confirmed',p:'Published',d:'Draft',r:'Needs review'},STC={c:'',p:'',d:'dr',r:'nr'},STK={c:'ink',p:'ink',d:'ink2',r:'warn'};
+const P={anna:['Anna Keller',2],tom:['Tom Reyes',1],lena:['Lena Fischer',4],mia:['Mia Brandt',6],joe:['Joe Tanaka',3],priya:['Priya Nair',5]};
+const face=p=>`<span class="fc" aria-hidden="true" style="--fk:var(--pk${P[p][1]})"><span class="fi">${P[p][0].split(' ').map(w=>w[0]).join('')}</span></span>`;
+const who=p=>`<span class="ow">${face(p)}${P[p][0]}</span>`;
+const stamp=st=>`<span class="stamp ${STC[st]}" style="color:var(--${STK[st]})">${STW[st]}</span>`;
+const first=p=>P[p][0].split(' ')[0];
+
+/* What exists in this small world: title, kind, owner, standing, what it says about itself, used in, words it is found by */
+const LIB=[
+ {id:'pl',t:'Price list 2027',k:'table',o:'joe',st:'c',age:'confirmed 12 days ago',u:9,w:'price prices pricing list 2027 cost'},
+ {id:'rc',t:'Rate card',k:'table',o:'joe',st:'c',age:'confirmed 40 days ago',u:1,w:'rate card rates price prices pricing'},
+ {id:'pp',t:'Pricing page',k:'doc',o:'mia',st:'c',age:'confirmed 9 days ago',u:2,w:'pricing page price prices overview'},
+ {id:'ot',t:'Offer template',k:'doc',o:'tom',st:'p',age:'published 60 days ago',u:4,w:'offer template quote pricing'},
+ {id:'cu',t:'Currency table',k:'table',o:'tom',st:'r',age:'unchanged for 260 days',u:1,w:'currency table exchange prices'},
+ {id:'ch',t:'Adoption chart',k:'chart',o:'joe',st:'c',age:'confirmed 18 days ago',u:2,w:'adoption chart usage figures'},
+ {id:'kn',t:'Product keynote',k:'story',o:'mia',st:'p',age:'published 20 days ago',u:2,w:'product keynote launch overview'},
+ {id:'og',t:'Onboarding guide',k:'doc',o:'lena',st:'c',age:'confirmed 8 days ago',u:2,w:'onboarding guide welcome new hire'}];
+const L=id=>LIB.find(a=>a.id===id);
+const RANK={c:3,p:2,r:1,d:0};
+function findLike(q){const ws=q.toLowerCase().split(/[^a-z0-9]+/).filter(w=>w.length>2);if(!ws.length)return [];
+ return LIB.map(a=>{const hit=ws.filter(w=>(a.t+' '+a.w).toLowerCase().split(/\s+/).some(x=>x.startsWith(w)||w.startsWith(x)));return{a,n:hit.length,hit}}).filter(x=>x.n)
+  .sort((x,y)=>y.n-x.n||RANK[y.a.st]-RANK[x.a.st]||y.a.u-x.a.u).slice(0,3)}
+
+const SC=[['build','1. Before you build','A person starts something new'],['agent','1. Before you build','An assistant starts something new'],['present','2. Before you present','Is this still right?'],['publish','3. After you publish','Did it land, and who uses it?'],['number','The number','What a team watches']];
+const fresh=()=>({q:'Pricing overview',done:null,ask:null,askErr:'',path:null,held:false,asked:false,open:null,pre:false,conf:false,req:null,toast:''});
+let scene='build',S=fresh();
+
+function block(id,note){const a=L(id);return `<div class="blk"><div class="ar"><i></i><i style="width:78%"></i><i style="width:60%"></i></div><div class="src">${ic(a.k)}<b style="color:var(--ink);font-weight:600">${esc(a.t)}</b>${who(a.o)}${stamp(a.st)}<span>${note||'follows'}</span></div></div>`}
+const newBlock=t=>`<div class="blk new"><div class="ar"><i></i><i style="width:70%"></i><i style="width:52%"></i></div><div class="src">${ic('plus')}<b style="color:var(--ink);font-weight:600">${esc(t)}</b><span>built new</span></div></div>`;
+
+function vBuild(){
+ if(S.done){const a=S.done.id?L(S.done.id):null;
+  if(S.done.how==='use')return `<div class="col"><div class="say ok">${ic('check')}<span>You built on <b>${esc(a.t)}</b>. ${first(a.o)} keeps it current, and your story shows the changes. Nothing was copied.</span></div>
+<div class="card"><h2>${esc(S.q)}</h2><p class="sub">Story · you · draft</p><div class="deck" style="margin-top:12px">${block(a.id)}${newBlock('Your next scene')}</div>
+<div class="foot"><button class="lnk" data-a="undo">Undo</button><span>1 of 2 parts reused.</span></div></div></div>`;
+  if(S.done.how==='copy')return `<div class="col"><div class="say">${ic('hold')}<span>You started from <b>${esc(a.t)}</b>. Your copy knows where it came from. It does not follow; Atlas tells you when the original changes, and you can turn it back into a reference.</span></div>
+<div class="card"><h2>${esc(S.q)}</h2><p class="sub">Story · you · draft</p><div class="deck" style="margin-top:12px">${block(a.id,'your copy · original by '+first(a.o))}</div><div class="foot"><button class="lnk" data-a="undo">Undo</button></div></div></div>`;
+  return `<div class="col"><div class="say">${ic('plus')}<span>Created. A person is never stopped: the list was an offer.</span></div><div class="card"><h2>${esc(S.q)}</h2><p class="sub">Story · you · draft · empty</p><div class="foot"><button class="lnk" data-a="undo">Undo</button></div></div></div>`}
+ const like=findLike(S.q);
+ return `<div class="col"><div class="card"><h2>New story</h2><p class="sub">Atlas looks while you type. It lists what exists, best kept first.</p>
+<label class="lbl m" for="q">Title</label><input class="inp" id="q" data-k="q" value="${esc(S.q)}" autocomplete="off" aria-describedby="qh"><span class="sr" id="qh">Matching assets are listed below as you type.</span>
+<div class="sec"><span class="m">${like.length?`Already in Atlas · ${like.length}`:'Already in Atlas'}</span></div>
+<div class="rows" aria-live="polite">${like.length?like.map(({a,hit},i)=>`<div class="row">${ic(a.k)}<div class="rt"><b>${esc(a.t)}</b><span class="meta">${who(a.o)}${stamp(a.st)}<span>${a.age}</span><span>used in ${a.u}</span></span><span class="why">Found by: ${hit.map(esc).join(', ')}</span></div>
+<div class="acts"><button class="btn sm${i?'':' pri'}" data-a="use" data-id="${a.id}" data-k="use:${a.id}">Use it</button><button class="btn sm" data-a="copy" data-id="${a.id}" data-k="copy:${a.id}">Start from it</button><button class="btn sm" data-a="ask" data-id="${a.id}" data-k="ask:${a.id}">Ask ${first(a.o)}</button></div>
+${S.ask===a.id?`<div class="wide"><label class="lbl m" for="at" style="margin-top:4px">What is missing or out of date?</label><div style="display:flex;gap:8px"><input class="inp" id="at" data-k="at" aria-describedby="ae" placeholder="For example: partner prices are missing"><button class="btn" data-a="send" data-id="${a.id}" data-k="send">Send</button></div><div class="err" id="ae" aria-live="polite">${esc(S.askErr)}</div></div>`:''}
+${S.asked===a.id?`<div class="wide say ok">${ic('check')}<span>Sent to ${P[a.o][0]}. The next person who finds ${esc(a.t)} sees your request, and you are told when it changes.</span></div>`:''}</div>`).join(''):`<p class="sub" style="padding:10px 0">${S.q.trim().length>2?'Nothing like it yet. You are the first.':'Type a title.'}</p>`}</div>
+<div class="foot"><button class="btn" data-a="new" data-k="new">Build new</button><span>Always allowed.</span></div></div></div>`}
+
+function vAgent(){
+ const m=(cls,av,whoT,body)=>`<div class="msg ${cls} in"><span class="av">${av}</span><div class="bub"><span class="m who2">${whoT}</span>${body}</div></div>`;
+ let h=m('','AI','An assistant, working for Mia Brandt',`Create a story “Pricing overview 2027” with three scenes: <b>Prices</b>, <b>Rate card</b>, <b>Partner prices</b>.`);
+ h+=m('atlas','A','Atlas answers, once',`<b>Two of these exist.</b> Use them, or say what you looked at and why it does not fit.
+<div class="rows">${['pl','rc'].map(id=>{const a=L(id);return `<div class="row">${ic(a.k)}<div class="rt"><b>${esc(a.t)}</b><span class="meta">${who(a.o)}${stamp(a.st)}<span>${a.age}</span><span>used in ${a.u}</span></span><span class="why">Covers your scene “${id==='pl'?'Prices':'Rate card'}”. The answer carries the one call that places it.</span></div></div>`}).join('')}</div>`);
+ if(!S.path)h+=`<div class="foot" style="border:0;margin:0;padding:0 0 0 38px"><span>What the assistant does next:</span><button class="btn sm pri" data-a="path" data-v="use" data-k="p:use">It uses them</button><button class="btn sm" data-a="path" data-v="why" data-k="p:why">It says why not</button></div>`;
+ if(S.path==='use'){h+=m('','AI','The assistant',`Places <b>Price list 2027</b> and <b>Rate card</b>. Builds <b>Partner prices</b> new, because nothing like it exists.`);
+  h+=`<div class="card"><h2>Pricing overview 2027</h2><p class="sub">Story · made by an assistant for Mia Brandt · draft</p><div class="deck" style="margin-top:12px">${block('pl')}${block('rc')}${newBlock('Partner prices')}</div><div class="foot"><span><b style="color:var(--ink)">2 of 3 parts reused.</b> When Joe changes a price, this story shows it.</span></div></div>`}
+ if(S.path==='why'){h+=m('','AI','The assistant',`Looked at <b>Price list 2027</b>. It does not fit: <i>“partner prices are missing.”</i> Builds all three scenes new.`);
+  h+=m('atlas','A','Atlas',`Creates the story. The reason goes to <b>Joe Tanaka</b> as a request on Price list 2027.`);
+  h+=`<div class="say warn">${ic('ask')}<span><b>What Joe sees:</b> “Partner prices are missing” was the reason 3 times this month. One update by Joe ends three rebuilt price tables.</span></div>`}
+ return `<div class="col">${h}<p class="sub">The rule sits in the server. It holds for every assistant, whatever its prompt says, and it is asked once per new asset.</p></div>`}
+
+const CH=[['c','What’s new: shared pages','story','anna','2 days ago','A new scene: shared pages for guests','Three scenes, no guest access','Four scenes, with “Shared pages for guests”'],
+ ['ch','Adoption chart','chart','joe','18 days ago','December figures added','Figures up to November','Figures up to December'],
+ ['is','Icon set','image','lena','6 days ago','Two icons redrawn','The old lock and share icons','New lock and share icons']];
+function vPresent(){
+ const parts=[['c','What’s new: shared pages','story','anna','c'],['ch','Adoption chart','chart','joe','c'],['is','Icon set','image','lena','c'],['ps','Product shot','image','lena','r']];
+ return `<div class="col">
+<div class="card"><h2>${S.held?'Held until the end of today':'3 parts changed since you last showed this'}</h2><p class="sub">${S.held?'Your deck stays exactly as you showed it on 12 December. Tomorrow it follows again, and this note returns.':'You last presented it on 12 December. Your deck follows its parts, so it already shows these changes.'}</p>
+<div class="rows">${CH.map(([id,t,k,o,when,what,b,a])=>`<div class="row">${ic(k)}<div class="rt"><b>${t}</b><span class="meta">${who(o)}<span>${when}</span><span>${what}</span></span>${S.open===id?`<div class="diff"><div><span class="m">12 December</span><br>${b}</div><div><span class="m">Now</span><br>${a}</div></div>`:''}</div>
+<div class="acts">${S.held?`<span class="stamp" style="color:var(--info)">Held</span>`:''}<button class="btn sm" data-a="open" data-id="${id}" data-k="open:${id}" aria-expanded="${S.open===id}">${S.open===id?'Close':'See the change'}</button></div></div>`).join('')}</div>
+<div class="foot">${S.held?`<button class="btn" data-a="hold" data-k="hold">Follow again</button>`:`<button class="btn" data-a="hold" data-k="hold">Hold all for today</button>`}<button class="btn pri" data-a="pre" data-k="pre">Present</button><span>Nothing here stops you.</span></div></div>
+${S.pre?`<div class="say ${S.askedLena?'':'warn'}" role="status">${ic(S.askedLena?'check':'warn')}<span><b>Before you go on stage:</b> 3 of 4 parts are confirmed${S.held?', shown as on 12 December':''}. <b>Product shot</b> needs review: Lena Fischer has not looked at it for 210 days.${S.askedLena?' You asked her.':''} <button class="lnk" data-a="go" data-k="go">Present anyway</button></span></div>`:''}
+<div class="card"><h2>What this deck is built on</h2><p class="sub">Every reused part carries its owner and its standing, here and on the slide.</p>
+<div class="rows">${parts.map(([id,t,k,o,st])=>`<div class="row">${ic(k)}<div class="rt"><b>${t}</b><span class="meta">${who(o)}${stamp(st)}<span>${st==='r'?'unchanged for 210 days':'follows'}</span></span></div><div class="acts">${st==='r'?(S.askedLena?`<span class="meta">${ic('check')}Asked</span>`:`<button class="btn sm" data-a="lena" data-k="lena">Ask Lena</button>`):''}</div></div>`).join('')}</div></div></div>`}
+
+function vPublish(){
+ return `<div class="two">
+<div class="card"><span class="m">Just now</span><h2>Version 7 is published</h2><p class="sub">This is where it went. The record stays with the version.</p>
+<div class="rows"><div class="row">${ic('check')}<div class="rt"><b>12 assets follow and show it now</b><span class="meta">${['tom','mia','lena','priya'].map(face).join('')}<span>and 2 more people</span></span></div></div>
+<div class="row">${ic('hold')}<div class="rt"><b>2 hold an older version</b><span class="meta">Sales deck (Tom Reyes, version 3) · Keynote, German (Priya Nair)</span><span class="why">They get a note. Nobody is forced.</span></div></div>
+<div class="row">${ic('lin')}<div class="rt"><b>14 assets of 6 people in all</b><span class="meta">3 of them were made by assistants</span></div><div class="acts"><button class="btn sm" data-a="where" data-k="where">See where</button></div></div></div></div>
+<div class="card"><span class="m">Your work this week</span><h2>People build on what you keep</h2><p class="sub">One note a week, in your inbox. No ranking, nobody else sees it.</p>
+<div class="rows"><div class="row">${ic('plus')}<div class="rt"><b>Used in 3 new assets</b><span class="meta">${face('tom')}${face('priya')}<span>and an assistant working for Mia Brandt</span></span></div></div>
+<div class="row">${ic('story')}<div class="rt"><b>Shown 9 times in presentations</b><span class="meta">What’s new: shared pages, inside 4 decks</span></div></div>
+<div class="row">${ic('ask')}<div class="rt"><b>1 request</b><span class="meta">${who('priya')}<span>“Guest access is missing in the shared pages scene.”</span></span>${S.req?`<span class="why">${S.req==='upd'?'Opened for editing. Priya is told when you publish, and her deck shows it.':'Answered. Priya sees your reply on the asset.'}</span>`:''}</div>
+<div class="acts">${S.req?`<span class="meta">${ic('check')}Done</span>`:`<button class="btn sm" data-a="req" data-v="upd" data-k="req:upd">Update it</button><button class="btn sm" data-a="req" data-v="ans" data-k="req:ans">Answer</button>`}</div></div>
+<div class="row">${ic(S.conf?'check':'warn')}<div class="rt"><b>Release notes 4.2 ${S.conf?'is confirmed':'is due'}</b><span class="meta">${stamp(S.conf?'c':'r')}<span>${S.conf?'confirmed today · due again in 90 days':'last confirmed 91 days ago · used in 6'}</span></span></div>
+<div class="acts">${S.conf?`<button class="lnk" data-a="conf" data-k="conf">Undo</button>`:`<button class="btn sm pri" data-a="conf" data-k="conf">Still true</button>`}</div></div></div></div></div>`}
+
+function vNumber(){
+ const tile=(n,t,d,x)=>`<div class="tile"><span class="m">${t}</span><span class="n">${n}</span><span class="d">${d}</span>${x||''}</div>`;
+ return `<div class="col"><div class="say">${ic('lin')}<span>Sample figures, invented for this prototype. They show what a team would watch, per installation and per folder.</span></div>
+<div class="tiles">${tile('41%','Reuse rate','of the assets made this month build on at least one existing part. People 56%, assistants 33%.','<div class="split" role="img" aria-label="41 of 100"><i style="width:41%"></i></div>')}
+${tile('18%','Offers passed','of “this exists” answers were passed with a reason. High means the matching is wrong or the library has a gap.','<div class="split" role="img" aria-label="18 of 100"><i style="width:18%"></i></div>')}
+${tile('4 days','Back to confirmed','from “needs review” until the owner confirms or updates, in the middle case.')}
+${tile('87%','Shown confirmed','of presentations started with every reused part confirmed.','<div class="split" role="img" aria-label="87 of 100"><i style="width:87%"></i></div>')}</div>
+<p class="sub">The first number is the one that answers “who cares”. If it does not move, the three moments are not working, whatever the map looks like.</p></div>`}
+
+const BAR={build:['story','New story','anna',''],agent:['story','Pricing overview 2027','mia','made by an assistant'],present:['story','Product keynote','mia','14 scenes · 4 reused parts'],publish:['story','What’s new: shared pages','anna','version 7'],number:['chart','Reuse in this installation','anna','for the people who run it']};
+function render(){
+ const fk=document.activeElement&&document.activeElement.dataset?document.activeElement.dataset.k:null,pos=fk==='q'?document.activeElement.selectionStart:null;
+ $('#tabs').innerHTML=SC.map(([k,a,b])=>`<button class="tab" data-a="scene" data-v="${k}" data-k="tab:${k}" aria-pressed="${scene===k}"><b>${a}</b><span>${b}</span></button>`).join('');
+ const b=BAR[scene];$('#bar').innerHTML=`<span class="kd">${ic(b[0])}</span><h1>${b[1]}</h1>${who(b[2])}${b[3]?`<span class="m">${b[3]}</span>`:''}`;
+ $('#stage').innerHTML={build:vBuild,agent:vAgent,present:vPresent,publish:vPublish,number:vNumber}[scene]();
+ const t=$('#toast');t.hidden=!S.toast;t.textContent=S.toast;
+ if(fk){const el=$(`[data-k="${fk}"]`);if(el){el.focus({preventScroll:true});if(pos!=null)el.setSelectionRange(pos,pos)}}}
+document.addEventListener('input',ev=>{if(ev.target.id==='q'){S.q=ev.target.value;S.ask=null;render()}else if(ev.target.id==='at'&&S.askErr){S.askErr='';$('#ae').textContent=''}});
+document.addEventListener('keydown',ev=>{if(ev.key==='Enter'&&ev.target.id==='at'){ev.preventDefault();$('[data-a="send"]').click()}});
+document.addEventListener('click',ev=>{
+ const el=ev.target.closest('[data-a]');if(!el)return;const a=el.dataset.a,id=el.dataset.id,v=el.dataset.v;S.toast='';
+ if(a==='theme'){if(v)document.documentElement.dataset.theme=v;else delete document.documentElement.dataset.theme;$$('[data-a="theme"]').forEach(b=>b.setAttribute('aria-pressed',b===el));return}
+ if(a==='scene'){scene=v;S=fresh()}
+ else if(a==='reset')S=fresh();
+ else if(a==='use')S.done={how:'use',id};
+ else if(a==='copy')S.done={how:'copy',id};
+ else if(a==='new')S.done={how:'new'};
+ else if(a==='undo')S.done=null;
+ else if(a==='ask'){S.ask=S.ask===id?null:id;S.askErr='';render();const f=$('#at');if(f)f.focus();return}
+ else if(a==='send'){const f=$('#at');if(!f.value.trim()){S.askErr='Write what is missing first.';$('#ae').textContent=S.askErr;f.focus();return}S.asked=id;S.ask=null}
+ else if(a==='path')S.path=v;
+ else if(a==='open')S.open=S.open===id?null:id;
+ else if(a==='hold'){S.held=!S.held}
+ else if(a==='pre')S.pre=true;
+ else if(a==='lena')S.askedLena=true;
+ else if(a==='go')S.toast='The presenter view would open here.';
+ else if(a==='where')S.toast='Lineage opens here, with this version’s journey: the map from the other prototype.';
+ else if(a==='req')S.req=v;
+ else if(a==='conf')S.conf=!S.conf;
+ render()});
+render();
+</script>
+</body>
+</html>

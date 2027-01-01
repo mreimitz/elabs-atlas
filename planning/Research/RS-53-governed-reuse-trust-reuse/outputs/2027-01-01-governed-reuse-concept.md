@@ -1,15 +1,17 @@
 ---
 type: "Research Output"
 title: "Governed reuse: gaps, logical issues and a concept"
-description: "Turns reuse of assets in other assets into a capability of its own: every asset says who stands behind it, whether it is current and where it is used; an assistant has to look before it builds; a change reaches its users by one rule with a preview, a record and a way back. Lists 13 gaps and 12 logical issues found in the repository and on a live installation, a concept in four parts that builds on what Atlas already has, a proposed order of work, and eight decisions for the owner as questions. Nothing is allocated or built."
+description: "Turns reuse of assets in other assets into a capability of its own: every asset says who stands behind it, whether it is current and where it is used; an assistant has to look before it builds; a change reaches its users by one rule with a preview, a record and a way back. Lists 13 gaps and 12 logical issues found in the repository and on a live installation, a concept in four parts that builds on what Atlas already has, a proposed order of work, and eight decisions for the owner as questions, four of them taken on 1 January 2027. Nothing is allocated or built."
 tags: ["research", "output", "RS-53"]
-timestamp: "2027-01-01T12:10:00Z"
+timestamp: "2027-01-01T12:40:00Z"
 status: "review"
 ---
 
 # Governed reuse: gaps, logical issues and a concept
 
 Asked for by the owner on 1 January 2027: make reuse a capability only Atlas has, uncover the gaps and logical issues, look at what is built, and bring ideas that hit the market. Evidence is in the two notes: [market value of reuse](../notes/2027-01-01-market-value-of-reuse.md) and [built today and a live probe](../notes/2027-01-01-built-today-and-live-probe.md). "Row n" and "Pn" below point into the second note. Proposals are judgments. Nothing here is decided, allocated or built.
+
+**Read first:** [Reuse people feel](2027-01-01-reuse-people-feel.md). It reorders this concept around the three moments when reuse pays a person back; this paper stays as the depth on gaps, logical issues and mechanisms.
 
 ## 0. Summary
 
@@ -66,7 +68,7 @@ One sentence: **every asset says who stands behind it, whether it is current and
 | --- | --- | --- |
 | A1 | **Standing.** One mark per asset, worked out from facts and never typed: Draft, Published, Confirmed, Needs review, Replaced, Withdrawn. Shown wherever an asset appears: search, pickers, embeds, cards | Publication state, the trash, the state mark of the shared editor parts ([DG-676](/Roadmap/DG-676-shared-editor-parts-ground/item.md)) |
 | A2 | **Confirm.** The maintainer confirms "still true" with one action, in the app or over MCP. Atlas keeps who and when. A review interval is set per folder and inherited. When it runs out the standing turns to Needs review, the asset stays usable, and a row appears in What needs you. Publishing a new version counts as confirming | The Needs list, the inbox, the daily email; rules per folder as decided for live editing (not built). Seen elsewhere: page verification with a period, a notice when it lapses and a mark in search, sold on the higher plans (market note, section 4) |
-| A3 | **Maintained by.** A named person or team stands behind an asset, apart from the owner and the approver. Set on a folder or a product and inherited; shown with the face; receives the notices and the Needs rows | The people list of a product (the owner decided on 26 October 2026 that listed product managers get an owner's notices, [RS-22](/Research/RS-22-products-area/topic.md); not checked in the code), owner handover, the people parts, D57 |
+| A3 | **Maintained by.** (Changed by decision 2 in section 7: the owner is the one who stands behind an asset; no separate role.) As proposed: a named person or team stands behind an asset, apart from the owner and the approver. Set on a folder or a product and inherited; shown with the face; receives the notices and the Needs rows | The people list of a product (the owner decided on 26 October 2026 that listed product managers get an owner's notices, [RS-22](/Research/RS-22-products-area/topic.md); not checked in the code), owner handover, the people parts, D57 |
 | A4 | **Evidence beside the mark.** Used in so many assets of so many owners; read so many times in 30 days, by people and by assistants | The Used in index, view figures |
 | A5 | **Trust travels.** An embed shows a quiet mark when its source needs review or was replaced. An export carries source, version, date and standing | Placeholders for restricted parts, the export record |
 | A6 | **The same fields in every MCP answer**: standing, confirmed when and by whom, maintained by, used in, copy of, replaced by | The `find` item, every read |
@@ -150,7 +152,18 @@ Not allocated. Contracts and spikes come before items.
 | | | b. No | Keeps the plan of 22 December 2026 | L11 stays |
 | 8 | Should Atlas's message lead with trust and reuse first? | To be worded with the owner | | |
 
-## 7. Limits
+## 7. Decided by the owner on 1 January 2027
+
+Asked as four questions with the options of section 6. Decisions 5 to 8 are open.
+
+| Decision | Taken | What follows |
+| --- | --- | --- |
+| 1. References | **a. Follow the latest published version, with a hold.** | D51 and D66 become the rule for every kind. C1 stands as written; C2 to C5 are what makes it safe and belong to the same work. DG-632 is to be rewritten on this rule |
+| 2. Who stands behind an asset | **b. The owner stays the author; approving no longer moves ownership to the approver.** (Not chosen: a separate maintainer; folder owners only.) | A3 changes: there is no maintainer role. "Maintained by" in this paper and in D57 means the owner. Confirming (A2), the notices (C4) and the Needs rows go to the owner. To settle in the contract: what the approver keeps; what happens to assets already in Public whose owner is the approver; whether a team can be an owner (today an owner is one person); which access rules read the owner (`document.owner.manage`, owner handover) |
+| 3. Still true | **a. Confirm, with a review interval per folder.** | A2 stands as written, with the owner confirming. To settle: the default interval and the grace period |
+| 4. Reuse first | **a. The server answers `similar-exists` once and wants an acknowledgement.** | B2 stands as written. The threshold spike on real assets comes first |
+
+## 8. Limits
 
 - The probe is one installation on an older build with one active owner. P4 and the ranking in L6 must be checked on main before work is planned on them.
 - No user was asked. Whether maintainers will confirm, and whether consumers accept following by default, is untested.

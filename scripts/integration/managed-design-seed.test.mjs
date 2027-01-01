@@ -199,6 +199,32 @@ async function tenant(t) {
   };
 }
 
+/** The administrator of `tenant()` moves the document into the folder through the move services. */
+async function moveInto(
+  { store, administratorEvidence, erin, requestId },
+  documentId,
+  destinationFolderId,
+) {
+  const moves = createMoveServices({ store, tenantId, administratorEvidence });
+  const source = { actor: erin, kind: "document", resourceId: documentId };
+  const preview = await moves.preview({
+    ...source,
+    destinationFolderId,
+    requestId: requestId(),
+  });
+  await moves.commit({
+    ...source,
+    ifMatch: preview.sourceEtag,
+    requestId: requestId(),
+    input: {
+      previewId: preview.id,
+      destinationFolderId,
+      expectedDestinationEtag: preview.destinationEtag,
+      acknowledgeExposure: true,
+    },
+  });
+}
+
 /** The theme record a publication sealed at its approval, or undefined. */
 const themeRecord = async (db, publicationId) =>
   (
@@ -446,18 +472,9 @@ test("DG-323: the release seeds the corporate theme, both document designs and t
 // DG-682: a default counts only in the Design area, so the seed records none that lies elsewhere,
 // whoever published it there: it is `waiting`, and recorded once a design of the name counts.
 test("DG-682: the release records no first default for a story design outside the Design area", async (t) => {
-  const {
-    store,
-    db,
-    dir,
-    erin,
-    directory,
-    administratorEvidence,
-    folders,
-    content,
-    requestId,
-    publish,
-  } = await tenant(t);
+  const s = await tenant(t);
+  const { store, db, dir, erin, directory, administratorEvidence } = s;
+  const { folders, content, requestId, publish } = s;
   const out = join(dir, "starter-content");
   await stageStarterContent({ from: repoRoot, outDir: out });
   const designs = await readStarterDesigns(out);
@@ -465,24 +482,20 @@ test("DG-682: the release records no first default for a story design outside th
     join(out, "templates/corporate.story-template.yaml"),
     "utf8",
   );
-  const create = async (folderId) => {
-    const doc = (
-      await content.createTemplate({
-        actor: erin,
-        folderId,
-        title: "corporate",
-        manifest,
-        requestId: requestId(),
-      })
-    ).value;
-    await publish(doc);
-    return doc;
-  };
   const publicArea = await folders.ensurePublicArea({
     actor: erin,
     requestId: requestId(),
   });
-  const outside = await create(publicArea.children["public-templates"].id);
+  const outside = (
+    await content.createTemplate({
+      actor: erin,
+      folderId: publicArea.children["public-templates"].id,
+      title: "corporate",
+      manifest,
+      requestId: requestId(),
+    })
+  ).value;
+  await publish(outside);
   // The starter found that design by its title and recorded it as delivered: not its own.
   await db.query(
     "INSERT INTO starter_deliveries(tenant_id,item_key,state,outcome,document_id,delivered_at) VALUES($1,'templates/corporate.story-template.yaml','delivered','existing',$2,clock_timestamp())",
@@ -520,15 +533,17 @@ test("DG-682: the release records no first default for a story design outside th
   assert.deepEqual((await seed()).defaults, { "story-template": "waiting" });
   assert.deepEqual(await rows(), { documents: null, audits: 0 });
 
-  // A design of the name inside the area is recorded, though the one outside is older.
+  // Once an administrator moves it into the area it counts, and the next start records it. (A
+  // second live design of the name cannot be published beside it: the approval refuses the name.)
   const designArea = await folders.ensureDesignArea({
     actor: erin,
     requestId: requestId(),
   });
-  const inside = await create(designArea.children["design-stories"].id);
+  await moveInto(s, outside.id, designArea.children["design-stories"].id);
+  assert.deepEqual(await rows(), { documents: null, audits: 0 });
   assert.deepEqual((await seed()).defaults, { "story-template": "recorded" });
-  assert.deepEqual(await rows(), { documents: [inside.id], audits: 1 });
-  assert.equal(await counting(), inside.id);
+  assert.deepEqual(await rows(), { documents: [outside.id], audits: 1 });
+  assert.equal(await counting(), outside.id);
   assert.deepEqual((await seed()).defaults, {});
 });
 
@@ -666,31 +681,7 @@ test("DG-682: a recorded default outside the Design area applies to nobody until
   await assert.rejects(save(), { code: "invalid-content" });
 
   // First repair: an administrator moves the design into Design › Story designs.
-  const moves = createMoveServices({
-    store: s.store,
-    tenantId,
-    administratorEvidence: s.administratorEvidence,
-  });
-  const preview = await moves.preview({
-    actor: s.erin,
-    kind: "document",
-    resourceId: outside,
-    destinationFolderId: stories,
-    requestId: s.requestId(),
-  });
-  await moves.commit({
-    actor: s.erin,
-    kind: "document",
-    resourceId: outside,
-    ifMatch: preview.sourceEtag,
-    requestId: s.requestId(),
-    input: {
-      previewId: preview.id,
-      destinationFolderId: stories,
-      expectedDestinationEtag: preview.destinationEtag,
-      acknowledgeExposure: true,
-    },
-  });
+  await moveInto(s, outside, stories);
   assert.equal(await counting(), outside);
   assert.deepEqual(await withoutEffect(), []);
   assert.equal((await save()).value.kind, "story");

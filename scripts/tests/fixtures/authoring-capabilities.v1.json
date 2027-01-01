@@ -1974,7 +1974,7 @@
       "write": true,
       "maxBodyBytes": 81920,
       "cost": 1,
-      "inputSchemaHash": "0dc0fd51b7bbe4b822b1ff71ffb0dab4e880ef608dd68e333533e80d01db0b93"
+      "inputSchemaHash": "d8d693cfd1f457f7385bfa19b8533f6582e0ccc3f309cb60ac6eba4e6bc952d9"
     },
     {
       "name": "proposal_decide",
@@ -2014,7 +2014,7 @@
       "write": true,
       "maxBodyBytes": 81920,
       "cost": 2,
-      "inputSchemaHash": "249ef391d735e4a4680a44030e25c9949f0fa5ac3bb89f054c7b650c7109f1ff"
+      "inputSchemaHash": "4845e006d3b0b1949ea42233dfdf146a26496243df833b59e4f5fcb6ab27aec2"
     },
     {
       "name": "public_get",

@@ -26,6 +26,7 @@ import { MCP_PATH } from "../../server/managed/routes/mcp.mjs";
 import { StoreError } from "../../server/managed/store-errors.mjs";
 import { runTrashPurge } from "../../server/managed/trash-purge.mjs";
 import { tenantId } from "../tests/helpers/identity-harness.mjs";
+import { chartOfTable } from "./helpers/chart-of-table.mjs";
 import { restoreTools } from "./helpers/restore-world.mjs";
 import { personalFolders } from "./personal-folders.mjs";
 import { call, templateWorld } from "./template-versions-fixture.mjs";
@@ -3446,8 +3447,18 @@ test("DG-588 a table published to Public with its rows", async (t) => {
       columns: "all",
       audience: "internal",
     };
+    const chart = await chartOfTable(w, {
+      table: id,
+      columns: [
+        ["who", "text"],
+        ["one", "number", "1"],
+      ],
+      encoding: { x: "who", y: "one" },
+      readers: [who],
+    });
     return {
       page: await page(id, who),
+      chart: await send(who, "GET", chart.path),
       sorted: await send(who, "GET", `${at}?sort=who`),
       filtered: await send(
         who,
@@ -3516,6 +3527,14 @@ test("DG-588 a table published to Public with its rows", async (t) => {
           typed
             ? ["Eva", "Nobody Known"]
             : [{ v: "Eva", bad: true }, undefined],
+        );
+        // DG-593: a chart of the draft. Expected red in `chartTableRows`
+        // without `drawn`, or with `origins` of the draft's types alone.
+        assert.deepEqual(
+          reads.chart.json.rows.map((row) => row.cells.who),
+          typed
+            ? ["Eva", "Nobody Known"]
+            : [{ error: "not-usable" }, undefined],
         );
         const person = typed ? "Eva" : eva.actor.id;
         await namesColumn(shown, () => change(id, rows[0], { who: person }));

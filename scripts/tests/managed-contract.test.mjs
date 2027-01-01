@@ -341,7 +341,11 @@ const ADMIN_ANSWER_OPERATIONS = Object.freeze([
   "getAdminUserAnswers",
   "eraseAdminUserAnswers",
 ]);
+// DG-593: the rows a chart that reads a table is drawn from, read under the
+// rows API's credential rules.
+const CHART_ROW_OPERATIONS = Object.freeze(["readChartRows"]);
 const PERSONAL_API_KEY_OPERATIONS = Object.freeze([
+  ...CHART_ROW_OPERATIONS,
   "getStoryRenderImage",
   "getChartRenderImage",
   "getWhiteboardExport",
@@ -737,6 +741,7 @@ test("x-status implemented is exactly the set of routes the managed server mount
       !HISTORY_ROUTES[route] &&
       !LOCK_ROUTES[route] &&
       !TABLE_ROW_ROUTES[route] &&
+      !CHART_ROW_ROUTES[route] &&
       !TABLE_HISTORY_ROUTES[route] &&
       !TABLE_PEOPLE_ROUTES[route] &&
       !TABLE_OFFER_ROUTES[route] &&
@@ -2662,6 +2667,11 @@ const TABLE_ROW_ROUTES = {
   "DELETE /api/v1/tables/{tableId}/rows": "table-rows-delete",
 };
 
+// DG-593: the rows of a chart that reads a table.
+const CHART_ROW_ROUTES = {
+  "GET /api/v1/charts/{documentId}/rows": "chart-rows",
+};
+
 // DG-585: the people a person cell can name.
 const TABLE_PEOPLE_ROUTES = {
   "GET /api/v1/tables/{tableId}/people": "table-people",
@@ -3038,6 +3048,45 @@ test("DG-585 names in person cells: a rows page and a query answer people, names
   assert.equal(
     answer("queryTableRows"),
     "#/components/schemas/TableRowsQueryResult",
+  );
+});
+
+test("DG-593 chart rows: mounted, a read under the version's right, one of three answers, never stored", () => {
+  const [[key, name]] = Object.entries(CHART_ROW_ROUTES);
+  const [method, path] = key.split(" ");
+  const op = operations.find((item) => item.operationId === "readChartRows");
+  assert.equal(`${op.method.toUpperCase()} ${op.path}`, key);
+  const sample = "0b8f6c1e-3a52-4d7e-9c41-5f2a7d9e1b30";
+  const route = managedRoute(path.replace(/\{[^}]+\}/g, sample), method);
+  assert.equal(route?.name, name);
+  assert.equal(op["x-work-item"], "DG-593");
+  assert.equal(op["x-authorization-action"], "history.read");
+  assert.deepEqual(
+    op.parameters.map((p) => [p.name, p.in, p.required]),
+    [
+      ["documentId", "path", true],
+      ["revisionId", "query", false],
+      ["publicationId", "query", false],
+    ],
+  );
+  for (const code of [400, 401, 403, 404, 422, 429, 500, 503])
+    assert.ok(op.responses[code], String(code));
+  assert.equal(
+    op.responses[200].headers["Cache-Control"].schema.const,
+    "no-store",
+  );
+  const { $ref } = op.responses[200].content["application/json"].schema;
+  assert.equal($ref, "#/components/schemas/ChartRows");
+  assert.deepEqual(
+    schemas.ChartRows.oneOf.map((answer) => answer.properties.status.const),
+    ["rows", "published", "unavailable"],
+  );
+  // The table is the stored chart's; what is closed, gone or missing is one answer.
+  assert.deepEqual(Object.keys(schemas.ChartRows.oneOf.at(-1).properties), [
+    "status",
+  ]);
+  assert.ok(
+    schemas.Error.properties.code.description.includes("too-large-to-draw"),
   );
 });
 

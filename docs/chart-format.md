@@ -139,8 +139,9 @@ Instead of its own rows a chart can name one table asset ([table-format.md](tabl
 read its rows from there. `data` holds either `table`, or `columns` and `rows`; both together, or
 `table` with one of them, is refused.
 
-**What exists today.** The format, its checks and the pure functions below. Nothing stores or draws
-such a chart yet: reading its text without the table's rows gives no chart and the problem
+**What exists today.** The format, its checks, the pure functions below and the server's read of the rows
+(`GET /api/v1/charts/{documentId}/rows`, [managed-platform-contract.md](managed-platform-contract.md)). Nothing
+stores or draws such a chart yet: reading its text without the table's rows gives no chart and the problem
 `rows-not-loaded`, so a save is refused and no place draws it as an empty chart. A version whose text
 names a table is never published, whatever else the text holds (`reads-table`, answered like a blocking
 check of [chart-checks.md](chart-checks.md)); the version published before stays.
@@ -197,18 +198,19 @@ takes the chart away, except a driver tree that would show a wrong total (see "I
 - `warning`: the definition names something the rows do not hold (any more). Same code, path and message
   as the error an inline chart gets; the chart is given.
 
-| Warning, only for a chart that reads a table                                                                                            | Code                           |
-| --------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------ |
-| a series named by the emphasis, a note, a figure, a chart part, a step or a panel baseline, when a `series` column gives the series     | `unknown-reference`            |
-| an x value named by a note, its `textAt`, a range, the emphasis, `window` or a step's `period`                                          | `unknown-reference`            |
-| an item a step opens in a tree                                                                                                          | `unknown-reference`            |
-| a period of names whose two ends stand the other way round in the rows                                                                  | `out-of-range`                 |
-| a column worked out by the table (`lookup`, `rollup`, `formula`) with filled cells but none of the asked type                           | `bad-column-type`              |
-| a column worked out from people's names: left out whole, when the chart can do without it (below)                                       | `column-not-readable`          |
-| a column closed to this person: left out whole, when the chart can do without it (below)                                                | `column-not-readable`          |
-| a column readers of the published version will not get: drawn                                                                           | `column-not-readable`          |
-| more than 50 series from a `series` column (all are drawn)                                                                              | `capacity-exceeded` (`series`) |
-| a card with too few points, no value in its column, shares that make no whole, more than its limit of rows, or more points than periods | the code of each               |
+| Warning, only for a chart that reads a table                                                                                                                                | Code                           |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------ |
+| a series named by the emphasis, a note, a figure, a chart part, a step or a panel baseline, when a `series` column gives the series                                         | `unknown-reference`            |
+| an x value named by a note, its `textAt`, a range, the emphasis, `window` or a step's `period`                                                                              | `unknown-reference`            |
+| an item a step opens in a tree                                                                                                                                              | `unknown-reference`            |
+| a period of names whose two ends stand the other way round in the rows                                                                                                      | `out-of-range`                 |
+| a column worked out by the table (`lookup`, `rollup`, `formula`) with filled cells but none of the asked type                                                               | `bad-column-type`              |
+| a column worked out from people's names: left out whole, when the chart can do without it (below)                                                                           | `column-not-readable`          |
+| a column closed to this person: left out whole, when the chart can do without it (below)                                                                                    | `column-not-readable`          |
+| a column readers of the published version will not get: drawn                                                                                                               | `column-not-readable`          |
+| more than 50 series from a `series` column (all are drawn)                                                                                                                  | `capacity-exceeded` (`series`) |
+| a card that states the last point of a series, when the last filled row of the table is left out: the value shown is an earlier one (at the column the row is left out for) | `bad-cell`                     |
+| a card with too few points, no value in its column, shares that make no whole, more than its limit of rows, or more points than periods                                     | the code of each               |
 
 A value the column could never hold (a word on a date axis) and a series that is a column on `y` belong
 to the definition and stay errors. With rows given, these stay errors too, because nothing true can be
@@ -245,9 +247,28 @@ definition, `rows` the table's rows as the rows API answers them (`{ cells }`), 
 ordered by the view: the function applies no filter and does not sort. `people` (names by ID),
 `linkedColumns` and `closedLinks` are the fields of the same answer; the other arguments are below. The rows API answers in pages: only the
 first page has `linkedColumns`, and `people` covers the rows of its own page. A caller that reads several
-pages keeps the `linkedColumns` of the first and merges `people` of all of them. It gives `{ rows, diagnostics, gaps }`; `rows` is
-`null` when a diagnostic is an error; `resolveChart` answers its warnings with those of the chart, errors
-first.
+pages keeps the `linkedColumns` of the first and merges `people` of all of them. It gives `{ rows, worked, diagnostics, gaps, state }`; `rows`
+and `worked` are `null` when a diagnostic is an error; `resolveChart` answers `{ chart, diagnostics, gaps, state }`, its warnings with those of the
+chart, errors first.
+
+**Formulas first, then the rows left out.** The chart's formulas are worked out over every row handed in, and only
+then is a row left out that cannot be placed. So `RUNNING`, `PREVIOUS` and a share of `ALLROWS` stay true, and the rows drawn need not
+add up to them: `gaps` counts the rows that are missing in the drawing. A row that is deleted, or that the view does not keep, is
+not handed in and counts nowhere. `worked` are the rows that stay with their computed cells; `loadWorkedChart(text, { rows, worked })`
+loads a chart with them, and only `resolveChart` hands them in. `loadChart(text, { rows })` works the formulas out over `rows` alone, as does
+any change to the rows of a loaded chart.
+
+`state` says what became of the chart, so that a caller can word it:
+
+| `state`  | What it means                                                                                                                                                       |
+| -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ready`  | there are rows to draw                                                                                                                                              |
+| `empty`  | a chart without rows, and nothing is wrong: the table or view holds none, or `gaps` says why none of them can be placed                                             |
+| `data`   | refused for what the cells hold now, for example after the last row with a usable value was deleted; the chart is not broken and comes back when the data allows it |
+| `closed` | refused because this person may not see a column the chart needs                                                                                                    |
+| `chart`  | the chart does not fit the table: a column or view is gone, has another type or is never answered; its author has to change it                                      |
+
+Of several reasons the lowest in this table counts.
 
 `gaps` lists `{ column, reason, count }`: what the chart leaves empty or out, for the page to say. It is
 never silent. A row left out counts once, for the first reason that applies.

@@ -13,6 +13,11 @@ import {
 } from "./policy.mjs";
 import { CursorError, cursorContextFromActor } from "./cursors.mjs";
 import { createPrincipalSearchLimit } from "./principal-search.mjs";
+import {
+  CHART_LIMITS,
+  TABLE_REF_PATTERN,
+} from "../../src/spec/chart-schema.mjs";
+import { parseChart } from "../../src/spec/chart-source.mjs";
 import { loadTable } from "../../src/spec/table-source.mjs";
 import { lru } from "./lru.mjs";
 import { TABLE_CHANGES_DAYS } from "./table-changes-prune.mjs";
@@ -27,6 +32,7 @@ import {
   drawn,
   drawnGroups,
   filterInPublic,
+  headsUnchanged,
   isClosed,
   isRetyped,
   proposedInPublic,
@@ -92,6 +98,8 @@ import {
   storeBehind,
 } from "./table-published.mjs";
 import { mayOwnDocuments } from "./owned-charts.mjs";
+import { requireAuthoring } from "./source-selection.mjs";
+import { dropSharedReads } from "./repositories/read-models.mjs";
 
 /** DG-586: the most unmatched names `linkGaps` answers a column. */
 const UNMATCHED_NAMES_MAX = 20;
@@ -213,6 +221,17 @@ export const FIND_ROWS_LIMITS = Object.freeze({
   snippetChars: 120,
 });
 /**
+ * DG-593: what one chart reads of its table: as many rows as a chart can
+ * hold, and for all its reads together `timeMs`. They run in one transaction
+ * with the shared policy lock, which a change of folders, rights or the Trash
+ * waits for. Beyond either the read is refused (`too-large-to-draw`): a part
+ * of the rows would be another chart.
+ */
+export const CHART_ROWS_LIMITS = Object.freeze({
+  rows: CHART_LIMITS.rows,
+  timeMs: 2000,
+});
+/**
  * DG-585 people search for person cells (owner decision 2026-12-19): `q` is
  * at most `queryRaw` characters as sent and `queryMin` to `queryMax` after
  * trimming, counted by code point, with no control characters; at most
@@ -325,6 +344,10 @@ export function createTableRowServices(config) {
   // Test seam: runs in findRows's bounded scan before each table, under the
   // scan's statement timeout (a scan that runs out of time is provable).
   const beforeFind = config.beforeFind ?? null;
+  // Test seams of a chart's read: runs before each page, `{ page }` from 0 in
+  // each read (a write between two pages is provable), and its clock.
+  const beforeChartPage = config.beforeChartPage ?? null;
+  const chartClock = config.chartClock ?? Date.now;
   // DG-585: the people search shares the per-credential limiter of the
   // principal search (composition); alone, it keeps its own.
   const searchLimit =
@@ -2109,6 +2132,291 @@ export function createTableRowServices(config) {
   }
 
   /**
+   * The chart version asked for, decided by the rights on it alone: `{ d,
+   * text }`. An earlier version as the history reads it (`history.read` and
+   * `requireAuthoring`), a publication as its readers do; any other document,
+   * and a publication of another chart, is `not-found`.
+   */
+  async function chartVersion(
+    tx,
+    actor,
+    state,
+    { documentId, revisionId = null, publicationId = null },
+  ) {
+    const [action, resource] = publicationId
+      ? ["publication.read", { kind: "publication", id: publicationId }]
+      : ["history.read", { kind: "document", id: documentId, revisionId }];
+    const f = await c.load(tx, actor, state, action, resource);
+    const d = f.documents?.[documentId];
+    const publication = publicationId
+      ? f.publications?.[publicationId]
+      : { documentId, revisionId, revisionDocumentId: documentId };
+    if (d?.kind !== "chart" || publication?.documentId !== documentId)
+      throw notFound();
+    c.decide(f, actor, state.now, action, resource);
+    // `history.read` alone lets a reader of Public name the published revision.
+    if (!publicationId) requireAuthoring(f, actor, state.now, documentId);
+    const { rows } = await tx.query(
+      "SELECT source_bytes FROM revisions WHERE id=$1::uuid AND document_id=$2::uuid",
+      [publication.revisionId, publication.revisionDocumentId],
+    );
+    if (!rows.length) throw notFound();
+    return { d, text: UTF8.decode(rows[0].source_bytes) };
+  }
+
+  /**
+   * What a chart answers whose table is closed to this person, gone or in the
+   * Trash, the same for all three: the version in Public where this person may
+   * read it and it holds its own rows, else that there is none.
+   */
+  async function chartWithoutTable(tx, actor, state, d) {
+    const quiet = async (fn) => {
+      try {
+        return await fn();
+      } catch (error) {
+        if (
+          error instanceof StoreError &&
+          ["not-found", "forbidden"].includes(error.code)
+        )
+          return null;
+        throw error;
+      }
+    };
+    const publicationOf = async (documentId) => {
+      const resource = { kind: "document", id: documentId };
+      const f = await c.load(tx, actor, state, "document.read", resource);
+      return f.documents?.[documentId]?.publicationId ?? null;
+    };
+    const documentId = d.publicationId ? d.id : (d.publishedAs ?? null);
+    const publicationId =
+      d.publicationId ??
+      (documentId && (await quiet(() => publicationOf(documentId))));
+    const shown =
+      publicationId &&
+      (await quiet(() =>
+        chartVersion(tx, actor, state, { documentId, publicationId }),
+      ));
+    return shown && tableReadBy(shown.text) === null
+      ? { status: "published", documentId, publicationId }
+      : { status: "unavailable" };
+  }
+
+  /**
+   * DG-593: the rows of the table a chart reads, for one person, in the
+   * caller's transaction (`chartRows`). The table is the one the chart's
+   * stored text names, never one the request does, and it is read as `list`
+   * reads it: every page through `readPage`, every value as the graph answers
+   * it. Nothing is answered of a column the chart does not use.
+   *
+   * READ COMMITTED lets a row change between two statements. The answer counts
+   * as one state when the table's `change_seq` and `row_count` are the same
+   * before the first and after the last read of its rows (the formulas' own
+   * reads included), and no table read has another definition by then; else all
+   * is read once more, then `transaction-retry-required`. Both numbers are
+   * needed: an erased row, and a deleted one that leaves a published copy, lower
+   * `row_count` alone. A row of another table, read through a link, may still
+   * be newer than the rest.
+   */
+  async function chartRowsIn(
+    tx,
+    { actor, state, documentId, revisionId = null, publicationId = null },
+  ) {
+    const { d, text } = await chartVersion(tx, actor, state, {
+      documentId,
+      revisionId,
+      publicationId,
+    });
+    const reads = tableReadBy(text);
+    if (reads === null)
+      throw new TableRowsError("invalid-input", { reason: "no-table" });
+    const end = chartClock() + CHART_ROWS_LIMITS.timeMs;
+    for (let again = false; ; again = true) {
+      let opened = null;
+      if (reads.tableId)
+        try {
+          opened = await readable(tx, actor, state, reads.tableId);
+        } catch (error) {
+          if (!closedTable(error)) throw error;
+        }
+      if (!opened) return chartWithoutTable(tx, actor, state, d);
+      const answer = await withFallback((noSql) =>
+        chartTableRows(tx, { actor, state, opened, reads, end, noSql }),
+      );
+      if (answer) return answer;
+      if (again) throw new StoreError("transaction-retry-required");
+      // The facts of the first pass would name the old definition again.
+      dropSharedReads(tx);
+    }
+  }
+
+  /** One read of `chartRowsIn`, or null when the table changed during it. */
+  async function chartTableRows(
+    tx,
+    { actor, state, opened, reads, end, noSql },
+  ) {
+    const { table, columns, behind } = opened;
+    const found = await storeOf(tx, opened.d);
+    const { graph, node, access } = await graphOf(
+      tx,
+      actor,
+      state,
+      { d: opened.d, table, behind },
+      found?.id ?? null,
+    );
+    // A view that is gone is the chart's to say; no row fits it.
+    const named = table.views?.find((view) => view.id === reads.view);
+    const gone = reads.view !== null && !named;
+    const { filter: asked, sort } = viewOf(table, named?.id, node);
+    const filter = filterInPublic(
+      resolveFilterMe(asked, mineOf(columns, graph, access), actor.id),
+      behind,
+      node,
+    );
+    graph.refuseHidden(access, [sort?.key, ...asked.map((f) => f?.key)]);
+    // The columns as this person's own definition has them.
+    const used = (opened.own ?? table).columns.filter(({ key }) =>
+      reads.keys.has(key),
+    );
+    const keys = new Set(used.map(({ key }) => key));
+    const ofUsed = (list = []) => list.filter((key) => keys.has(key));
+    const origins = await originsOf(graph, node, [...keys]);
+    // `drawn` takes out a formula that reads a person's id of a column that is
+    // read otherwise in Public. Its cells are missing, not empty.
+    const unshown = new Set(
+      ofUsed(access.keys).filter(
+        (key) =>
+          !isRetyped(behind, key) &&
+          filterInPublic([{ key, op: "empty" }], behind, node) === null,
+      ),
+    );
+    for (const key of keys)
+      if (
+        unshown.has(key) ||
+        (behind?.retyped.get(key)?.shown.type === "link" &&
+          origins.get(key) !== "none")
+      )
+        origins.set(key, "derived");
+    const closed = closedOf(access, behind);
+    const left = (key) => node.sources.get(key)?.left === true;
+    const linked = linkedOf(graph, access, behind);
+    const answer = {
+      status: "rows",
+      table: {
+        columns: used.map(({ key, label, type }) => ({
+          key,
+          label: label ?? key,
+          type,
+        })),
+        views: named ? [{ id: named.id, name: named.name ?? named.id }] : [],
+      },
+      rows: [],
+      people: {},
+      linkedColumns: Object.fromEntries(
+        ofUsed(Object.keys(linked)).map((key) => [
+          key,
+          { type: linked[key].type },
+        ]),
+      ),
+      personOrigins: Object.fromEntries(origins),
+      hiddenColumns: ofUsed(closed.hiddenColumns),
+      closedLinks: ofUsed(closed.closedLinks),
+      leftOut: ofUsed(closed.leftOut).filter(left),
+      leavesForReaders: ofUsed(closed.leftOut).filter((key) => !left(key)),
+      rowsVersion: 0,
+    };
+    if (!found || filter === null || gone) return answer;
+
+    const inTime = () => {
+      const remaining = Math.floor(end - chartClock());
+      if (remaining < 1) throw tooLargeToDraw("time");
+      return remaining;
+    };
+    const stateOf = async () => {
+      const { rows } = await tx.query(
+        "SELECT change_seq, row_count FROM table_stores WHERE id=$1::uuid",
+        [found.id],
+      );
+      if (!rows.length) throw new TableRowsError("table-gone");
+      return {
+        changeSeq: Number(rows[0].change_seq),
+        rowCount: Number(rows[0].row_count),
+      };
+    };
+    const read = await tx.bounded(inTime(), async () => {
+      const before = await stateOf();
+      const changed = async () => {
+        const now = await stateOf();
+        return (
+          now.changeSeq !== before.changeSeq || now.rowCount !== before.rowCount
+        );
+      };
+      const formulas = await graph.sources(
+        node,
+        [sort?.key, ...filter.map((f) => f?.key)],
+        { noSql },
+      );
+      const rows = [];
+      let after = null;
+      do {
+        await tx.query("SELECT set_config('statement_timeout', $1, true)", [
+          `${inTime()}ms`,
+        ]);
+        if (beforeChartPage)
+          await beforeChartPage(tx, { page: rows.length / PAGE_MAX });
+        const page = await readPage(tx, {
+          storeId: found.id,
+          columns,
+          filter,
+          sort,
+          after,
+          limit: PAGE_MAX,
+          formulas,
+          ids: null,
+        });
+        rows.push(...page.rows);
+        after = page.next;
+        if (after && rows.length >= CHART_ROWS_LIMITS.rows)
+          throw tooLargeToDraw("rows", CHART_ROWS_LIMITS.rows);
+      } while (after);
+      // Already changed: no need to work the formulas out first.
+      if (await changed()) return null;
+      const answered = await graph.answered(
+        { ...access, keys: ofUsed(access.keys) },
+        await withoutHidden(tx, behind, found.id, rows),
+        { noSql },
+      );
+      if (await changed()) return null;
+      const cells = await drawn(behind, node, answered, namesFor(tx));
+      inTime();
+      if (!(await headsUnchanged(tx, graph.tablesRead()))) return null;
+      return { cells, rowsVersion: before.changeSeq };
+    });
+    if (!read.finished) throw tooLargeToDraw("time");
+    if (!read.value) return null;
+    const people = new Set();
+    const rows = read.value.cells.map((cells) => ({
+      cells: Object.fromEntries(
+        [...keys].flatMap((key) => {
+          const origin = origins.get(key);
+          const cell = unshown.has(key)
+            ? { error: "derived" }
+            : chartCell(cells[key], origin);
+          if (cell === undefined) return [];
+          if (origin === "person")
+            for (const id of idsIn(cell)) people.add(id.toLowerCase());
+          return [[key, cell]];
+        }),
+      ),
+    }));
+    return {
+      ...answer,
+      rows,
+      people: await peopleOf(tx, [...people]),
+      rowsVersion: read.value.rowsVersion,
+    };
+  }
+
+  /**
    * DG-586: a save's refused circle (table-graph.mjs) in words that name the
    * tables this person can open, and no other. Any other error as it is.
    */
@@ -2326,6 +2634,36 @@ export function createTableRowServices(config) {
           };
         });
       return withFallback(attempt);
+    },
+
+    /** DG-593: the same answer in the caller's transaction, `{ actor, state, … }` as it checked them. */
+    chartRowsIn,
+    /**
+     * DG-593: the rows one version of a chart is drawn from, where it reads
+     * them from a table: `{ documentId, revisionId | publicationId }`, one of
+     * the two. Answers
+     * - `{ status: "rows", table: { columns, views }, rows: [{ cells }],
+     *   people, linkedColumns, personOrigins, hiddenColumns, closedLinks,
+     *   leftOut, leavesForReaders, rowsVersion }`, what `resolveChart`
+     *   (chart-table-rows.mjs) takes, of the chart's own columns alone;
+     * - `{ status: "published", documentId, publicationId }` when this person
+     *   may not open the table and the chart's version in Public holds its
+     *   own rows;
+     * - `{ status: "unavailable" }` when there is no such version, in the same
+     *   way for a table that does not exist.
+     */
+    async chartRows(input) {
+      const documentId = requireUuid(input.documentId);
+      if ((input.revisionId == null) === (input.publicationId == null))
+        throw new TableRowsError("invalid-input", { reason: "version" });
+      const version =
+        input.revisionId == null
+          ? { publicationId: requireUuid(input.publicationId) }
+          : { revisionId: requireUuid(input.revisionId) };
+      return read(async (tx) => {
+        const { actor, state } = await enter(tx, input.actor);
+        return chartRowsIn(tx, { actor, state, documentId, ...version });
+      });
     },
 
     /**
@@ -3441,6 +3779,77 @@ export function erasable(held) {
     tables: counts.filter((count) => count > 0).length,
   };
 }
+
+/**
+ * What a chart's text reads from a table: `{ tableId, view, keys }`, `keys`
+ * its columns without those it works out itself, and no `tableId` where the
+ * text does not name one. Null for a chart that holds its own rows.
+ */
+function tableReadBy(text) {
+  const data = parseChart(text).value?.data;
+  const table = data?.table;
+  if (data && table === undefined) return null;
+  const ref = table?.ref;
+  const named = typeof ref === "string" && TABLE_REF_PATTERN.test(ref);
+  return {
+    tableId: named && SUBJECT_ID.test(ref.slice(3)) ? ref.slice(3) : null,
+    view: table?.view ?? null,
+    keys: new Set(
+      (Array.isArray(table?.columns) ? table.columns : [])
+        .filter((column) => column?.formula === undefined)
+        .map((column) => column?.key)
+        .filter((key) => typeof key === "string"),
+    ),
+  };
+}
+
+const tooLargeToDraw = (reason, max) =>
+  new TableRowsError("too-large-to-draw", {
+    reason,
+    ...(max === undefined ? {} : { max }),
+  });
+
+/**
+ * One answered cell as a chart reads it, undefined when it is empty. A chart
+ * uses a whole cell or nothing of it, and no text over `CHART_LIMITS.cell`
+ * characters, so a cell it cannot use is answered by its reason alone. A
+ * value worked out from a person's id is never answered, and a link only by
+ * its text, without the id of its row.
+ */
+function chartCell(cell, origin) {
+  const entries = (Array.isArray(cell) ? cell : [cell]).filter(
+    (entry) => entry !== undefined && entry !== null && entry !== "",
+  );
+  if (!entries.length) return undefined;
+  if (entries.some((entry) => entry?.error === "hidden-source"))
+    return { error: "hidden-source" };
+  if (origin === "derived") return { error: "derived" };
+  if (!Array.isArray(cell) && typeof cell === "object")
+    return { error: cell.error ?? "not-usable" };
+  const texts = entries.map((entry) =>
+    typeof entry === "object" ? entry.text : entry,
+  );
+  if (texts.some((text) => text === undefined || text === null))
+    return { error: "not-usable" };
+  const length = texts.reduce(
+    (sum, text) =>
+      typeof text !== "string" || (origin === "person" && PERSON_ID.test(text))
+        ? sum
+        : sum + text.length,
+    0,
+  );
+  if (length > CHART_LIMITS.cell) return { error: "too-long" };
+  if (!Array.isArray(cell)) return cell;
+  return entries.map((entry) =>
+    typeof entry === "object" ? { text: entry.text } : entry,
+  );
+}
+
+/** The people's ids a cell of `chartCell` holds. */
+const idsIn = (cell) =>
+  (Array.isArray(cell) ? cell : [cell])
+    .map((entry) => entry?.text ?? entry)
+    .filter((entry) => typeof entry === "string" && PERSON_ID.test(entry));
 
 /** A table refused to this person (or unreadable): left out, never told apart. */
 function closedTable(error) {

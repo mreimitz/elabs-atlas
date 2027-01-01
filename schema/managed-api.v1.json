@@ -2291,6 +2291,61 @@
         }
       }
     },
+    "/api/v1/charts/{documentId}/rows": {
+      "get": {
+        "operationId": "readChartRows",
+        "summary": "readChartRows",
+        "security": [{ "managedSession": [] }, { "personalApiKey": [] }],
+        "x-status": "implemented",
+        "x-authorization-action": "history.read",
+        "x-work-item": "DG-593",
+        "description": "Since contract 1.169.0 (DG-593). The rows one version of a chart is drawn from, where the chart reads them from a table (data.table, docs/chart-format.md). Exactly one of revisionId (decided history.read and the authoring rule, as for getRevision, but a chart with a part this person may not read is refused, which getRevision still answers) and publicationId (decided publication.read) names the version; both or neither is 400 invalid-request. 404 not-found for a version this person may not read, which a published revision asked for by revisionId is to a reader of Public alone. The table is the one the stored text of that version names, never one the request names, and it is read by this person's own rights, as listTableRows reads it. status rows: every row the chart's view keeps, in its order, with the cells of the chart's own columns alone; the chart's formulas are not worked out here. status published: this person may not open the table, and the chart's version in Public holds its own rows (documentId and publicationId name it). status unavailable: there is no such version. A table that does not exist, is in the Trash or is closed to this person is answered in the same way, without a name, a count or a reason. 400 for a chart that holds its own rows; 403 hidden-source when the view filters or sorts by a column this person may not see; 422 too-large-to-draw past 5,000 rows or about two seconds, never a part of the rows; 503 service-unavailable when the table changed twice while it was read (send the same request again). All rows are of one state of the table itself; a value read through a link may be newer. Accepts a browser session or one personal API key.",
+        "parameters": [
+          {
+            "name": "documentId",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid", "maxLength": 36 }
+          },
+          {
+            "name": "revisionId",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "string", "format": "uuid", "maxLength": 36 }
+          },
+          {
+            "name": "publicationId",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "string", "format": "uuid", "maxLength": 36 }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The rows, the version in Public to draw instead, or that there is none.",
+            "headers": {
+              "Cache-Control": {
+                "schema": { "type": "string", "const": "no-store" }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ChartRows" }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/Error400" },
+          "401": { "$ref": "#/components/responses/Error401" },
+          "403": { "$ref": "#/components/responses/Error403" },
+          "404": { "$ref": "#/components/responses/Error404" },
+          "409": { "$ref": "#/components/responses/Error409" },
+          "422": { "$ref": "#/components/responses/Error422" },
+          "429": { "$ref": "#/components/responses/Error429" },
+          "500": { "$ref": "#/components/responses/Error500" },
+          "503": { "$ref": "#/components/responses/Error503" }
+        }
+      }
+    },
     "/api/v1/proposals/{proposalId}/table": {
       "get": {
         "operationId": "readProposalTable",
@@ -36733,6 +36788,178 @@
           "additionalProperties": false
         }
       },
+      "ChartRows": {
+        "description": "DG-593: what one version of a chart that reads a table is drawn from, for this person.",
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "status": { "type": "string", "const": "rows" },
+              "table": {
+                "type": "object",
+                "properties": {
+                  "columns": {
+                    "type": "array",
+                    "maxItems": 50,
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "key": {
+                          "type": "string",
+                          "pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$"
+                        },
+                        "label": { "type": "string" },
+                        "type": { "type": "string" }
+                      },
+                      "required": ["key", "label", "type"],
+                      "additionalProperties": false
+                    },
+                    "description": "The table's columns the chart uses, by the table's own definition. A column the chart names and the table does not have is absent."
+                  },
+                  "views": {
+                    "type": "array",
+                    "maxItems": 1,
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "id": { "type": "string" },
+                        "name": { "type": "string" }
+                      },
+                      "required": ["id", "name"],
+                      "additionalProperties": false
+                    },
+                    "description": "The view the chart names; empty when it names none or the table does not have it (then no row is answered)."
+                  }
+                },
+                "required": ["columns", "views"],
+                "additionalProperties": false
+              },
+              "rows": {
+                "type": "array",
+                "maxItems": 5000,
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "cells": {
+                      "type": "object",
+                      "maxProperties": 50,
+                      "propertyNames": {
+                        "pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$"
+                      },
+                      "additionalProperties": {}
+                    }
+                  },
+                  "required": ["cells"],
+                  "additionalProperties": false
+                },
+                "description": "In the view's order. An empty cell is absent. A cell a chart cannot use is {error}: hidden-source (closed to this person), derived (worked out from a person), too-long (over 200 characters), not-usable, or the formula's own error. A link is [{text}], without the id of its row."
+              },
+              "people": {
+                "type": "object",
+                "maxProperties": 40000,
+                "propertyNames": { "format": "uuid", "maxLength": 36 },
+                "additionalProperties": { "type": "string", "maxLength": 200 },
+                "description": "By subject id, the display name of each person these cells name. An id without a name is absent."
+              },
+              "linkedColumns": {
+                "type": "object",
+                "maxProperties": 50,
+                "propertyNames": { "pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$" },
+                "additionalProperties": {
+                  "type": "object",
+                  "properties": { "type": { "type": "string" } },
+                  "required": ["type"],
+                  "additionalProperties": false
+                },
+                "description": "What each link, lookup and rollup column holds."
+              },
+              "personOrigins": {
+                "type": "object",
+                "maxProperties": 50,
+                "propertyNames": { "pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$" },
+                "additionalProperties": {
+                  "type": "string",
+                  "enum": ["none", "person", "derived"]
+                },
+                "description": "Of every column answered, what of a person's id it can show: none, the whole id (shown by name through people), or something worked out from one (never answered)."
+              },
+              "hiddenColumns": {
+                "type": "array",
+                "maxItems": 50,
+                "items": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$"
+                },
+                "description": "Columns worked out from a table this person may not open; each cell is the error hidden-source."
+              },
+              "closedLinks": {
+                "type": "array",
+                "maxItems": 50,
+                "items": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$"
+                },
+                "description": "Link columns into a table this person may not open; their cells hold only text someone typed."
+              },
+              "leftOut": {
+                "type": "array",
+                "maxItems": 50,
+                "items": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$"
+                },
+                "description": "Columns gone from this published table for everyone: its author left them out."
+              },
+              "leavesForReaders": {
+                "type": "array",
+                "maxItems": 50,
+                "items": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$"
+                },
+                "description": "Columns this person gets and readers of the published table will not. Empty for a table whose author has not decided that yet, which says nothing about its readers."
+              },
+              "rowsVersion": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "The table's changeSeq the rows were read at; 0 when no row was read. It does not change when a row is erased, or when a deleted or erased row leaves a published copy, so an equal number is no proof of equal rows."
+              }
+            },
+            "required": [
+              "status",
+              "table",
+              "rows",
+              "people",
+              "linkedColumns",
+              "personOrigins",
+              "hiddenColumns",
+              "closedLinks",
+              "leftOut",
+              "leavesForReaders",
+              "rowsVersion"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "status": { "type": "string", "const": "published" },
+              "documentId": { "type": "string", "format": "uuid" },
+              "publicationId": { "type": "string", "format": "uuid" }
+            },
+            "required": ["status", "documentId", "publicationId"],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "status": { "type": "string", "const": "unavailable" }
+            },
+            "required": ["status"],
+            "additionalProperties": false
+          }
+        ]
+      },
       "TableRowsPage": {
         "type": "object",
         "properties": {
@@ -45713,7 +45940,7 @@
           "max": {
             "type": "integer",
             "minimum": 1,
-            "description": "DG-584: with limit, that limit's value."
+            "description": "DG-584: with limit, that limit's value. DG-593: with reason rows, the most rows a chart draws."
           },
           "shows": {
             "type": "array",
@@ -45756,6 +45983,11 @@
             "type": ["string", "null"],
             "description": "DG-591: 422 view-uses-internal: the label of the column the view filters by."
           },
+          "reason": {
+            "type": "string",
+            "enum": ["rows", "time"],
+            "description": "DG-593: 422 too-large-to-draw: the chart's table holds more rows than a chart draws (rows, with max), or takes too long to read (time)."
+          },
           "key": {
             "type": ["string", "null"],
             "description": "DG-584: 422 unknown-column: the column key the table does not have. DG-583: 403 hidden-source and 422 too-large-to-sort: the formula column the sort, filter, sum or group named. DG-591: 422 view-uses-internal: the column the view filters by."
@@ -45768,7 +46000,7 @@
           "code": {
             "type": "string",
             "minLength": 1,
-            "description": "Stable machine code. HTTP 400 invalid-request for malformed input; 409 needs-confirmation (DG-588: a row write in a table moved to Public would show rows of the caller's private table there; shows names them, nothing is saved, confirm: true answers it); 400 invalid-cursor for any malformed, tampered, expired or mismatched pagination cursor (restart the listing); 401 authentication-required; 403 csrf-invalid for a failed Origin or CSRF check; 403 consent-required when Microsoft has not allowed Atlas to send email for the caller (sendInvitationEmail, sendShareEmail; sign in again with GET /api/auth/login?consent=mail); 403 directory-sign-in-required: Atlas holds no Microsoft sign-in for the caller; signing in again restores it (people search, administrator member search and lookup, naming another person in a folder's access; sign in again through GET /api/auth/login; a directory outage while a sign-in is held stays 503 service-unavailable); 404 not-found for missing or inaccessible resources; 403 forbidden only when resource existence is already authorized or no resource is involved (a refused root folder bootstrap); 403 rows-copy-not-allowed (DG-591: createPrivateCopy with rows with, saveTableTemplate with rows examples: the caller reads the rows but may not download the table, by the switch of its topmost document; nothing was written, and the same request without rows is allowed); 403 passkey-refused when the passkey plugin refuses a verified registration (betterAuthPasskeyRegistration; nothing stored, start the registration again); 409 conflict for domain/base/idempotency mismatch or a concurrent change; 409 idempotency-conflict when an optional Idempotency-Key was already used for another request, and 409 idempotency-in-progress while the request first sent under it is still running or stopped mid-send (sendShareEmail, sendDocumentShareEmail, sendInvitationEmail, DG-504; it frees 24 hours after the claim); 409 export-parts-changed when a document export's part set differs from the server's own resolution (createExportRecord; render the export again); 409 media-in-use when a Media picture the document's head revision links is deleted (deleteMediaItem; remove it from the text and save first); 409 media-name-taken when a Media folder already holds that name (ignoring case); 409 media-full when a document's Media holds the most pictures or folders it may, or a folder would nest too deep (uploadMedia, importMediaFromLink, createMediaFolder); 400 link-not-public when an address to import a picture from is not a public https address, and 422 link-unreachable when no picture could be fetched from it (importMediaFromLink); 409 media-move-invalid for a Media folder moved into itself, into one of its sub-folders or too deep (updateMediaFolder); 412 precondition-failed for ETag; 428 precondition-required; 413 request-too-large; 422 validation-failed; 422 unknown-route when a story PDF names a route the story does not list (createStoryPdf); 409 merge-conflict when a stale suggestion's changes clash with the current publication, or merge into content that is not valid (approveProposal, DG-315; the author reconciles and suggests again, not retryable as is); 409 locked when another person holds the document's live draft lock (DG-204): the message names the holder, and the write may succeed once they hand it over or their lock expires; 429 capacity-exceeded; 503 service-unavailable; 503 events-disabled when the change stream's server setting is off (subscribeEvents, not retryable until an operator turns it on); 503 session-read-only when a state-changing request is refused because the session is in read-only directory-outage grace (G-REVOCATION): reads still work, nothing was written, and the same request may be retried once identity can be verified again; it names no outage cause or evidence time. 503 service-unavailable and 503 session-read-only are retryable; 503 events-disabled is not. Future codes are additive. 409 design-not-published when an administrator names a design default that no published design of that kind has (setDesignDefault). 409 design-default-in-use when a move would take the current default design of its kind out of the Design area (previewfoldersMove, movefolders, previewdocumentsMove, movedocuments). 409 block-title-taken when another live block of the document has that title (ignoring case; createBlock, renameBlock); 409 blocks-full when a document holds the most blocks it may (createBlock); 409 block-in-use when a block the document's head revision pins is deleted (deleteBlock; remove it from the text and save first); a block definition its kind refuses is 422 validation-failed with problems {path, message} (createBlock, updateBlock). 400 invitation-invalid when an invitation link is unknown, used, cancelled or wrong (betterAuthAcceptInvitation, DG-398; one answer for all; ask the administrator for a new invitation). 409 email-invitations-off when a deployment with single sign-on and without Google sign-in is asked for an email invitation nothing could ever use (inviteEmail, DG-399, contract 1.48.0; directory groups decide access there; not retryable). Setup wizard (DG-401, since 1.49.0): 422 no-sign-in-method when personal sign-in has neither Google nor email and password on (putSetupSignIn, startSetupSignInTest); 422 administrator-required when email and password is the only way to sign in and completeSetup names no administrator; 409 administrator-not-offered when completeSetup names an administrator under any other sign-in. 409 rows-not-at-publication when a table's copy asks with rows of a publication that is not of the table's current definition (createCopy, DG-584; copy the table itself with rows, or this one empty). DG-584 rows API (listTableRows, queryTableRows, addTableRows, changeTableRows, deleteTableRows): 409 cell-changed when a row changed since it was read (nothing saved; rows names each one's current version, values and their authors); 429 capacity-exceeded naming limit and max when a write would pass a table limit; 422 unknown-column naming key. 409 not-deleted when an undelete names a row that cannot come back (undeleteTableRows and the MCP table verb write, op undelete, contract 1.145.0): nothing is written and rows names each refused id with its reason, live, expired or unknown. 409 erasure-off when table rows are to be erased while the operator has not switched erasure on (eraseTableRows and the MCP table verb erase, DG-615, contract 1.126.0; ATLAS_TABLE_ERASURE=on switches it on; answered before any table is read; not retryable until the setting changes). 409 changes-expired when a table's changes are asked from a change number no longer kept (listTableChanges and the MCP table verb changes, DG-589, contract 1.148.0; read the table again); 503 table-live-disabled when the table's stream is asked for while the operator has not switched it on (listTableChanges, ATLAS_TABLE_LIVE; not retryable, ask for the JSON form). DG-583 (formula columns, listTableRows and queryTableRows): 403 hidden-source (\"This comes from a table you cannot open.\") when a sort, filter, sum or group names a formula column reading a table this person may not open; 422 too-large-to-sort (\"Atlas can't sort a table this large by this column\") for one in unsortableColumns; both name key. HTTP 403 not-own-answer (DG-615): an answer erase named a row that is not the person's own form answer in a table they may open; nothing was erased. HTTP 422 too-many-answers (DG-615): more answers than one download takes, with max. DG-591 (planTableDownload, planWorkbookDownload, listTableDownloadRows, createExportRecord): 403 download-not-allowed when the owner switched downloads off for people who are no owners; 422 view-uses-internal when a customer file's view filters by a column that stays out (key, table and column name it; choose another view). DG-592 (Excel and CSV imports): 415 unsupported-media-type and 413 request-too-large before any of the file is read; 409 conflict for other bytes under a part's number and for missing parts (missingParts); 429 capacity-exceeded when an import of the caller is running (import names it).",
+            "description": "Stable machine code. HTTP 400 invalid-request for malformed input; 409 needs-confirmation (DG-588: a row write in a table moved to Public would show rows of the caller's private table there; shows names them, nothing is saved, confirm: true answers it); 400 invalid-cursor for any malformed, tampered, expired or mismatched pagination cursor (restart the listing); 401 authentication-required; 403 csrf-invalid for a failed Origin or CSRF check; 403 consent-required when Microsoft has not allowed Atlas to send email for the caller (sendInvitationEmail, sendShareEmail; sign in again with GET /api/auth/login?consent=mail); 403 directory-sign-in-required: Atlas holds no Microsoft sign-in for the caller; signing in again restores it (people search, administrator member search and lookup, naming another person in a folder's access; sign in again through GET /api/auth/login; a directory outage while a sign-in is held stays 503 service-unavailable); 404 not-found for missing or inaccessible resources; 403 forbidden only when resource existence is already authorized or no resource is involved (a refused root folder bootstrap); 403 rows-copy-not-allowed (DG-591: createPrivateCopy with rows with, saveTableTemplate with rows examples: the caller reads the rows but may not download the table, by the switch of its topmost document; nothing was written, and the same request without rows is allowed); 403 passkey-refused when the passkey plugin refuses a verified registration (betterAuthPasskeyRegistration; nothing stored, start the registration again); 409 conflict for domain/base/idempotency mismatch or a concurrent change; 409 idempotency-conflict when an optional Idempotency-Key was already used for another request, and 409 idempotency-in-progress while the request first sent under it is still running or stopped mid-send (sendShareEmail, sendDocumentShareEmail, sendInvitationEmail, DG-504; it frees 24 hours after the claim); 409 export-parts-changed when a document export's part set differs from the server's own resolution (createExportRecord; render the export again); 409 media-in-use when a Media picture the document's head revision links is deleted (deleteMediaItem; remove it from the text and save first); 409 media-name-taken when a Media folder already holds that name (ignoring case); 409 media-full when a document's Media holds the most pictures or folders it may, or a folder would nest too deep (uploadMedia, importMediaFromLink, createMediaFolder); 400 link-not-public when an address to import a picture from is not a public https address, and 422 link-unreachable when no picture could be fetched from it (importMediaFromLink); 409 media-move-invalid for a Media folder moved into itself, into one of its sub-folders or too deep (updateMediaFolder); 412 precondition-failed for ETag; 428 precondition-required; 413 request-too-large; 422 validation-failed; 422 unknown-route when a story PDF names a route the story does not list (createStoryPdf); 409 merge-conflict when a stale suggestion's changes clash with the current publication, or merge into content that is not valid (approveProposal, DG-315; the author reconciles and suggests again, not retryable as is); 409 locked when another person holds the document's live draft lock (DG-204): the message names the holder, and the write may succeed once they hand it over or their lock expires; 429 capacity-exceeded; 503 service-unavailable; 503 events-disabled when the change stream's server setting is off (subscribeEvents, not retryable until an operator turns it on); 503 session-read-only when a state-changing request is refused because the session is in read-only directory-outage grace (G-REVOCATION): reads still work, nothing was written, and the same request may be retried once identity can be verified again; it names no outage cause or evidence time. 503 service-unavailable and 503 session-read-only are retryable; 503 events-disabled is not. Future codes are additive. 409 design-not-published when an administrator names a design default that no published design of that kind has (setDesignDefault). 409 design-default-in-use when a move would take the current default design of its kind out of the Design area (previewfoldersMove, movefolders, previewdocumentsMove, movedocuments). 409 block-title-taken when another live block of the document has that title (ignoring case; createBlock, renameBlock); 409 blocks-full when a document holds the most blocks it may (createBlock); 409 block-in-use when a block the document's head revision pins is deleted (deleteBlock; remove it from the text and save first); a block definition its kind refuses is 422 validation-failed with problems {path, message} (createBlock, updateBlock). 400 invitation-invalid when an invitation link is unknown, used, cancelled or wrong (betterAuthAcceptInvitation, DG-398; one answer for all; ask the administrator for a new invitation). 409 email-invitations-off when a deployment with single sign-on and without Google sign-in is asked for an email invitation nothing could ever use (inviteEmail, DG-399, contract 1.48.0; directory groups decide access there; not retryable). Setup wizard (DG-401, since 1.49.0): 422 no-sign-in-method when personal sign-in has neither Google nor email and password on (putSetupSignIn, startSetupSignInTest); 422 administrator-required when email and password is the only way to sign in and completeSetup names no administrator; 409 administrator-not-offered when completeSetup names an administrator under any other sign-in. 409 rows-not-at-publication when a table's copy asks with rows of a publication that is not of the table's current definition (createCopy, DG-584; copy the table itself with rows, or this one empty). DG-584 rows API (listTableRows, queryTableRows, addTableRows, changeTableRows, deleteTableRows): 409 cell-changed when a row changed since it was read (nothing saved; rows names each one's current version, values and their authors); 429 capacity-exceeded naming limit and max when a write would pass a table limit; 422 unknown-column naming key. 409 not-deleted when an undelete names a row that cannot come back (undeleteTableRows and the MCP table verb write, op undelete, contract 1.145.0): nothing is written and rows names each refused id with its reason, live, expired or unknown. 409 erasure-off when table rows are to be erased while the operator has not switched erasure on (eraseTableRows and the MCP table verb erase, DG-615, contract 1.126.0; ATLAS_TABLE_ERASURE=on switches it on; answered before any table is read; not retryable until the setting changes). 409 changes-expired when a table's changes are asked from a change number no longer kept (listTableChanges and the MCP table verb changes, DG-589, contract 1.148.0; read the table again); 503 table-live-disabled when the table's stream is asked for while the operator has not switched it on (listTableChanges, ATLAS_TABLE_LIVE; not retryable, ask for the JSON form). DG-583 (formula columns, listTableRows and queryTableRows): 403 hidden-source (\"This comes from a table you cannot open.\") when a sort, filter, sum or group names a formula column reading a table this person may not open; 422 too-large-to-sort (\"Atlas can't sort a table this large by this column\") for one in unsortableColumns; both name key. HTTP 422 too-large-to-draw (readChartRows, DG-593): the table of a chart holds more rows than a chart draws, or takes too long to read; reason says which. HTTP 403 not-own-answer (DG-615): an answer erase named a row that is not the person's own form answer in a table they may open; nothing was erased. HTTP 422 too-many-answers (DG-615): more answers than one download takes, with max. DG-591 (planTableDownload, planWorkbookDownload, listTableDownloadRows, createExportRecord): 403 download-not-allowed when the owner switched downloads off for people who are no owners; 422 view-uses-internal when a customer file's view filters by a column that stays out (key, table and column name it; choose another view). DG-592 (Excel and CSV imports): 415 unsupported-media-type and 413 request-too-large before any of the file is read; 409 conflict for other bytes under a part's number and for missing parts (missingParts); 429 capacity-exceeded when an import of the caller is running (import names it).",
             "maxLength": 4096
           },
           "requestId": {
@@ -76968,6 +77200,12 @@
           "workItem": "DG-557",
           "note": "The charts of one document of a folder publication. An assistant reads a single proposal's charts with proposal verb charts; the folder read gets no tool yet, because a folder approval takes no publishedChartsDigest.",
           "operations": ["getFolderPublicationItemCharts"]
+        },
+        {
+          "family": "chart-table-rows",
+          "workItem": "DG-593",
+          "operations": ["readChartRows"],
+          "note": "The rows of a chart that reads a table. The assistant slice of DG-593 draws such a chart with the chart tool from the same read."
         },
         {
           "family": "table-imports",

@@ -296,6 +296,17 @@ export declare function loadChart(
   text: unknown,
   options?: LoadOptions,
 ): { chart: Chart | null; diagnostics: ChartDiagnostic[] };
+/**
+ * `loadChart` for a chart that leaves some rows of its table out (DG-593): `worked` are the rows that
+ * stay with their computed cells, worked out over every row of the table.
+ */
+export declare function loadWorkedChart(
+  text: unknown,
+  options: ParseOptions & {
+    rows: readonly (readonly ChartCell[])[];
+    worked: readonly (readonly ChartCell[])[];
+  },
+): { chart: Chart | null; diagnostics: ChartDiagnostic[] };
 /** `loadChart` that needs no rows for a chart that reads a table (DG-593). */
 export declare function loadChartDefinition(
   text: unknown,

@@ -31,6 +31,7 @@ import {
   inlineChart,
   loadChart,
   loadChartDefinition,
+  loadWorkedChart,
   normalizeChart,
   readChart,
   serializeChart,
@@ -3168,6 +3169,282 @@ test("a formula that depends on the order of the rows gives the same values", ()
   );
   assert.ok(chart.data.rows.some((row) => row[2] !== null));
   assertSame(chart, "running sum");
+});
+
+// ── Rows left out, and what became of the chart ───────────────────────────
+
+/** A chart with formulas that read other rows, over a table whose second row has no usable month. */
+const acrossRows = (rows, edit = () => {}) => {
+  const columns = [
+    { key: "month", type: "date" },
+    { key: "n", type: "number" },
+  ];
+  const value = {
+    chart: 1,
+    title: "Across the rows",
+    form: "line",
+    data: {
+      table: {
+        ref: REF,
+        columns: [
+          ...columns,
+          { key: "run", type: "number", formula: "RUNNING({n})" },
+          { key: "before", type: "number", formula: "PREVIOUS({n})" },
+          {
+            key: "share",
+            type: "number",
+            formula: "{n} / SUM(ALLROWS({n})) * 100",
+          },
+          { key: "since", type: "number", formula: "{n} - FIRSTVALUE({n})" },
+        ],
+      },
+    },
+    encoding: { x: "month", y: "run" },
+    parts: [{ id: "chart", kind: "chart" }],
+  };
+  edit(value);
+  const from = {
+    table: {
+      columns: [
+        { key: "month", type: "text" },
+        { key: "n", type: "number" },
+      ],
+      views: [],
+    },
+    rows: asRows(rows),
+  };
+  return { ...resolveChart(text(value), from), source: text(value), from };
+};
+
+/** What a card shows of one column, month by month. */
+const cardMeasure = (key) => ({
+  id: key,
+  label: key,
+  series: key,
+  labels: "month",
+  noun: "months",
+  normal: { low: 0, high: 50 },
+});
+
+test("formulas are worked out over every row, and then the rows without a place go", () => {
+  const rows = [
+    { month: "later", n: 10 },
+    { month: "2026-02", n: 20 },
+    { n: 30 },
+    { month: "2026-04", n: 40 },
+  ];
+  const after = acrossRows(rows);
+  // Run, before, share and since as the whole table gives them: the two rows gone still count.
+  const drawn = [
+    ["2026-02", 20, 30, 10, 20, 10],
+    ["2026-04", 40, 100, 30, 40, 30],
+  ];
+  assert.deepEqual(after.chart.data.rows, drawn);
+  assert.equal(after.state, "ready");
+  assert.deepEqual(after.gaps, [
+    { column: "month", reason: "no-date", count: 2 },
+  ]);
+  const made = chartRowsFromTable({
+    ...after.from,
+    chart: loadChartDefinition(after.source).chart,
+  });
+  assert.deepEqual(
+    made.rows,
+    drawn.map((row) => row.slice(0, 2)),
+  );
+  assert.deepEqual(made.worked, drawn);
+  // A row that was deleted is gone from the totals too.
+  assert.deepEqual(acrossRows(rows.slice(1)).chart.data.rows, [
+    ["2026-02", 20, 20, null, 22.2222222222222, 0],
+    ["2026-04", 40, 90, 30, 44.4444444444444, 20],
+  ]);
+  // The cards read the same rows.
+  const card = acrossRows(rows, (v) => {
+    Object.assign(v, {
+      form: "trend-reference",
+      measures: [cardMeasure("run")],
+      parts: [{ id: "run-card", kind: "card", measure: "run" }],
+    });
+    delete v.encoding;
+  });
+  assert.deepEqual(card.chart?.data.rows, drawn, text(card.diagnostics));
+});
+
+test("worked-out values come from the reader of the table alone, never from a source or an option", () => {
+  const { source: linked } = acrossRows([]);
+  const rows = [["2026-02", 20]];
+  const worked = [["2026-02", 20, 999, 999, 999, 999]];
+  const value = JSON.parse(linked);
+  const run = (chart) => chart.data.rows[0][2];
+  assert.equal(run(loadWorkedChart(linked, { rows, worked }).chart), 999);
+  for (const options of [
+    { rows, worked },
+    { rows, WORKED: worked },
+  ])
+    assert.equal(run(loadChart(linked, options).chart), 20);
+  assert.throws(() => loadWorkedChart(linked, { rows, worked: [] }), TypeError);
+  // In the text it is an unknown key, and a chart with its own rows works its own out.
+  value.data.table.worked = worked;
+  assert.deepEqual(codes(loadChart(text(value), { rows }).diagnostics), [
+    ["unknown-prop", "error", "data.table.worked"],
+  ]);
+  const { columns } = value.data.table;
+  const own = text({ ...value, data: { columns, rows } });
+  assert.equal(run(loadWorkedChart(own, { rows, worked }).chart), 20);
+});
+
+test("neither a deleted parent nor a new row without a date takes the chart away", () => {
+  const started = acrossRows([{ month: "2026-01", n: 1 }, { n: 5 }]);
+  assert.deepEqual(started.chart.data.rows, [
+    ["2026-01", 1, 1, null, 16.6666666666667, 0],
+  ]);
+  const tree = (rows) =>
+    resolveChart(
+      text({
+        chart: 1,
+        title: "Areas",
+        form: "tree",
+        data: {
+          table: {
+            ref: REF,
+            columns: [
+              { key: "item", type: "text" },
+              { key: "under", type: "text" },
+              { key: "n", type: "number" },
+              { key: "run", type: "number", formula: "RUNNING({n})" },
+            ],
+          },
+        },
+        encoding: { x: "item", y: "run" },
+        tree: { parent: "under" },
+        parts: [{ id: "chart", kind: "chart" }],
+      }),
+      {
+        table: {
+          columns: [
+            { key: "item", type: "text" },
+            { key: "under", type: "text" },
+            { key: "n", type: "number" },
+          ],
+          views: [],
+        },
+        rows: asRows(rows),
+      },
+    );
+  const areas = [
+    { item: "Top", n: 1 },
+    { item: "Left", under: "Top", n: 2 },
+    { item: "Below", under: "Left", n: 4 },
+    { item: "Right", under: "Top", n: 8 },
+  ];
+  const whole = tree(areas);
+  assert.deepEqual(
+    whole.chart?.data.rows.map((row) => row[3]),
+    [1, 3, 7, 15],
+    text(whole.diagnostics),
+  );
+  // Left is deleted: its 2 is gone, Below has no place and still counts.
+  const after = tree(areas.filter((row) => row.item !== "Left"));
+  assert.deepEqual(after.chart.data.rows, [
+    ["Top", "", 1, 1],
+    ["Right", "Top", 8, 13],
+  ]);
+  assert.deepEqual(after.gaps, [
+    { column: "under", reason: "no-parent", count: 1 },
+  ]);
+});
+
+test("the state tells a chart whose data went bad from one that does not fit its table", () => {
+  const good = { month: "2026-01", n: 1 };
+  const odd = { v: "n/a", bad: true };
+  const state = (rows, edit, more = {}) => {
+    const { source: linked, from } = acrossRows(rows, edit);
+    const after = resolveChart(linked, { ...from, ...more });
+    return [after.state, after.chart !== null];
+  };
+  assert.deepEqual(state([good]), ["ready", true]);
+  // The table holds no row, or none that has a place.
+  assert.deepEqual(state([]), ["empty", true]);
+  assert.deepEqual(state([{ n: 1 }, { month: "soon", n: 2 }]), ["empty", true]);
+  // The last good row was deleted: nothing is left to take a scale from.
+  const plain = (v) => {
+    v.data.table.columns = v.data.table.columns.slice(0, 2);
+    v.encoding.y = "n";
+  };
+  const without = { month: "2026-02", n: odd };
+  assert.deepEqual(state([good, without], plain), ["ready", true]);
+  assert.deepEqual(state([without], plain), ["data", false]);
+  assert.deepEqual(state([good, without]), ["data", false]);
+  // Too many rows are the table's state too; more columns to come do not help.
+  const many = Array(CHART_LIMITS.rows + 1).fill(good);
+  assert.deepEqual(state(many, plain), ["data", false]);
+  assert.deepEqual(state([good], undefined, { hidden: ["n"] }), [
+    "closed",
+    false,
+  ]);
+  for (const [name, edit, more] of [
+    ["a view", (v) => (v.data.table.view = "gone")],
+    ["a column", (v) => (v.data.table.columns[1].key = "other")],
+    ["left out for everyone", undefined, { leftOut: ["n"] }],
+    ["worked out from names", undefined, { personOrigins: { n: "derived" } }],
+  ]) {
+    if (name === "a column") {
+      const broken = acrossRows([good], (v) => {
+        plain(v);
+        edit(v);
+        v.encoding.y = "other";
+      });
+      assert.deepEqual([broken.state, broken.chart], ["chart", null], name);
+    } else assert.deepEqual(state([good], edit, more), ["chart", false], name);
+  }
+  // The chart does not fit: that counts before what the cells hold.
+  assert.deepEqual(
+    state([good, without], undefined, {
+      personOrigins: { month: "derived" },
+    }),
+    ["chart", false],
+  );
+});
+
+test("every form without a row is empty, never refused", () => {
+  for (const [form, body] of Object.entries({
+    ...CHART_FORM_STARTERS,
+    ...CHART_CARD_STARTERS,
+  })) {
+    const { chart } = loadChart(body);
+    const after = moved(chart, () => []);
+    assert.equal(after.state, "empty", form);
+    assert.ok(after.chart, form);
+  }
+});
+
+test("a card whose last row is left out says that it shows the one before", () => {
+  const card = (rows) => {
+    const after = acrossRows(rows, (v) => {
+      Object.assign(v, {
+        form: "trend-reference",
+        measures: [cardMeasure("n")],
+        parts: [{ id: "n-card", kind: "card", measure: "n" }],
+      });
+      v.data.table.columns = v.data.table.columns.slice(0, 2);
+      delete v.encoding;
+    });
+    return [
+      after.chart && computeCardValues(after.chart).cards[0].value,
+      after.diagnostics.map((item) => `${item.code} ${item.path}`),
+    ];
+  };
+  const rows = [
+    { month: "2026-01", n: 1 },
+    { month: "2026-02", n: 2 },
+  ];
+  const told = ["bad-cell data.table.columns[0].key"];
+  assert.deepEqual(card(rows), [2, []]);
+  assert.deepEqual(card([...rows, { n: 3 }]), [2, told]);
+  assert.deepEqual(card([...rows, { n: 3 }, {}]), [2, told]);
+  // A row in the middle, and a new row that holds nothing, change no latest value.
+  assert.deepEqual(card([rows[0], { n: 3 }, rows[1]]), [2, []]);
+  assert.deepEqual(card([...rows, {}]), [2, []]);
 });
 
 test("the largest chart moves; what a table cannot hold is refused with a reason", () => {

@@ -68,6 +68,11 @@ import {
  *   cell can name, `{people: [{id, displayName, email}]}`, for those who may
  *   change rows; `q` is 2 to 100 characters after trimming, at most 20
  *   answer, and each search counts against the principal search limit.
+ * - `GET /api/v1/charts/{documentId}/rows?revisionId=` or `?publicationId=`
+ *   (DG-593), exactly one of them: the rows that version of a chart is drawn
+ *   from, where it reads them from a table. Answers `{status: "rows", table,
+ *   rows, people, …}`, `{status: "published", documentId, publicationId}` or
+ *   `{status: "unavailable"}` (table-row-services.mjs `chartRows`).
  * - `POST /api/v1/tables/{tableId}/rows/erase` (DG-615, slice S5): `{rows:
  *   [{rowId}], dryRun?}`, 1 to 500 rows; erases them for good (with their
  *   changes, link entries and comments), under the same rights as the
@@ -103,7 +108,9 @@ import {
  * formula column reading a table this person may not open 403
  * `hidden-source` naming `key`, and by a formula column without a SQL form
  * on a table past 100,000 rows 422 `too-large-to-sort` naming `key` (its
- * message is the column menu's words); a revoked session or key 401; another
+ * message is the column menu's words); DG-593: a chart whose table holds more
+ * rows than a chart draws, or takes too long to read, 422 `too-large-to-draw`
+ * with `reason` (`rows` with `max`, or `time`); a revoked session or key 401; another
  * request under the same key 409 `idempotency-conflict`; a tampered or
  * foreign cursor 400 `invalid-cursor`; then `writeError`.
  */
@@ -138,6 +145,9 @@ const ANSWER_METHODS = Object.freeze([
 // DG-588: what sending a table to Public asks, and what a request shows.
 // Optional in the adapter as the erase; without them their routes answer 503.
 const PUBLISH_METHODS = Object.freeze(["publishPlan", "publishRequest"]);
+// DG-593: the rows of a chart that reads a table. Optional in the adapter as
+// the erase; without it the route answers 503.
+const CHART_METHODS = Object.freeze(["chartRows"]);
 export const ROWS_BODY_BYTES = MAX_ROUTE_BODY_BYTES;
 export const QUERY_BODY_BYTES = 64 * 1024;
 const FILTER_QUERY_CHARS = 4096;
@@ -152,9 +162,12 @@ export function tableRowsAdapter({ tableRows } = {}) {
     Object.fromEntries(
       [
         ...ADAPTER_METHODS,
-        ...[...ERASE_METHODS, ...ANSWER_METHODS, ...PUBLISH_METHODS].filter(
-          (name) => typeof tableRows[name] === "function",
-        ),
+        ...[
+          ...ERASE_METHODS,
+          ...ANSWER_METHODS,
+          ...PUBLISH_METHODS,
+          ...CHART_METHODS,
+        ].filter((name) => typeof tableRows[name] === "function"),
       ].map((name) => [name, (input) => tableRows[name](input)]),
     ),
   );
@@ -268,6 +281,21 @@ export function tableRowsError(error) {
               typeof error.details.key === "string" ? error.details.key : null,
           },
         );
+      // DG-593: never a part of the rows, which would be another chart.
+      case "too-large-to-draw":
+        return error.details.reason === "rows"
+          ? new DetailedError(
+              422,
+              "too-large-to-draw",
+              `This chart reads more than ${error.details.max.toLocaleString("en-US")} rows, which is the most a chart can draw. Name a view that keeps fewer rows.`,
+              { reason: "rows", max: error.details.max },
+            )
+          : new DetailedError(
+              422,
+              "too-large-to-draw",
+              "The rows of this chart take too long to work out. Name a view that keeps fewer rows, or use fewer columns from other tables.",
+              { reason: "time" },
+            );
       // DG-588: a row of the person's private table that Public would show
       // from now on: asked once, then sent again with `confirm: true`.
       case "needs-confirmation":
@@ -503,6 +531,14 @@ const rowId = (value) => {
 export function offersQuery(target) {
   const query = parseQuery(target, { key: columnKey, table: rowId });
   if ((query.key === undefined) !== (query.table === undefined))
+    throw invalid();
+  return query;
+}
+
+/** DG-593: the chart version asked for, exactly one of `revisionId` and `publicationId`. */
+export function chartRowsQuery(target) {
+  const query = parseQuery(target, { revisionId: rowId, publicationId: rowId });
+  if ((query.revisionId === undefined) === (query.publicationId === undefined))
     throw invalid();
   return query;
 }
@@ -1026,6 +1062,26 @@ export const tableRowRoutes = defineRoutes([
           tableRows,
           "publishRequest",
         )({ actor, proposalId }),
+      }),
+    ),
+  },
+  {
+    // DG-593: the rows a chart that reads a table is drawn from.
+    name: "chart-rows",
+    method: "GET",
+    path: "/api/v1/charts/{documentId}/rows",
+    handler: rowsRoute(
+      {
+        query: chartRowsQuery,
+        names: "documentId",
+        holdMs: TABLE_ROWS_WAIT_MS,
+      },
+      async ({ actor, tableId: documentId, query, tableRows }) => ({
+        status: 200,
+        body: await optionalOf(
+          tableRows,
+          "chartRows",
+        )({ actor, documentId, ...query }),
       }),
     ),
   },

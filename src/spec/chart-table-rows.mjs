@@ -6,8 +6,8 @@
  * form `table` is another one, chart-table.mjs.
  *
  * - `chartRowsFromTable({ chart, table, rows, people?, personOrigins?, linkedColumns?, hidden?,
- *   closedLinks?, leftOut?, leavesForReaders? })` `{ rows, diagnostics, gaps }`
- * - `resolveChart(text, { table, rows, ...the same })` `{ chart, diagnostics, gaps }`
+ *   closedLinks?, leftOut?, leavesForReaders? })` `{ rows, worked, diagnostics, gaps, state }`
+ * - `resolveChart(text, { table, rows, ...the same })` `{ chart, diagnostics, gaps, state }`
  * - `tableFormOf(chart, { ref, view?, title?, one?, viewName? })`
  *   `{ chart, table, rows, diagnostics }`
  */
@@ -26,7 +26,11 @@ import {
   drawsPanels,
   placeholdersIn,
 } from "./chart-schema.mjs";
-import { dateText, loadChart, loadChartDefinition } from "./chart-source.mjs";
+import {
+  dateText,
+  loadChartDefinition,
+  loadWorkedChart,
+} from "./chart-source.mjs";
 import { TABLE_FORM } from "./chart-table.mjs";
 import { TREE_FORM, isTreeForm } from "./chart-tree.mjs";
 import { chartSeries } from "./chart-values.mjs";
@@ -478,29 +482,23 @@ function scalesOf({ encoding, form, parts }) {
 /**
  * The value columns a scale would be made up for, colours or an axis from 0 to 1: nothing drawn on
  * it holds a number, and a cell of the column there is missing, not empty. `kept` are the rows that
- * stay, by their number: one cell per column without a formula. `missingIn(key)` holds the rows
+ * stay, by their number, with their computed cells. `missingIn(key)` holds the rows
  * without a usable cell in a column. Of a series column a calendar draws the first series alone: the
  * first of `chartSeries`, as the drawing takes it, with the rows in the order they stay in.
  */
 function scalelessColumns(chart, kept, missingIn) {
   const scales = scalesOf(chart);
   const keys = scales.flatMap((scale) => scale.keys);
-  const rowsAt = [...kept.keys()];
-  // Most charts miss nothing, and then no formula is worked out here.
   if (!keys.some((key) => missingIn(key).some((row) => kept.has(row))))
     return [];
   const { columns } = chart.data;
   const place = (key) => columns.findIndex((column) => column.key === key);
-  const { rows } = computeRows(columns, [...kept.values()]);
   const by = place(chart.encoding.series);
   return scales.flatMap((scale) => {
     let drawn = new Map(
-      rows
-        .map((row, at) => [rowsAt[at], row])
-        .filter(
-          ([, row]) =>
-            scale.series === null || String(row[by]) === scale.series,
-        ),
+      [...kept].filter(
+        ([, row]) => scale.series === null || String(row[by]) === scale.series,
+      ),
     );
     if (chart.form === CALENDAR_FORM && by >= 0) {
       const first = chartSeries(chart, [...drawn.values()])[0]?.key;
@@ -665,6 +663,17 @@ function refuseWrongTotals(
 }
 
 /**
+ * The column a card's last row is left out for, or null. A card states the last point of a series,
+ * in the order of the rows: it would show the one before it as the latest. Rows that hold nothing
+ * (a new one) are passed over. Every other form shows which rows it draws.
+ */
+function lastRowLost(chart, made, left) {
+  if (!chart.measures?.some((measure) => measure.series)) return null;
+  const last = made.findLastIndex((cells) => !cells.every(isEmpty));
+  return left.size < made.length ? (left.get(last)?.column ?? null) : null;
+}
+
+/**
  * The rows of a table as the rows of the chart that names it: one cell per chart column without a
  * formula, in column order. `chart` is loaded (`loadChartDefinition`), `rows` are the table's as
  * the rows API answers them (`{ cells }`), already kept and ordered by the view: nothing is
@@ -683,6 +692,22 @@ function refuseWrongTotals(
  * `gaps` counts, per column and reason, the cells not used (`not-usable`; left empty, or their row
  * left out where a formula reads them) and the rows left out (every other reason; a row counts
  * once).
+ *
+ * The formulas of the chart are worked out over every row handed in, and only then are the rows
+ * that cannot be placed left out: a running total, the row before and a share of all rows stay
+ * true. What is drawn may then not add up to them; `gaps` says how many rows are missing. `worked`
+ * are the rows of `rows` with those computed cells, for `loadWorkedChart`.
+ *
+ * `state` says what became of the chart, for a caller that words it or retries:
+ * - `ready`: there are rows to draw.
+ * - `empty`: nothing is wrong, but no row is left: the table or the view holds none, or `gaps`
+ *   says why none of them can be placed.
+ * - `data`: refused for what the cells hold now. The chart is not broken: it is back when the cells
+ *   are corrected.
+ * - `closed`: refused because this person may not see a column it needs.
+ * - `chart`: the chart does not fit the table: a column or view is gone, has another type, or is
+ *   never answered. Its author has to change it.
+ * Of several reasons the last named here counts.
  *
  * A column can be missing in three ways, each handed in by itself:
  * - `leftOut`: taken out of the rows for everyone. A chart that reads it is refused.
@@ -716,10 +741,14 @@ export function chartRowsFromTable({
   const errors = [];
   const warnings = [];
   const add = (...args) => errors.push(problem(...args));
-  const answer = (made, gaps = []) => ({
-    rows: errors.length > 0 ? null : made,
+  // Why the chart is refused (`state`).
+  const reasons = new Set();
+  const refused = () => ({
+    rows: null,
+    worked: null,
     diagnostics: capped([...errors, ...warnings]),
-    gaps,
+    gaps: [],
+    state: ["chart", "closed"].find((state) => reasons.has(state)) ?? "data",
   });
   const warn = (code, path, message) =>
     warnings.push(problem(code, path, message, { severity: "warning" }));
@@ -779,6 +808,7 @@ export function chartRowsFromTable({
       });
     }
   }
+  if (errors.length > 0) reasons.add("chart");
   if (rows.length > CHART_LIMITS.rows)
     add(
       "capacity-exceeded",
@@ -786,12 +816,13 @@ export function chartRowsFromTable({
       `The chart reads more than ${count(CHART_LIMITS.rows)} rows; that is the limit. Name a view that keeps fewer rows.`,
       { limit: "rows" },
     );
-  if (errors.length > 0) return answer(null);
+  if (errors.length > 0) return refused();
 
   const made = rows.map(() => []);
   const unusable = reads.map(() => []);
   // The columns left out whole, and the sentence for each.
   const outs = new Map();
+  const closedKeys = new Set();
   for (const [index, read] of reads.entries()) {
     const { column, from, linked, at, origin } = read;
     const { key, label } = column;
@@ -800,6 +831,7 @@ export function chartRowsFromTable({
     );
     // One mark is enough: what the other cells hold may be a part of what is closed.
     const closed = read.closed || contents.includes(HIDDEN);
+    if (closed) closedKeys.add(key);
     if (closed)
       outs.set(
         key,
@@ -852,6 +884,7 @@ export function chartRowsFromTable({
       1,
     );
     add(code, path, `${outs.get(column.key)} ${ending}`);
+    reasons.add(closedKeys.has(column.key) ? "closed" : "chart");
   };
 
   // The rows left out, each with the first reason met, counted per column.
@@ -930,7 +963,7 @@ export function chartRowsFromTable({
           );
     }
   }
-  if (errors.length > 0) return answer(null);
+  if (errors.length > 0) return refused();
   const needed = placingColumns(chart);
   const together = togetherColumns(chart);
   const worked = new Set(
@@ -938,7 +971,9 @@ export function chartRowsFromTable({
   );
   const misdrawn = misdrawnColumns(chart);
   const staying = (row) => !left.has(row);
-  const kept = new Map([...made.entries()].filter(([row]) => staying(row)));
+  // Over every row: one left out still counts in what the formulas read from other rows.
+  const whole = computeRows(chart.data.columns, made).rows;
+  const kept = new Map([...whole.entries()].filter(([row]) => staying(row)));
   const missingIn = (key) => unusable[place(key)] ?? [];
   for (const key of scalelessColumns(chart, kept, missingIn)) misdrawn.add(key);
   for (const [index, read] of reads.entries()) {
@@ -975,7 +1010,14 @@ export function chartRowsFromTable({
         "Without it the chart would show a wrong picture.",
       );
   }
-  if (errors.length > 0) return answer(null);
+  if (errors.length > 0) return refused();
+  const last = lastRowLost(chart, made, left);
+  if (last !== null)
+    warn(
+      "bad-cell",
+      `${reads[place(last)].at}.key`,
+      `The last row of the table is left out, because its cell in the table column \`${last}\` cannot be used. The latest value shown is the one before it.`,
+    );
   const inOrder = [...left].sort(([a], [b]) => a - b).map(([, item]) => item);
   const gaps = [];
   for (const [index, { column }] of reads.entries()) {
@@ -995,23 +1037,30 @@ export function chartRowsFromTable({
     for (const [reason, count] of reasons)
       gaps.push({ column: column.key, reason, count });
   }
-  return answer([...kept.values()], gaps);
+  return {
+    rows: [...kept.keys()].map((row) => made[row]),
+    worked: [...kept.values()],
+    diagnostics: capped(warnings),
+    gaps,
+    state: kept.size === 0 ? "empty" : "ready",
+  };
 }
 
 /**
- * A chart source with the rows of its table: `loadChart` for a chart that reads one. A chart with
- * its own rows is loaded as always.
+ * A chart source with the rows of its table: `loadChart` for a chart that reads one, and the `state`
+ * of `chartRowsFromTable`. What only the loaded rows show to be wrong is a `data` state. A chart
+ * with its own rows is loaded as always, without a `state`.
  */
 export function resolveChart(text, { maxBytes, ...source } = {}) {
   const options = maxBytes === undefined ? {} : { maxBytes };
   const read = loadChartDefinition(text, options);
   if (!read.chart?.rowsFrom) return { ...read, gaps: [] };
-  const { rows, diagnostics, gaps } = chartRowsFromTable({
+  const { rows, worked, diagnostics, gaps, state } = chartRowsFromTable({
     ...source,
     chart: read.chart,
   });
-  if (!rows) return { chart: null, diagnostics, gaps };
-  const loaded = loadChart(text, { ...options, rows });
+  if (!rows) return { chart: null, diagnostics, gaps, state };
+  const loaded = loadWorkedChart(text, { ...options, rows, worked });
   const isError = (item) => item.severity === "error";
   return {
     ...loaded,
@@ -1021,6 +1070,7 @@ export function resolveChart(text, { maxBytes, ...source } = {}) {
       ...loaded.diagnostics.filter((item) => !isError(item)),
     ]),
     gaps,
+    state: loaded.chart || state === "empty" ? state : "data",
   };
 }
 

@@ -106,6 +106,8 @@
  *   diagnostic is reported; each diagnostic carries the 1-based `line` of its place when found.
  * - `loadChartDefinition(text, options)`: `loadChart` that needs no rows for a chart that reads a
  *   table: its `data.rows` is null ("not loaded"), and only what needs no value is checked.
+ * - `loadWorkedChart(text, { rows, worked, maxBytes? })`: `loadChart` for a chart whose formulas
+ *   were worked out over more rows than it draws (chart-table-rows.mjs, `resolveChart`).
  * - `inlineChart(chart)` a loaded chart that reads a table, with those rows as its own.
  * - `serializeChart(chart)` a normalized chart as YAML text; loading it gives the same chart.
  *
@@ -686,11 +688,12 @@ function checkTableSource(report, data, rows) {
 /**
  * Checks `data`. Returns `{ columns: Map<key, { type, index }>, rows }` when the table is sound
  * enough to check references against, otherwise null. `rows` has the computed cells too; it is
- * null for a chart that reads a table whose rows are not given (`given`, DG-593).
+ * null for a chart that reads a table whose rows are not given (`options.rows`, DG-593).
  */
-function checkData(report, data, given) {
+function checkData(report, data, options) {
   if (!checkRecord(report, data, ["data"], "`data`")) return null;
   const linked = data.table !== undefined;
+  const given = options.rows;
   const columnsAt = linked ? ["data", "table", "columns"] : ["data", "columns"];
   checkKeys(report, data, ["data"], ["columns", "rows", "table"]);
   if (linked) {
@@ -835,7 +838,12 @@ function checkData(report, data, given) {
   }
   return report.items.length > before
     ? null
-    : { columns, rows: computeRows(source.columns, source.rows).rows };
+    : {
+        columns,
+        rows:
+          (linked && options[WORKED]) ||
+          computeRows(source.columns, source.rows).rows,
+      };
 }
 
 /** A column key at `segments` that names a column of one of `types`. */
@@ -1658,6 +1666,9 @@ const CARD_TOOLS = {
   list,
 };
 
+/** The option of `loadWorkedChart`: a key of this module alone. */
+const WORKED = Symbol("worked-out rows");
+
 /** The checks a chart's table uses (chart-table.mjs, DG-564). */
 const TABLE_TOOLS = { ...CARD_TOOLS };
 
@@ -1697,7 +1708,7 @@ function checkChart(report, value, options) {
   if (typeof value.form === "string" && chartForm(value.form)?.card) {
     checkCardChart(report, value, {
       ...CARD_TOOLS,
-      checkData: (to, data) => checkData(to, data, options.rows),
+      checkData: (to, data) => checkData(to, data, options),
     });
     return;
   }
@@ -1735,7 +1746,7 @@ function checkChart(report, value, options) {
   }
   const table = isMissing(value.data)
     ? null
-    : checkData(report, value.data, options.rows);
+    : checkData(report, value.data, options);
   const drawn = isMissing(value.encoding)
     ? null
     : checkEncoding(report, value.encoding, table);
@@ -1896,15 +1907,16 @@ export function normalizeChart(value, options = {}) {
   }));
   const stored = columns.filter((column) => !isComputed(column));
   const rows =
-    given &&
-    computeRows(
-      columns,
-      given.map((row) =>
-        row.map((cell, index) =>
-          stored[index].type === "date" ? dateText(cell) : cell,
+    (linked && given && options[WORKED]) ||
+    (given &&
+      computeRows(
+        columns,
+        given.map((row) =>
+          row.map((cell, index) =>
+            stored[index].type === "date" ? dateText(cell) : cell,
+          ),
         ),
-      ),
-    ).rows;
+      ).rows);
   if (chartForm(value.form)?.card)
     return {
       ...normalizeCardChart(value, {
@@ -2073,6 +2085,18 @@ function lineOf(document, path) {
  */
 export function loadChart(text, options = {}) {
   return load(text, options, () => false);
+}
+
+/**
+ * `loadChart` for a chart that reads a table and leaves some of its rows out (DG-593): `rows` are
+ * the rows that stay, as `loadChart` takes them, `worked` the same rows with their computed cells,
+ * worked out over every row of the table, so that a running total or a share stays true. Only the
+ * caller that read the table can hand them in: no source text, and no other option, sets them.
+ */
+export function loadWorkedChart(text, { rows, worked, ...options }) {
+  if (worked.length !== rows.length)
+    throw new TypeError("Every row that stays has its worked-out row.");
+  return loadChart(text, { ...options, rows, [WORKED]: worked });
 }
 
 /**

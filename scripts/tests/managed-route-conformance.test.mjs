@@ -213,6 +213,8 @@ const VALID_INPUT = Object.freeze({
   "GET story-contract": { query: "template=story" },
   "GET stories-thumbnail": { query: "scene=intro" },
   "GET stories-render-image": { query: "token=conformance" },
+  // DG-593: exactly one of revisionId and publicationId.
+  "GET chart-rows": { query: `revisionId=${SOME_ID}` },
   "GET charts-render-image": { query: "token=conformance" },
   "GET diagrams-render-image": { query: "token=conformance" },
   "GET whiteboard-export-link": { query: "token=conformance" },

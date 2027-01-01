@@ -56,11 +56,21 @@ export interface ColumnGaps {
   count: number;
 }
 
+/**
+ * What became of the chart: `ready`; `empty` (nothing wrong, no row left); `data` (refused for what
+ * the cells hold now, back when they are corrected); `closed` (refused for a column this person may
+ * not see); `chart` (it does not fit the table: its author has to change it).
+ */
+export type ChartRowsState = "ready" | "empty" | "data" | "closed" | "chart";
+
 export declare function chartRowsFromTable(
   input: TableRowsAnswer & { chart: ChartDefinition },
 ): {
   /** Null when a diagnostic is an error. */
   rows: ChartCell[][] | null;
+  /** The same rows with their computed cells, worked out over every row of the table. */
+  worked: ChartCell[][] | null;
+  state: ChartRowsState;
   diagnostics: ChartDiagnostic[];
   gaps: ColumnGaps[];
 };
@@ -71,6 +81,8 @@ export declare function resolveChart(
 ): {
   /** Null when a diagnostic is an error. Draw `drawableChart(chart)`. */
   chart: Chart | null;
+  /** Absent for a chart with its own rows, and for a source that cannot be read at all. */
+  state?: ChartRowsState;
   diagnostics: ChartDiagnostic[];
   gaps: ColumnGaps[];
 };

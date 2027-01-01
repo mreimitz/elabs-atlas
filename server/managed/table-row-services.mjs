@@ -720,8 +720,9 @@ export function createTableRowServices(config) {
    * }`, or null while it has none: its own, else what `storeBehind` finds.
    * Only a table's own store is kept, under the document's version: a move
    * to or from Public changes the version of the document it leaves.
+   * `found` is its own store as `withPublicTypes` read it, null for none.
    */
-  async function storeOf(tx, d) {
+  async function storeOf(tx, d, found = undefined) {
     const key = `${tenantId}:${d.id}:${d.version}`;
     const own = (id) => ({
       id,
@@ -732,10 +733,14 @@ export function createTableRowServices(config) {
     });
     const known = stores.get(key);
     if (known) return own(known);
-    const { rows } = await tx.query(
-      "SELECT id FROM table_stores WHERE document_id=$1::uuid AND tenant_id=$2::uuid",
-      [d.id, tenantId],
-    );
+    if (found?.tenant === tenantId) return own(found.id);
+    const { rows } =
+      found === null
+        ? { rows: [] }
+        : await tx.query(
+            "SELECT id FROM table_stores WHERE document_id=$1::uuid AND tenant_id=$2::uuid",
+            [d.id, tenantId],
+          );
     if (rows.length) {
       // A draft's rows may move to its published document later on, which
       // changes that document's version and not the draft's.
@@ -756,7 +761,7 @@ export function createTableRowServices(config) {
   async function writable(tx, actor, state, read, table = read.table) {
     const { f, d, publicationId } = read;
     const right = decideWrite(f, actor, state, d, table, publicationId);
-    const store = await storeOf(tx, d);
+    const store = await storeOf(tx, d, read.ownStore);
     if (!store || store.documentId === d.id) {
       if (store?.kind === "copy") throw new StoreError("forbidden");
       return { ...right, store };
@@ -1593,16 +1598,32 @@ export function createTableRowServices(config) {
       // until this transaction commits, also when no cell changes: a row write
       // either came first, and is rewritten below, or reads the new types
       // (`typeCheck`).
-      if (turned.length || retyped)
-        await tx.query(
-          "SELECT st.id FROM table_stores st WHERE st.kind='table' AND (st.document_id=$1::uuid OR st.document_id=(SELECT d.published_as FROM documents d WHERE d.id=$1::uuid)) ORDER BY st.id FOR NO KEY UPDATE OF st",
-          [documentId],
-        );
+      const { rows: stores } =
+        turned.length || retyped
+          ? await tx.query(
+              "SELECT st.id, st.document_id FROM table_stores st WHERE st.kind='table' AND (st.document_id=$1::uuid OR st.document_id=(SELECT d.published_as FROM documents d WHERE d.id=$1::uuid)) ORDER BY st.id FOR NO KEY UPDATE OF st",
+              [documentId],
+            )
+          : { rows: [] };
+      // DG-593: a draft whose rows are in Public, where the column may be a
+      // Person or a link: then text may not become a number here either.
+      const inPublic =
+        stores.length > 0 &&
+        stores.every(({ document_id }) => document_id !== documentId);
+      const plain =
+        approval || !inPublic
+          ? []
+          : next.columns.filter((column) => {
+              const old = was.get(column.key);
+              return (
+                old && old.type !== column.type && !turned.includes(column)
+              );
+            });
       const copied = asksCopy && (await keepsCopy(tx, documentId, next));
       if (
         approval
           ? !turned.length
-          : !pointed.length && !turned.length && !listed.length
+          : !pointed.length && !turned.length && !listed.length && !plain.length
       )
         return;
       const state = await c.authenticate(tx, given);
@@ -1645,10 +1666,12 @@ export function createTableRowServices(config) {
             message: `The column ${column.label} points to a table you cannot open.`,
           });
       if (closed.length) throw tableProblems(closed);
-      if (!turned.length || copied) return;
+      if ((!turned.length && !plain.length) || copied) return;
       const { ownOnly, store } = approval
         ? { ownOnly: false, store: await ownStore(tx, documentId) }
-        : await writable(tx, actor, state, opened, next);
+        : turned.length
+          ? await writable(tx, actor, state, opened, next)
+          : { store: await storeOf(tx, d) };
       if (!store) return;
       // DG-588: Public still reads these cells with the published columns.
       // DG-593: a column that takes the type it has there is as its cells are.
@@ -1658,9 +1681,22 @@ export function createTableRowServices(config) {
       const home = store.ownerId ?? store.documentId;
       if (home !== documentId) {
         const there = await retypedInPublic(tx, home, next);
-        const apart = turned.filter(
-          ({ key }) => !there.columns.has(key) || there.retyped.has(key),
-        );
+        const shownAs = (column) => there.columns.get(column.key);
+        const apart = [
+          // Nothing but the type it has there: the cells are written by it.
+          ...turned.filter(
+            (column) =>
+              shownAs(column)?.type !== column.type ||
+              there.retyped.has(column.key),
+          ),
+          ...plain.filter((column) => {
+            // One Public removed counts with the type it last had there.
+            const last = there.retyped.get(column.key);
+            const shown =
+              shownAs(column) ?? (last?.unknown ? null : last?.shown);
+            return isPerson(shown) || isLink(shown);
+          }),
+        ];
         if (!apart.length) return;
         throw tableProblems(
           apart.map((column) => ({
@@ -1675,6 +1711,7 @@ export function createTableRowServices(config) {
           })),
         );
       }
+      if (!turned.length) return;
       const guard = guardOf(tx, actor);
       let namesWritten = false;
       for (const column of turned) {
@@ -1761,7 +1798,7 @@ export function createTableRowServices(config) {
     return true;
   }
 
-  /** What the document in Public `documentId` has now: `{ columns: Set<key>, retyped }`, for `table`. */
+  /** What the document in Public `documentId` has now: `{ columns: Map<key, column>, retyped }`, for `table`. */
   async function retypedInPublic(tx, documentId, table) {
     const { rows } = await tx.query(
       "SELECT head_revision_id AS id FROM documents WHERE id=$1::uuid",
@@ -1772,7 +1809,7 @@ export function createTableRowServices(config) {
       : null;
     const columns = there?.table.columns ?? [];
     return {
-      columns: new Set(columns.map(({ key }) => key)),
+      columns: new Map(columns.map((column) => [column.key, column])),
       retyped: rows[0]?.id
         ? await retypedColumns(tx, table, {
             documentId,

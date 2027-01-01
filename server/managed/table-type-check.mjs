@@ -20,7 +20,7 @@ import { TableRowsError, runStatement } from "./table-rows.mjs";
  *   (`applyDefinition` in table-row-services.mjs). A table without a store has
  *   its document locked by the save, and `createStore` takes that lock shared
  *   before it makes the store: document first, then store, as the save does.
- * - A write reads the definition in force again once it holds the store
+ * - A write looks at the definition in force again once it holds the store
  *   (`typeCheck`). When a column it touches is of another type now, it writes
  *   nothing and the server does the whole write again (`repeatOnTypeChange`).
  */
@@ -53,10 +53,18 @@ const meaning = (column) =>
  * that was of another type already is refused, never tried again: by
  * `refuseRetyped` before the write, and here when the table had no rows yet.
  *
- * The read must be a statement of its own. It depends on READ COMMITTED, where
- * each statement sees what was committed before it began: a subquery in the
- * statement that waited for the lock would still see the definition from
- * before the wait.
+ * What the write was prepared from is `check.prepared` (`{ document, head,
+ * shown }`, `head` null where it does not count). The row store asks with it
+ * inside the write's own statement whether all of it still stands
+ * (`unchangedSql` in table-rows.mjs, migration 183) and calls `check` only when
+ * it does not, or cannot say. Both read by one rule, SHOWN_IN_PUBLIC.
+ *
+ * The read here must be a statement of its own, sent under the lock. It
+ * depends on READ COMMITTED, where each statement sees what was committed
+ * before it began: a subquery in the statement that waited for the lock would
+ * still see the definition from before the wait. The function of migration 183
+ * may be part of that statement only because it is volatile, and so sees what
+ * its own query finds committed.
  *
  * A draft whose rows are in Public writes into the store of the document
  * there, so that document's head counts as well (`behind`, and `own` the
@@ -83,14 +91,14 @@ export function typeCheck(
       : { rows: [] };
     return rows.length ? definitionColumns(rows[0].source_bytes) : [];
   };
-  return async (keys) => {
+  // Read as published, while the cells follow the table in Public: its own
+  // draft does not count.
+  const elsewhere = publicationId !== null && behind !== null && !itself;
+  const check = async (keys) => {
     const { rows } = await runStatement(tx, HEAD, [d.id]);
     const id = rows[0]?.id ?? null;
     const shown = rows[0]?.shown ?? null;
     const moved = shown !== place;
-    // Read as published, while the cells follow the table in Public: its own
-    // draft does not count.
-    const elsewhere = publicationId !== null && behind !== null && !itself;
     if ((id === from.revisionId || elsewhere) && !moved) return;
     const was = new Map(from.columns.map((column) => [column.key, column]));
     const now =
@@ -157,6 +165,16 @@ export function typeCheck(
         throw changed;
       }
   };
+  // Without a version to compare with, only `check` itself can tell.
+  check.prepared =
+    elsewhere || from.revisionId
+      ? {
+          document: d.id,
+          head: elsewhere ? null : from.revisionId,
+          shown: place,
+        }
+      : null;
+  return check;
 }
 
 /** The refusal of `typeCheck` in a chain of causes, or null. */

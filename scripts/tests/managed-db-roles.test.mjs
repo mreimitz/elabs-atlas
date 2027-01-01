@@ -996,6 +996,7 @@ test("no privilege beyond what the server and its triggers use", () => {
     "prune_table_row_changes(integer,integer)",
     "reapply_table_erasures(uuid)",
     "restore_table_erasures(uuid,jsonb)",
+    "table_definition_unchanged(uuid,uuid,uuid,uuid)",
     "valid_catalog_descriptor(text,text)",
     "valid_catalog_metadata(jsonb)",
   ]);

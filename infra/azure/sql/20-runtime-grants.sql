@@ -755,6 +755,10 @@ GRANT EXECUTE ON FUNCTION public.reapply_table_erasures(uuid) TO atlas_runtime;
 -- DG-588 (schema 174): removes copies of a table's rows, never a table's own.
 GRANT EXECUTE ON FUNCTION public.drop_table_copies(uuid[]) TO atlas_runtime;
 GRANT EXECUTE ON FUNCTION public.restore_table_erasures(uuid, jsonb) TO atlas_runtime;
+-- DG-593 (schema 183): a row write asks, holding the table's store, whether the
+-- definition it was prepared from is still in force. It reads with the
+-- runtime's own rights and answers only yes or no.
+GRANT EXECUTE ON FUNCTION public.table_definition_unchanged(uuid, uuid, uuid, uuid) TO atlas_runtime;
 -- DG-572 (schema 143): ten integrity triggers ask this function in their WHEN
 -- condition whether the transaction restores history from a backup. It answers
 -- yes only after the transaction wrote its own operator.restore.history audit

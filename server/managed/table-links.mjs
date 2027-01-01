@@ -356,15 +356,27 @@ export function createTableGraph({
   const isTable = (node, documentId) =>
     node.documentId === documentId || node.aliases.includes(documentId);
 
-  /** The table `documentId` as `from` (a node, or none) reads it. */
-  async function nodeAt(documentId, from = null) {
+  /**
+   * The table `documentId` as `from` (a node, or none) reads it. A draft and
+   * its place in Public are one table, so the one met first answers for both;
+   * with `itself` only the document asked for does, or the place of a draft
+   * the person cannot open.
+   */
+  async function nodeAt(documentId, from = null, { itself = false } = {}) {
     if (!documentId) return null;
     const inPublic = from?.shown != null;
-    const at = inPublic ? `public:${documentId}` : documentId;
+    const at = itself
+      ? `itself:${documentId}`
+      : inPublic
+        ? `public:${documentId}`
+        : documentId;
     if (nodes.has(at)) return asSeen(nodes.get(at));
     const met = [...nodes.values()].find(
       (node) =>
-        node && (node.shown != null) === inPublic && isTable(node, documentId),
+        node &&
+        (itself
+          ? node.documentId === documentId
+          : (node.shown != null) === inPublic && isTable(node, documentId)),
     );
     let node = met ?? null;
     if (!node) {

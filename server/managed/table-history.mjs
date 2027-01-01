@@ -738,13 +738,19 @@ export function createTableHistoryServices(config) {
    * The store whose changes the table `d` shows: `{ id, from, documentId }`
    * or null. DG-588: a table that moved to Public has one history. In Public
    * it starts after change `from`, the move; its draft shows all of it. A
-   * fixed copy has none.
+   * fixed copy has none. `found` is its own store as `withPublicTypes` read
+   * it, null for none.
    */
-  async function storeAt(tx, d) {
-    const { rows } = await tx.query(
-      "SELECT id, history_from FROM table_stores WHERE document_id=$1::uuid AND tenant_id=$2::uuid",
-      [d.id, tenantId],
-    );
+  async function storeAt(tx, d, found = undefined) {
+    if (found?.tenant === tenantId)
+      return { id: found.id, from: Number(found.from ?? 0), documentId: d.id };
+    const { rows } =
+      found === null
+        ? { rows: [] }
+        : await tx.query(
+            "SELECT id, history_from FROM table_stores WHERE document_id=$1::uuid AND tenant_id=$2::uuid",
+            [d.id, tenantId],
+          );
     if (rows.length)
       return {
         id: rows[0].id,
@@ -763,9 +769,9 @@ export function createTableHistoryServices(config) {
    * table in Public are changed from its draft only by who may change them
    * there: its owner, or someone who keeps the Public document.
    */
-  async function restorable(tx, actor, state, { f, d, table }) {
+  async function restorable(tx, actor, state, { f, d, table, ownStore }) {
     const right = decideWrite(f, actor, state, d, table);
-    const store = await storeAt(tx, d);
+    const store = await storeAt(tx, d, ownStore);
     if (store && store.documentId !== d.id && d.ownerId !== actor.id)
       throw new StoreError("forbidden");
     return { ...right, store: store?.id ?? null, from: store?.from ?? 0 };

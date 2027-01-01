@@ -689,11 +689,15 @@ test("DG-592 imports: a file in parts, its plan, its end", async (t) => {
         const leaver = await w.employee("Leaver");
         await w.grant(brand, leaver, "contributor");
         const left = await planning(one, leaver);
-        await db.query(
-          "UPDATE subjects SET eligibility_revoked_at=now() WHERE id=$1",
-          [leaver.actor.id],
+        // As the directory's answer does it: the sessions end with it.
+        await w.store.transaction(
+          (tx) => tx.sessions.revokeSubject({ subjectId: leaver.actor.id }),
+          { policyMutation: true },
         );
-        await assert.rejects(one.read(at(left, leaver)));
+        await assert.rejects(
+          one.read(at(left, leaver)),
+          code("authentication-required"),
+        );
         await until(() => one.workers[0].stopped);
         await age(left.importId, 31);
         assert.equal((await removeExpiredImports({ store })).removed, 1);

@@ -1051,21 +1051,16 @@ test("Public suggestions merge on PostgreSQL: an approval keeps the owner's late
     "title: Look notes\n",
     "title: Look notes\ndesign: plain\n# draft look\n",
   );
-  const submit = async (who, from, target, extra = {}, headers = {}) =>
-    postJson(
-      who,
-      "/api/v1/proposals",
-      {
-        submittedDocumentId: from,
-        submittedRevisionId: (await row(from)).head_revision_id,
-        summary: "Suggested change",
-        ...target,
-        ...extra,
-      },
-      headers,
-    );
-  /** A Public document of Erin's and Bob's off-brand copy of it, suggested with the redraw. */
-  const offBrandSuggestion = async (title) => {
+  const submit = async (who, from, target, extra = {}) =>
+    postJson(who, "/api/v1/proposals", {
+      submittedDocumentId: from,
+      submittedRevisionId: (await row(from)).head_revision_id,
+      summary: "Suggested change",
+      ...target,
+      ...extra,
+    });
+  /** A Public document of Erin's and Bob's off-brand copy of it. */
+  const offBrandCopy = async (title) => {
     const doc = await createHttp(
       erin,
       pub["public-assets"],
@@ -1076,21 +1071,51 @@ test("Public suggestions merge on PostgreSQL: an approval keeps the owner's late
     const first = (await row(doc.id)).publication_id;
     const copy = await copyOf(bob, first);
     await save(bob, copy, OFF);
-    const target = { targetDocumentId: doc.id, expectedPublicationId: first };
+    return {
+      doc,
+      copy,
+      target: { targetDocumentId: doc.id, expectedPublicationId: first },
+    };
+  };
+  /** That copy, suggested with the redraw. */
+  const offBrandSuggestion = async (title) => {
+    const { doc, copy, target } = await offBrandCopy(title);
     const refused = await submit(bob, copy, target);
     assertError(refused, 400, "invalid-request");
     assert.equal(refused.json.rule, "off-brand-public", refused.body);
     assert.equal(refused.json.brandRefusal.redraw, true, refused.body);
-    const key = { "Idempotency-Key": randomUUID() };
-    const sent = await submit(bob, copy, target, { redraw: true }, key);
+    const sent = await submit(bob, copy, target, { redraw: true });
     assert.equal(sent.status, 201, sent.body);
     assert.equal(await redrawOf(sent.json.id), "plain");
-    // A retry answers the same proposal; the same key without the redraw is another request.
-    const again = await submit(bob, copy, target, { redraw: true }, key);
-    assert.equal(again.json.id, sent.json.id, again.body);
-    assertError(await submit(bob, copy, target, {}, key), 409, "conflict");
     return { doc, copy, proposal: sent.json };
   };
+  const plainServices = createReviewServices(reviewConfig);
+
+  await t.test(
+    "DG-610: a submit repeated with its key answers the same redraw; without the redraw it is another request",
+    async () => {
+      // Only MCP sends a key (`proposal_submit`); the HTTP route takes none.
+      const { copy, target } = await offBrandCopy("Keyed redraw");
+      const idempotencyKey = randomUUID();
+      const input = {
+        submittedDocumentId: copy,
+        submittedRevisionId: (await row(copy)).head_revision_id,
+        summary: "Suggested change",
+        ...target,
+      };
+      const keyed = (extra) =>
+        plainServices.submit({
+          actor: bob.actor,
+          input: { ...input, ...extra },
+          idempotencyKey,
+          requestId: randomUUID(),
+        });
+      const first = await keyed({ redraw: true });
+      assert.equal(await redrawOf(first.id), "plain");
+      assert.equal((await keyed({ redraw: true })).id, first.id);
+      await assert.rejects(keyed({}), { name: "StoreError", code: "conflict" });
+    },
+  );
 
   await t.test(
     "DG-610: an approval publishes the redrawn text, and the database takes no other change",
@@ -1659,13 +1684,12 @@ test("Public suggestions merge on PostgreSQL: an approval keeps the owner's late
       );
     }
   };
-  const plainServices = createReviewServices(reviewConfig);
   // A team folder outside Public, whose drafts Bob writes and Erin publishes.
   const lab = await store.transaction(
     async (tx) => {
       const f = await tx.folders.create({
         name: "Lab",
-        ownerIds: [bob.actor.id],
+        ownerIds: [bob.actor.id, erin.actor.id],
         accessMode: "restricted",
         audit: {
           actorId: bob.actor.id,

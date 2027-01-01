@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2027-01-01T05:11:37Z"
+timestamp: "2027-01-01T11:28:19Z"
 status: "active"
 ---
 
@@ -766,6 +766,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [RS-50-design-system-first-class](../Research/RS-50-design-system-first-class/topic.md) — Design area as a first-class design system · `active`
 * [RS-51-projects-with-templates](../Research/RS-51-projects-with-templates/topic.md) — Projects with templates: planning work in Atlas · `active`
 * [RS-52-atlas-sites](../Research/RS-52-atlas-sites/topic.md) — Atlas Sites · `active`
+* [RS-53-governed-reuse-trust-reuse](../Research/RS-53-governed-reuse-trust-reuse/topic.md) — Governed reuse: trust, reuse first and change that travels · `active`
 
 ## Documentation
 

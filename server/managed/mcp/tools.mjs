@@ -748,7 +748,7 @@ const TRASH_HINT =
  * when there is nothing to ask. Null too for a caller who may not move it
  * there (no `unreadableCount`), whom the delete then refuses.
  */
-async function trashQuestion({ reads, usedIn, actor, documentId }) {
+export async function trashQuestion({ reads, usedIn, actor, documentId }) {
   let kind;
   try {
     ({
@@ -786,7 +786,11 @@ async function trashQuestion({ reads, usedIn, actor, documentId }) {
   } catch (error) {
     if (!["unavailable", "capacity-exceeded"].includes(error?.code))
       throw error;
-    return error.mayTrash === false ? null : unchecked;
+    // Only the service's own word that this person may trash it asks; any
+    // other failure stays the failure it is.
+    if (error.mayTrash === true) return unchecked;
+    if (error.mayTrash === false) return null;
+    throw error;
   }
   const more = position !== null;
   if (!charts.length && !unreadableCount) return more ? unchecked : null;

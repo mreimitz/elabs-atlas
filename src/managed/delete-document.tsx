@@ -58,7 +58,7 @@ const CHART_PAGES = 10;
  * that failed, or one that stopped early without meeting a chart, is said and never passed off as
  * no use.
  */
-async function readTableChartsSentence(
+export async function readTableChartsSentence(
   tableId: string,
   signal: AbortSignal,
 ): Promise<string> {
@@ -212,11 +212,17 @@ export function DeleteDocumentDialog({
         variant="destructive"
         title={LABELS.title}
         description={
-          target
-            ? [LABELS.description(target.title), added]
-                .filter(Boolean)
-                .join(" ")
-            : ""
+          !target ? (
+            ""
+          ) : tableId ? (
+            // DG-593: a live region, so that a screen reader hears the result of the check.
+            <>
+              {LABELS.description(target.title)}{" "}
+              <span role="status">{added}</span>
+            </>
+          ) : (
+            [LABELS.description(target.title), added].filter(Boolean).join(" ")
+          )
         }
         secondary={{ label: DIALOG_SHELL_LABELS.cancel }}
         primary={{

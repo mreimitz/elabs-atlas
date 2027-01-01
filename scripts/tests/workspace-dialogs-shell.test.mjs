@@ -257,7 +257,13 @@ test("DG-593: the Trash dialog names the charts that read a table, after the che
   await tableTrash(
     () => held,
     async ({ dialog, deleted }) => {
-      assert.match(dialog.textContent, /Checking which charts use this table/);
+      const status = () => dialog.querySelector('[role="status"]');
+      assert.match(
+        status().textContent,
+        /Checking which charts use this table/,
+      );
+      // The same live region carries the result, so it is heard.
+      const region = status();
       await act(async () => primaryOf(dialog).click());
       await settle();
       assert.deepEqual(deleted, []);
@@ -274,6 +280,8 @@ test("DG-593: the Trash dialog names the charts that read a table, after the che
         ),
       );
       await settle();
+      assert.equal(status(), region);
+      assert.match(region.textContent, /^Charts that read this table/);
       assert.match(
         dialog.textContent,
         /Charts that read this table will show no rows while it is in the Trash: “A”, “B”, “C”, “D”, “E”, 1 more and 2 that you cannot open\./,
@@ -318,7 +326,8 @@ test("DG-593: a failed chart check is said and the table may still go", async ()
 test("DG-593: no chart, or another kind, adds no sentence to the Trash dialog", async () => {
   await tableTrash(
     async () => usedInAnswer([], { unreadableCount: 0 }),
-    async ({ dialog }) => {
+    async ({ dialog, asked }) => {
+      assert.deepEqual(asked, ["d1"], "the table's Used in was asked");
       assert.doesNotMatch(dialog.textContent, /[Cc]hart/);
     },
   );

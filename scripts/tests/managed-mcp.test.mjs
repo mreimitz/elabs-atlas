@@ -3555,7 +3555,10 @@ test("DG-593: diagram_trash asks before a table that charts read, and goes on wi
   ]);
   assert.equal(asked.value.unreadableCount, 2);
   assert.equal(asked.value.more, false);
-  assert.match(asked.value.hint, /confirm: true/);
+  assert.equal(
+    asked.value.hint,
+    "Tell your person what this says, and only after their yes send the same call with confirm: true.",
+  );
   assert.equal((await trash({ confirm: false })).isError, true);
   assert.equal(moved(), 0);
 
@@ -3587,6 +3590,10 @@ test("DG-593: diagram_trash asks before a table that charts read, and goes on wi
   await trash();
   used = outOfTime(false);
   await trash();
+  assert.equal(moved(), 4);
+  // Nobody was found to have the right: the failure stays what it is.
+  used = outOfTime(undefined);
+  assert.equal((await trash()).value.code, "service-unavailable");
   assert.equal(moved(), 4);
   kind = "diagram";
   const before = calls.filter(([name]) => name === "usedIn.usedIn").length;

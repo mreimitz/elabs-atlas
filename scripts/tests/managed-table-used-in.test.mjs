@@ -5,9 +5,11 @@
 // query itself is proven by scripts/integration/managed-table-trash.test.mjs.
 import assert from "node:assert/strict";
 import test from "node:test";
+import { trashQuestion } from "../../server/managed/mcp/tools.mjs";
 import { evaluatePolicy } from "../../server/managed/policy.mjs";
 import { requireDecision } from "../../server/managed/service-context.mjs";
 import { createUsedIn } from "../../server/managed/used-in-services.mjs";
+import { StoreError } from "../../server/managed/store-errors.mjs";
 import { fixture, NOW } from "./managed-policy-fixtures.mjs";
 
 const ID = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -29,8 +31,22 @@ const reading = (title, ref = `ws/${TABLE}`) =>
     }),
   );
 
-/** A table in `team` (dana owns the folder, bob contributes) and four charts. */
-function world({ finished = true, rows } = {}) {
+/**
+ * A table in `team` (dana owns the folder, bob contributes) and four charts.
+ * `cost(resource)` is what one load takes of the request's read budget,
+ * `queryMs` how long each query takes, `gone` rows deleted between the search
+ * and their read, `add` further candidates.
+ */
+function world({
+  finished = true,
+  rows,
+  add = () => [],
+  cost = () => 0,
+  budget = 10,
+  queryMs = 0,
+  gone = false,
+  pageCandidates,
+} = {}) {
   const { facts, actors } = fixture();
   const doc = (id, head, options = {}) => {
     facts.documents[id] = {
@@ -90,37 +106,64 @@ function world({ finished = true, rows } = {}) {
       Buffer.from(`chart: 1\ntitle: Notes on ws/${TABLE}\n`),
     ),
   ];
-  const asked = [];
+  candidates.push(...add({ facts, doc, chart }));
+  const asked = [],
+    limits = [];
+  let time = 0;
+  const key = (row) => `${row.title.toLowerCase()}\u0000${row.id}`;
   const tx = {
     policyEpoch: "9",
-    bounded: async (ms, run) =>
-      finished ? { finished: true, value: await run() } : { finished: false },
+    bounded: async (ms, run) => {
+      limits.push(ms);
+      return finished
+        ? { finished: true, value: await run() }
+        : { finished: false };
+    },
     query: async (sql, params) => {
       asked.push({ sql, params });
+      time += queryMs;
+      // The read of one batch, by id.
+      if (sql.includes("=ANY($1::uuid[])"))
+        return {
+          rows: gone
+            ? []
+            : candidates
+                .filter((row) => params[0].includes(row.id))
+                .map((row) => ({ ...row })),
+        };
+      // The one search: ids and order keys.
       const [, , , , title, after, limit] = params;
-      const key = (row) => `${row.title.toLowerCase()}\u0000${row.id}`;
       return {
-        rows: candidates
+        rows: [...candidates]
+          .sort((a, b) => (key(a) < key(b) ? -1 : 1))
           .filter(
             (row) =>
               title === null ||
               key(row) > `${title.toLowerCase()}\u0000${after}`,
           )
           .slice(0, limit)
-          .map((row) => ({ ...row })),
+          .map(({ id, title }) => ({ id, title })),
       };
     },
   };
   let caller;
   const usedIn = createUsedIn({
+    chartClock: () => time,
+    pageCandidates,
     context: {
       settings: { tenantId: "T" },
       store: { read: (run) => run(tx) },
       authenticate: async () => ({
         now: NOW,
-        readBudget: { folderMembers: 1000 },
+        readBudget: { folderMembers: budget },
       }),
-      load: async () => structuredClone(facts),
+      load: async (_, actor, state, action, resource) => {
+        const spent = cost(resource);
+        if (state.readBudget.folderMembers < spent)
+          throw new StoreError("read-budget-exceeded");
+        state.readBudget.folderMembers -= spent;
+        return structuredClone(facts);
+      },
       decide: (read, actor, now, action, resource, operation = {}) =>
         requireDecision(
           evaluatePolicy({
@@ -136,6 +179,17 @@ function world({ finished = true, rows } = {}) {
   });
   return {
     asked,
+    limits,
+    /** What `diagram_trash` would ask `person`, through the same service. */
+    question(person) {
+      caller = actors[person];
+      return trashQuestion({
+        reads: { getDocument: async () => ({ value: { kind: "table" } }) },
+        usedIn,
+        actor: caller,
+        documentId: TABLE,
+      });
+    },
     read(person, options = {}) {
       caller = actors[person];
       return usedIn.usedIn({
@@ -173,6 +227,8 @@ test("DG-593: who may trash a table gets its charts by name and the others as a 
   assert.equal(answer.unreadableCount, 1);
   assert.equal(answer.exhausted, true);
   silent(answer);
+  // One search names the candidates; their bytes are then read by id.
+  assert.equal(w.asked.length, 2);
   assert.deepEqual(w.asked[0].params.slice(0, 4), [
     TABLE,
     w.asked[0].params[1],
@@ -222,5 +278,148 @@ test("DG-593: a search out of time is unavailable, never a shorter answer", asyn
 test("DG-593: a table no chart reads answers nothing, with 0 for who may trash it", async () => {
   const answer = await world({ rows: [] }).read("dana");
   assert.deepEqual(answer.items, []);
+  assert.equal(answer.unreadableCount, 0);
+});
+
+// Closed charts of the restricted folder, ahead of the named ones by title.
+const closedCharts =
+  (count) =>
+  ({ doc, chart }) =>
+    Array.from({ length: count }, (_, i) => {
+      const id = ID(30 + i);
+      doc(id, `x${i}`, {
+        kind: "chart",
+        folderId: "restricted",
+        ownerId: "restricted-owner",
+        authorId: "restricted-owner",
+      });
+      return chart(id, `Aaa secret ${i}`, "restricted");
+    });
+const restricted = (units) => (resource) =>
+  resource.id === "restricted" ? units : 0;
+const plainEnd = async (w) => {
+  const { items, nextPosition, exhausted, ...rest } = await w.read("bob");
+  return { items, nextPosition, exhausted, keys: Object.keys(rest) };
+};
+
+test("DG-593: closed charts do not use up the read budget of who may not trash the table", async () => {
+  const shut = () =>
+    world({ rows: [], add: closedCharts(6), cost: restricted(4) });
+  // The same answer as a table that no chart reads.
+  assert.deepEqual(await plainEnd(shut()), await plainEnd(world({ rows: [] })));
+  assert.equal(await shut().question("bob"), null);
+  // Who may trash it still counts every one.
+  assert.equal((await shut().read("dana")).unreadableCount, 6);
+});
+
+test("DG-593: a chart whose own check runs over the read budget is one the caller may not open", async () => {
+  const dear = () => world({ cost: restricted(100) });
+  const answer = await dear().read("bob");
+  assert.deepEqual(names(answer), NAMED);
+  assert.equal(answer.exhausted, true);
+  assert.equal(answer.unreadableCount, undefined);
+  silent(answer);
+  const counted = await dear().read("dana");
+  assert.deepEqual(names(counted), NAMED);
+  assert.equal(counted.unreadableCount, 1);
+});
+
+test("DG-593: a page over capacity says whether the caller may trash the table", async () => {
+  // A document that embeds the table, dearer than the request's budget.
+  const embedding = () =>
+    world({
+      rows: [],
+      add: ({ doc, chart }) => {
+        doc(ID(15), "d1", { kind: "doc" });
+        return [{ ...chart(ID(15), "Notes", "team"), kind: "doc", head: true }];
+      },
+      cost: (resource) => (resource.id === ID(15) ? 100 : 0),
+    });
+  // Every row the search named went before it was read.
+  const vanished = () => world({ gone: true, pageCandidates: 1 });
+  for (const make of [embedding, vanished])
+    for (const [person, mayTrash] of [
+      ["dana", true],
+      ["bob", false],
+    ]) {
+      await assert.rejects(make().read(person), (error) => {
+        assert.equal(error.code, "capacity-exceeded");
+        assert.equal(error.mayTrash, mayTrash);
+        return true;
+      });
+      const question = await make().question(person);
+      if (mayTrash) assert.match(question.message, /^Atlas could not check/);
+      else assert.equal(question, null);
+    }
+});
+
+test("DG-593: one time limit covers the search and every read of its rows", async () => {
+  const many = closedCharts(30);
+  const w = world({ rows: [], add: many, queryMs: 700 });
+  assert.equal((await w.read("dana")).unreadableCount, 30);
+  assert.equal(
+    w.asked.filter(({ sql }) => sql.includes("UNION ALL")).length,
+    1,
+  );
+  assert.deepEqual(w.limits, [2000, 1300, 600]);
+  // The reads that would start after the limit make no shorter answer.
+  await assert.rejects(
+    world({ rows: [], add: many, queryMs: 1100 }).read("dana"),
+    { code: "unavailable" },
+  );
+});
+
+test("DG-593: a published chart and a draft each say which version reads the table", async () => {
+  const w = world({
+    rows: [],
+    add: ({ facts, doc, chart }) =>
+      [
+        [ID(16), "Delta", "published"],
+        [ID(17), "Epsilon", "draft"],
+      ].map(([id, title, which]) => {
+        const publicationId = `p-${id}`,
+          released = `r-${id}`;
+        doc(id, `h-${id}`, { kind: "chart", publicationId });
+        facts.revisions[released] = {
+          ...structuredClone(facts.revisions[`h-${id}`]),
+          id: released,
+        };
+        facts.revisions[`h-${id}`].reviewBasePublicationId = publicationId;
+        facts.history[id] = [released, `h-${id}`];
+        facts.publications[publicationId] = {
+          ...structuredClone(facts.publications.p8),
+          id: publicationId,
+          documentId: id,
+          revisionDocumentId: id,
+          revisionId: released,
+          proposalId: `q-${id}`,
+          displayMetadata: { status: "recorded", title },
+        };
+        facts.proposals[`q-${id}`] = {
+          ...structuredClone(facts.proposals.q8),
+          id: `q-${id}`,
+          targetDocumentId: id,
+          submittedDocumentId: id,
+          submittedRevisionId: released,
+          expectedPublicationId: null,
+        };
+        facts.publicationHistory[id] = [publicationId];
+        const other = Buffer.from(`chart: 1\ntitle: ${title}\n`);
+        return {
+          ...chart(id, title, "team"),
+          publication_id: publicationId,
+          head_bytes: which === "draft" ? reading(title) : other,
+          publication_bytes: which === "published" ? reading(title) : other,
+        };
+      }),
+  });
+  const answer = await w.read("dana");
+  assert.deepEqual(
+    answer.items.map((item) => [item.title, item.latest, item.published]),
+    [
+      ["Delta", false, true],
+      ["Epsilon", true, false],
+    ],
+  );
   assert.equal(answer.unreadableCount, 0);
 });

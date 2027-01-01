@@ -52,8 +52,10 @@ import { tableReadBy } from "./table-row-services.mjs";
  *   whose head revision (`latest`) or current publication (`published`) reads
  *   rows from it, under the same per-reader rule. No edge records this, so
  *   the charts whose bytes hold `ws/<id>` are the candidates and the server's
- *   one reading rule (`tableReadBy`) confirms each; the search has a time
- *   limit and running out is `unavailable`, never a shorter answer. Only who
+ *   one reading rule (`tableReadBy`) confirms each. The request's one search
+ *   and its byte reads share one time limit, and running out is
+ *   `unavailable`, never a shorter answer. Each chart is examined on its own
+ *   copy of the read budget. Only who
  *   may move the table to the Trash (`decideTrash`) gets `unreadableCount`,
  *   the confirmed charts they may not open; every other reader's answer has no
  *   such field. A table and its place in Public are two documents, each
@@ -88,8 +90,8 @@ const USED_IN_SOURCE_KINDS = Object.freeze([
   "whiteboard",
 ]);
 /**
- * DG-593: for a table's Used in, the time the search for its charts may take,
- * how many rows one read takes (each brings its chart's text) and the most
+ * DG-593: for a table's Used in, the time one request's search and byte reads
+ * may take, how many rows one read takes (each brings its chart's text) and the most
  * candidates a page examines. The last is far over the other targets', so a
  * page with a cursor does not in practice come from charts the reader may not
  * open.
@@ -415,36 +417,41 @@ export function createUsedIn(config) {
   }
 
   /**
-   * DG-593: `candidates` for a table: the sources that pin it and the charts
-   * whose text names it, in the one order. A chart's `head` and `publication`
-   * say whether that version reads this table, both false where its text only
-   * holds the same words.
+   * DG-593: `collect`'s `fetch` for a table, for one request: the sources
+   * that pin it and the charts whose text names it, in the one order, after
+   * `after`. One search answers their ids and order keys (`max` of them, and
+   * one more to know of further ones); each batch then reads its rows by id,
+   * a chart's head and published text in that one statement. One deadline
+   * holds the search and these reads: running out is `unavailable`. A chart's
+   * `head` and `publication` say whether that version reads this table, both
+   * false where its text only holds the same words.
    */
-  async function tableCandidates(tx, tableId, after, limit) {
-    const found = await tx.bounded(TABLE_CHARTS_LIMITS.timeMs, () =>
-      tx.query(
-        `SELECT c.* FROM (
-           SELECT d.id, d.kind, d.title, d.head_revision_id, d.publication_id,
-                  d.folder_id, d.visibility,
-                  (SELECT r.actor_id FROM public.revisions r
-                    WHERE r.document_id=d.id AND r.parent_revision_id IS NULL
-                    ORDER BY r.id LIMIT 1) AS author_id,
-                  bool_or(e.role='head' AND e.revision_id=d.head_revision_id) AS head,
-                  bool_or(e.role='publication' AND e.publication_id=d.publication_id) AS publication,
-                  NULL::bytea AS head_bytes, NULL::bytea AS publication_bytes
+  function tableCandidates(tx, tableId, after, max) {
+    const clock = config.chartClock ?? Date.now;
+    let end = null,
+      found = null,
+      at = 0,
+      more = false;
+    async function inTime(sql, values) {
+      const left = end - clock(),
+        read =
+          left > 0 &&
+          (await tx.bounded(Math.ceil(left), () => tx.query(sql, values)));
+      if (!read?.finished) throw new StoreError("unavailable");
+      return read.value.rows;
+    }
+    async function search() {
+      end = clock() + TABLE_CHARTS_LIMITS.timeMs;
+      const rows = await inTime(
+        `SELECT c.id, c.title FROM (
+           SELECT d.id, d.title
              FROM public.reference_edges e
              JOIN public.documents d ON d.id=e.source_document_id
             WHERE e.target_document_id=$1::uuid AND d.deleted_at IS NULL
               AND d.kind=ANY($2::text[])
             GROUP BY d.id
            UNION ALL
-           SELECT d.id, d.kind, d.title, d.head_revision_id, d.publication_id,
-                  d.folder_id, d.visibility,
-                  (SELECT r.actor_id FROM public.revisions r
-                    WHERE r.document_id=d.id AND r.parent_revision_id IS NULL
-                    ORDER BY r.id LIMIT 1) AS author_id,
-                  false AS head, false AS publication,
-                  h.source_bytes AS head_bytes, p.source_bytes AS publication_bytes
+           SELECT d.id, d.title
              FROM public.documents d
              JOIN public.subjects u ON u.id=d.owner_id
              LEFT JOIN public.revisions h
@@ -468,28 +475,66 @@ export function createUsedIn(config) {
           c.settings.tenantId,
           after?.title ?? null,
           after?.id ?? null,
-          limit + 1,
+          max + 1,
         ],
-      ),
-    );
-    if (!found.finished) throw new StoreError("unavailable");
+      );
+      more = rows.length > max;
+      return rows.slice(0, max);
+    }
     const reads = (bytes) =>
       Boolean(bytes) &&
       tableReadBy(Buffer.from(bytes).toString("utf8"))?.tableId === tableId;
-    const { rows } = found.value;
-    return {
-      items: rows
-        .slice(0, limit)
-        .map(({ head_bytes, publication_bytes, ...row }) =>
-          row.kind === "chart"
-            ? {
-                ...row,
-                head: reads(head_bytes),
-                publication: reads(publication_bytes),
-              }
-            : row,
-        ),
-      exhausted: rows.length <= limit,
+    return async (_, n) => {
+      found ??= await search();
+      const batch = found.slice(at, at + n);
+      at += batch.length;
+      const rows = batch.length
+        ? await inTime(
+            `SELECT d.id, d.kind, d.head_revision_id, d.publication_id,
+                    d.folder_id, d.visibility,
+                    (SELECT r.actor_id FROM public.revisions r
+                      WHERE r.document_id=d.id AND r.parent_revision_id IS NULL
+                      ORDER BY r.id LIMIT 1) AS author_id,
+                    EXISTS (SELECT 1 FROM public.reference_edges e
+                      WHERE e.source_document_id=d.id AND e.target_document_id=$2::uuid
+                        AND e.role='head' AND e.revision_id=d.head_revision_id) AS head,
+                    EXISTS (SELECT 1 FROM public.reference_edges e
+                      WHERE e.source_document_id=d.id AND e.target_document_id=$2::uuid
+                        AND e.role='publication' AND e.publication_id=d.publication_id) AS publication,
+                    h.source_bytes AS head_bytes, p.source_bytes AS publication_bytes
+               FROM public.documents d
+               LEFT JOIN public.revisions h
+                 ON d.kind='chart' AND h.id=d.head_revision_id AND h.document_id=d.id
+               LEFT JOIN public.publications n
+                 ON d.kind='chart' AND n.id=d.publication_id AND n.document_id=d.id
+               LEFT JOIN public.revisions p
+                 ON p.id=n.revision_id AND p.document_id=n.revision_document_id
+              WHERE d.id=ANY($1::uuid[]) AND d.deleted_at IS NULL`,
+            [batch.map(({ id }) => id), tableId],
+          )
+        : [];
+      const byId = new Map(rows.map((row) => [row.id, row]));
+      const last = at >= found.length;
+      return {
+        items: batch.flatMap(({ id, title }) => {
+          const read = byId.get(id);
+          if (!read) return [];
+          const { head_bytes, publication_bytes, ...row } = read;
+          return [
+            row.kind === "chart"
+              ? {
+                  ...row,
+                  title,
+                  head: reads(head_bytes),
+                  publication: reads(publication_bytes),
+                }
+              : { ...row, title },
+          ];
+        }),
+        exhausted: last && !more,
+        // More matched than one request examines.
+        spent: last && more,
+      };
     };
   }
 
@@ -887,6 +932,7 @@ export function createUsedIn(config) {
         unreadableAtLast = unreadable;
       }
       if (page.exhausted && outcome === null) outcome = "exhausted";
+      if (page.spent && outcome === null) outcome = "budget";
     }
     return {
       items,
@@ -894,6 +940,27 @@ export function createUsedIn(config) {
       next: outcome === "more" ? lastReturned : examined ? after : null,
       unreadable: outcome === "more" ? unreadableAtLast : unreadable,
     };
+  }
+
+  /**
+   * DG-593: one candidate of a table's Used in. A chart is examined on its
+   * own copy of the read budget (as owned-chart-cascade.mjs decides each),
+   * so charts the caller may not open cannot end the page; one whose own
+   * check runs over it is treated as one they may not open.
+   */
+  async function tableEntry(tx, actor, state, row) {
+    if (row.kind !== "chart") return entry(tx, actor, state, row);
+    try {
+      return await entry(
+        tx,
+        actor,
+        { ...state, readBudget: { ...state.readBudget } },
+        row,
+      );
+    } catch (e) {
+      if (budgetStop(e)) return undefined;
+      throw e;
+    }
   }
 
   /** One internal page of `usedIn` or `projectUses`. */
@@ -907,6 +974,8 @@ export function createUsedIn(config) {
     if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100)
       throw new StoreError("invalid-input");
     const start = decodePosition(position);
+    // DG-593: a table's only; carried on every error decided after it.
+    let trashes;
     return c.store
       .read(async (tx) => {
         const state = await c.authenticate(tx, actor);
@@ -917,7 +986,9 @@ export function createUsedIn(config) {
         const table = !project && d.kind === "table";
         // DG-593: decided before the search, so that its running out of time
         // still says whether the caller may move the table to the Trash.
-        const trashes = table && (await mayTrash(tx, actor, state, documentId));
+        trashes = table
+          ? await mayTrash(tx, actor, state, documentId)
+          : undefined;
         const target = project
           ? { projectFolderId: d.folderId }
           : {
@@ -931,17 +1002,19 @@ export function createUsedIn(config) {
           examine: (row) => entry(tx, actor, state, row),
           ...(table
             ? {
-                fetch: (after, n) => tableCandidates(tx, documentId, after, n),
+                fetch: tableCandidates(
+                  tx,
+                  documentId,
+                  start,
+                  config.pageCandidates ?? TABLE_CHARTS_LIMITS.candidates,
+                ),
+                examine: (row) => tableEntry(tx, actor, state, row),
                 max: config.pageCandidates ?? TABLE_CHARTS_LIMITS.candidates,
                 batch: TABLE_CHARTS_LIMITS.batch,
                 // A table's count is of its charts alone.
                 counts: (row) => row.kind === "chart",
               }
             : {}),
-        }).catch((e) => {
-          // DG-593: a caller of this service learns who could not be answered.
-          if (table && e) e.mayTrash = trashes;
-          throw e;
         });
         const policyVersion = String(tx.policyEpoch);
         const counted = board || trashes ? { unreadableCount: unreadable } : {};
@@ -969,9 +1042,14 @@ export function createUsedIn(config) {
         };
       })
       .catch((e) => {
-        if (e?.code === "read-budget-exceeded")
-          throw new StoreError("capacity-exceeded");
-        throw e;
+        const error =
+          e?.code === "read-budget-exceeded"
+            ? new StoreError("capacity-exceeded")
+            : e;
+        // DG-593: a caller of this service learns who could not be answered.
+        // Every HTTP answer is built from code and message alone.
+        if (trashes !== undefined && error) error.mayTrash = trashes;
+        throw error;
       });
   }
 }

@@ -245,6 +245,7 @@ async function world(t) {
       proposals: deps.proposals,
       admin: deps.admin,
       tableRows: deps.tableRows,
+      usedIn: deps.usedIn,
     }),
   });
   const mcp = async (who, name, args) => {

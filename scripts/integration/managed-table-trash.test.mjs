@@ -484,14 +484,14 @@ test("DG-594: a table in the Trash keeps its rows, hides them from links, and co
         );
         return made.json.id;
       }
-      const reading = (title) =>
+      const reading = (title, from = sales) =>
         JSON.stringify({
           chart: 1,
           title,
           form: "bar",
           data: {
             table: {
-              ref: `ws/${sales.id}`,
+              ref: `ws/${from.id}`,
               columns: [{ key: "name", type: "text" }],
             },
           },
@@ -536,6 +536,63 @@ test("DG-594: a table in the Trash keeps its rows, hides them from links, and co
       assert.deepEqual(named(asBea.json.items), both);
       assert.deepEqual(Object.keys(asBea.json).sort(), ["items", "nextCursor"]);
       silent(asBea.body);
+
+      // The published side: one chart whose published version alone reads the table, one
+      // whose draft alone does. Both are published while they read no table.
+      const released = await table(author, brand, "Released", ["North"]);
+      const chartText = (title, note) =>
+        JSON.stringify({
+          chart: 1,
+          title,
+          form: "bar",
+          data: {
+            columns: [
+              { key: "k", label: "Name", type: "text" },
+              { key: "v", label: "Value", type: "number" },
+            ],
+            rows: [["North", 1]],
+          },
+          encoding: { x: "k", y: "v" },
+          text: { source: { text: note } },
+          parts: [{ id: "chart", kind: "chart", width: "full" }],
+        });
+      const head = "SELECT head_revision_id FROM documents WHERE id=$2";
+      const published =
+        "SELECT p.revision_id FROM publications p JOIN documents d ON d.publication_id=p.id WHERE d.id=$2";
+      async function publishedChart(title, readingVersion) {
+        const id = await chart(
+          author,
+          brand,
+          title,
+          chartText(title, "Source: sample data."),
+        );
+        const approved = await w.publish(id);
+        assert.equal(approved.status, 200, approved.body);
+        await w.save(author, id, chartText(title, "Source: a later draft."));
+        await fixture(
+          `UPDATE revisions SET source_bytes=convert_to($1, 'UTF8') WHERE id=(${readingVersion})`,
+          [reading(title, released), id],
+        );
+        return id;
+      }
+      const onlyPublished = await publishedChart(
+        "Epsilon published",
+        published,
+      );
+      const onlyDraft = await publishedChart("Zeta draft", head);
+      const sides = await send(
+        author,
+        "GET",
+        `/api/v1/documents/${released.id}/used-in`,
+      );
+      assert.equal(sides.status, 200, sides.body);
+      assert.deepEqual(
+        sides.json.items.map((i) => [i.documentId, i.latest, i.published]),
+        [
+          [onlyPublished, false, true],
+          [onlyDraft, true, false],
+        ],
+      );
 
       const args = async (extra = {}) => ({
         documentId: sales.id,

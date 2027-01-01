@@ -290,6 +290,32 @@ const FAILS_THE_SAVE = new Set([
   "authentication-required",
 ]);
 /**
+ * DG-593: what the answer to a save in Public says when the chart stayed a draft because it has
+ * or reads a table. The only place of this sentence: the commit that lets such a chart be published (P4)
+ * changes it. It names no table, so it is the same for a person who cannot open the table.
+ */
+export const STAYED_DRAFT_READS_TABLE = Object.freeze({
+  reason: "reads-table",
+  message:
+    "Saved as a draft. Saving does not publish a chart that has or reads a table yet.",
+});
+/**
+ * The refusals `refuseTables` made because of a chart itself. Their code is that of any unpublished
+ * part, and stays so for every route, so they are known by identity (`stayedDraftFor`).
+ */
+const chartTableRefusals = new WeakSet();
+/**
+ * DG-593: `{ reason, message }` when `error`, which refused the publication of a saved chart, is
+ * about the table it reads; null for every other refusal, which the save's answer does not tell.
+ */
+export function stayedDraftFor(error) {
+  return chartTableRefusals.has(error) ||
+    (error?.code === "chart-checks-refused" &&
+      error.checks?.some(({ id }) => id === STAYED_DRAFT_READS_TABLE.reason))
+    ? STAYED_DRAFT_READS_TABLE
+    : null;
+}
+/**
  * DG-343: the rule a second open proposal of one revision meets: the submit
  * answers `conflict` (as the open-folder unique index of migration 021 did
  * for one document and folder) with `rule` set to this, so a client can be
@@ -2674,10 +2700,12 @@ export function createReviewServices(config) {
         revisionId: part.revision.id,
       }),
     );
-    throw Object.assign(
+    const refusal = Object.assign(
       new StoreError("dependency-unpublished"),
       named ? { reference: `ws/${part.id}` } : {},
     );
+    if (part.kind === OWNED_KIND) chartTableRefusals.add(refusal);
+    throw refusal;
   }
   const partRow = ({ id, kind, revision }) => ({
     id,
@@ -5375,8 +5403,9 @@ export function createReviewServices(config) {
    * document, story, whiteboard or workbook in Public shows the tables it
    * holds, so such a table is published by itself.
    *
-   * DG-593: a chart's own table is not, and neither is the chart: nothing
-   * takes those rows to Public yet (`refuseTables`), and a save never does.
+   * DG-593: a chart's own table is not: a save never takes its rows to
+   * Public. A chart that reads a table is refused (`chartPublishRefusal`);
+   * one that only has a table, its rows in its text, is published.
    *
    * Null, with nothing published, for a chart's own table, when the chart is
    * not owned or not in Public, when the parent does not show it, and when the

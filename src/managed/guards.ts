@@ -286,6 +286,11 @@ export interface ManagedDocument {
    */
   templatePublicationId?: string;
   /**
+   * DG-593: why the chart this answer created in Public, or moved to the library there, stayed a
+   * draft. Absent when it did not, and everywhere else.
+   */
+  stayedDraft?: StayedDraft;
+  /**
    * DG-610: on the single read of a story, document or diagram, its brand mode (off when its
    * front matter holds `brand: off`). Absent for every other kind and on listings.
    */
@@ -353,6 +358,14 @@ export interface ConvertedChart {
   yaml: string;
 }
 
+/** DG-593: why what was just saved in Public stayed a draft. */
+export interface StayedDraft {
+  /** A code such as `reads-table`; later servers may send others. */
+  reason: string;
+  /** The same for people. */
+  message: string;
+}
+
 export interface ManagedRevision {
   id: string;
   documentId: string;
@@ -386,6 +399,11 @@ export interface ManagedRevision {
    * table as ordinary text, because a column shows people no more. Absent otherwise.
    */
   namesWritten?: boolean;
+  /**
+   * DG-593: why the chart this answer saved or restored in Public stayed a draft. Absent when it
+   * did not, and on every read.
+   */
+  stayedDraft?: StayedDraft;
 }
 
 export interface CompareChange {
@@ -927,6 +945,8 @@ export const PLANNED_OPTIONAL = {
     "copiedFromPublicationId",
     // DG-557: the publication a document made from a template was copied from.
     "templatePublicationId",
+    // DG-593: why a chart created in Public, or moved to the library there, stayed a draft.
+    "stayedDraft",
     // DG-610: the brand mode on the single read of a story, document or diagram.
     "brand",
     "createdAt",
@@ -941,7 +961,13 @@ export const PLANNED_OPTIONAL = {
     // DG-611-c: the item's design (folder and document list responses).
     "design",
   ],
-  Revision: ["author", "highestRetiredIds", "convertedCharts", "namesWritten"],
+  Revision: [
+    "author",
+    "highestRetiredIds",
+    "convertedCharts",
+    "namesWritten",
+    "stayedDraft",
+  ],
   DeletedDocumentItem: ["updatedAt"],
   PublishedDocumentItem: ["createdAt", "updatedAt", "tags"],
   SearchHit: [
@@ -1410,6 +1436,11 @@ export function parseDocument(
       `${where}.templatePublicationId`,
       36,
     );
+  if ("stayedDraft" in v)
+    document.stayedDraft = parseStayedDraft(
+      v.stayedDraft,
+      `${where}.stayedDraft`,
+    );
   if ("brand" in v)
     document.brand = oneOf(v.brand, `${where}.brand`, ["on", "off"] as const);
   if ("canEdit" in v) {
@@ -1563,6 +1594,11 @@ export function parseRevision(
     );
   if ("namesWritten" in v)
     revision.namesWritten = boolean(v.namesWritten, `${where}.namesWritten`);
+  if ("stayedDraft" in v)
+    revision.stayedDraft = parseStayedDraft(
+      v.stayedDraft,
+      `${where}.stayedDraft`,
+    );
   return revision;
 }
 
@@ -5100,6 +5136,19 @@ function parseConvertedCharts(value: unknown, where: string): ConvertedChart[] {
   });
   if (charts.length === 0) fail(where);
   return charts;
+}
+
+/** DG-593: a reason this page does not know yet is as good as one it does. */
+function parseStayedDraft(value: unknown, where: string): StayedDraft {
+  const v = shape(value, where, ["reason", "message"]);
+  return {
+    reason: string(v.reason, `${where}.reason`, {
+      min: 1,
+      max: 64,
+      pattern: /^[a-z0-9]+(-[a-z0-9]+)*$/,
+    }),
+    message: string(v.message, `${where}.message`, { min: 1, max: 500 }),
+  };
 }
 
 function parseSnapshotText(value: unknown, where: string): SnapshotText {

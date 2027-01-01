@@ -48760,6 +48760,10 @@
             "maxLength": 36,
             "description": "DG-557: on the answer of createFromTemplate, the publication of the template the document was made from. Absent everywhere else."
           },
+          "stayedDraft": {
+            "$ref": "#/components/schemas/StayedDraft",
+            "description": "DG-593: why this chart, created there or moved to the library in the Public area, stayed a draft: `reason` is a code for programs, `message` a sentence for people that names no table. Today only `reads-table`, for a chart that has or reads a table; another refusal leaves the field out, and a later reason may come without a new field, so accept a code you do not know. What readers see has not changed. Present only on the document that createDocument and moveToLibrary answer, never null: absent otherwise, on every read, and on the answer to a repeated request with the same Idempotency-Key."
+          },
           "brand": {
             "enum": ["on", "off"],
             "description": "DG-610: on the single-document read of a story, document or diagram, its brand mode: off when its front matter (a diagram: its top-level mapping) holds brand: off, else on. Absent for every other kind and on listings."
@@ -49523,6 +49527,27 @@
         "additionalProperties": false,
         "description": "One chart of an earlier text, converted for reading (DG-557)."
       },
+      "StayedDraft": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+            "description": "`reads-table`: the chart has or reads a table. Accept a code you do not know."
+          },
+          "message": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500,
+            "description": "One or two sentences for people."
+          }
+        },
+        "required": ["reason", "message"],
+        "additionalProperties": false,
+        "description": "Why what was just saved in the Public area stayed a draft (DG-593)."
+      },
       "Revision": {
         "type": "object",
         "properties": {
@@ -49652,6 +49677,10 @@
           "namesWritten": {
             "type": "boolean",
             "description": "DG-593: true when this save or restore of a table wrote at least one person's name into its rows as ordinary text, because a column stopped being a Person column (or a link to rows named by people). Erasing a person does not remove such text. Present only on the revision saveRevision and restoreRevision answer, never false: absent otherwise, on a read, and on the answer to a repeated request with the same Idempotency-Key."
+          },
+          "stayedDraft": {
+            "$ref": "#/components/schemas/StayedDraft",
+            "description": "DG-593: why this chart, saved or restored in the Public area, stayed a draft: `reason` is a code for programs, `message` a sentence for people that names no table. Today only `reads-table`, for a chart that has or reads a table; another refusal leaves the field out, and a later reason may come without a new field, so accept a code you do not know. What readers see has not changed. Present only on the revision that saveRevision and restoreRevision answer, never null: absent otherwise, on every read, and on the answer to a repeated request with the same Idempotency-Key."
           }
         },
         "required": [

@@ -1164,8 +1164,9 @@ export function whiteboardTools({
   /**
    * Verbs render and export (DG-542): one export through the export service, kept for this
    * person as a short-lived link. A scope or page naming nothing answers target, as read does.
+   * Both verbs are reads, so the protocol gives them no request ID; the export record needs one.
    */
-  async function exported({ actor, args, state }, input, wanted) {
+  async function exported({ actor, args, requestId, state }, input, wanted) {
     if (typeof whiteboardExports?.link !== "function")
       throw new StoreError("unavailable");
     try {
@@ -1175,6 +1176,7 @@ export function whiteboardTools({
           documentId: args.documentId,
           theme: args.theme ?? "light",
           ...input,
+          requestId: requestId ?? randomUUID(),
         }),
       );
       return {

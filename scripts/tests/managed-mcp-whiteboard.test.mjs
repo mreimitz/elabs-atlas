@@ -2709,7 +2709,11 @@ function exportService(answer) {
   };
 }
 
-test("DG-542: render and export hand the export service the person's call and answer its private link", async () => {
+/** An audit request ID the server made: the export record refuses a call without one. */
+const SERVER_REQUEST_ID =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+
+test("DG-542: render and export hand the export service the person's call with a request ID and answer its private link", async () => {
   const REVISION = ID(7001);
   const service = exportService(({ format, scope, scale, pages }) => ({
     format,
@@ -2728,7 +2732,9 @@ test("DG-542: render and export hand the export service the person's call and an
   });
   const png = await call({ verb: "render", documentId: board });
   assert.equal(png.ok, true, JSON.stringify(png.value));
-  assert.deepEqual(service.calls.at(-1), {
+  const { requestId: pngRequest, ...pngCall } = service.calls.at(-1);
+  assert.match(pngRequest, SERVER_REQUEST_ID);
+  assert.deepEqual(pngCall, {
     actor: author,
     documentId: board,
     theme: "light",
@@ -2756,7 +2762,10 @@ test("DG-542: render and export hand the export service the person's call and an
     pages: [{ step: "st-1" }, { frame: "f-1" }],
   });
   assert.equal(pdf.ok, true, JSON.stringify(pdf.value));
-  assert.deepEqual(service.calls.at(-1), {
+  const { requestId: pdfRequest, ...pdfCall } = service.calls.at(-1);
+  assert.match(pdfRequest, SERVER_REQUEST_ID);
+  assert.notEqual(pdfRequest, pngRequest);
+  assert.deepEqual(pdfCall, {
     actor: author,
     documentId: board,
     theme: "dark",

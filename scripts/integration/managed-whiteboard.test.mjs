@@ -10,7 +10,12 @@ import pg from "pg";
 import { migrateManaged } from "../migrate-managed.mjs";
 import { FRESH_MIGRATION } from "./migration-expectations.mjs";
 import { buildManagedEngine } from "../build-managed-engine.mjs";
-import { createPostgresStore } from "../../server/managed/postgres.mjs";
+import {
+  SHARED_READ_IDLE_MS,
+  createPostgresStore,
+} from "../../server/managed/postgres.mjs";
+import { createMcpProtocol } from "../../server/managed/mcp/protocol.mjs";
+import { createManagedTools } from "../../server/managed/mcp/tools.mjs";
 import { createContentServices } from "../../server/managed/content-services.mjs";
 import { createContentCompatibility } from "../../server/managed/content-compatibility.mjs";
 import { createCatalogCompatibility } from "../../server/managed/catalog-compatibility.mjs";
@@ -1732,6 +1737,71 @@ areas:\n`,
         assert.equal(jobs.length, jobsBefore + 1, "the page was drawn");
         assert.equal((await exportRows()).length, 2);
         assert.equal(await auditRows(), 2);
+
+        // DG-591: the same through the whiteboard tool. Its verbs are reads, so the call's reads
+        // share one transaction (call-scope.mjs): it is over while the page is being drawn, and
+        // the record is still written.
+        const protocol = createMcpProtocol({
+          tools: createManagedTools({
+            reads: {},
+            writes: {},
+            whiteboardExports: service,
+          }),
+        });
+        const assistant = async (args) => {
+          const response = await protocol.request(
+            {
+              jsonrpc: "2.0",
+              id: 1,
+              method: "tools/call",
+              params: { name: "whiteboard", arguments: args },
+            },
+            {
+              actor: bob,
+              bodyBytes: 1024,
+              requestId: randomUUID(),
+              logger: () => {},
+            },
+          );
+          assert.ok(response.result, JSON.stringify(response));
+          const [{ text }] = response.result.content;
+          assert.notEqual(response.result.isError, true, text);
+          return JSON.parse(text);
+        };
+        const openDuringDraw = [];
+        duringDraw = async () => {
+          await new Promise((resolve) =>
+            setTimeout(resolve, SHARED_READ_IDLE_MS + 1000),
+          );
+          const { rows } = await client.query(
+            "SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname=current_database() AND pid<>pg_backend_pid() AND backend_type='client backend' AND xact_start IS NOT NULL",
+          );
+          openDuringDraw.push(rows[0].n);
+        };
+        const drawn = await assistant({
+          verb: "render",
+          documentId: made.id,
+          scope: { type: "frame", id: "f-ingest" },
+        });
+        const paged = await assistant({
+          verb: "export",
+          documentId: made.id,
+          pages: [{ frame: "f-ingest" }, { step: "st-1" }],
+        });
+        assert.deepEqual(openDuringDraw, [0, 0]);
+        assert.equal(paged.pageCount, 2);
+        assert.equal(String((await serve(bob, drawn.url)).file), "PNG");
+        assert.equal(String((await serve(bob, paged.url)).file), "%PDF-1.7");
+        const { rows: toolRecords } = await client.query(
+          "SELECT id,subject_id,format FROM exports WHERE id=ANY($1::uuid[]) ORDER BY format",
+          [[drawn.recordId, paged.recordId]],
+        );
+        assert.deepEqual(toolRecords, [
+          { id: paged.recordId, subject_id: bob.id, format: "pdf" },
+          { id: drawn.recordId, subject_id: bob.id, format: "png" },
+        ]);
+        assert.equal((await exportRows()).length, 4);
+        assert.equal(await auditRows(), 4);
       },
     );
   } finally {

@@ -14,6 +14,7 @@ import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { parseCursorKeyring } from "../../server/managed/cursors.mjs";
+import { commandAudit } from "../../server/managed/service-context.mjs";
 import { StoreError } from "../../server/managed/store-errors.mjs";
 import {
   WHITEBOARD_EXPORT_LINK_TTL_MS,
@@ -262,6 +263,8 @@ function service({
     },
     records: {
       async recordWhiteboardExport(entry) {
+        // As the real records do: no request ID, no record.
+        commandAudit(entry.actor, "export.record", entry.requestId);
         recorded.push(entry);
         return {
           id: `record-${recorded.length}`,
@@ -314,6 +317,7 @@ const PNG = {
   theme: "light",
   scale: 2,
   scope: { type: "frame", id: "f-ingest" },
+  requestId: "request-png",
 };
 const PDF = {
   actor: ana,
@@ -321,6 +325,7 @@ const PDF = {
   format: "pdf",
   theme: "dark",
   pages: [{ step: "st-1" }, { frame: "f-store" }],
+  requestId: "request-pdf",
 };
 
 test("a PNG pins the version read, draws its box at its size, then records", async () => {
@@ -342,7 +347,7 @@ test("a PNG pins the version read, draws its box at its size, then records", asy
       revisionId: REVISION,
       publicationId: undefined,
       format: "png",
-      requestId: undefined,
+      requestId: "request-png",
     },
   ]);
   assert.equal(result.contentType, "image/png");

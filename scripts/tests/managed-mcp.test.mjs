@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { createServer, request } from "node:http";
 import { readFile } from "node:fs/promises";
 import {
+  parseCursorKeyring,
   createCursorCodec,
   createCursorPagination,
   CursorError,
@@ -12,7 +13,10 @@ import { initializeResponse } from "../../server/managed/http.mjs";
 import { descriptionProblems } from "../../server/managed/mcp/tool-reference.mjs";
 import { fullRegistry } from "../generate-mcp-reference.mjs";
 import { IdentityError } from "../../server/managed/identity-errors.mjs";
+import { commandAudit } from "../../server/managed/service-context.mjs";
 import { StoreError } from "../../server/managed/store-errors.mjs";
+import { createWhiteboardExports } from "../../server/managed/whiteboard-exports.mjs";
+import { loadWhiteboard } from "../../src/spec/whiteboard-source.mjs";
 import {
   MAX_JSON_DEPTH,
   exceedsJsonDepth,
@@ -9839,6 +9843,132 @@ test("DG-591: the endpoint passes its download services to the table, workbook a
       () => build({ tableDownloads: { ...tableDownloads, [name]: undefined } }),
       /Invalid managed MCP/,
     );
+});
+
+test("DG-591: the endpoint passes the live table services (DG-589) to the table tool", async (t) => {
+  const cyril = { id: ID(130), displayName: "Cyril Frei" };
+  const asked = [];
+  const tableLive = {
+    page: async (input) => {
+      asked.push(input);
+      return {
+        changes: [],
+        people: [cyril],
+        changeSeq: 42,
+        more: false,
+        erased: 0,
+        here: [cyril],
+      };
+    },
+    about: async () => ({ here: [cyril], rowsRight: "own" }),
+  };
+  const { mcp } = build({ tableLive });
+  const port = await serve(t, { mcp });
+  const changes = await tool(port, "table", {
+    verb: "changes",
+    table: ID(84),
+    after: 41,
+  });
+  assert.equal(changes.isError, false, JSON.stringify(changes.value));
+  assert.equal(changes.value.changeSeq, 42);
+  const [{ actor, documentId, after }] = asked;
+  assert.deepEqual([actor.id, documentId, after], [ID(100), ID(84), 41]);
+  const described = await tool(port, "table", {
+    verb: "describe",
+    table: ID(84),
+  });
+  assert.equal(described.isError, false, JSON.stringify(described.value));
+  assert.deepEqual(described.value.here, [
+    { id: cyril.id, name: "Cyril Frei" },
+  ]);
+  assert.equal(described.value.rowsRight, "own");
+  for (const name of Object.keys(tableLive))
+    assert.throws(
+      () => build({ tableLive: { ...tableLive, [name]: undefined } }),
+      /Invalid managed MCP/,
+    );
+});
+
+test("DG-591: the whiteboard tool draws, records and links an export through the endpoint", async (t) => {
+  // The real export service (DG-542), over a drawing and records that refuse what the real
+  // records refuse: an export without a request ID.
+  const { board } = loadWhiteboard(
+    await readFile(
+      new URL("./fixtures/whiteboards/wb-small.yaml", import.meta.url),
+      "utf8",
+    ),
+  );
+  const recorded = [];
+  const whiteboardExports = createWhiteboardExports({
+    exports: {
+      configured: true,
+      async whiteboard({ kind, pageUrl }) {
+        if (kind === "pdf")
+          return {
+            pdf: Buffer.from("%PDF"),
+            pageCount: pageUrl.split("pdf=")[1].split(",").length,
+          };
+        const [width, height] = pageUrl.split("size=")[1].split("x");
+        return {
+          png: Buffer.from("PNG"),
+          width: Number(width),
+          height: Number(height),
+        };
+      },
+    },
+    scopes: {
+      version: async () => ({
+        revisionId: ID(3),
+        publicationId: null,
+        title: "Ingest review",
+        board,
+      }),
+    },
+    records: {
+      async recordWhiteboardExport({ actor, documentId, format, requestId }) {
+        recorded.push({
+          ...commandAudit(actor, "export.record", requestId),
+          documentId,
+          format,
+        });
+        return { id: `record-${recorded.length}`, documentId };
+      },
+    },
+    keys: parseCursorKeyring(`k1:${Buffer.alloc(32, 7).toString("base64url")}`),
+    tenantId: TENANT,
+    origin: ORIGIN,
+  });
+  const { mcp } = build({ whiteboardExports });
+  const port = await serve(t, { mcp });
+  for (const [verb, format, extra] of [
+    ["render", "png", { scope: { type: "frame", id: "f-ingest" } }],
+    ["export", "pdf", { pages: [{ frame: "f-ingest" }, { step: "st-1" }] }],
+  ]) {
+    const made = await tool(port, "whiteboard", {
+      verb,
+      documentId: ID(2),
+      ...extra,
+    });
+    assert.equal(made.isError, false, `${verb}: ${JSON.stringify(made.value)}`);
+    assert.equal(made.value.recordId, `record-${recorded.length}`);
+    assert.ok(
+      made.value.url.startsWith(
+        `${ORIGIN}/api/v1/documents/${ID(2)}/whiteboard-export?token=`,
+      ),
+      made.value.url,
+    );
+    const { requestId, ...record } = recorded.at(-1);
+    assert.match(requestId, /^[0-9a-f-]{36}$/);
+    assert.deepEqual(record, {
+      actorId: ID(100),
+      action: "export.record",
+      documentId: ID(2),
+      format,
+    });
+  }
+  assert.equal(recorded.length, 2);
+  assert.notEqual(recorded[0].requestId, recorded[1].requestId);
+  assert.throws(() => build({ whiteboardExports: {} }), /Invalid managed MCP/);
 });
 
 test("DG-506: the access tools list inherited rows and General access; folder_access_set takes one of accessMode and generalAccess", async (t) => {

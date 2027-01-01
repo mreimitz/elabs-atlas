@@ -517,6 +517,10 @@ const pastWriteBound = (text) =>
  *   `tableDownloads` (tableDownloadsAdapter, DG-591) is optional and serves
  *   verb download-plan of the table and workbook tools and `downloadAllowed`
  *   of asset_access_get and asset_access_set.
+ *   `tableLive` (tableLiveAdapter, DG-589) is optional and serves the table
+ *   tool's verb changes and describe's `here` and `rowsRight`.
+ *   `whiteboardExports` (`{link}`, DG-542) is optional and serves the
+ *   whiteboard tool's verbs render and export.
  *   `historyTimeline` (historyTimelineAdapter, DG-212) is optional and adds
  *   the history facade (DG-335): the timeline list, compare and summary
  *   edits, through the same adapter as the history timeline routes.
@@ -633,8 +637,12 @@ export function mcpAdapter({
   diagrams,
   tableRows,
   tableHistory,
+  // DG-589: what changed in a table, and who is in it.
+  tableLive,
   // DG-591: download plans and the download switch.
   tableDownloads,
+  // DG-542: the whiteboard's verbs render and export.
+  whiteboardExports,
 } = {}) {
   const adapters = {
     reads,
@@ -732,6 +740,9 @@ export function mcpAdapter({
       ])) ||
     (tableHistory !== undefined &&
       !hasMethods(tableHistory, ["changes", "restore", "deletedRows"])) ||
+    (tableLive !== undefined && !hasMethods(tableLive, ["page", "about"])) ||
+    (whiteboardExports !== undefined &&
+      !hasMethods(whiteboardExports, ["link"])) ||
     (tableDownloads !== undefined &&
       !hasMethods(tableDownloads, ["plan", "setting", "setSetting"])) ||
     (fileImports !== undefined &&
@@ -868,6 +879,10 @@ export function mcpAdapter({
       tableRows,
       // DG-594: the table tool's history and restore.
       tableHistory,
+      // DG-589: the table tool's changes, and who is in a table.
+      tableLive,
+      // DG-542: the whiteboard tool's verbs render and export.
+      whiteboardExports,
       // DG-591: download plans, and the switch in the item's access tools.
       tableDownloads,
       fileImports,

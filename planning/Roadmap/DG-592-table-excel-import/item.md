@@ -50,7 +50,7 @@ What a person does in this item: Upload an Excel or CSV file, read the plan (she
 | Progress, stop | `table_import status`, `table_import stop` |
 | Excel as a document | `file_import` as today |
 
-Operations behind `table_import`, which has no MCP tool yet: `startTableImport`, `readTableImport`, `stopTableImport`, `sendTableImportPart`, `finishTableImport`, `commitTableImport`.
+Operations behind `table_import`, which has no MCP tool yet: `startTableImport`, `readTableImport`, `stopTableImport`, `sendTableImportPart`, `putTableImportTransferPart`, `finishTableImport`, `commitTableImport`.
 
 Skill: Adds Excel import to `references/tables.md`.
 

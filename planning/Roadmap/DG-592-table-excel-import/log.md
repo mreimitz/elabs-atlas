@@ -1,5 +1,12 @@
 # Excel import into workbooks Update Log
 
+## 2027-01-02
+
+* **The upload link** (slice 592-D3, first part; on its branch, not on main when this was written): the server can make a short-lived link for the parts of one import, so that an assistant sends a file by plain HTTP and it never passes through the model. The link takes parts and nothing else. Nothing hands one out yet; the MCP tool is the second part. Migration 188. Rules: `docs/managed-platform-contract.md`, "A link for the parts of an import"; storage: `docs/managed-storage.md`, "The link for an import's parts".
+* **Its limits**: one link at a time for an import; it lasts as long as the sign-in check behind the API key, usually one to five minutes and 15 at most, and is never extended, so a large file needs several links. Four parts at a time for a link and for a person, 300 requests at once and ten a second after that, counted per server process.
+* **A wrong part sent by somebody who found the link**: Atlas overwrites nothing. The person's own part is refused and the answer says to stop the import and start again. An assistant therefore has to send every part it has no answer of its own for, also one the list of missing parts does not name; the tool and the skill have to say so.
+* **Database proof**: with the link, `scripts/integration/managed-table-imports.test.mjs` passed 32 of 32 and `scripts/integration/managed-better-auth.test.mjs` 24 of 24 on 2027-01-02, before the migration was renumbered from 187 to 188.
+
 ## 2027-01-01
 
 * **Owner decision 2027-01-01**: the original Excel file is not kept after the import. Atlas takes over rows, columns and formulas and then deletes the file, so nothing hidden in the workbook stays. The milestone that promised the file beside the workbook is reworded.

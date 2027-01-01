@@ -1,6 +1,6 @@
 /**
  * DG-592: an Excel or CSV file sent in parts, the plan worked out from it, and the workbook made
- * from both, on a PostgreSQL of its own (migrations 182 and 186).
+ * from both, on a PostgreSQL of its own (migrations 182, 186 and 188).
  *
  * The first case goes over HTTP with the real worker thread and two people. The others run the
  * services as a role with exactly the production grants (infra/azure/sql/20-runtime-grants.sql)
@@ -11,6 +11,8 @@
  * after it, everything that may end it in between, two imports at the workspace's limit, and the
  * clean-up of rows that wait. There the test reads the file with the worker's own reader
  * (`write`), so the texts and rows are real and it can halt between two pages.
+ * Of the upload link (`uploadLink`): what the database keeps of it, everything that ends it, and
+ * two requests over it at the same time in a set order.
  *
  * "Reverts" above each case names what must be taken back for it to fail. Every case ends what it
  * opened, also when it fails, and fails when it leaves an import open (`scenario`).
@@ -18,7 +20,7 @@
  * Run: node scripts/test-managed-db.mjs --suite managed-table-imports
  */
 import assert from "node:assert/strict";
-import { randomBytes, randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 import pg from "pg";
@@ -101,6 +103,7 @@ const BOOK = makeBook([
 const LINKED = { suggestions: [{ from: "b", column: "project", to: "a" }] };
 const bytesOf = (number, size = SIZE) =>
   Buffer.alloc(Math.min(PART, size - (number - 1) * PART), number);
+const sha = (value) => createHash("sha256").update(value).digest("hex");
 const code = (expected) => (error) => error.code === expected;
 const upload = (status, expected) => (error) =>
   error.upload?.status === status && error.upload.code === expected;
@@ -156,6 +159,7 @@ test("DG-592 imports: a file in parts, its plan, its end", async (t) => {
   const none = async (id) => {
     assert.equal(await count("table_imports", id), 0);
     assert.equal(await count("table_import_parts", id), 0);
+    assert.equal(await count("table_import_links", id), 0);
   };
   /** Over HTTP nobody can wait for the clean-up beside the requests. */
   const gone = (id) =>
@@ -534,6 +538,288 @@ test("DG-592 imports: a file in parts, its plan, its end", async (t) => {
       return made;
     };
 
+    const keys = new Map();
+    /** The person as an AI session with their personal API key, made once. */
+    const withKey = async (who) => {
+      if (keys.has(who)) return keys.get(who);
+      const now = Date.now();
+      const key = await w.store.transaction((tx) =>
+        tx.apiKeys.create({
+          id: randomUUID(),
+          tenantId,
+          subjectId: who.actor.id,
+          name: "import link test",
+          prefix: "atlas_abc123",
+          secretHash: sha(randomBytes(32).toString("base64url")),
+          createdAt: new Date(now),
+          expiresAt: null,
+          evidence: {
+            checkedAt: new Date(now),
+            identityVersion: who.actor.identityVersion,
+            groupIds: [],
+          },
+        }),
+      );
+      const actor = {
+        ...who.actor,
+        credential: "api-key",
+        sessionId: key.id,
+        sessionVersion: String(key.version),
+        verifiedAt: now,
+        expiresAt: now + 3_600_000,
+        writableUntil: now + 3_600_000,
+      };
+      keys.set(who, actor);
+      return actor;
+    };
+    /** What `uploadLink` takes for this import. */
+    const keyed = async (made, who = author) => ({
+      ...at(made, who),
+      actor: await withKey(who),
+    });
+    const tokenOf = (link) => link.url.split("/").at(-2);
+    /** One part over a link, in the two steps of the route. */
+    const put = async (one, link, number, bytes = bytesOf(number)) => {
+      const open = await one.openPart({
+        token: tokenOf(link),
+        number: String(number),
+      });
+      try {
+        return await open.receive(bytes);
+      } finally {
+        open.close();
+      }
+    };
+    const linkRows = (id) =>
+      db
+        .query("SELECT * FROM table_import_links WHERE import_id=$1", [id])
+        .then(({ rows }) => rows);
+    /** How many requests wait for an import's row. */
+    const rowWaits = async () =>
+      (
+        await db.query(
+          "SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock' AND query LIKE '%FROM table_imports%FOR UPDATE%'",
+        )
+      ).rows[0].n;
+    /**
+     * Runs requests for one import in this order: another connection holds the import's row, each
+     * request starts once the one before it waits, and then the row is let go.
+     */
+    const inOrder = async (id, ...runs) => {
+      const holder = await as(role);
+      await holder.query("BEGIN");
+      const ends = [];
+      try {
+        await holder.query(
+          "SELECT 1 FROM table_imports WHERE id=$1 FOR UPDATE",
+          [id],
+        );
+        for (const run of runs) {
+          ends.push(run());
+          ends.at(-1).catch(() => {});
+          await until(async () => (await rowWaits()) >= ends.length);
+        }
+      } finally {
+        await holder.query("ROLLBACK");
+      }
+      return Promise.allSettled(ends);
+    };
+
+    // Reverts: migration 188 and its grants; `sha256(token)` in table-import-links.mjs; `end` in
+    // finish; the DELETE by import in the repository's `replace`.
+    await scenario(
+      "an upload link: its parts count, only its hash is kept, a fresh one ends it",
+      async () => {
+        const one = server();
+        const made = await begin(one);
+        const who = await keyed(made);
+        const first = await one.uploadLink(who);
+        assert.deepEqual(first.missing, [1, 2, 3]);
+        const [kept] = await linkRows(made.importId);
+        assert.equal(kept.token_hash, sha(tokenOf(first)));
+        assert.ok(!JSON.stringify(kept).includes(tokenOf(first)));
+        assert.equal("groupIds" in kept.actor, false);
+        assert.ok(kept.expires_at - kept.created_at <= 15 * 60_000);
+        assert.deepEqual(await put(one, first, 2), {
+          number: 2,
+          replayed: false,
+        });
+        const next = await one.uploadLink(who);
+        assert.deepEqual(next.missing, [1, 3]);
+        assert.equal((await linkRows(made.importId)).length, 1);
+        await assert.rejects(put(one, first, 1), code("not-found"));
+        assert.equal(await count("table_import_parts", made.importId), 1);
+        await Promise.all([put(one, next, 1), put(one, next, 3)]);
+        assert.equal(Number((await row(made.importId)).received_bytes), SIZE);
+        await assert.rejects(
+          put(one, next, 1, bytesOf(2)),
+          upload(409, "conflict"),
+        );
+        // Nothing of a link is recorded.
+        for (const link of [first, next])
+          assert.equal(
+            (
+              await db.query(
+                "SELECT count(*)::int AS n FROM audit WHERE to_jsonb(audit)::text LIKE '%'||$1||'%' OR to_jsonb(audit)::text LIKE '%'||$2||'%'",
+                [tokenOf(link), sha(tokenOf(link))],
+              )
+            ).rows[0].n,
+            0,
+          );
+        assert.equal((await one.finish(at(made))).state, "planning");
+        assert.equal(await count("table_import_links", made.importId), 0);
+        await assert.rejects(put(one, next, 1), code("not-found"));
+        await one.stop(who);
+        await one.idle();
+        await none(made.importId);
+      },
+    );
+
+    // Reverts: the route in routes/table-import-transfers.mjs; `getValid` in `opened`.
+    await scenario(
+      "an upload link over HTTP takes parts and nothing else, until its key is revoked",
+      async () => {
+        const one = server();
+        const made = await begin(one, owner);
+        const who = await keyed(made, owner);
+        const link = await one.uploadLink(who);
+        const ask = (method, number, body) =>
+          call(w.port, new URL(link.url.replace("{number}", number)).pathname, {
+            method,
+            headers: body ? { "Content-Length": String(body.length) } : {},
+            body,
+          });
+        const taken = await ask("PUT", 1, bytesOf(1));
+        assert.equal(taken.status, 200, taken.body);
+        assert.equal(taken.headers["cache-control"], "no-store");
+        for (const method of ["GET", "POST", "DELETE"])
+          assert.notEqual((await ask(method, 1)).status, 200);
+        await w.store.transaction(
+          (tx) =>
+            tx.apiKeys.revoke({
+              tenantId,
+              subjectId: who.actor.id,
+              id: who.actor.sessionId,
+              now: new Date(),
+            }),
+          { policyMutation: true },
+        );
+        keys.delete(owner);
+        // No body: a connection closed under one could hide the answer.
+        assert.equal((await ask("PUT", 2)).status, 404);
+        assert.equal(await count("table_import_parts", made.importId), 1);
+        await one.stop(at(made, owner));
+        await one.idle();
+        await none(made.importId);
+      },
+    );
+
+    // Reverts: `i.expires_at` in the repository's `find`; `end` in stop; `since` in `replace`; ON
+    // DELETE CASCADE in migration 188.
+    await scenario(
+      "a link ends with its import, and a new one deletes those of a quarter of an hour ago",
+      async () => {
+        const one = server();
+        const stopped = await begin(one);
+        const gone = await one.uploadLink(await keyed(stopped));
+        await one.stop(at(stopped));
+        assert.equal(await count("table_import_links", stopped.importId), 0);
+        await assert.rejects(put(one, gone, 1), code("not-found"));
+        await one.idle();
+
+        const old = await begin(one, owner);
+        const late = await one.uploadLink(await keyed(old, owner));
+        await age(old.importId, 31);
+        await assert.rejects(put(one, late, 1), code("not-found"));
+        assert.equal(await count("table_import_links", old.importId), 1);
+        assert.equal((await removeExpiredImports({ store })).removed, 1);
+        await none(old.importId);
+
+        const mine = await begin(one);
+        const theirs = await begin(one, owner);
+        await one.uploadLink(await keyed(theirs, owner));
+        await one.uploadLink(await keyed(mine));
+        assert.equal(await count("table_import_links", theirs.importId), 1);
+        await db.query(
+          "UPDATE table_import_links SET created_at=created_at-interval '16 minutes', expires_at=expires_at-interval '16 minutes' WHERE import_id=$1",
+          [theirs.importId],
+        );
+        await one.uploadLink(await keyed(mine));
+        assert.equal(await count("table_import_links", theirs.importId), 0);
+        assert.equal(await count("table_import_links", mine.importId), 1);
+        await one.stop(at(mine));
+        await one.stop(at(theirs, owner));
+        await one.idle();
+      },
+    );
+
+    // Reverts: `true` of `own` in `receive` (no row lock); the second `find` in `receive`.
+    await scenario(
+      "over a link: the same part twice at once, and a part behind a fresh link, a stop, a finish",
+      async () => {
+        const one = server();
+        const made = await begin(one);
+        const who = await keyed(made);
+        let link = await one.uploadLink(who);
+        const twice = await inOrder(
+          made.importId,
+          () => put(one, link, 1),
+          () => put(one, link, 1),
+        );
+        assert.deepEqual(
+          twice.map(({ value }) => value),
+          [
+            { number: 1, replayed: false },
+            { number: 1, replayed: true },
+          ],
+        );
+        assert.equal(Number((await row(made.importId)).received_bytes), PART);
+
+        // The one before the other: the part that came first is in the fresh link's answer.
+        const [stored, after] = await inOrder(
+          made.importId,
+          () => put(one, link, 2),
+          () => one.uploadLink(who),
+        );
+        assert.equal(stored.status, "fulfilled", stored.reason?.message);
+        assert.deepEqual(after.value.missing, [3]);
+        link = after.value;
+        const [fresh, part] = await inOrder(
+          made.importId,
+          () => one.uploadLink(who),
+          () => put(one, link, 3),
+        );
+        assert.deepEqual(fresh.value.missing, [3]);
+        assert.ok(code("not-found")(part.reason ?? {}));
+        assert.equal(await count("table_import_parts", made.importId), 2);
+
+        link = fresh.value;
+        await put(one, link, 3);
+        // A finish begins with the starts' lock, so it holds nothing while the part waits for it.
+        const [begun, again] = await inOrder(
+          made.importId,
+          () => one.finish(at(made)),
+          () => put(one, link, 3),
+        );
+        assert.equal(begun.value.state, "planning");
+        assert.ok(code("not-found")(again.reason ?? {}));
+        await one.stop(who);
+        await one.idle();
+
+        const other = await begin(one);
+        const last = await one.uploadLink(await keyed(other));
+        const [stop, late] = await inOrder(
+          other.importId,
+          () => one.stop(at(other)),
+          () => put(one, last, 1),
+        );
+        assert.equal(stop.status, "fulfilled", stop.reason?.message);
+        assert.ok(code("not-found")(late.reason ?? {}));
+        await one.idle();
+        await none(other.importId);
+      },
+    );
+
     // Reverts: `FOR UPDATE` in the repository's `lock` (the same part twice fails on its key).
     await scenario("two parts at the same time both count", async () => {
       const one = server();
@@ -891,6 +1177,7 @@ test("DG-592 imports: a file in parts, its plan, its end", async (t) => {
         const one = server();
         const folder = await w.restricted("Short lived", author, []);
         const made = await begin(one, author, { folderId: folder.id });
+        const link = await one.uploadLink(await keyed(made));
         const { version } = (
           await db.query("SELECT version FROM folders WHERE id=$1", [folder.id])
         ).rows[0];
@@ -911,6 +1198,8 @@ test("DG-592 imports: a file in parts, its plan, its end", async (t) => {
           requestId: randomUUID(),
         });
         await assert.rejects(one.read(at(made)), code("not-found"));
+        await assert.rejects(put(one, link, 1), code("not-found"));
+        assert.equal(await count("table_import_links", made.importId), 1);
         const operator = await w.employee("Operator");
         await db.query("BEGIN");
         await db.query("SET LOCAL session_replication_role = replica");
@@ -1957,6 +2246,8 @@ test("DG-592 imports: a file in parts, its plan, its end", async (t) => {
           "UPDATE table_imports SET created_at=now()",
           "UPDATE table_imports SET created_by=gen_random_uuid()",
           "UPDATE table_import_parts SET number=9",
+          "UPDATE table_import_links SET expires_at=now()",
+          "TRUNCATE table_import_links",
         ])
           await assert.rejects(
             runtime.query(statement),
@@ -1998,7 +2289,11 @@ test("DG-592 imports: a file in parts, its plan, its end", async (t) => {
           await runtime.query("ROLLBACK");
         }
         const reader = await as(backup);
-        for (const table of ["table_imports", "table_import_parts"])
+        for (const table of [
+          "table_imports",
+          "table_import_parts",
+          "table_import_links",
+        ])
           await assert.rejects(
             reader.query(`SELECT 1 FROM ${table}`),
             code("42501"),

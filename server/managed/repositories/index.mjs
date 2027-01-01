@@ -35,6 +35,7 @@ import { designSampleRepositories } from "./design-samples.mjs";
 import { designTransferRepositories } from "./design-transfers.mjs";
 import { importSourceRepositories } from "./import-sources.mjs";
 import { fileImportJobRepositories } from "./file-import-jobs.mjs";
+import { tableImportLinkRepositories } from "./table-import-links.mjs";
 import { tableImportRepositories } from "./table-imports.mjs";
 import { scheduledJobRepositories } from "./scheduled-jobs.mjs";
 import { setupRepositories } from "./setup.mjs";
@@ -85,6 +86,7 @@ export function attachRepositories(tx) {
     importSourceRepositories(tx),
     fileImportJobRepositories(tx),
     tableImportRepositories(tx),
+    tableImportLinkRepositories(tx),
     scheduledJobRepositories(tx),
     setupRepositories(tx),
     emailRequestKeyRepositories(tx),

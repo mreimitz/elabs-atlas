@@ -29,7 +29,7 @@ import { identityHarness } from "./helpers/identity-harness.mjs";
  *
  *   a. no session cookie and no bearer key: 401 `authentication-required`,
  *      except the public routes in PUBLIC, each with its reason, and the
- *      two in LINK_CREDENTIAL, whose own test holds them to more;
+ *      three in LINK_CREDENTIAL, whose own test holds them to more;
  *   b. unsafe methods with a valid session but a missing or wrong Origin, or
  *      a missing or wrong X-CSRF-Token: 403 `csrf-invalid`, no service
  *      reached (LINK_CREDENTIAL again in its own test);
@@ -94,11 +94,21 @@ const PUBLIC = Object.freeze({
  * browser's session, Origin or CSRF token changes neither the call nor the
  * answer. With no ambient credential there is nothing to forge.
  */
+const LINK_TOKEN = "T".repeat(43);
 const LINK_CREDENTIAL = Object.freeze({
   "PUT design-transfer-put": {
     service: "dependencies.designTransfers.authorizeReceive",
     reason:
       "A program without a session sends a theme package's files over a link made for one person's API key (routes/design-transfers.mjs, DG-551); the service decides the token before the body is read.",
+  },
+  "PUT table-import-transfer-part": {
+    service: "dependencies.tableImportTransfers.openPart",
+    reason:
+      "A program without a session sends the parts of an Excel or CSV file over a link made for one person's API key (routes/table-import-transfers.mjs, DG-592); the service decides the token before the body is read.",
+    cases: [
+      { token: LINK_TOKEN, number: "1" },
+      { token: LINK_TOKEN, number: "x" },
+    ],
   },
   "GET design-transfer-get": {
     service: "dependencies.designTransfers.give",
@@ -141,6 +151,11 @@ const NON_ID_PARAMS = Object.freeze({
     params: ["number"],
     reason:
       "The part's number in the file, from 1 (routes/table-imports.mjs, DG-592), not a resource id; any other value is refused before the service.",
+  },
+  "PUT table-import-transfer-part": {
+    params: ["token", "number"],
+    reason:
+      "The link's secret token, and the part's number in the file, from 1 (routes/table-import-transfers.mjs, DG-592), not resource ids; the service answers any other value as an unknown link, and the foundation still refuses `..` and encoded slashes.",
   },
   "PUT design-transfer-put": {
     params: ["token", "file"],
@@ -338,6 +353,11 @@ const VALID_INPUT = Object.freeze({
   "POST table-import-commit": { headers: ONE_TIME, body: { name: "Budget" } },
   "PUT table-import-part": {
     params: { number: "1" },
+    headers: { "content-type": "application/octet-stream" },
+    body: "x",
+  },
+  "PUT table-import-transfer-part": {
+    params: { token: LINK_TOKEN, number: "1" },
     headers: { "content-type": "application/octet-stream" },
     body: "x",
   },
@@ -616,9 +636,11 @@ test("the route table is enumerated and every exception names a mounted route", 
         `NON_ID_PARAMS ${key(route)} lists {${name}}, which the route does not have`,
       );
   }
-  // Two routes, by name: a third is a decision of its own, not a new line.
+  // Three routes, by name: a fourth is a decision of its own, not a new line.
   assert.deepEqual(Object.keys(LINK_CREDENTIAL), [
     "PUT design-transfer-put",
+    // DG-592: the parts of an Excel or CSV import.
+    "PUT table-import-transfer-part",
     "GET design-transfer-get",
   ]);
   for (const entry of Object.keys(LINK_CREDENTIAL))
@@ -736,7 +758,10 @@ test("(b) every unsafe route refuses a missing or wrong Origin or CSRF token and
 
 test("a link route is decided by its token alone: one service call, the same with and without a session", async (t) => {
   const env = await world(t);
-  const token = "T".repeat(43);
+  const files = ["bundle", "a".repeat(64)].map((file) => ({
+    token: LINK_TOKEN,
+    file,
+  }));
   const variants = [
     ["no credential", {}],
     ["a session cookie only", signedIn(env)],
@@ -751,21 +776,23 @@ test("a link route is decided by its token alone: one service call, the same wit
     ["a full session", verified(env)],
     ["a bearer key", { authorization: "Bearer x" }],
   ];
-  for (const [entry, { service }] of Object.entries(LINK_CREDENTIAL)) {
+  for (const [entry, { service, cases = files }] of Object.entries(
+    LINK_CREDENTIAL,
+  )) {
     const route = ROUTES.find((candidate) => key(candidate) === entry);
-    for (const file of ["bundle", "a".repeat(64)]) {
+    for (const given of cases) {
       const answers = new Set();
       for (const [what, headers] of variants) {
         const from = calls.length;
         const response = await call(
           env.port,
-          target(route, { token, file }),
+          target(route, given),
           send(route, headers),
         );
         assert.deepEqual(
           calls.slice(from),
-          [{ path: service, args: [{ token, file }] }],
-          `${label(route)} with ${what}: one call, the token and the file only`,
+          [{ path: service, args: [given] }],
+          `${label(route)} with ${what}: one call, what the path names only`,
         );
         assert.equal(response.headers["set-cookie"], undefined);
         answers.add(`${response.status} ${response.code}`);
@@ -776,43 +803,47 @@ test("a link route is decided by its token alone: one service call, the same wit
   assert.deepEqual(env.identityCalls, [], "no session or key is looked at");
 });
 
-test("a link route answers a refused token before any of the body arrives", async (t) => {
-  const env = await world(t);
-  const route = ROUTES.find(({ name }) => name === "design-transfer-put");
-  const from = calls.length;
-  const status = await new Promise((resolve, reject) => {
-    const req = request(
-      {
-        host: "127.0.0.1",
-        port: env.port,
-        path: target(route, { token: "T".repeat(43), file: "bundle" }),
-        method: "PUT",
-        headers: {
-          "content-type": "application/json",
-          "content-length": "1000",
+for (const [name, params] of [
+  ["design-transfer-put", { token: LINK_TOKEN, file: "bundle" }],
+  ["table-import-transfer-part", { token: LINK_TOKEN, number: "1" }],
+])
+  test(`${name} answers a refused token before any of the body arrives`, async (t) => {
+    const env = await world(t);
+    const route = ROUTES.find((candidate) => candidate.name === name);
+    const from = calls.length;
+    const status = await new Promise((resolve, reject) => {
+      const req = request(
+        {
+          host: "127.0.0.1",
+          port: env.port,
+          path: target(route, params),
+          method: "PUT",
+          headers: {
+            "content-type": "application/json",
+            "content-length": "1000",
+          },
+          agent: false,
         },
-        agent: false,
-      },
-      (res) => {
-        resolve(res.statusCode);
-        req.destroy();
-      },
+        (res) => {
+          resolve(res.statusCode);
+          req.destroy();
+        },
+      );
+      req.on("error", reject);
+      // The headers only: an answer that waited for the body would never come.
+      req.flushHeaders();
+      t.after(() => req.destroy());
+      setTimeout(
+        () => reject(new Error("no answer while the body is outstanding")),
+        5000,
+      ).unref();
+    });
+    assert.ok(status >= 400, `refused, not ${status}`);
+    assert.deepEqual(
+      calls.slice(from).map(({ path }) => path),
+      [LINK_CREDENTIAL[key(route)].service],
     );
-    req.on("error", reject);
-    // The headers only: an answer that waited for the body would never come.
-    req.flushHeaders();
-    t.after(() => req.destroy());
-    setTimeout(
-      () => reject(new Error("no answer while the body is outstanding")),
-      5000,
-    ).unref();
   });
-  assert.ok(status >= 400, `refused, not ${status}`);
-  assert.deepEqual(
-    calls.slice(from).map(({ path }) => path),
-    [LINK_CREDENTIAL[key(route)].service],
-  );
-});
 
 test("(c) every id parameter refuses a non-canonical value before any service", async (t) => {
   const env = await world(t);

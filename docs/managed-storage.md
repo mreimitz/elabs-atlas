@@ -1585,6 +1585,15 @@ Migration `186-table-import-commit.sql` (DG-592, add-only) lets rows wait in the
 - **Backup.** The daily copy of the rows leaves out waiting stores with everything in them. The restore leaves out those an older release wrote and says how many tables that were.
 - **Going back.** Older code runs on this schema, but it deletes no waiting row: let imports finish, or stop them, before going back ([runbook](managed-runbooks.md#10c-releases-and-maintenance)).
 
+### The link for an import's parts (schema 188)
+
+Migration `188-table-import-links.sql` (DG-592, add-only) adds `table_import_links` and changes no other table ([contract](managed-platform-contract.md#a-link-for-the-parts-of-an-import-dg-592)).
+
+- One row an import at most (`import_id` is the primary key): the SHA-256 of the link's random token (never the token), the person and the personal API key that asked, the sign-in check the key had then (`actor`, never the person's groups; a check refuses them), and its end, at most 15 minutes after its start.
+- A fresh link replaces the row. Stop and `finish` delete it, and so does the deletion of the import (`ON DELETE CASCADE`). A link whose own time or whose import's time is over takes nothing, whether or not its row is still there. Making a link also deletes up to 100 links older than 15 minutes.
+- **Locks.** The policy lock (shared), then the lock of the starts (only to make a link), the import's row, the link, the parts. A part, a fresh link, a stop and a `finish` all hold the import's row, so one comes before the other, and a part that waited asks for its link again.
+- Not backed up. The runtime has `SELECT, INSERT, DELETE` and no `UPDATE`; the backup role has nothing.
+
 ## Table row store (schemas 149 and 150)
 
 Migrations `149-table-row-store.sql` and `150-table-kind.sql` (DG-584, both add-only, "rollback: add-only") give user tables their storage. A table's definition is a document of kind `table`, YAML in revisions like every Atlas source. Its rows live in four database tables beside it, because a revision for every edited cell fails at table sizes: a save of the definition never touches rows, and a change of a row never makes a revision. The routes and rules are in [managed-platform-contract.md](managed-platform-contract.md#tables-and-their-rows-dg-584) and [managed-policy.md](managed-policy.md#table-rows-dg-584). The measurement at one million rows is in [the finding](findings/2026-12-18-table-store-1m-measurement.md); the format is in [table-format.md](table-format.md).

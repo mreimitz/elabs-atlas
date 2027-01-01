@@ -277,7 +277,9 @@ test("Better Auth on PostgreSQL: schema auth, the real engine, sessions, keys, i
   // (DG-592, Excel and CSV imports) adds table_imports and table_import_parts
   // (183, DG-593's question whether a definition still stands, adds none);
   // 184 (DG-590, forms) adds published_forms (185 and 187, the origins of
-  // a copy's cells, and 186, DG-592's workbook from an import, add none).
+  // a copy's cells, and 186, DG-592's workbook from an import, add none);
+  // 188 (DG-592, the link that takes an import's parts) adds
+  // table_import_links.
   const LATER_PUBLIC_TABLES = [
     "email_invitations",
     "document_search_parts",
@@ -323,6 +325,7 @@ test("Better Auth on PostgreSQL: schema auth, the real engine, sessions, keys, i
     "brand_settings",
     "table_imports",
     "table_import_parts",
+    "table_import_links",
     "published_forms",
   ];
   const publicTablesBefore107 = async () => {

@@ -1431,6 +1431,11 @@ test("every managed write transaction site is gated or a reviewed identity exemp
     // with c.authenticate(tx, actor) first. And the deletion of expired
     // imports (reviewed exemption).
     "table-import-services.mjs": 12,
+    // DG-592: the link for an import's parts, made for an API key's actor, and
+    // one part that comes over it: the actor the link keeps, with the key's
+    // groups read anew. Both authenticate with c.authenticate(tx, actor)
+    // before anything is written.
+    "table-import-links.mjs": 2,
     // DG-339: the release announcement at start (reviewed exemption above).
     "release-announcement.mjs": 1,
     // DG-403: the database job ledger's day record (reviewed exemption above).

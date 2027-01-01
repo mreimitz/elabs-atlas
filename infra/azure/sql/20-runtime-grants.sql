@@ -694,6 +694,12 @@ GRANT SELECT, INSERT, DELETE ON public.table_imports TO atlas_runtime;
 GRANT SELECT, INSERT, DELETE ON public.table_import_parts TO atlas_runtime;
 GRANT UPDATE (received_bytes, state, lease_until, stage, rows_read, rows_compared, plan, error, expires_at, finished_at, idempotency_key, file_name, commit_key, commit_fingerprint, rows_written, result) ON public.table_imports TO atlas_runtime;
 
+-- Links that take the parts of such a file (DG-592, schema 188): made and
+-- deleted by server/managed/repositories/table-import-links.mjs, never changed.
+-- No UPDATE and no TRUNCATE; the backup role has no access (a link lasts
+-- 15 minutes at most).
+GRANT SELECT, INSERT, DELETE ON public.table_import_links TO atlas_runtime;
+
 -- Scheduled job days (DG-403, schema 102): the last successful UTC day of
 -- each daily job (server/managed/repositories/scheduled-jobs.mjs). The
 -- scheduler reads the days of its jobs and records a day with one upsert

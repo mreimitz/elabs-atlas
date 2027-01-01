@@ -16309,6 +16309,121 @@
         }
       }
     },
+    "/api/v1/table-import-transfers/{token}/{number}": {
+      "put": {
+        "operationId": "putTableImportTransferPart",
+        "summary": "send one part of an Excel or CSV file over a link",
+        "description": "DG-592. The bytes of part number, counted from 1, of the import the link was made for: exactly partBytes of them, the last part holding what is left. The link answers nothing else: it reads, lists, finishes and stops nothing. It is made for a personal API key, belongs to one import, which has one link at a time (a fresh one ends the one before, and parts that arrived stay), and ends with its time, 15 minutes at most and never after the sign-in check of the key it was made for, or when the import is stopped, finished or expired. Before the body is read the server decides again: the key (revoked, expired), the person with the groups now stored for the key, the folder visible and open to document creation (document.create), the import and the part's place in the file; all of it once more when the bytes are stored. Every refused link is the same 404 not-found: unknown, malformed, replaced, expired, or its key, person, right or import gone. The same bytes under the same number again change nothing (replayed true). Other bytes are 409 conflict and nothing is overwritten: a sender whose own bytes get it stops the import and starts again. A part past the file is 413 request-too-large, one too long too, and one too short 422 validation-failed. Requests are limited (429 with Retry-After), those without a working link together. No cookie, Origin or CSRF token is read and no other site may call it from a browser.",
+        "security": [],
+        "x-status": "implemented",
+        "x-authorization-action": "document.create",
+        "x-work-item": "DG-592",
+        "x-auth-protocol-exception": "The link's token in the path is the only credential; it stands for the personal API key that asked for it, checked again at every part.",
+        "parameters": [
+          {
+            "name": "token",
+            "in": "path",
+            "required": true,
+            "description": "The link's secret token; the server keeps only its SHA-256.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{43}$",
+              "maxLength": 43
+            }
+          },
+          {
+            "name": "number",
+            "in": "path",
+            "required": true,
+            "description": "The part, from 1 to parts.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 999999
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "type": "string",
+                "format": "binary",
+                "description": "The part's bytes, at most 1 MiB. The Content-Type is not looked at."
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The part is stored.",
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "description": "Correlation ID; also present in errors."
+              },
+              "Cache-Control": {
+                "schema": {
+                  "const": "no-store"
+                },
+                "description": "Managed content must not be cached by shared intermediaries."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TableImportPartReceipt"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error413"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error422"
+          },
+          "429": {
+            "description": "Too many requests over links; Retry-After says when to try again.",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "description": "Seconds to wait."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        }
+      }
+    },
     "/api/v1/folders/{folderId}/table-imports/{importId}/parts/{number}": {
       "put": {
         "operationId": "sendTableImportPart",
@@ -51732,6 +51847,23 @@
         ],
         "additionalProperties": false
       },
+      "TableImportPartReceipt": {
+        "type": "object",
+        "description": "DG-592: one part that arrived over a link.",
+        "properties": {
+          "number": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 999999
+          },
+          "replayed": {
+            "type": "boolean",
+            "description": "True when Atlas already had the same bytes."
+          }
+        },
+        "required": ["number", "replayed"],
+        "additionalProperties": false
+      },
       "DesignTransferReceipt": {
         "type": "object",
         "description": "DG-551: one file that arrived over an upload link. `missing` with the bundle, `created` with a picture.",
@@ -78252,9 +78384,10 @@
             "stopTableImport",
             "sendTableImportPart",
             "finishTableImport",
-            "commitTableImport"
+            "commitTableImport",
+            "putTableImportTransferPart"
           ],
-          "note": "Slice D3 of DG-592 brings the tool table_import (plan and commit)."
+          "note": "Slice D3 of DG-592 brings the tool spreadsheet (plan and commit)."
         }
       ],
       "unclassified": {

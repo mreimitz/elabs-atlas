@@ -828,6 +828,10 @@ export const TABLE_COVERAGE = Object.freeze({
     backup: "excluded",
     reason: "the parts of such a file; its person still has it",
   },
+  table_import_links: {
+    backup: "excluded",
+    reason: "links to send such a file's parts; they last 15 minutes",
+  },
   exports: {
     backup: "excluded",
     reason: "downloads a person made; they export again",

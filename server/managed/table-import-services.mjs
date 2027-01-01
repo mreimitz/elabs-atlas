@@ -12,6 +12,7 @@ import {
   TABLE_IMPORT_LIMITS,
   importKind,
 } from "./table-import-limits.mjs";
+import { createTableImportLinks } from "./table-import-links.mjs";
 import { PLAN_FAILURES, startPlanWorker } from "./table-import-worker.mjs";
 import { rowsCause } from "./table-row-services.mjs";
 import {
@@ -45,6 +46,8 @@ import {
  * - `stop({ actor, folderId, importId })`: ends the work; the import is `not-found` at once, and
  *   its file, its plan and the rows written so far are deleted right after the answer. A
  *   workbook that is made already stays.
+ * - `uploadLink` and `openPart`: a link for an AI session, and a part that comes over it
+ *   (table-import-links.mjs).
  *
  * Each step decides again, as the person: the folder is visible (else `not-found`), they may
  * create documents in it (else `forbidden`), and the import is their own (else `not-found`, for
@@ -185,6 +188,8 @@ export function createTableImportServices(config) {
     startWorker = startPlanWorker,
     timers = { setInterval, clearInterval },
     times = {},
+    origin,
+    linkLimiter,
     logger = () => {},
     ...rest
   } = config ?? {};
@@ -390,6 +395,8 @@ export function createTableImportServices(config) {
     if (!Number.isSafeInteger(number) || number < 1)
       throw new StoreError("invalid-input");
   };
+  const notExpected = () =>
+    refusal(409, "conflict", TABLE_IMPORT_MESSAGES.notExpected);
   const expected = (row, number) => {
     if (number > partsOf(row.byteSize))
       throw refusal(413, "request-too-large", TABLE_IMPORT_MESSAGES.longer);
@@ -406,38 +413,53 @@ export function createTableImportServices(config) {
     });
   }
 
+  /** Stores one part of an import this transaction holds: `{ after, replayed }`. */
+  async function storePart(
+    tx,
+    {
+      state,
+      row,
+      number,
+      bytes,
+      otherBytes = TABLE_IMPORT_MESSAGES.otherBytes,
+    },
+  ) {
+    const length = expected(row, number);
+    if (bytes.length > length)
+      throw refusal(413, "request-too-large", TABLE_IMPORT_MESSAGES.longer);
+    if (bytes.length < length)
+      throw refusal(422, "validation-failed", TABLE_IMPORT_MESSAGES.shorter);
+    const contentHash = sha256(bytes);
+    const there = await tx.tableImports.partHash({ id: row.id, number });
+    if (there && there !== contentHash)
+      throw refusal(409, "conflict", otherBytes);
+    if (
+      ["failed", "done"].includes(row.state) ||
+      (!there && row.state !== "uploading")
+    )
+      throw notExpected();
+    const after = there
+      ? row
+      : await tx.tableImports.addPart({
+          id: row.id,
+          number,
+          contentHash,
+          bytes,
+          expiresAt: renewed(state),
+        });
+    return { after, replayed: there !== null };
+  }
+
   async function part(input) {
     identifiers(input, ["number", "bytes"]);
     const { actor, number, bytes } = input;
     partNumber(number);
     if (!(bytes instanceof Uint8Array)) throw new StoreError("invalid-input");
-    const contentHash = sha256(bytes);
     return c.store.transaction(async (tx) => {
       const state = await c.authenticate(tx, actor);
       // Two parts at the same time take turns here, so the received bytes add up.
       const row = await own(tx, input, state, true);
-      const length = expected(row, number);
-      if (bytes.length > length)
-        throw refusal(413, "request-too-large", TABLE_IMPORT_MESSAGES.longer);
-      if (bytes.length < length)
-        throw refusal(422, "validation-failed", TABLE_IMPORT_MESSAGES.shorter);
-      const there = await tx.tableImports.partHash({ id: row.id, number });
-      if (there && there !== contentHash)
-        throw refusal(409, "conflict", TABLE_IMPORT_MESSAGES.otherBytes);
-      if (
-        ["failed", "done"].includes(row.state) ||
-        (!there && row.state !== "uploading")
-      )
-        throw refusal(409, "conflict", TABLE_IMPORT_MESSAGES.notExpected);
-      const after = there
-        ? row
-        : await tx.tableImports.addPart({
-            id: row.id,
-            number,
-            contentHash,
-            bytes,
-            expiresAt: renewed(state),
-          });
+      const { after } = await storePart(tx, { state, row, number, bytes });
       const { numbers } = await tx.tableImports.parts({ id: row.id });
       return view(after, { numbers });
     });
@@ -471,6 +493,7 @@ export function createTableImportServices(config) {
           { missingParts: missing },
         );
       await roomToWork(tx, iso(state.now));
+      await tx.tableImportLinks.end({ importId: row.id });
       return {
         row: await tx.tableImports.beginPlanning({
           id: row.id,
@@ -896,12 +919,25 @@ export function createTableImportServices(config) {
       const key = { id: importId, createdBy: actor.id, now: iso(state.now) };
       const row = await tx.tableImports.lock(key);
       if (!row || row.folderId !== folderId) throw new StoreError("not-found");
+      await tx.tableImportLinks.end({ importId });
       await tx.tableImports.retire(key);
     });
     running.get(importId)?.worker.stop();
     sweep();
     return { importId, stopped: true };
   }
+
+  const links = createTableImportLinks({
+    c,
+    origin,
+    limiter: linkLimiter,
+    own,
+    expected,
+    partsOf,
+    storePart,
+    refusal,
+    notExpected,
+  });
 
   return Object.freeze({
     start,
@@ -911,6 +947,11 @@ export function createTableImportServices(config) {
     commit,
     read,
     stop,
+    async uploadLink(input) {
+      identifiers(input);
+      return links.uploadLink(input);
+    },
+    openPart: links.openPart,
     /** Settles when every outcome is written and everything nobody finds is deleted (tests). */
     async idle() {
       while (tasks.size) await Promise.allSettled([...tasks]);

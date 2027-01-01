@@ -109,6 +109,7 @@ import { createThemeArtworkServices } from "./theme-artwork-services.mjs";
 import { themeFontsAdapter } from "./routes/theme-fonts.mjs";
 import { createThemeFontServices } from "./theme-font-services.mjs";
 import { designTransfersAdapter } from "./routes/design-transfers.mjs";
+import { tableImportTransfersAdapter } from "./routes/table-import-transfers.mjs";
 import { createDesignBundleServices } from "./design-bundle-services.mjs";
 import { createDesignTransferServices } from "./design-transfer-services.mjs";
 import { createTagServices } from "./tag-services.mjs";
@@ -1946,7 +1947,12 @@ function composeWith({
         ...(services?.tableLimits ? { tableLimits: services.tableLimits } : {}),
         prepareImportedWorkbook: (given) =>
           contentServices.prepareImportedWorkbook(given),
+        // Of a part's link: the configured public origin, never a request header.
+        origin: identityConfig.origin,
         logger: (event) => logSafely(logger ?? (() => {}), event),
+      });
+      dependencies.tableImportTransfers = tableImportTransfersAdapter({
+        imports: dependencies.tableImports,
       });
       // DG-222-D: the compiler contract of a published brand template the
       // caller may read, by name and optional version, over the shared engine.

@@ -222,6 +222,7 @@ A repeat leaves the same state, or only plans, reads or signs in again.
 - `planWorkbookDownload`: only reads and keeps nothing.
 - `sendTableImportPart`: the same bytes under the same number change nothing; other bytes are
   409 `conflict`.
+- `putTableImportTransferPart`: as `sendTableImportPart`, over a link (DG-592).
 - `finishTableImport`: the plan is worked out once; a repeat answers how far it is.
 - `listTableDownloadRows`: only reads and keeps nothing; the same cursor asks for the same page.
 - `continueFolderPublication`: a finished or stopped publication is answered as it is.

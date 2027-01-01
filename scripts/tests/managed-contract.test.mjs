@@ -265,13 +265,20 @@ test("managed OpenAPI references, operation IDs and path identities are complete
         );
         assert.equal(parameter.schema.maxLength, 36);
       } else if (
-        op.operationId === "sendTableImportPart" &&
+        ["sendTableImportPart", "putTableImportTransferPart"].includes(
+          op.operationId,
+        ) &&
         parameter.name === "number"
       ) {
         // DG-592: the parts of a file are counted from 1.
         assert.equal(parameter.schema.type, "integer");
         assert.equal(parameter.schema.minimum, 1);
         assert.ok(parameter.schema.maximum > 0);
+      } else if (op.operationId === "putTableImportTransferPart") {
+        // DG-592: the token of a link for one import's parts.
+        assert.equal(parameter.name, "token");
+        assert.equal(parameter.schema.pattern, "^[A-Za-z0-9_-]{43}$");
+        assert.equal(parameter.schema.maxLength, 43);
       } else if (op.path.startsWith("/api/v1/design-transfers/")) {
         // DG-551: a link's token and a file's content hash, both fixed in form.
         assert.match(
@@ -412,6 +419,8 @@ const DESIGN_LINK_OPERATIONS = Object.freeze([
   "putDesignTransferFile",
   "getDesignTransferFile",
 ]);
+// DG-592: the parts of an Excel or CSV import over a link, on the same terms.
+const IMPORT_LINK_OPERATIONS = Object.freeze(["putTableImportTransferPart"]);
 const IDENTITY_ENGINE_OPERATIONS = Object.freeze([
   "betterAuthSignInEmail",
   "betterAuthSignOut",
@@ -511,8 +520,16 @@ test("every protected operation has identity, policy and CSRF boundaries", () =>
           undefined,
           `${op.operationId}: ${code}`,
         );
-    } else if (DESIGN_LINK_OPERATIONS.includes(op.operationId)) {
-      assert.equal(op.path, "/api/v1/design-transfers/{token}/{file}");
+    } else if (
+      DESIGN_LINK_OPERATIONS.includes(op.operationId) ||
+      IMPORT_LINK_OPERATIONS.includes(op.operationId)
+    ) {
+      assert.equal(
+        op.path,
+        IMPORT_LINK_OPERATIONS.includes(op.operationId)
+          ? "/api/v1/table-import-transfers/{token}/{number}"
+          : "/api/v1/design-transfers/{token}/{file}",
+      );
       assert.deepEqual(op.security, [], op.operationId);
       assert.ok(actions[op["x-authorization-action"]], op.operationId);
       assert.match(op["x-auth-protocol-exception"], /only credential/);
@@ -567,12 +584,18 @@ test("every protected operation has identity, policy and CSRF boundaries", () =>
       // No session, so no CSRF token, Origin or any other parameter.
       assert.deepEqual(op.parameters, [], op.operationId);
       assert.equal(op.requestBody, undefined, op.operationId);
-    } else if (DESIGN_LINK_OPERATIONS.includes(op.operationId)) {
+    } else if (
+      DESIGN_LINK_OPERATIONS.includes(op.operationId) ||
+      IMPORT_LINK_OPERATIONS.includes(op.operationId)
+    ) {
       assert.deepEqual(
         op.parameters.map(resolve).map((item) => [item.in, item.name]),
         [
           ["path", "token"],
-          ["path", "file"],
+          [
+            "path",
+            IMPORT_LINK_OPERATIONS.includes(op.operationId) ? "number" : "file",
+          ],
         ],
         op.operationId,
       );
@@ -997,6 +1020,7 @@ test("x-status implemented is exactly the set of routes the managed server mount
     "PUT /api/v1/folders/{folderId}/grants",
     "PUT /api/v1/me/notification-settings",
     "PUT /api/v1/me/pins",
+    "PUT /api/v1/table-import-transfers/{token}/{number}",
   ]);
   // Exactly the paths the Better Auth adapter answers other than 404.
   assert.deepEqual(
@@ -5407,7 +5431,8 @@ test("authoring, public and review routes have explicit safe response contracts"
       !SCHEDULER_TRIGGER_OPERATIONS.includes(op.operationId) &&
       !SCIM_OPERATIONS.includes(op.operationId) &&
       !IDENTITY_CROSS_SITE_OPERATIONS.includes(op.operationId) &&
-      !DESIGN_LINK_OPERATIONS.includes(op.operationId)
+      !DESIGN_LINK_OPERATIONS.includes(op.operationId) &&
+      !IMPORT_LINK_OPERATIONS.includes(op.operationId)
     )
       assert.ok(
         op.parameters

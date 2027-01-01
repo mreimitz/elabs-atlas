@@ -75,7 +75,13 @@ function tableImports(db) {
   return {
     lockStarts: async () => {},
     get: async (key) => facts(found(key)),
-    lock: async (key) => facts(found(key)),
+    async lock(key) {
+      // What another transaction committed while this one waited for the row.
+      const before = db.beforeLock;
+      db.beforeLock = null;
+      before?.(key);
+      return facts(found(key));
+    },
     plan: async (key) => structuredClone(found(key)?.plan ?? null),
     byKey: async ({ createdBy, idempotencyKey, now }) =>
       facts(
@@ -320,6 +326,7 @@ function tableImports(db) {
       if (removed) {
         db.parts.delete(gone.id);
         db.imports.delete(gone.id);
+        db.importLinks.delete(gone.id);
       } else if (over(gone, now))
         Object.assign(gone, {
           expiresAt: gone.createdAt,
@@ -333,6 +340,39 @@ function tableImports(db) {
       });
       return { rows: entries, parts: numbers.length, removed };
     },
+  };
+}
+
+/** `tx.tableImportLinks` in memory: the SQL of repositories/table-import-links.mjs, in words. */
+function tableImportLinks(db) {
+  return {
+    async replace({ importId, tokenHash, since, ...link }) {
+      for (const [id, one] of db.importLinks)
+        if (one.now <= since) db.importLinks.delete(id);
+      db.importLinks.set(
+        importId,
+        structuredClone({ importId, tokenHash, ...link }),
+      );
+    },
+    async find({ tokenHash, now }) {
+      db.linkReads += 1;
+      const link = [...db.importLinks.values()].find(
+        (one) => one.tokenHash === tokenHash && one.expiresAt > now,
+      );
+      const row = link && db.imports.get(link.importId);
+      if (
+        row?.createdBy !== link?.subjectId ||
+        row?.state !== "uploading" ||
+        !(row.expiresAt > iso(+now))
+      )
+        return null;
+      const { importId, tenantId, subjectId, apiKeyId, actor } = link;
+      return {
+        ...{ importId, tenantId, subjectId, apiKeyId, folderId: row.folderId },
+        actor: JSON.parse(JSON.stringify(actor)),
+      };
+    },
+    end: async ({ importId }) => void db.importLinks.delete(importId),
   };
 }
 
@@ -433,18 +473,26 @@ function handWorker(started) {
   };
 }
 
-/** `signedInMs`: how long a person's sign-in check holds. */
+/** `signedInMs`: how long a person's sign-in check holds. `linkLimiter`: that of upload links. */
 export function importWorld({
   limits = {},
   startWorker,
   tableLimits,
   signedInMs = 10 * 60_000,
+  linkLimiter,
 } = {}) {
   const { ids, facts, actors } = identified();
   const clock = { now: NOW };
   const db = {
     imports: new Map(),
     parts: new Map(),
+    /** Upload links by import, and how often one was looked for. */
+    importLinks: new Map(),
+    linkReads: 0,
+    /** Personal API keys by id, as their rows are. */
+    apiKeys: new Map(),
+    /** Runs once, when an import's row is locked next. */
+    beforeLock: null,
     /** Waiting stores and those handed over: `{ id, importId, documentId, rows }`. */
     stores: new Map(),
     links: [],
@@ -473,13 +521,14 @@ export function importWorld({
   const transact = (fn) => {
     const run = queue.then(async () => {
       db.transactions += 1;
-      const { imports, parts, stores, links, workbooks } = db;
+      const { imports, parts, stores, links, workbooks, importLinks } = db;
       const before = structuredClone({
         imports,
         parts,
         stores,
         links,
         workbooks,
+        importLinks,
       });
       const tx = {
         policyEpoch: 9,
@@ -501,7 +550,28 @@ export function importWorld({
             },
           }),
         },
+        apiKeys: {
+          async getValid({ id, version, now }) {
+            const key = db.apiKeys.get(id);
+            return key?.version === version &&
+              !db.revoked.has(id) &&
+              key.expiresAt > iso(+now)
+              ? structuredClone(key)
+              : null;
+          },
+          bindAudit: async () => {},
+        },
+        subjects: {
+          async get(id) {
+            const one = Object.values(actors).find((a) => a.id === id);
+            return {
+              ...{ id, tenantId: ids.T, objectId: one.objectId },
+              suspendedAt: null,
+            };
+          },
+        },
         tableImports: tableImports(db),
+        tableImportLinks: tableImportLinks(db),
         query: waitingStores(db),
       };
       try {
@@ -526,10 +596,14 @@ export function importWorld({
           const { verifiedAt, expiresAt, writableUntil } = actor;
           for (const one of Object.values(now.subjects))
             Object.assign(one, { verifiedAt, expiresAt, writableUntil });
+          if (actor.credential)
+            now.subjects[actor.id].groupIds = actor.groupIds;
           return { ...now, readRemaining: {} };
         },
       },
       importLimits: limits,
+      origin: "https://atlas.example.test",
+      linkLimiter,
       tableLimits: { ...TABLE_LIMIT_DEFAULTS, ...tableLimits },
       prepareImportedWorkbook({ title, tables }) {
         const named = tables.map(({ key }) => ({
@@ -566,6 +640,30 @@ export function importWorld({
     expiresAt: clock.now + lasts,
     writableUntil: clock.now + lasts,
   });
+  /** The person with a personal API key made now: an assistant's request. */
+  const withKey = (name, { groupIds = [], lasts = signedInMs } = {}) => {
+    const key = {
+      id: randomUUID(),
+      tenantId: ids.T,
+      subjectId: actors[name].id,
+      createdAt: iso(clock.now - 10),
+      expiresAt: iso(clock.now + 24 * 60 * 60_000),
+      version: "1",
+      eligibilityCheckedAt: iso(clock.now - 10),
+      eligibilityIdentityVersion: "1",
+      eligibilityGroupIds: groupIds,
+      subjectSuspendedAt: null,
+      subjectEligibilityRevokedAt: null,
+    };
+    db.apiKeys.set(key.id, key);
+    return {
+      ...person(name, lasts),
+      groupIds,
+      credential: "api-key",
+      sessionId: key.id,
+      sessionVersion: key.version,
+    };
+  };
   return {
     ids,
     facts,
@@ -578,6 +676,7 @@ export function importWorld({
     services,
     imports: services(),
     person,
+    withKey,
     iso,
     /** Gives `name` the role in the team folder, or none. */
     role(name, role) {

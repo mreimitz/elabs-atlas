@@ -23,6 +23,7 @@ import { answers } from "./brand-public-fixtures.mjs";
 import {
   INLINE,
   LINKED,
+  PERSONAL,
   PUBLIC,
   SMALL_BOARD,
   boardBatch,
@@ -339,6 +340,73 @@ test("the author reads the charts and gets no fingerprint", async () => {
   assert.equal(answer.charts[0].state, "published-with-this");
   assert.equal(answer.charts[0].yaml, INLINE);
   assert.equal(answer.publishedChartsDigest, null);
+});
+
+test("a suggestion older than the chart's publication is read as it merges: with the newer chart", async () => {
+  // A Public document with its own chart, both published; Alice's copy of it, with a changed text.
+  const w = world("head", { shows: [{ text: INLINE }] }),
+    { facts, whole } = w,
+    [{ d: chart }] = w.charts;
+  // As a save pins it: by the chart block.
+  const text = `# Whole\n\n::chart-asset{ref=ws/${chart.id}}\n`;
+  w.publish(chart);
+  whole.headRevisionId = w.revision(whole.id, text, [[chart]]);
+  w.publish(whole);
+  const base = facts.revisions[whole.headRevisionId],
+    lineage = {
+      sourceDocumentId: whole.id,
+      sourcePublicationId: whole.publicationId,
+      sourceRevisionId: base.id,
+    },
+    copy = w.document({
+      ownerId: "alice",
+      authorId: "alice",
+      folderId: PERSONAL,
+      visibility: "private",
+      lineage,
+    });
+  copy.headRevisionId = w.revision(copy.id, `${text}\nBy Alice.\n`, [], {
+    actorId: "alice",
+    lineage,
+    reviewTargetId: whole.id,
+    reviewBasePublicationId: whole.publicationId,
+    dependencies: base.dependencies.map((pin) => ({
+      ...pin,
+      authority: {
+        type: "publication",
+        publicationId: facts.documents[pin.documentId].publicationId,
+        targetDocumentId: pin.documentId,
+      },
+    })),
+  });
+  const proposal = {
+    ...facts.proposals[facts.publications[whole.publicationId].proposalId],
+    id: randomUUID(),
+    status: "submitted",
+    authorId: "alice",
+    targetDocumentId: whole.id,
+    submittedDocumentId: copy.id,
+    submittedRevisionId: copy.headRevisionId,
+    expectedPublicationId: whole.publicationId,
+  };
+  facts.proposals[proposal.id] = proposal;
+  const read = () =>
+    w.review.proposalCharts({ actor: w.actor, proposalId: proposal.id });
+  const before = await read();
+  assert.equal(before.charts[0].yaml, INLINE);
+  // The chart is published again, and the document with it.
+  chart.headRevisionId = w.revision(chart.id, LATER);
+  w.publish(chart);
+  whole.headRevisionId = w.revision(whole.id, text, [[chart]]);
+  whole.version = "2";
+  w.publish(whole);
+  const after = await read();
+  assert.deepEqual(
+    after.charts.map((c) => [c.state, c.documentId, c.revisionId, c.yaml]),
+    [["already-published", chart.id, chart.headRevisionId, LATER]],
+  );
+  assert.match(after.publishedChartsDigest, /^[a-f0-9]{64}$/);
+  assert.notEqual(after.publishedChartsDigest, before.publishedChartsDigest);
 });
 
 test("a whiteboard: its own charts, a broken one, and what its readers will not see", async () => {

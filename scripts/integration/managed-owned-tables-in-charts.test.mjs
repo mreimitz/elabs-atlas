@@ -2035,9 +2035,11 @@ test("DG-593: an approval that would publish a part without its table publishes 
         assert.equal(saved.publication_id, null);
         assert.equal((await row(chart)).publication_id, published);
         assert.equal(await publications(), before);
-        // A reader has the chart, and neither the table nor its rows.
-        ok(await send(rita, "GET", `/api/v1/documents/${chart}`));
-        ok(await send(rita, "GET", `/api/v1/documents/${table}`), 404);
+        // A reader has the published chart, and neither the table nor its rows.
+        // The plain address is for those who may open the draft: not this reader.
+        ok(await send(rita, "GET", `/api/v1/documents/${chart}/published`));
+        for (const path of [chart, table, `${table}/published`])
+          ok(await send(rita, "GET", `/api/v1/documents/${path}`), 404);
         ok(await send(rita, "GET", `/api/v1/tables/${table}/rows`), 404);
       }
     },

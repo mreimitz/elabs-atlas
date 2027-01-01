@@ -184,7 +184,9 @@ import {
   parseTagSuggestions,
   type ItemTags,
   type TagSuggestion,
+  parseTableImport,
 } from "./guards";
+import type { TableImport } from "./table-import/import-model";
 import type {
   DownloadPlan,
   DownloadRow,
@@ -359,6 +361,13 @@ export class ManagedApiError extends Error {
     readonly rule: string | null = null,
     /** DG-591: the column a `view-uses-internal` refusal names, else null. */
     readonly column: string | null = null,
+    /** DG-592: the other import that is still running, else null. */
+    readonly runningImport: {
+      importId: string;
+      folderId: string;
+    } | null = null,
+    /** DG-592: the parts of a file the server misses, else none. */
+    readonly missingParts: readonly number[] = [],
   ) {
     super(message);
     this.name = "ManagedApiError";
@@ -1196,6 +1205,34 @@ export interface ManagedClient {
     documentId: string,
     input: CreateExportRecordInput,
   ): Promise<ExportRecord>;
+  /** DG-592: starts the import of a file; the same `key` again answers the same import. */
+  startTableImport(
+    folderId: string,
+    input: { fileName: string; bytes: number },
+    key: string,
+    signal?: AbortSignal,
+  ): Promise<TableImport>;
+  /** DG-592: sends part `number` (from 1) of the file. */
+  sendTableImportPart(
+    folderId: string,
+    importId: string,
+    number: number,
+    part: Blob,
+    signal?: AbortSignal,
+  ): Promise<TableImport>;
+  /** DG-592: says every part has arrived; the server then reads the file. */
+  finishTableImport(
+    folderId: string,
+    importId: string,
+    signal?: AbortSignal,
+  ): Promise<TableImport>;
+  readTableImport(
+    folderId: string,
+    importId: string,
+    signal?: AbortSignal,
+  ): Promise<TableImport>;
+  /** DG-592: the import, its file and its plan are gone. */
+  stopTableImport(folderId: string, importId: string): Promise<void>;
   /** `POST /tables/{id}/download-plan` or `/workbooks/{id}/download-plan` (DG-591). Reads only. */
   downloadPlan(
     kind: "table" | "workbook",
@@ -2555,6 +2592,8 @@ function refusal(
     body?.problems ?? [],
     body?.rule ?? null,
     body?.column ?? null,
+    body?.import ?? null,
+    body?.missingParts ?? [],
   );
   // DG-278: a session that ended goes to the sign-in screen, once per page (`session-end.ts`).
   noteAuthRefusal(error.status, error.code);
@@ -2753,6 +2792,9 @@ export function createManagedClient(
     return csrf;
   }
 
+  const tableImports = (folderId: string) =>
+    `${V1}/folders/${id(folderId)}/table-imports`;
+
   /** A command: CSRF header, optional If-Match and JSON body; one retry on a stale token. */
   async function command(
     method: "POST" | "PUT" | "PATCH" | "DELETE",
@@ -2762,6 +2804,7 @@ export function createManagedClient(
       etag,
       extra = {},
       form,
+      bytes,
       signal,
     }: {
       body?: unknown;
@@ -2771,6 +2814,8 @@ export function createManagedClient(
       signal?: AbortSignal;
       /** A multipart body: the browser sets the boundary, so no Content-Type is written. */
       form?: FormData;
+      /** DG-592: a part of a file, sent as it is (`application/octet-stream`). */
+      bytes?: Blob;
     } = {},
   ): Promise<Response> {
     const attempt = async () => {
@@ -2788,11 +2833,14 @@ export function createManagedClient(
         headers["If-Match"] = etag;
       }
       if (body !== undefined) headers["Content-Type"] = "application/json";
+      if (bytes !== undefined)
+        headers["Content-Type"] = "application/octet-stream";
       return send(path, {
         method,
         headers,
         ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
         ...(form !== undefined ? { body: form } : {}),
+        ...(bytes !== undefined ? { body: bytes } : {}),
         ...(signal ? { signal } : {}),
       });
     };
@@ -3187,6 +3235,42 @@ export function createManagedClient(
         ),
         parseDownloadPlan,
       ),
+    startTableImport: async (folderId, input, key, signal) =>
+      json(
+        await command("POST", tableImports(folderId), {
+          body: { fileName: input.fileName, bytes: input.bytes },
+          extra: { "Idempotency-Key": id(key) },
+          signal,
+        }),
+        parseTableImport,
+      ),
+    sendTableImportPart: async (folderId, importId, number, part, signal) =>
+      json(
+        await command(
+          "PUT",
+          `${tableImports(folderId)}/${id(importId)}/parts/${Math.trunc(number)}`,
+          { bytes: part, signal },
+        ),
+        parseTableImport,
+      ),
+    finishTableImport: async (folderId, importId, signal) =>
+      json(
+        await command(
+          "POST",
+          `${tableImports(folderId)}/${id(importId)}/finish`,
+          { signal },
+        ),
+        parseTableImport,
+      ),
+    readTableImport: async (folderId, importId, signal) =>
+      get(
+        `${tableImports(folderId)}/${id(importId)}`,
+        parseTableImport,
+        signal,
+      ),
+    stopTableImport: async (folderId, importId) => {
+      await command("DELETE", `${tableImports(folderId)}/${id(importId)}`);
+    },
     downloadRows: async (tableId, input, signal) =>
       json(
         await command("POST", `${V1}/tables/${id(tableId)}/download-rows`, {

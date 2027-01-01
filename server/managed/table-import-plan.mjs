@@ -365,7 +365,7 @@ export function limitsReached(plan, translation, tableLimits, long = null) {
   for (const table of plan.tables)
     for (const column of table.columns)
       places.set(`${table.key}.${column.key}`, column.letter);
-  const entry = (code, table, words, column = null, letter = null) =>
+  const entry = (code, table, words, column = null, letter = null, size) =>
     out.push({
       code,
       table: table?.key ?? null,
@@ -375,12 +375,17 @@ export function limitsReached(plan, translation, tableLimits, long = null) {
         letter ??
         (column ? (places.get(`${table?.key}.${column}`) ?? null) : null),
       words,
+      // What a window needs to lift a limit of no single table as tables are left out.
+      ...size,
     });
   if (made.size > TABLE_LIMITS.tablesPerWorkbook)
     entry(
       "tables",
       null,
       `The file has ${made.size} tables. A workbook here has at most ${TABLE_LIMITS.tablesPerWorkbook}. Leave some out.`,
+      null,
+      null,
+      { count: made.size, most: TABLE_LIMITS.tablesPerWorkbook },
     );
   const rows = tableLimits.rowsPerTable;
   for (const table of plan.tables)
@@ -398,7 +403,10 @@ export function limitsReached(plan, translation, tableLimits, long = null) {
     entry(
       "workspace-rows",
       null,
-      `The tables of the file have ${plural(all, "row")} together. All tables of a workspace have at most ${tableLimits.rowsPerWorkspace.toLocaleString("en-US")}.`,
+      `The tables of the file have ${plural(all, "row")} together. All tables of a workspace have at most ${tableLimits.rowsPerWorkspace.toLocaleString("en-US")}. Leave some out.`,
+      null,
+      null,
+      { count: all, most: tableLimits.rowsPerWorkspace },
     );
   const columns = new Map();
   for (const [key, definition] of made)

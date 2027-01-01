@@ -23,6 +23,7 @@ import {
   PLAN_FAILURES,
   startPlanWorker,
 } from "../../server/managed/table-import-worker.mjs";
+import { TABLE_LIMITS } from "../../src/spec/table-schema.mjs";
 import { TABLE_LIMIT_DEFAULTS } from "../../server/managed/table-rows.mjs";
 import { FIXTURE, zip } from "./helpers/budget-2027-fixture.mjs";
 import { makeBook } from "./helpers/table-import-book.mjs";
@@ -327,7 +328,36 @@ test("what a table here cannot hold is said with its sheet and column", async ()
   assert.deepEqual(reached({}), []);
   const codes = (list) => [...new Set(list.map((one) => one.code))];
   assert.deepEqual(codes(reached({ rowsPerTable: 1 })), ["rows"]);
-  assert.deepEqual(codes(reached({ rowsPerWorkspace: 5 })), ["workspace-rows"]);
+  const [together, ...others] = reached({ rowsPerWorkspace: 5 });
+  assert.deepEqual([together.code, others], ["workspace-rows", []]);
+  const rows = plan.tables.reduce((sum, table) => sum + table.rows.count, 0);
+  assert.deepEqual([together.count, together.most], [rows, 5]);
+  assert.match(together.words, /at most 5\. Leave some out\.$/);
+  assert.ok(!("count" in reached({ rowsPerTable: 1 })[0]));
+  // The limit of tables is the server's own: one more than it is too many.
+  const many = limitsReached(
+    plan,
+    {
+      ...translation,
+      tables: Array.from(
+        { length: TABLE_LIMITS.tablesPerWorkbook + 1 },
+        (_, at) => ({ key: `t${at}`, definition: { columns: [] } }),
+      ),
+    },
+    TABLE_LIMIT_DEFAULTS,
+  ).find((one) => one.code === "tables");
+  assert.deepEqual(
+    [many.count, many.most],
+    [TABLE_LIMITS.tablesPerWorkbook + 1, TABLE_LIMITS.tablesPerWorkbook],
+  );
+  // The kept plan carries both numbers and is still what the contract describes.
+  const kept = await viewed(BUDGET, {
+    tableLimits: { ...TABLE_LIMIT_DEFAULTS, rowsPerWorkspace: 5 },
+  });
+  assert.deepEqual(
+    kept.limits.items.map((one) => [one.code, one.count, one.most]),
+    [["workspace-rows", rows, 5]],
+  );
   const [link] = reached({ linkColumnsPerTable: 1 });
   assert.equal(link.code, "links");
   assert.equal(link.sheet, "Orders");

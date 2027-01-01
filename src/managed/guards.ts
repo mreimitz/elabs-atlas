@@ -1,3 +1,4 @@
+import type { TableImport } from "./table-import/import-model";
 import type { CatalogRefEntry } from "../spec/dialect/catalog-refs";
 import type { EffectiveTheme } from "../spec/theme-resolution.mjs";
 import type {
@@ -552,6 +553,10 @@ export interface ErrorBody {
   key?: string | null;
   table?: string | null;
   column?: string | null;
+  /** DG-592: the other import a person has running, with the 429 that refuses a second one. */
+  import?: { importId: string; folderId: string };
+  /** DG-592: the parts of a file the server still misses, with the 409 of finish. */
+  missingParts?: number[];
 }
 
 /** Thrown when a body does not match the contract; carries the failing location only. */
@@ -2293,6 +2298,36 @@ function brandDetails(v: Record<string, unknown>): {
   }
 }
 
+/** DG-592: an import refusal's details; as with the brand ones, a wrong one is left out. */
+function importDetails(
+  v: Record<string, unknown>,
+): Pick<ErrorBody, "import" | "missingParts"> {
+  const out: Pick<ErrorBody, "import" | "missingParts"> = {};
+  try {
+    if ("import" in v) {
+      const at = shape(v.import, "Error.import", ["importId", "folderId"]);
+      out.import = {
+        importId: uuid(at.importId, "Error.import.importId"),
+        folderId: uuid(at.folderId, "Error.import.folderId"),
+      };
+    }
+  } catch {
+    // Left out: the refusal itself is still read.
+  }
+  try {
+    if ("missingParts" in v)
+      out.missingParts = array(
+        v.missingParts,
+        "Error.missingParts",
+        100_000,
+        (number, where) => integer(number, where, 1, Number.MAX_SAFE_INTEGER),
+      );
+  } catch {
+    // Left out, as above.
+  }
+  return out;
+}
+
 /** The common error envelope, or `null` when the body is not one. */
 export function parseErrorBody(value: unknown): ErrorBody | null {
   try {
@@ -2300,7 +2335,16 @@ export function parseErrorBody(value: unknown): ErrorBody | null {
       value,
       "Error",
       ["error", "code", "requestId"],
-      ["problems", "rule", "brandRefusal", "key", "table", "column"],
+      [
+        "problems",
+        "rule",
+        "brandRefusal",
+        "key",
+        "table",
+        "column",
+        "import",
+        "missingParts",
+      ],
     );
     const named = (name: "key" | "table" | "column") =>
       name in v
@@ -2372,6 +2416,7 @@ export function parseErrorBody(value: unknown): ErrorBody | null {
           }
         : {}),
       ...brandDetails(v),
+      ...importDetails(v),
     };
   } catch {
     return null;
@@ -9589,4 +9634,327 @@ export function parseDownloadSetting(value: unknown): DownloadSetting {
     mayDownload: boolean(v.mayDownload, "DownloadSetting.mayDownload"),
     mayChange: boolean(v.mayChange, "DownloadSetting.mayChange"),
   };
+}
+
+// --- DG-592: the import of an Excel or CSV file -------------------------------------------
+
+type Read = (value: unknown, where: string) => unknown;
+
+const importText: Read = (v, w) => string(v, w, { max: 100_000 });
+const importNumber: Read = (v, w) => integer(v, w, 0, Number.MAX_SAFE_INTEGER);
+const importFlag: Read = (v, w) => boolean(v, w);
+const importValue: Read = (v) => v;
+const orNull =
+  (read: Read): Read =>
+  (v, w) =>
+    nullable(v, w, read);
+const among =
+  (...values: string[]): Read =>
+  (v, w) =>
+    oneOf(v, w, values);
+
+/** An object with exactly these members; those in `optional` may be missing. */
+const record =
+  (required: Record<string, Read>, optional: Record<string, Read> = {}): Read =>
+  (v, w) => {
+    const read = shape(v, w, Object.keys(required), Object.keys(optional));
+    for (const [key, item] of Object.entries(read))
+      (required[key] ?? optional[key]!)(item, `${w}.${key}`);
+    return read;
+  };
+const items =
+  (read: Read): Read =>
+  (v, w) =>
+    array(v, w, 1024, read);
+const listed = (read: Read): Read =>
+  record({ count: importNumber, items: items(read) });
+
+const importTexts = (...keys: string[]) =>
+  Object.fromEntries(keys.map((key) => [key, importText]));
+const importNumbers = (...keys: string[]) =>
+  Object.fromEntries(keys.map((key) => [key, importNumber]));
+const importNullable = (...keys: string[]) =>
+  Object.fromEntries(keys.map((key) => [key, orNull(importText)]));
+
+const planLimitShape = record(
+  {
+    ...importTexts("code", "words"),
+    ...importNullable("table", "sheet", "column", "letter"),
+  },
+  { count: importNumber, most: importNumber },
+);
+/** The two numbers come together or not at all. */
+const planLimit: Read = (v, w) => {
+  const read = planLimitShape(v, w) as Obj;
+  if ("count" in read !== "most" in read) fail(w);
+  return read;
+};
+
+const planCell = record({
+  ...importTexts("ref", "value"),
+  formula: orNull(importText),
+});
+const planTarget = record(importTexts("table", "title"));
+const planColumn = record(
+  {
+    ...importTexts("key", "label", "type"),
+    letter: orNull(importText),
+    hidden: importFlag,
+    filled: orNull(importNumber),
+    unfit: orNull(listed(record(importTexts("ref", "value")))),
+  },
+  {
+    options: listed(importText),
+    ...importTexts(
+      "unit",
+      "formula",
+      "total",
+      "table",
+      "via",
+      "column",
+      "link",
+    ),
+    agg: importText,
+    where: record(importTexts("key", "value")),
+  },
+);
+const planPlace = record({
+  ...importTexts("sheet", "ref", "table", "column", "label"),
+  ...importNullable("name", "message", "formula"),
+  kind: among("calculated", "shown"),
+  saved: importValue,
+  atlas: importValue,
+  noFormula: importFlag,
+  otherFile: importFlag,
+});
+const planCause = record(
+  {
+    ...importTexts("id", "kind", "sheet", "ref", "table", "column", "label"),
+    ...importNumbers("count", "calculated", "shown"),
+    cells: listed(importText),
+    places: listed(planPlace),
+    words: importText,
+    ways: orNull(importText),
+  },
+  {
+    ...importTexts("holds", "written", "error", "excel", "formula"),
+    also: listed(
+      record({
+        ...importTexts("sheet", "ref", "table", "column", "label"),
+        ...importTexts("holds", "written"),
+        target: planTarget,
+      }),
+    ),
+    target: planTarget,
+    otherFile: importFlag,
+  },
+);
+const planTally = importNumbers(
+  "total",
+  "compared",
+  "same",
+  "different",
+  "unsaved",
+  "changing",
+);
+const planComparison = record({
+  error: orNull(importText),
+  complete: importFlag,
+  agrees: importFlag,
+  calculated: record(planTally),
+  shown: record(planTally),
+  columns: listed(
+    record({
+      ...planTally,
+      ...importTexts("table", "column", "label"),
+      kind: among("formula", "added-up", "shown-from"),
+    }),
+  ),
+  causes: listed(planCause),
+  moreCauses: record(importNumbers("causes", "calculated", "shown")),
+  unexplained: record({
+    ...importNumbers("calculated", "shown"),
+    places: listed(planPlace),
+  }),
+  left: listed(
+    record({
+      ...importTexts("table", "column", "label", "words"),
+      cells: importNumber,
+    }),
+  ),
+  unchecked: listed(
+    record({
+      ...importTexts("table", "column", "label", "words"),
+      cells: listed(importText),
+    }),
+  ),
+});
+
+const tableImportPlan = record({
+  version: (v, w) => integer(v, w, 1, 1),
+  file: record({ kind: among("workbook", "csv"), name: importText }),
+  sheets: listed(
+    record({
+      index: importNumber,
+      name: importText,
+      kind: among("worksheet", "chartsheet", "other"),
+      hidden: importFlag,
+      becomes: among(
+        "table",
+        "tables",
+        "added-up",
+        "choices",
+        "chart",
+        "text",
+        "nothing",
+      ),
+      hiddenColumns: listed(importText),
+      regions: listed(
+        record(importTexts("kind", "range"), {
+          ...importTexts("text", "table"),
+          cells: listed(planCell),
+        }),
+      ),
+    }),
+  ),
+  tables: listed(
+    record({
+      ...importTexts("key", "sheet", "range", "title"),
+      ...importNullable("declared", "one", "about"),
+      ...importNumbers("rows", "hiddenRows"),
+      hidden: importFlag,
+      columns: listed(planColumn),
+      colours: listed(record(importTexts("range", "words"))),
+    }),
+  ),
+  connections: listed(
+    record(importTexts("from", "column", "to", "because", "words")),
+  ),
+  suggestions: listed(
+    record({
+      ...importTexts("from", "column", "label", "to", "sheet", "words"),
+      ...importNumbers("names", "matched"),
+      missing: listed(importText),
+      namesRows: importFlag,
+    }),
+  ),
+  formulas: listed(
+    record(
+      {
+        ...importTexts("id", "sheet", "ref", "words"),
+        ...importNullable("table", "column", "formula", "becomes", "reason"),
+        kind: among("column", "summary", "total", "cell", "block"),
+        ok: importFlag,
+        into: orNull(record(importTexts("table", "column"))),
+      },
+      {
+        formulaAtlas: orNull(importText),
+        newRows: importNumber,
+        odd: orNull(
+          record({
+            cells: listed(importText),
+            more: among("no", "yes", "maybe"),
+          }),
+        ),
+        columns: listed(importText),
+      },
+    ),
+  ),
+  summaries: listed(record(importTexts("id", "sheet", "range", "title"))),
+  lists: listed(
+    record({
+      ...importTexts("id", "sheet", "range"),
+      values: listed(importText),
+      hidden: importFlag,
+      usedBy: listed(record(importTexts("table", "column"))),
+    }),
+  ),
+  notes: listed(
+    record({
+      ...importTexts("sheet", "ref", "text"),
+      table: orNull(importText),
+      cells: listed(planCell),
+    }),
+  ),
+  comments: listed(
+    record({
+      ...importTexts("sheet", "ref", "text"),
+      ...importNullable("table", "author"),
+      row: orNull(importNumber),
+    }),
+  ),
+  charts: listed(
+    record({
+      ...importTexts("sheet", "name"),
+      title: orNull(importText),
+      types: listed(importValue),
+    }),
+  ),
+  notBroughtIn: listed(
+    record({
+      ...importTexts("code", "what", "why"),
+      ...importNullable("sheet", "ref"),
+    }),
+  ),
+  limits: listed((v, w) => planLimit(v, w)),
+  problems: listed(record({ table: orNull(importText), reason: importText })),
+  coloursLeft: listed(record(importTexts("table", "range", "words"))),
+  comparison: orNull(planComparison),
+  csv: orNull(
+    record({
+      encoding: among("utf-8", "utf-16le", "utf-16be", "windows-1252"),
+      separator: importText,
+      header: importFlag,
+      columns: listed(
+        record({
+          column: importNumber,
+          decimal: orNull(among("comma", "point")),
+          order: orNull(among("year-first", "day-first", "month-first")),
+          unclear: orNull(
+            among("numbers", "numbers-mixed", "dates", "dates-mixed"),
+          ),
+          words: orNull(importText),
+        }),
+      ),
+    }),
+  ),
+  comparisonError: orNull(importText),
+});
+
+const tableImport = record(
+  {
+    importId: (v, w) => uuid(v, w),
+    folderId: (v, w) => uuid(v, w),
+    fileName: importText,
+    ...importNumbers("bytes", "parts"),
+    partBytes: (v, w) => integer(v, w, 1, Number.MAX_SAFE_INTEGER),
+    state: among("uploading", "planning", "ready", "failed"),
+    progress: record(
+      {
+        ...importNumbers("bytesReceived", "rowsRead", "rowsCompared"),
+        stage: orNull(among("reading", "comparing")),
+      },
+      { partsReceived: items(importNumber) },
+    ),
+    createdAt: (v, w) => dateTime(v, w),
+    expiresAt: (v, w) => dateTime(v, w),
+    finishedAt: orNull((v, w) => dateTime(v, w)),
+    error: orNull(
+      record({
+        code: among(
+          "file-unreadable",
+          "file-too-complex",
+          "import-failed",
+          "interrupted",
+        ),
+        message: importText,
+      }),
+    ),
+    plan: orNull(tableImportPlan),
+  },
+  { replayed: importFlag },
+);
+
+export function parseTableImport(value: unknown): TableImport {
+  return tableImport(value, "TableImport") as TableImport;
 }

@@ -15,7 +15,7 @@ The owner set the order of all open work on 1 January 2027. It is the "Ordered d
 
 Read, in this order: the "Ordered delivery" table, the implementation plan's section "For builders", the plan of the deliverable you work in, the item with everything it links, and the [open item index](item-index.md) for what the item still needs.
 
-- **List the work for release `all`** (owner decision 2027-01-01): `node .claude/skills/next-wp/scripts/ready.mjs --release all`. 79 of the open items carry no release, so the default release shows two items.
+- **List the work for every release** (owner decision 2027-01-01): `node .claude/skills/next-wp/scripts/ready.mjs`. Its default is `all` since that day, because 79 of the open items carry no release; do not narrow it to `internal-v1`, which shows two items.
 - **"Now" comes first and is one lane:** DG-597 first, then every started item until it is retired or its blocker is named. DG-653 starts in "Now" as well.
 - **Then three lanes, one builder each:** A, B and C. Each item says where it belongs in its frontmatter, `milestone`: Now, R1-A, R1-B, R1-C, R2-A, R2-B, R2-C, R3-A, R3-B, Alongside, Later.
 - **Stay in your round.** A lane starts its next deliverable when the current one is retired. Do not take an item of a later round while your lane still has a ready item, even if the listing shows it as ready.

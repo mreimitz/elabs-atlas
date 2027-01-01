@@ -161,7 +161,7 @@ What follows from them:
 
 The runner ranks items by their first mention under "Ordered delivery" in the current roadmap. That section opens with one line that interleaves the three lanes, so a batch takes one item of each lane and not five of the first.
 
-The runner's default release is `internal-v1`. 79 of the 89 open items carry no release and 8 carry `v2`, so by default it sees two items (DG-62 and DG-125). For this order it is run for release `all`; the eight parked items are on hold and are not taken.
+The runner's default release was `internal-v1`, which shows two items (DG-62 and DG-125), because 79 of the 89 open items carry no release and 8 carry `v2`. On 1 January 2027 the owner had the default changed to `all` in the skill, its command and its listing script; the eight parked items are on hold and are not taken.
 
 The runner knows ranks, not rounds: with more than three builders it reaches into the next round as soon as items there are ready. Three builders, or a named list of items, keep it to the lanes.
 

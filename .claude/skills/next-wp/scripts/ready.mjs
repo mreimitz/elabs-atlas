@@ -6,8 +6,10 @@
 //   parked      when its status is "blocked" (a next-wp review failed three fix rounds),
 //   ready       when it is open and every depends_on item is done.
 // Order follows the "Ordered delivery" table in planning/Roadmap/plans/current.md,
-// then the DG number. Items outside the selected release are skipped.
-//   node .claude/skills/next-wp/scripts/ready.mjs [--release internal-v1|v2|all] [--json]
+// then the DG number. Every release is listed by default (owner decision 2027-01-01:
+// the ordered delivery covers every open item, and most carry no release); --release
+// narrows the list, and items outside the selected release are then skipped.
+//   node .claude/skills/next-wp/scripts/ready.mjs [--release all|internal-v1|v2] [--json]
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -20,7 +22,7 @@ const roadmap = path.join(repo, "planning", "Roadmap");
 const args = process.argv.slice(2);
 const json = args.includes("--json");
 const releaseArg = args[args.indexOf("--release") + 1];
-const release = args.includes("--release") ? releaseArg : "internal-v1";
+const release = args.includes("--release") ? releaseArg : "all";
 
 function frontmatter(file) {
   const text = fs.readFileSync(file, "utf8");

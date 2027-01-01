@@ -14,7 +14,8 @@ green; a branch reaches main **only** with a reviewer `PASS`.
 
 ## Inputs
 
-- **release** — default `internal-v1`; `v2` or `all` only when the owner says so.
+- **release** — default `all` (owner decision 2027-01-01: the ordered delivery covers every open
+  item, and most carry no release); `internal-v1` or `v2` narrows the list.
 - **maxAgents** — parallel implementers, default **6**, hard cap **10** (reviewers do not count).
 - **maxRounds** — fix rounds per branch, default and cap **3**.
 - An explicit item list (`DG-74 DG-60`) overrides selection.

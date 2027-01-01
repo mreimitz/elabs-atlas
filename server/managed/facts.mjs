@@ -742,6 +742,85 @@ export function createFactsLoader(config) {
           Object.defineProperty(error, "site", { value: site });
         return error;
       }
+      /** A folder's row, owners and grants become facts, once, and count toward the budget. */
+      function keepFolder(f) {
+        if (facts.folders[f.id]) return;
+        const members = f.owners.length + f.grants.length,
+          before = charged.byFolder.get(f.id) ?? 0;
+        if (members > before) {
+          folderMembers += members - before;
+          if (folderMembers > settings.readBudget.folderMembers)
+            throw folderBudget(
+              withBudget(new StoreError("read-budget-exceeded"), {}),
+            );
+          pending.set(f.id, members);
+        }
+        f.owners.forEach(subject);
+        facts.folders[f.id] = {
+          id: f.id,
+          tenantId: facts.tenantId,
+          parentId: f.parentId,
+          accessMode: f.accessMode,
+          ownerIds: [...f.ownerIds],
+          personalOwnerId: f.personalOwnerId ?? null,
+          name: f.name,
+          slot: f.slot ?? null,
+          policyRevision: String(f.policyRevision),
+          version: String(f.version),
+          createdAt: f.createdAt,
+          updatedAt: f.updatedAt,
+          // GitHub #16: in the Trash since `deletedAt`, with the Trash
+          // entry (the folder deleted) `deletedRootId`.
+          deletedAt: f.deletedAt ?? null,
+          deletedRootId: f.deletedRootId ?? null,
+          deletedBy: f.deletedBy ?? null,
+        };
+        facts.grants[f.id] = f.grants.map((g) => ({
+          id: g.id,
+          role: g.role,
+          principal: {
+            tenantId: g.tenantId,
+            type: g.principalType,
+            objectId: g.objectId,
+          },
+          // DG-320: the Design area's provisioning grant (migration
+          // 081) names no design owner; only a marked grant says so.
+          ...(g.provisioned === true && { provisioned: true }),
+        }));
+      }
+      /**
+       * The subfolders in the Trash of the folder being moved, parents first, each read by itself:
+       * the folders above it are loaded, and one below the depth limit must not stop the move.
+       * Whose access can be told there is the policy's decision. They lie in the same tree, so a
+       * restricted one lies in the area of the moved folder.
+       */
+      async function trashedFolders(ids, movedId) {
+        let top = facts.folders[movedId];
+        while (top.accessMode !== "restricted" && top.parentId !== null)
+          top = facts.folders[top.parentId];
+        const curated =
+          top.parentId === null
+            ? curatedRootSlot(top.slot)
+            : facts.publicAreas[top.id];
+        for (const id of ids) {
+          let f;
+          try {
+            f = await reads.folders.getWithOwnersAndGrants({
+              tenantId: facts.tenantId,
+              id,
+              maxMembers: walkMembers(),
+            });
+          } catch (error) {
+            throw folderBudget(error);
+          }
+          chargeHeaders();
+          if (!facts.folders[f.parentId]) factFailure();
+          keepFolder(f);
+          if (f.accessMode !== "restricted") continue;
+          facts.publicAreas[id] = curated;
+          facts.personalAreas[id] = facts.personalAreas[movedId];
+        }
+      }
       async function folders(id) {
         if (facts.folders[id]) return;
         let result;
@@ -758,51 +837,7 @@ export function createFactsLoader(config) {
         }
         chargeHeaders();
         if (result.complete !== true) factFailure();
-        for (const f of result.items)
-          if (!facts.folders[f.id]) {
-            const members = f.owners.length + f.grants.length,
-              before = charged.byFolder.get(f.id) ?? 0;
-            if (members > before) {
-              folderMembers += members - before;
-              if (folderMembers > settings.readBudget.folderMembers)
-                throw folderBudget(
-                  withBudget(new StoreError("read-budget-exceeded"), {}),
-                );
-              pending.set(f.id, members);
-            }
-            f.owners.forEach(subject);
-            facts.folders[f.id] = {
-              id: f.id,
-              tenantId: facts.tenantId,
-              parentId: f.parentId,
-              accessMode: f.accessMode,
-              ownerIds: [...f.ownerIds],
-              personalOwnerId: f.personalOwnerId ?? null,
-              name: f.name,
-              slot: f.slot ?? null,
-              policyRevision: String(f.policyRevision),
-              version: String(f.version),
-              createdAt: f.createdAt,
-              updatedAt: f.updatedAt,
-              // GitHub #16: in the Trash since `deletedAt`, with the Trash
-              // entry (the folder deleted) `deletedRootId`.
-              deletedAt: f.deletedAt ?? null,
-              deletedRootId: f.deletedRootId ?? null,
-              deletedBy: f.deletedBy ?? null,
-            };
-            facts.grants[f.id] = f.grants.map((g) => ({
-              id: g.id,
-              role: g.role,
-              principal: {
-                tenantId: g.tenantId,
-                type: g.principalType,
-                objectId: g.objectId,
-              },
-              // DG-320: the Design area's provisioning grant (migration
-              // 081) names no design owner; only a marked grant says so.
-              ...(g.provisioned === true && { provisioned: true }),
-            }));
-          }
+        result.items.forEach(keepFolder);
         await publicArea(id);
       }
       // Whether the restricted boundary of the tree containing `id` lies in
@@ -1500,18 +1535,20 @@ export function createFactsLoader(config) {
           // The subfolders in the Trash keep their place, so they and their files move along too.
           // Named apart: the command moves nothing in them, and no other reader of the lists
           // above takes them for living ones.
-          const { maxClosureNodes, maxFolderDepth } = settings.limits,
+          const { maxClosureNodes } = settings.limits,
             roomFor = (used) => Math.max(maxClosureNodes - used, 1);
           const trashedFolderIds = await reads.folders.listTrashedSubfolderIds({
             tenantId: facts.tenantId,
             folderIds,
-            maxDepth: maxFolderDepth,
+            // Not the depth limit of folders: earlier moves may have taken them below it. The
+            // number of folders stays bounded.
+            maxDepth: 256,
             maxNodes: roomFor(folderIds.length),
           });
           chargeHeaders();
           if (folderIds.length + trashedFolderIds.length > maxClosureNodes)
             factFailure("read-budget-exceeded");
-          for (const id of trashedFolderIds) await folders(id);
+          await trashedFolders(trashedFolderIds, resource.id);
           const trashedFolderDocumentIds = trashedFolderIds.length
             ? await reads.documents.listTrashedFolderDocumentIds({
                 tenantId: facts.tenantId,

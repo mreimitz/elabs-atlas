@@ -115,6 +115,7 @@ function moveWorld(fill, { own = {}, ...options } = {}) {
         f.documents[id] = docs[name] = doc;
         f.history[id] = [];
         f.publicationHistory[id] = [];
+        f.assetGrants[id] = [];
         f.ownedCharts = { ...f.ownedCharts, [id]: [] };
         f.trashedTables = { ...f.trashedTables, [id]: [] };
         const at = publish(doc, text);

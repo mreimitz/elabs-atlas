@@ -694,6 +694,7 @@ test("DG-593: a chart of the library moves with its own table, and only with the
     { documents, history, publicationHistory } = f.facts;
   // `unused` as a chart of the library, its draft Dana's own; the table's is Bob's.
   documents.unused.parentDocumentId = null;
+  f.facts.assetGrants.unused = [];
   f.facts.revisions.u1.actorId = "dana";
   history.unused = ["u1"];
   publicationHistory.unused = [];

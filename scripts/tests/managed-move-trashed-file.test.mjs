@@ -51,10 +51,15 @@ const TRASHED_FOLDERS =
  * (Erin as well, a contributor, so a reader of drafts). `files` maps a name to its document:
  * `{ folder, by, deletedAt, visibility, kind, pins }`, by default Dana's own shared draft in Box.
  * `folders` adds or replaces folders: `{ parent, restricted, personal, grants, deletedAt }`, with
- * `grants` a map of person to role and `personal` for the root of Dana's Personal area.
- * `mover` is the person who moves, by default Dana.
+ * `grants` a map of person to role, `personal` for the root of Dana's Personal area and `slot` for
+ * the root of Public. A document's `grants` are its own sharing, a map of person to role, and
+ * `parent` is the document it belongs to.
+ * `mover` is the person who moves, by default Dana, and `administrator` whether they are one.
  */
-function world(files, { limits = LIMITS, folders = {}, mover = "dana" } = {}) {
+function world(
+  files,
+  { limits = LIMITS, folders = {}, mover = "dana", administrator = false } = {},
+) {
   const rows = { folders: {}, documents: {}, revisions: {} };
   const person = (id) => ({
     id: uid(id),
@@ -62,12 +67,14 @@ function world(files, { limits = LIMITS, folders = {}, mover = "dana" } = {}) {
     objectId: uid(`entra-${id}`),
     displayName: id,
   });
+  // `group` and `everyone` are not people; everybody else is.
   const grant = (who, role) => ({
     id: uid(`grant-${who}-${role}`),
     role,
     tenantId: TENANT,
-    principalType: "user",
-    objectId: uid(`entra-${who}`),
+    principalType:
+      { group: "group", everyone: "everyone-signed-in" }[who] ?? "user",
+    objectId: who === "everyone" ? TENANT : uid(`entra-${who}`),
   });
   const folder = (name, parent, grants, how = {}) => {
     const owners = PEOPLE.filter(
@@ -89,7 +96,7 @@ function world(files, { limits = LIMITS, folders = {}, mover = "dana" } = {}) {
       ownerIds: owners.map(uid),
       owners: owners.map(person),
       name,
-      slot: null,
+      slot: how.slot ?? null,
       policyRevision: 1,
       version: "1",
       createdAt: DELETED,
@@ -120,13 +127,18 @@ function world(files, { limits = LIMITS, folders = {}, mover = "dana" } = {}) {
       title: name,
       kind: file.kind ?? "diagram",
       visibility: file.visibility ?? "shared",
-      ownerId: uid(by),
-      owner: person(by),
+      // What belongs to a document has its owner.
+      ownerId: uid(file.parent ? "dana" : by),
+      owner: person(file.parent ? "dana" : by),
       authorId: uid(by),
       author: person(by),
       headRevisionId: revisionId,
       publicationId: null,
       lineage: null,
+      parentDocumentId: file.parent ? uid(file.parent) : null,
+      assetGrants: Object.entries(file.grants ?? {}).map(([who, role]) =>
+        grant(who, role),
+      ),
       deletedAt: file.deletedAt ?? null,
       version: "1",
       createdAt: DELETED,
@@ -179,11 +191,20 @@ function world(files, { limits = LIMITS, folders = {}, mover = "dana" } = {}) {
       ? [f]
       : [f, ...chain(f.parentId)];
   };
-  /** The Personal owner of the tree a folder lies in. */
-  const area = (id) => {
+  /** The root of the tree a folder lies in, no further up than the statement walks. */
+  const root = (id, maxDepth) => {
     const f = rows.folders[id];
-    return f.parentId === null ? f.personalOwnerId : area(f.parentId);
+    if (f.parentId === null) return f;
+    if (maxDepth < 1) throw new StoreError("read-budget-exceeded");
+    return root(f.parentId, maxDepth - 1);
   };
+  const owned = (id, deleted) =>
+    Object.values(rows.documents)
+      .filter((d) => d.parentDocumentId === id)
+      .flatMap((d) => [
+        ...((d.deletedAt !== null) === deleted ? [d.id] : []),
+        ...owned(d.id, deleted),
+      ]);
   const record = (id, deleted) => {
     const d = rows.documents[id];
     if (!d || (d.deletedAt !== null) !== deleted)
@@ -247,23 +268,27 @@ function world(files, { limits = LIMITS, folders = {}, mover = "dana" } = {}) {
       },
     },
     folders: {
-      readAncestry: async ({ id }) => ({
-        complete: true,
-        items: structuredClone(chain(id)),
-      }),
+      readAncestry: async ({ id, maxDepth }) => {
+        const items = chain(id);
+        if (items.length - 1 > maxDepth)
+          throw new StoreError("read-budget-exceeded");
+        return { complete: true, items: structuredClone(items) };
+      },
+      getWithOwnersAndGrants: async ({ id }) =>
+        structuredClone(rows.folders[id]),
       readSubtree: async ({ id }) => ({
         complete: true,
         items: below(id).map((each) => ({ id: each })),
       }),
       listTrashedSubfolderIds: (v) =>
         subtree.folders.listTrashedSubfolderIds(v),
-      areaRoot: async ({ id }) => ({
-        id,
-        slot: null,
-        personalOwnerId: area(id),
-      }),
-      personalArea: async ({ id }) => area(id),
-      areaSlots: async () => [null],
+      areaRoot: async ({ id, maxDepth }) => {
+        const { slot, personalOwnerId } = root(id, maxDepth);
+        return { id: root(id, maxDepth).id, slot, personalOwnerId };
+      },
+      personalArea: async ({ id, maxDepth }) =>
+        root(id, maxDepth).personalOwnerId,
+      areaSlots: async ({ id }) => chain(id).map(({ slot }) => slot),
     },
     documents: {
       getProjectionRecord: async ({ id }) => record(id, false),
@@ -272,6 +297,9 @@ function world(files, { limits = LIMITS, folders = {}, mover = "dana" } = {}) {
         subtree.documents.listSubtreeDocumentIds(v),
       listTrashedFolderDocumentIds: (v) =>
         subtree.documents.listTrashedFolderDocumentIds(v),
+      // What belongs to a document: living, or a table in the Trash on its own.
+      listOwnedIds: async ({ documentId }) => owned(documentId, false),
+      listTrashedTableIds: async ({ documentId }) => owned(documentId, true),
     },
     revisions: {
       listCompleteHistoryIds: async ({ documentId }) =>
@@ -313,6 +341,14 @@ function world(files, { limits = LIMITS, folders = {}, mover = "dana" } = {}) {
     },
     members: {
       readModels: { withMetadataBudget: () => reads },
+      subjects: {
+        get: async (id) => ({
+          ...person(mover),
+          id,
+          suspendedAt: null,
+          atlasAdministrator: administrator,
+        }),
+      },
       sessions: {
         getValid: async ({ id }) => ({
           id,
@@ -897,4 +933,280 @@ test("a move that needs to know the area of a restricted folder is denied withou
   );
   delete facts.personalAreas[uid("Closed")];
   assert.equal(w.decide(facts, "Shelf").allowed, false);
+});
+
+/**
+ * Public with Box in it, Dana's, with the further grants `box`. Hall lies outside, and only Dana
+ * reads drafts there by the folder: whoever else would, does so by a grant that slept in Public.
+ */
+const inPublic = (box = {}, { root = {}, ...more } = {}) => ({
+  Team: { slot: "public-root", grants: { everyone: "reader", ...root } },
+  Box: { parent: "Team", grants: box },
+  Hall: { grants: { erin: "reader" } },
+  Old: TRASHED,
+  ...more,
+});
+/** Neither asked about drafts nor blocked. */
+async function assertQuiet(w, to = "Same") {
+  const answer = await assertMoves(w, to);
+  assert.equal(answer.blockedRestrictedHistory, false);
+  assert.ok(!Object.hasOwn(answer, "opensDrafts"));
+  return answer;
+}
+const PLACES = [
+  {},
+  gone,
+  { folder: "Inner" },
+  { folder: "Old" },
+  { folder: "Old", ...gone },
+];
+
+test("a contributor grant that counts as reading in Public opens drafts when the folder leaves it", async () => {
+  // Erin's grant is on the folder itself, so nobody gains a role by the move.
+  for (const role of ["contributor", "folder-owner"])
+    for (const file of PLACES) {
+      const folders = inPublic(
+        { erin: "contributor" },
+        {
+          Hall: {
+            grants: { erin: role },
+          },
+        },
+      );
+      await assertAsks(world({ Draft: file }, { folders }), "Hall");
+      await assertBlocked(
+        world({ Draft: { ...file, by: "bob" } }, { folders }),
+        "Hall",
+      );
+    }
+  // A grant to a group counts as little there, also one on the root.
+  for (const folders of [
+    inPublic({ group: "contributor" }, { Hall: {} }),
+    inPublic(
+      {},
+      {
+        root: { erin: "folder-owner" },
+        Hall: {
+          grants: { erin: "contributor" },
+        },
+      },
+    ),
+  ]) {
+    await assertAsks(world({ Draft: {} }, { folders }), "Hall");
+    await assertBlocked(world({ Draft: { by: "bob" } }, { folders }), "Hall");
+  }
+});
+
+test("a document's own sharing that sleeps in Public counts where it takes effect again", async () => {
+  // Erin only reads what is published in Hall, and Draft was shared with her before.
+  const folders = inPublic(),
+    kinds = [
+      ["folder", "Box"],
+      ["document", "Draft"],
+    ];
+  for (const role of ["reader", "contributor", "co-owner"])
+    for (const file of PLACES) {
+      const make = (by) =>
+        world({ Draft: { ...file, by, grants: { erin: role } } }, { folders });
+      await assertAsks(make("dana"), "Hall");
+      await assertBlocked(make("bob"), "Hall");
+    }
+  for (const [kind, name] of kinds)
+    for (const [by, blocked] of [
+      ["dana", false],
+      ["bob", true],
+    ]) {
+      const { value, error } = await world(
+        { Draft: { by, grants: { erin: "reader" } } },
+        { folders },
+      ).preview("Hall", { kind, id: uid(name) });
+      assert.ok(value, told(error));
+      assert.equal(value.blockedRestrictedHistory, blocked, `${kind} ${by}`);
+      assert.equal(value.opensDrafts ?? false, !blocked, `${kind} ${by}`);
+    }
+  // Shared with everyone, or with a group: the same.
+  for (const who of ["everyone", "group"])
+    await assertBlocked(
+      world({ Draft: { by: "bob", grants: { [who]: "reader" } } }, { folders }),
+      "Hall",
+    );
+  // Without such sharing nobody new reads it.
+  await assertQuiet(world({ Draft: { by: "bob" } }, { folders }), "Hall");
+});
+
+test("who reads the draft already is no new reader, whatever grant lets them", async () => {
+  // Erin reads Draft by its own sharing, and contributes in Wide.
+  for (const by of ["dana", "bob"])
+    for (const role of ["reader", "contributor"]) {
+      const answer = await assertQuiet(
+        world({ Draft: { by, grants: { erin: role } } }),
+        "Wide",
+      );
+      assert.equal(answer.broadensAccess, true);
+      // Everybody who is signed in reads it already.
+      await assertQuiet(
+        world({ Draft: { by, grants: { everyone: "reader" } } }),
+        "Wide",
+      );
+    }
+  // The next document is not shared with her.
+  await assertBlocked(
+    world({ Draft: { grants: { erin: "reader" } }, Other: { by: "bob" } }),
+    "Wide",
+  );
+  // A co-owner of the folder reads its drafts in Public too.
+  const folders = inPublic(
+    { erin: "folder-owner" },
+    { Hall: { grants: { erin: "contributor" } } },
+  );
+  await assertQuiet(world({ Draft: { by: "bob" } }, { folders }), "Hall");
+  // And whoever only contributed loses that when the folder enters Public.
+  const into = inPublic(
+    {},
+    {
+      Team: { grants: { bob: "contributor", erin: "contributor" } },
+      Hall: { slot: "public-root", grants: { everyone: "reader" } },
+      Shelf: { parent: "Hall" },
+    },
+  );
+  const w = world({ Draft: { by: "bob" } }, { folders: into }),
+    { allowed, exposure } = w.decide(await w.facts("Shelf"), "Shelf");
+  assert.equal(allowed, true);
+  assert.equal(exposure.blockedRestrictedHistory, false);
+});
+
+test("a chart counts the sharing of the document it belongs to, and its own counts nothing", async () => {
+  const shared = { grants: { erin: "reader" } },
+    make = (plan, chart) =>
+      world(
+        {
+          Plan: { kind: "doc", ...plan },
+          Chart: { kind: "chart", parent: "Plan", by: "bob", ...chart },
+        },
+        { folders: inPublic() },
+      );
+  await assertBlocked(make(shared, {}), "Hall");
+  await assertQuiet(make({}, shared), "Hall");
+});
+
+test("a chart's table in the Trash is weighed as coming back with its chart and alone", async () => {
+  // With the chart it is shared with Erin, before and after. Alone it is nobody's but the
+  // folder's, and there Erin contributes only in Wide.
+  const files = {
+    Chart: { kind: "chart", grants: { erin: "reader" } },
+    Table: { ...gone, kind: "table", parent: "Chart", by: "bob" },
+  };
+  await assertBlocked(world(files), "Wide");
+  await assertQuiet(world(files), "Same");
+  // Living it cannot come back without the chart.
+  await assertQuiet(
+    world({ ...files, Table: { ...files.Table, deletedAt: null } }),
+    "Wide",
+  );
+});
+
+test("a restricted subfolder in the Trash takes the area of the new place", async () => {
+  // Erin contributes in Old. In Public that counts as reading; outside it does not.
+  const closed = {
+    Old: { ...TRASHED, restricted: true, grants: { erin: "contributor" } },
+  };
+  const draft = (by) => ({ Draft: { folder: "Old", by } });
+  const folders = inPublic({}, closed);
+  await assertBlocked(world(draft("bob"), { folders }), "Hall");
+  await assertAsks(world(draft("dana"), { folders }), "Hall");
+  // Within Public nothing takes effect.
+  const inside = { ...folders, Shelf: { parent: "Team" } };
+  await assertQuiet(world(draft("bob"), { folders: inside }), "Shelf");
+});
+
+test("sharing a document after the preview makes the preview stale", async () => {
+  const w = world(
+    { Draft: {} },
+    {
+      folders: inPublic(
+        {},
+        {
+          Hall: {
+            grants: { erin: "reader" },
+          },
+        },
+      ),
+    },
+  );
+  const { value, error } = await w.preview("Hall");
+  assert.ok(value, told(error));
+  assert.ok(!Object.hasOwn(value, "opensDrafts"));
+  // The store advances the policy epoch as well; here the answer alone tells.
+  w.rows.documents[uid("Draft")].assetGrants = [
+    {
+      id: uid("late grant"),
+      role: "reader",
+      tenantId: TENANT,
+      principalType: "user",
+      objectId: uid("entra-erin"),
+    },
+  ];
+  const refused = await w.commit(value, "Hall");
+  assert.equal(refused.error?.code, "stale-base", told(refused.error));
+  assert.deepEqual(w.moved, []);
+});
+
+test("the decision denies without the facts of who reads a document's drafts", async () => {
+  const w = world(
+    { Draft: {} },
+    {
+      folders: inPublic({}, { Shelf: { parent: "Hall", restricted: true } }),
+    },
+  );
+  const facts = await w.facts("Shelf");
+  assert.equal(w.decide(facts, "Shelf").allowed, true);
+  for (const change of [
+    (f) => delete f.assetGrants[uid("Draft")],
+    (f) => delete f.assetGrants,
+    (f) => delete f.publicAreas[uid("Shelf")],
+  ]) {
+    const copy = structuredClone(facts);
+    change(copy);
+    assert.equal(w.decide(copy, "Shelf").allowed, false, String(change));
+  }
+});
+
+test("a subfolder in the Trash past the depth limit does not stop a move that brings it back within", async () => {
+  // Older is five deep below Shelf; below Hall it is four.
+  const how = {
+    limits: { ...LIMITS, maxFolderDepth: 4 },
+    folders: {
+      Shelf: { parent: "Team" },
+      Box: { parent: "Shelf" },
+      Old: { parent: "Box", deletedAt: DELETED },
+      Older: { parent: "Old", deletedAt: DELETED },
+      Oldest: { parent: "Older", deletedAt: DELETED },
+      Deeper: { parent: "Oldest", deletedAt: DELETED },
+    },
+  };
+  await assertMoves(world({ Plan: {} }, how));
+  // Nobody can tell who read a draft that lay so deep, so it asks or blocks.
+  for (const folder of ["Older", "Deeper"]) {
+    await assertAsks(world({ Draft: { folder } }, how));
+    await assertBlocked(world({ Draft: { folder, by: "bob" } }, how), "Same");
+  }
+  // One that lies within the limit is decided as ever.
+  await assertQuiet(world({ Draft: { folder: "Old", by: "bob" } }, how));
+  // How many there are stays bounded.
+  await assertRefused(
+    world(
+      { Plan: {} },
+      { ...how, limits: { ...how.limits, maxClosureNodes: 5 } },
+    ),
+    "read-budget-exceeded",
+  );
+});
+
+test("an administrator who moves a folder out of Public read its drafts there already", async () => {
+  const folders = inPublic({}, { Hall: { grants: { erin: "folder-owner" } } }),
+    make = (by, administrator) =>
+      world({ Draft: { by } }, { folders, mover: "erin", administrator });
+  await assertQuiet(make("bob", true), "Hall");
+  // Whoever is none may not move it at all.
+  await assertRefused(make("bob", false), "not-found", "Hall");
 });

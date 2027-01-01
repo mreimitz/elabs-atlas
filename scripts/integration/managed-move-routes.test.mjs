@@ -1821,6 +1821,165 @@ test("move routes on PostgreSQL: previews, binding, exposure, history, parity, g
   );
 
   await t.test(
+    "out of Public: sharing and folder grants that slept there count before drafts open",
+    async () => {
+      // Public as `ensurePublicArea` provisions it, with a folder of the Owner's in it.
+      const steward = await employee("Steward");
+      const root = await store.transaction(
+        async (tx) =>
+          (
+            await tx.folders.createPublicRoot({
+              ownerId: steward.actor.id,
+              grants: [
+                {
+                  id: randomUUID(),
+                  role: "folder-owner",
+                  principal: {
+                    tenantId,
+                    type: "user",
+                    objectId: steward.actor.objectId,
+                  },
+                },
+                {
+                  id: randomUUID(),
+                  role: "reader",
+                  principal: {
+                    tenantId,
+                    type: "everyone-signed-in",
+                    objectId: tenantId,
+                  },
+                },
+              ],
+              tenantId,
+              audit: fixtureAudit(),
+            })
+          ).value,
+        { policyMutation: true },
+      );
+      const open = await folder("Open shelf", [], { parentId: root.id });
+      const share = async (id) => {
+        const { etag } = await etagOf(`/api/v1/documents/${id}/access`);
+        const text = JSON.stringify({
+          grants: [
+            {
+              principal: {
+                type: "user",
+                tenantId,
+                objectId: outsider.actor.objectId,
+              },
+              role: "reader",
+            },
+          ],
+        });
+        const saved = await call(port, `/api/v1/documents/${id}/access`, {
+          method: "PUT",
+          headers: headers(owner, {
+            "Content-Type": "application/json",
+            "Content-Length": Buffer.byteLength(text),
+            "If-Match": etag,
+          }),
+          body: text,
+        });
+        assert.equal(saved.status, 200, saved.body);
+      };
+      const place = async (kind, id) => {
+        const p = (await preview(owner, kind, id, open.id)).json;
+        const moved = await commit(
+          owner,
+          kind,
+          id,
+          p.sourceEtag,
+          moveBody(p, { acknowledgeExposure: true }),
+        );
+        assert.equal(moved.status, 200, moved.body);
+      };
+      // Only the Owner has a role in Unrelated, so nobody comes to read drafts there but by a
+      // grant that takes effect again.
+      const plan = async (who) => {
+        const alone = await createDocument("Shared alone", team.id, who);
+        await share(alone);
+        const shelf = await folder("Shared shelf", [], { parentId: team.id });
+        await share(await createDocument("Shared inside", shelf.id, who));
+        const granted = await folder(
+          "Granted shelf",
+          [[outsider, "contributor"]],
+          { parentId: team.id },
+        );
+        const inside = await createDocument("Granted inside", granted.id, who);
+        const moves = [
+          ["document", alone],
+          ["folder", shelf.id],
+          ["folder", granted.id],
+        ];
+        for (const [kind, id] of moves) await place(kind, id);
+        // In Public neither grant lets the outsider read a draft.
+        for (const id of [alone, inside])
+          assertError(
+            await get(`/api/v1/documents/${id}`, outsider),
+            404,
+            "not-found",
+          );
+        return { moves, alone, inside };
+      };
+
+      for (const [kind, id] of (await plan(author)).moves) {
+        const previewed = await preview(owner, kind, id, unrelated.id);
+        assert.equal(previewed.status, 200, previewed.body);
+        const p = previewed.json;
+        assert.equal(p.blockedRestrictedHistory, true);
+        assert.equal(Object.hasOwn(p, "opensDrafts"), false);
+        const before = await snapshot();
+        assertError(
+          await commit(
+            owner,
+            kind,
+            id,
+            p.sourceEtag,
+            moveBody(p, { acknowledgeExposure: true }),
+          ),
+          409,
+          "conflict",
+        );
+        assert.deepEqual(await snapshot(), before);
+      }
+
+      const own = await plan(owner);
+      for (const [kind, id] of own.moves)
+        await moveOwnDrafts(owner, kind, id, unrelated.id);
+      for (const id of [own.alone, own.inside])
+        await etagOf(`/api/v1/documents/${id}`, outsider);
+
+      // Without such a grant nobody new reads the author's draft: it moves.
+      const plain = await createDocument("Not shared");
+      await place("document", plain);
+      const p = (await preview(owner, "document", plain, unrelated.id)).json;
+      assert.equal(p.blockedRestrictedHistory, false);
+    },
+  );
+
+  await t.test(
+    "a subfolder in the Trash past the depth limit does not keep its folder where it is",
+    async () => {
+      // Team is one deep; the box lies 63 deep below this, its trashed folders 64 and 65.
+      let deep = team;
+      for (let depth = 2; depth <= 62; depth++)
+        deep = await folder(`Level ${depth}`, [], { parentId: deep.id });
+      const box = await folder("Sinking box", [], { parentId: team.id });
+      const inner = await folder("Gone level", [], { parentId: box.id });
+      await folder("Gone level below", [], { parentId: inner.id });
+      const deleted = await call(port, `/api/v1/folders/${inner.id}`, {
+        method: "DELETE",
+        headers: headers(owner, {
+          "If-Match": (await etagOf(`/api/v1/folders/${inner.id}`)).etag,
+        }),
+      });
+      assert.equal(deleted.status, 204, deleted.body);
+      await moveFolder(box.id, deep);
+      await moveFolder(box.id, narrow);
+    },
+  );
+
+  await t.test(
     "G-REVOCATION grace: previews and moves are 503 session-read-only",
     async () => {
       const id = await createDocument("During outage");

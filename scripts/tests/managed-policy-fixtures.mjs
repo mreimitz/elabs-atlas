@@ -344,6 +344,7 @@ export function fixture() {
         "publicationHistory",
         "personalAreas",
         "publicAreas",
+        "assetGrants",
       ].map((name) => [name, true]),
     ),
     subjects,
@@ -367,6 +368,11 @@ export function fixture() {
     // Whether each restricted non-root boundary lies in the Public area
     // (service-loaded in production; roots answer from their own slot).
     publicAreas: { restricted: false },
+    // The grants on each document itself (service-loaded in production, an
+    // empty list where there are none).
+    assetGrants: Object.fromEntries(
+      Object.keys(documents).map((id) => [id, []]),
+    ),
   };
   return { facts, actors: subjects, grant, pin };
 }

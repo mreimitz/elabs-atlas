@@ -549,23 +549,40 @@ function readsPersonalDrafts(ctx, value) {
   return value.role === "reader" && personalBoundary(ctx, value.boundaryId);
 }
 /**
- * The principals who read other people's shared drafts in a folder: contributors and co-owners,
- * and in a Personal area its readers too. Unlike a single read, which then keeps the
- * published-only rule, a missing fact about the area denies here.
+ * The principals who read other people's shared drafts of `doc` when it lies in `folderId`, by the
+ * grants in force there (`folderRole`, `readsDrafts`): in Public, the Catalog and Design its
+ * co-owners and named design owners alone; elsewhere contributors and co-owners, in a Personal
+ * area its readers too, and whoever holds a grant on the document itself, unless `ownGrants` is
+ * false. The actor, whose groups and administrator evidence are known, is named too. Other
+ * administrators are not known here. Unlike a single read, which then keeps the published-only
+ * rule, a missing fact about the area or the document's grants denies here.
  */
-function draftReaders(ctx, folderId) {
-  const { principals, boundaryId } = folderPrincipals(ctx, folderId);
+function draftReaders(ctx, doc, folderId, ownGrants = true) {
+  const { principals, boundaryId, ordinaryOwners, designOwners } =
+    folderPrincipals(ctx, folderId);
   if (record(ctx, "folders", boundaryId).parentId !== null)
     personalArea(ctx, boundaryId);
-  return new Set(
-    [...principals]
-      .filter(
-        ([, { role }]) =>
-          roles.indexOf(role) >= roles.indexOf("contributor") ||
-          readsPersonalDrafts(ctx, { role, boundaryId }),
-      )
-      .map(([key]) => key),
-  );
+  const contributes = (role) =>
+      roles.indexOf(role) >= roles.indexOf("contributor"),
+    person = (objectId) =>
+      principalKey({ tenantId: ctx.facts.tenantId, type: "user", objectId });
+  const readers = new Set();
+  if (contributes(folderRole(ctx, folderId).role))
+    readers.add(person(ctx.actor.objectId));
+  if (publicArea(ctx, boundaryId)) {
+    for (const objectId of [...ordinaryOwners, ...designOwners])
+      readers.add(person(objectId));
+    return readers;
+  }
+  for (const [key, { role }] of principals)
+    if (contributes(role) || readsPersonalDrafts(ctx, { role, boundaryId }))
+      readers.add(key);
+  if (ownGrants && assetGrantable(ctx, doc, boundaryId)) {
+    requireFact(own(collection(ctx, "assetGrants"), topmost(ctx, doc).id));
+    for (const { principal } of assetGrantsOf(ctx, doc))
+      readers.add(principalKey(principal));
+  }
+  return readers;
 }
 /** Whether the walk from a folder to its access boundary is longer than the depth limit. */
 function tooDeep(ctx, folderId) {
@@ -3520,21 +3537,27 @@ export function evaluatePolicy({
             );
             trashedBelow.push(doc);
           }
-          const withRestored = (at, personalAreas) => ({
+          const withRestored = (at, areas) => ({
             ...at,
             facts: {
               ...at.facts,
+              ...areas,
               folders: { ...at.facts.folders, ...restored },
-              personalAreas,
             },
           });
-          restoredNow = withRestored(ctx, facts.personalAreas);
+          restoredNow = withRestored(ctx, {});
           // A restricted one keeps its own boundary, which then lies in the area of the new place.
-          restoredThen = withRestored(predicted, {
-            ...facts.personalAreas,
-            ...Object.fromEntries(
-              goneFolders.map((id) => [id, destinationArea]),
+          const curated = publicArea(
+              ctx,
+              folderPrincipals(ctx, destination.id).boundaryId,
             ),
+            within = (areas, area) => ({
+              ...areas,
+              ...Object.fromEntries(goneFolders.map((id) => [id, area])),
+            });
+          restoredThen = withRestored(predicted, {
+            publicAreas: within(facts.publicAreas, curated),
+            personalAreas: within(facts.personalAreas, destinationArea),
           });
         } else {
           docs.push(moved);
@@ -3618,9 +3641,26 @@ export function evaluatePolicy({
             resource.kind === "document" ? destination.id : doc.folderId;
           if (tooDeep(restoredNow, doc.folderId) || tooDeep(restoredThen, to))
             return true;
-          const before = draftReaders(restoredNow, doc.folderId);
-          return [...draftReaders(restoredThen, to)].some(
-            (key) => !before.has(key),
+          const everyone = principalKey(everyoneSignedIn(ctx.facts.tenantId)),
+            gains = (ownGrants) => {
+              const before = draftReaders(
+                restoredNow,
+                doc,
+                doc.folderId,
+                ownGrants,
+              );
+              return (
+                !before.has(everyone) &&
+                [...draftReaders(restoredThen, doc, to, ownGrants)].some(
+                  (key) => !before.has(key),
+                )
+              );
+            };
+          // A chart's table in the Trash may come back with the chart, whose sharing it has, or
+          // alone, without any (`document.restore`): neither may open it.
+          return (
+            gains(true) ||
+            (doc.deletedAt != null && isChartTable(ctx, doc) && gains(false))
           );
         };
         // `authors`: who wrote the unpublished shared revisions of `doc`.

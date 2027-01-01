@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2027-01-01T04:06:04Z"
+timestamp: "2027-01-01T04:13:56Z"
 status: "active"
 ---
 
@@ -125,6 +125,8 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-679-shared-editor-parts-pages](DG-679-shared-editor-parts-pages/item.md) — Shared editor parts for pages of a site · `planned`
 * [DG-680-shared-editor-parts-canvases](DG-680-shared-editor-parts-canvases/item.md) — Shared editor parts on canvases · `planned`
 * [DG-681-shared-editor-parts-people](DG-681-shared-editor-parts-people/item.md) — Shared editor parts where people meet · `planned`
+* [DG-682-default-design-inside-design-area](DG-682-default-design-inside-design-area/item.md) — Default design stays inside the Design area · `planned`
+* [DG-683-stale-suggestion-shown-text](DG-683-stale-suggestion-shown-text/item.md) — Every stale suggestion is approved as the text shown · `planned`
 
 ## Completed Roadmap Items
 

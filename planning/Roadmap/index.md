@@ -86,4 +86,6 @@
 * [Shared editor parts for pages of a site](DG-679-shared-editor-parts-pages/) - Browse shared editor parts for pages of a site.
 * [Shared editor parts on canvases](DG-680-shared-editor-parts-canvases/) - Browse shared editor parts on canvases.
 * [Shared editor parts where people meet](DG-681-shared-editor-parts-people/) - Browse shared editor parts where people meet.
+* [Default design stays inside the Design area](DG-682-default-design-inside-design-area/) - Browse default design stays inside the design area.
+* [Every stale suggestion is approved as the text shown](DG-683-stale-suggestion-shown-text/) - Browse every stale suggestion is approved as the text shown.
 * [Plans and Delivery Order](plans/) - Browse plans and delivery order.

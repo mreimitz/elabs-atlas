@@ -15,6 +15,7 @@ import {
 } from "@elabs-ai/components-ui";
 import { Check, Copy, Download, TriangleAlert } from "lucide-react";
 import { downloadFile, jsonBody } from "./design-system-download";
+import { countsText, useSystemCounts } from "./system-counts";
 import {
   baseNote,
   cellText,
@@ -149,6 +150,7 @@ function ColourTable({
   usageHref: string;
   onCopy: (text: string) => void;
 }) {
+  const counts = useSystemCounts();
   return (
     <div className="overflow-x-auto">
       <table
@@ -223,9 +225,9 @@ function ColourTable({
                   <ContrastCell row={row} isGround={grounds.has(row.role)} />
                 </td>
                 <td className="px-3 py-2">
-                  {row.usedBy.count === 0 && !row.usedBy.everywhere ? (
+                  {!row.usedBy.count && !row.usedBy.everywhere ? (
                     <span className="text-caption text-muted-foreground">
-                      none
+                      {usedByText(row.usedBy) ?? countsText(counts, "value")}
                     </span>
                   ) : (
                     <a
@@ -406,6 +408,7 @@ export function SystemColoursPage({
   onCopy = copyText,
   defaultFormat = "hex",
 }: SystemColoursPageProps) {
+  const counts = useSystemCounts();
   const [familyId, setFamilyId] = useState<string>(
     colours.families[0]?.id ?? "brand",
   );
@@ -468,6 +471,8 @@ export function SystemColoursPage({
                 icon={<Download />}
                 variant="ghost"
                 size="icon-sm"
+                // The file holds each colour's count: it waits for them.
+                disabled={counts === "loading"}
                 onClick={() =>
                   downloadFile(
                     `${systemId}-colours.json`,

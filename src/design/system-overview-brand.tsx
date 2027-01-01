@@ -64,7 +64,7 @@ export interface SystemHeroProps {
   /** "Version 1.4 · 17 Dec", or null: facts only, the published state is the bar's chip. */
   published: string | null;
   /** "Used by 142 assets". */
-  usage: string;
+  usage: string | null;
   /** The system's Colours part; the hero takes its brand ground, ink and accents from it. */
   colours: ColoursPart;
 }
@@ -155,8 +155,12 @@ export function SystemHero({
             <span>{published}</span>
           </>
         ) : null}
-        <span aria-hidden="true">·</span>
-        <span>{usage}</span>
+        {usage ? (
+          <>
+            <span aria-hidden="true">·</span>
+            <span data-hero-usage="">{usage}</span>
+          </>
+        ) : null}
       </div>
     </section>
   );

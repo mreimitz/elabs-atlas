@@ -2751,6 +2751,18 @@ export interface DesignSystem extends DesignSystemSummary {
   };
 }
 
+/**
+ * DG-625: a system whose usage was not counted (`?view=without-usage`). `usage` is null, never 0,
+ * and every colour's `usedBy.count`, piece's, layout's and document design's usage is null too;
+ * `health` says nothing about which versions are in use.
+ */
+export type DesignSystemWithoutUsage = Omit<DesignSystem, "usage"> & {
+  usage: null;
+};
+
+/** DG-625: a system as its page draws it, before or after its usage is counted. */
+export type ShownDesignSystem = DesignSystem | DesignSystemWithoutUsage;
+
 const SUMMARY_KEYS = [
   "id",
   "name",
@@ -2816,7 +2828,11 @@ function parseColourValue(value: unknown, where: string): ColourValue {
   };
 }
 
-function parseColourRow(value: unknown, where: string): ColourRow {
+function parseColourRow(
+  value: unknown,
+  where: string,
+  counted: boolean,
+): ColourRow {
   const r = shape(value, where, [
     "role",
     "label",
@@ -2857,15 +2873,27 @@ function parseColourRow(value: unknown, where: string): ColourRow {
       };
     }),
     usedBy: {
-      count: count(usedBy.count, `${where}.usedBy.count`),
+      count: counted
+        ? count(usedBy.count, `${where}.usedBy.count`)
+        : uncounted(usedBy.count, `${where}.usedBy.count`),
       everywhere: boolean(usedBy.everywhere, `${where}.usedBy.everywhere`),
     },
     differs: boolean(r.differs, `${where}.differs`),
   };
 }
 
-/** DG-604: the Colours part of a design system. */
-export function parseColoursPart(value: unknown, where: string): ColoursPart {
+/** DG-625: an answer that did not count says null; a number here would be a made-up count. */
+function uncounted(value: unknown, where: string): null {
+  if (value !== null) fail(where);
+  return null;
+}
+
+/** DG-604: the Colours part of a design system. DG-625: `counted` false for one without usage. */
+export function parseColoursPart(
+  value: unknown,
+  where: string,
+  counted = true,
+): ColoursPart {
   const v = shape(value, where, ["families", "pairs", "base"]);
   const pairs = shape(v.pairs, `${where}.pairs`, ["inks", "grounds", "cells"]);
   return {
@@ -2880,7 +2908,9 @@ export function parseColoursPart(value: unknown, where: string): ColoursPart {
           return {
             id: oneOf(group.id, `${gw}.id`, DESIGN_SYSTEM_COLOUR_GROUPS),
             label: systemText(group.label, `${gw}.label`),
-            rows: array(group.rows, `${gw}.rows`, 500, parseColourRow),
+            rows: array(group.rows, `${gw}.rows`, 500, (row, rw) =>
+              parseColourRow(row, rw, counted),
+            ),
           };
         }),
       };
@@ -3848,10 +3878,12 @@ export function parseFolderDesignSystem(
   };
 }
 
-export function parseDesignSystem(
+/** Everything of a system but its usage; `counted` says whether its colours carry counts. */
+function parseSystemBody(
   value: unknown,
-  where = "DesignSystem",
-): DesignSystem {
+  where: string,
+  counted: boolean,
+): { body: Omit<DesignSystem, "usage">; usage: unknown } {
   const v = shape(value, where, [
     ...SUMMARY_KEYS,
     "members",
@@ -3866,22 +3898,17 @@ export function parseDesignSystem(
     "health",
     "counts",
   ]);
-  const usage = shape(
-    v.usage,
-    `${where}.usage`,
-    ["total", "byVersion", "byKind"],
-    // DG-611-c: the readable assets that name this system's design themselves.
-    ["chosen"],
-  );
   const counts = shape(v.counts, `${where}.counts`, [
     "slideLayouts",
     "documentDesigns",
     "storyDesigns",
   ]);
-  return {
-    ...parseSystemSummaryFields(v, where, {
-      total: count(usage.total, `${where}.usage.total`),
-    }),
+  // The summary's usage is the whole answer's own, read by the caller.
+  const { usage: _usage, ...summary } = parseSystemSummaryFields(v, where, {
+    total: 0,
+  });
+  const body: Omit<DesignSystem, "usage"> = {
+    ...summary,
     members: array(v.members, `${where}.members`, 200, (x, w) => {
       const m = shape(x, w, [
         "kind",
@@ -3904,7 +3931,7 @@ export function parseDesignSystem(
         publicationId: uuid(m.publicationId, `${w}.publicationId`, 36),
       };
     }),
-    colours: parseColoursPart(v.colours, `${where}.colours`),
+    colours: parseColoursPart(v.colours, `${where}.colours`, counted),
     type: parseTypePart(v.type, `${where}.type`),
     artwork: parseArtworkPart(v.artwork, `${where}.artwork`),
     logos: parseLogosPart(v.logos, `${where}.logos`),
@@ -3936,6 +3963,32 @@ export function parseDesignSystem(
       };
     }),
     health: array(v.health, `${where}.health`, 500, parseDesignHealthItem),
+    counts: {
+      slideLayouts: count(counts.slideLayouts, `${where}.counts.slideLayouts`),
+      documentDesigns: count(
+        counts.documentDesigns,
+        `${where}.counts.documentDesigns`,
+      ),
+      storyDesigns: count(counts.storyDesigns, `${where}.counts.storyDesigns`),
+    },
+  };
+  return { body, usage: v.usage };
+}
+
+export function parseDesignSystem(
+  value: unknown,
+  where = "DesignSystem",
+): DesignSystem {
+  const { body, usage: counts } = parseSystemBody(value, where, true);
+  const usage = shape(
+    counts,
+    `${where}.usage`,
+    ["total", "byVersion", "byKind"],
+    // DG-611-c: the readable assets that name this system's design themselves.
+    ["chosen"],
+  );
+  return {
+    ...body,
     usage: {
       total: count(usage.total, `${where}.usage.total`),
       ...("chosen" in usage
@@ -3962,15 +4015,33 @@ export function parseDesignSystem(
         };
       }),
     },
-    counts: {
-      slideLayouts: count(counts.slideLayouts, `${where}.counts.slideLayouts`),
-      documentDesigns: count(
-        counts.documentDesigns,
-        `${where}.counts.documentDesigns`,
-      ),
-      storyDesigns: count(counts.storyDesigns, `${where}.counts.storyDesigns`),
-    },
   };
+}
+
+/** DG-625: `DesignSystemWithoutUsage`; an answer that did count is refused, not half read. */
+export function parseDesignSystemWithoutUsage(
+  value: unknown,
+  where = "DesignSystemWithoutUsage",
+): DesignSystemWithoutUsage {
+  const { body, usage } = parseSystemBody(value, where, false);
+  body.artwork.kinds.forEach((kind, i) =>
+    kind.pieces.forEach((piece, j) =>
+      uncounted(piece.usage, `${where}.artwork.kinds[${i}].pieces[${j}].usage`),
+    ),
+  );
+  body.slides.designs.forEach((design, i) =>
+    design.layouts.forEach((layout, j) => {
+      const at = `${where}.slides.designs[${i}].layouts[${j}]`;
+      uncounted(layout.usage, `${at}.usage`);
+      uncounted(layout.stories, `${at}.stories`);
+    }),
+  );
+  body.documents.designs.forEach((design, i) => {
+    const at = `${where}.documents.designs[${i}].usage`;
+    uncounted(design.usage.documents, `${at}.documents`);
+    if (design.usage.assets.length > 0) fail(`${at}.assets`);
+  });
+  return { ...body, usage: uncounted(usage, `${where}.usage`) };
 }
 
 /** DG-325: `DesignDefaults`, the design area's `defaults` and `setDesignDefault`'s answer. */

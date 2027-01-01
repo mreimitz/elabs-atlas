@@ -200,6 +200,22 @@ test("an unused system says so once, with no bar and no legend", () => {
   assert.doesNotMatch(markup, /data-usage-bar|data-usage-legend/);
 });
 
+test("DG-625: a count that stopped early with no use found is not available, never unused", () => {
+  const markup = render({
+    ...system,
+    usage: {
+      total: 0,
+      byVersion: [{ version: "1.4", count: 0, current: true }],
+      byKind: [],
+    },
+    health: [
+      { id: "usage-partial", status: "warning", text: "Partial", action: null },
+    ],
+  });
+  assert.match(markup, /Use count not available/);
+  assert.doesNotMatch(markup, /Not used yet|data-usage-bar|data-usage-legend/);
+});
+
 test("the client asks for each export format and answers a Blob for the brand pack", async () => {
   const { createManagedClient } = await server.ssrLoadModule(
     "/src/managed/client.ts",

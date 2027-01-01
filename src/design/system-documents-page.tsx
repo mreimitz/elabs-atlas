@@ -25,6 +25,7 @@ import {
   type DocumentDesignPart,
   type DocumentsPart,
 } from "./system-documents-diagrams-model";
+import { countsText, useSystemCounts } from "./system-counts";
 
 export function SystemDocumentsPage({
   documents,
@@ -88,7 +89,8 @@ function DocumentDesignBlock({
   onEdit: ((design: DocumentDesignPart) => void) | undefined;
 }) {
   const look = lookOfDesign(design);
-  const usage = documentUsage(design);
+  const counts = useSystemCounts();
+  const usage = documentUsage(design) ?? countsText(counts);
   const listed =
     (design.usage.documents ?? 0) > 0 && design.usage.assets.length > 0;
   return (

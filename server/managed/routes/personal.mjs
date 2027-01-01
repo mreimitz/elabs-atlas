@@ -323,11 +323,18 @@ export function personalAdapter({
         ...(view === undefined ? {} : { view }),
       });
     },
-    /** DG-603: one design system's overview; 503 without the read service. */
-    async designSystem({ actor, system }) {
+    /**
+     * DG-603: one design system's overview; 503 without the read service. DG-625:
+     * `view: "without-usage"` leaves its usage counts out.
+     */
+    async designSystem({ actor, system, view }) {
       if (typeof readServices.designSystem !== "function")
         throw new StoreError("unavailable");
-      return readServices.designSystem({ actor, system });
+      return readServices.designSystem({
+        actor,
+        system,
+        ...(view === undefined ? {} : { view }),
+      });
     },
     /**
      * DG-607: one design system as DESIGN.md; DG-628: or as `format` css, tokens-json or
@@ -552,13 +559,24 @@ const listDesignSystems = protectedRead(
  * GET /api/v1/design-systems/{system}: one `DesignSystem` (DG-603). `system`
  * is a package document ID or `base`; anything else is 400 after the session
  * check, and an unknown or unreadable package is 404, never 403.
+ * DG-625: `view=without-usage` answers `DesignSystemWithoutUsage`, the same
+ * system without counting where it is used (the page draws from it first).
  */
 const getDesignSystem = (context) =>
-  protectedRead({}, async ({ actor, reads }) => {
-    const system = context.params?.system;
-    if (system !== "base" && !UUID.test(system ?? "")) throw invalid();
-    return { body: await reads.designSystem({ actor, system }) };
-  })({ ...context, params: {} });
+  protectedRead(
+    { query: { view: queryValue.oneOf("without-usage") } },
+    async ({ actor, query, reads }) => {
+      const system = context.params?.system;
+      if (system !== "base" && !UUID.test(system ?? "")) throw invalid();
+      return {
+        body: await reads.designSystem({
+          actor,
+          system,
+          ...(query.view === undefined ? {} : { view: query.view }),
+        }),
+      };
+    },
+  )({ ...context, params: {} });
 
 /**
  * DG-607, DG-628: the export formats this route answers (`DESIGN_EXPORT_FORMATS`: design-md,

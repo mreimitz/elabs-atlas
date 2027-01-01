@@ -57,6 +57,7 @@ import {
   type SlidesTab,
   type SystemSlides,
 } from "./system-slides-model";
+import { countsText, useSystemCounts } from "./system-counts";
 
 export function SystemSlidesPage({
   slides,
@@ -515,6 +516,7 @@ function SelectedLayout({
   picture: ReactNode;
   onEdit?: (design: string, layout?: string) => void;
 }) {
+  const counts = useSystemCounts();
   const rows: [string, ReactNode][] = [
     ["Slots", slotLine(layout) || "none"],
     ["Artwork", artworkLine(layout)],
@@ -526,7 +528,8 @@ function SelectedLayout({
         className="inline-flex items-center gap-1"
         data-layout-usage={layout.id}
       >
-        {usageLine(layout)}
+        {(layout.usage === null ? countsText(counts, "value") : null) ??
+          usageLine(layout)}
         {listsUses(layout) && layout.stories ? (
           <UsesList
             heading={`Stories using ${layout.title}`}

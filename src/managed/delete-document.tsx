@@ -8,8 +8,9 @@ import { forgetRecent } from "./recent-store";
 import { TRASH_COPY } from "../shell/copy";
 import type { DocumentKind } from "./guards";
 import {
+  FOLDER_DESIGN_LABELS,
   trashDesignSentence,
-  type TrashDesignCounts,
+  type TrashDesignRead,
 } from "./folder-design-model";
 import { readTrashDesignCounts, trashUndoAction } from "./trash-design-toast";
 
@@ -39,6 +40,11 @@ export interface DeleteTarget {
    * it and who chose it before it goes, and its toast offers Undo (RS-50 §5).
    */
   kind?: DocumentKind;
+  /**
+   * DG-625: the asset's current publication as its reader was told it, null for none. Only a
+   * published design system is drawn with, so one without a publication has no uses to count.
+   */
+  publicationId: string | null;
 }
 
 const isDesignSystem = (target: DeleteTarget) =>
@@ -100,11 +106,16 @@ export function DeleteDocumentDialog({
   onDeleted?: () => void;
 }) {
   const [pending, setPending] = useState(false);
-  // DG-611: a design system's dialog counts who follows it and who chose it, once read.
-  const designId = target && isDesignSystem(target) ? target.id : null;
+  // DG-611: a design system's dialog counts who follows it and who chose it. DG-625: the action
+  // waits for that answer, and a count that failed is said, never passed off as no use.
+  // One that was never published draws nothing: there is nothing to ask for and nothing to say.
+  const designId =
+    target && isDesignSystem(target) && target.publicationId !== null
+      ? target.id
+      : null;
   const [counts, setCounts] = useState<{
     id: string;
-    counts: TrashDesignCounts | null;
+    counts: TrashDesignRead;
   } | null>(null);
   useEffect(() => {
     if (!designId) return;
@@ -115,10 +126,16 @@ export function DeleteDocumentDialog({
           setCounts({ id: designId, counts: read });
       },
     );
-    return () => controller.abort();
+    return () => {
+      controller.abort();
+      // Opened again, it counts again: what uses the design system may have changed.
+      setCounts(null);
+    };
   }, [designId]);
-  const added =
-    designId && counts?.id === designId
+  const counting = designId !== null && counts?.id !== designId;
+  const added = counting
+    ? FOLDER_DESIGN_LABELS.trash.counting
+    : designId && counts
       ? trashDesignSentence(counts.counts)
       : "";
   return (
@@ -142,7 +159,7 @@ export function DeleteDocumentDialog({
         secondary={{ label: DIALOG_SHELL_LABELS.cancel }}
         primary={{
           label: LABELS.confirm,
-          busy: pending,
+          busy: pending || counting,
           onClick: () => {
             if (!target) return;
             setPending(true);

@@ -38,6 +38,7 @@ import {
   managedValidator,
   revision,
 } from "./helpers/managed-ui-fixtures.mjs";
+import { withoutUsage } from "./helpers/design-system-without-usage.mjs";
 import { contrastProblems, focusRing } from "./helpers/browser-a11y.mjs";
 import { starterDesignContent } from "../build-managed.mjs";
 import { emitThemeRoot } from "../../src/spec/theme-css.mjs";
@@ -1094,8 +1095,10 @@ async function serve(page, options) {
             : fixtures.FIXTURE_DESIGN_SYSTEMS,
         );
       const found = fixtures.fixtureDesignSystem(id);
+      // DG-625: the page draws from the answer without counts, then reads the whole one.
+      const plain = url.searchParams.get("view") === "without-usage";
       return found
-        ? json(route, 200, found)
+        ? json(route, 200, plain ? withoutUsage(found) : found)
         : json(route, 404, refusal("not-found", "Not found."));
     }
     if (method === "GET" && path === "/api/v1/library") {

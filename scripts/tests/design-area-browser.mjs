@@ -46,6 +46,7 @@ import { chromium } from "@playwright/test";
 import { testViteServer } from "./helpers/vite-server.mjs";
 import { serveBuiltPage } from "./helpers/built-page.mjs";
 import { managedValidator } from "./helpers/managed-ui-fixtures.mjs";
+import { withoutUsage } from "./helpers/design-system-without-usage.mjs";
 import { contrastProblems, focusRing } from "./helpers/browser-a11y.mjs";
 import { starterDesignContent } from "../build-managed.mjs";
 import { designSrc } from "../../server/managed/design-files.mjs";
@@ -429,8 +430,10 @@ async function serve(page, { role, scenario = "filled", shell = false }) {
           manifestOf: () => parse(paper.text),
         });
       }
+      // DG-625: the page draws from the answer without counts, then reads the whole one.
+      const plain = url.searchParams.get("view") === "without-usage";
       return found
-        ? json(route, 200, found)
+        ? json(route, 200, plain ? withoutUsage(found) : found)
         : json(route, 404, refusal("not-found", "Not found."));
     }
     if (method === "GET" && path === "/api/v1/library") {

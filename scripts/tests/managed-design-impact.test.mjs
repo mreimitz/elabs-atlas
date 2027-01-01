@@ -23,11 +23,16 @@ import {
   clearDesignResolutionCache,
   designIdentity,
 } from "../../server/managed/design-resolution.mjs";
-import { loadDesignSystems } from "../../server/managed/design-systems.mjs";
+import {
+  loadDesignSystems,
+  systemDetail,
+} from "../../server/managed/design-systems.mjs";
 import { validateManagedModel } from "../../server/managed/projections.mjs";
+import { createManagedReadServices } from "../../server/managed/read-services.mjs";
 import { StoreError } from "../../server/managed/store-errors.mjs";
 import { sampleDesign } from "./helpers/presentation-brand.mjs";
 import { managedValidator } from "./helpers/managed-ui-fixtures.mjs";
+import { NOW, fixture } from "./managed-policy-fixtures.mjs";
 
 /**
  * DG-326 (RS-27 concept §4.2, §6): who follows a design and what a new version does to them, over
@@ -1167,4 +1172,224 @@ test("DG-611 review (DG-603 carry-over 3): a one-system read draws no member des
   );
   assert.equal(some.manifests.has(paper.documentId), false);
   assert.deepEqual([...some.manifests.keys()], []);
+});
+
+// DG-625: the design system's page draws from a read that leaves the usage counts out. That read
+// must do the same work however much content the workspace holds; the counting read does not.
+async function uncountedWorld(followers) {
+  clearDesignResolutionCache();
+  const w = world();
+  const corporate = w.publish("theme", themeAt("1.0.0"));
+  const paper = w.publish("document-design", whitepaperAt("1.0.0"));
+  const member = (kind, name, row) => ({
+    kind,
+    name,
+    version: "1.0.0",
+    memberPublicationId: row.publicationId,
+    memberDocumentId: row.documentId,
+  });
+  const pack = {
+    publicationId: randomUUID(),
+    documentId: randomUUID(),
+    number: 1,
+    revisionId: randomUUID(),
+    createdAt: new Date(Date.UTC(2026, 0, 2)).toISOString(),
+    current: true,
+    text: YAML.stringify({
+      package: "house-pack",
+      version: "1.0.0",
+      theme: "corporate",
+      "theme-version": "1.0.0",
+      "document-designs": { whitepaper: "1.0.0" },
+    }),
+    members: [
+      member("theme", "corporate", corporate),
+      member("document-design", "whitepaper", paper),
+    ],
+  };
+  w.tx.designRecords.packagePublications = async () => [{ ...pack }];
+  w.tx.folderDesignSystems = { forDocuments: async () => new Map() };
+  for (let i = 0; i < followers; i++) {
+    w.follower("diagram", "theme: corporate\n", { title: `D${i}` });
+    w.follower("doc", docText("design: whitepaper\n"), { title: `P${i}` });
+  }
+  // What grows with content: the texts read and the content decided, not only the statements.
+  const work = { texts: 0, decided: 0 };
+  const texts = w.tx.designRecords.revisionTexts;
+  w.tx.designRecords.revisionTexts = (ids) => {
+    work.texts += ids.length;
+    return texts(ids);
+  };
+  const read = async (options = {}) => {
+    clearDesignResolutionCache();
+    w.calls.length = 0;
+    work.texts = 0;
+    work.decided = 0;
+    const found = await loadDesignSystems(w.tx, {
+      tenantId: TENANT,
+      only: pack.documentId,
+      mayRead: everyone,
+      defaultThemeId: null,
+      place: async () => ({
+        official: false,
+        // As `systemPlace` answers a package whose folder the reader may not read.
+        lives: { area: "folder", folderId: null, path: [] },
+        owners: [],
+        lastPublished: null,
+      }),
+      readsContent: async () => {
+        work.decided += 1;
+        return true;
+      },
+      ...options,
+    });
+    return { found, calls: [...w.calls], work: { ...work } };
+  };
+  return { pack, paper, read };
+}
+const detailOf = ({
+  system,
+  effective,
+  usage,
+  pieces,
+  manifests,
+  designUses,
+}) => systemDetail(system, effective, usage, pieces, manifests, designUses);
+
+test("DG-625: the read without usage counts does the same work however much content there is", async () => {
+  const few = await uncountedWorld(1);
+  const many = await uncountedWorld(40);
+  const small = await few.read({ countsUsage: false });
+  const large = await many.read({ countsUsage: false });
+  assert.deepEqual(large.calls, small.calls, "no statement more");
+  assert.deepEqual(large.work, small.work, "no text and no decision more");
+  assert.equal(large.work.decided, 0, "no content is decided");
+  assert.ok(!large.calls.includes("followerCandidates"), "no content is read");
+  // The counting read is the one that grows, so this test can see growth.
+  const [countedFew, countedMany] = [await few.read(), await many.read()];
+  assert.ok(countedMany.work.decided > countedFew.work.decided);
+  assert.ok(countedMany.calls.includes("followerCandidates"));
+});
+
+test("DG-625: both reads answer the same system; only the counts differ, null and never 0", async () => {
+  const { read } = await uncountedWorld(3);
+  const counted = detailOf((await read()).found[0]);
+  const plain = detailOf((await read({ countsUsage: false })).found[0]);
+  // The counting read is the default and counts: 3 diagrams and 3 documents.
+  assert.equal(counted.usage.total, 6);
+  assert.equal(plain.usage, null);
+  const rowsOf = (body) =>
+    body.colours.families.flatMap((f) => f.groups.flatMap((g) => g.rows));
+  assert.ok(rowsOf(plain).length > 0);
+  assert.ok(rowsOf(plain).every((row) => row.usedBy.count === null));
+  assert.ok(rowsOf(counted).every((row) => Number.isInteger(row.usedBy.count)));
+  assert.ok(
+    plain.documents.designs.every((d) => d.usage.documents === null),
+    JSON.stringify(plain.documents.designs),
+  );
+  const aboutUse = ["adoption", "usage-partial"];
+  assert.ok(counted.health.some((item) => aboutUse.includes(item.id)));
+  assert.ok(!plain.health.some((item) => aboutUse.includes(item.id)));
+  // Everything else is equal, field by field.
+  const withoutCounts = (body) => {
+    const copy = structuredClone(body);
+    copy.usage = null;
+    for (const row of rowsOf(copy)) row.usedBy.count = null;
+    for (const d of copy.documents.designs) d.usage = null;
+    for (const group of copy.artwork.kinds)
+      for (const piece of group.pieces) piece.usage = null;
+    copy.health = copy.health.filter((item) => !aboutUse.includes(item.id));
+    return copy;
+  };
+  assert.deepEqual(withoutCounts(plain), withoutCounts(counted));
+
+  // Each form meets its own contract shape and not the other's.
+  const full = managedValidator("DesignSystem");
+  const uncounted = managedValidator("DesignSystemWithoutUsage");
+  assert.ok(full(counted), JSON.stringify(full.errors?.slice(0, 3)));
+  assert.ok(uncounted(plain), JSON.stringify(uncounted.errors?.slice(0, 3)));
+  assert.equal(full(plain), false);
+  assert.equal(uncounted(counted), false);
+  // Where a system lives is not a count: both forms send it, and neither may answer null.
+  assert.deepEqual(plain.lives, counted.lives);
+  assert.equal(full({ ...counted, lives: null }), false);
+  assert.equal(uncounted({ ...plain, lives: null }), false);
+});
+
+test("DG-625: the read without usage counts hides the same system and the same members", async () => {
+  const { pack, paper, read } = await uncountedWorld(2);
+  for (const countsUsage of [true, false]) {
+    // The package itself is refused: not found, whichever form asks.
+    await assert.rejects(
+      read({ countsUsage, mayRead: async (id) => id !== pack.publicationId }),
+      { code: "not-found" },
+      `counts ${countsUsage}`,
+    );
+    // A member is refused: it is neither listed nor drawn.
+    const some = await read({
+      countsUsage,
+      mayRead: async (id) => id !== paper.publicationId,
+    });
+    assert.deepEqual(
+      some.found[0].system.members.map((m) => m.kind),
+      ["theme"],
+    );
+    assert.equal(some.found[0].manifests.has(paper.documentId), false);
+  }
+});
+
+test("DG-625: the read service turns view=without-usage into no counting and refuses any other value", async () => {
+  clearDesignResolutionCache();
+  const w = world();
+  w.tx.designRecords.packagePublications = async () => [];
+  const { facts, actors } = fixture();
+  const person = randomUUID();
+  const actor = {
+    ...actors.alice,
+    id: person,
+    tenantId: TENANT,
+    sessionId: randomUUID(),
+  };
+  const subject = { ...facts.subjects.alice, id: person, tenantId: TENANT };
+  const tx = {
+    ...w.tx,
+    policyEpoch: 9,
+    canWrite: () => false,
+    sessions: {
+      getValid: async ({ id }) => ({ id, subjectId: person }),
+    },
+    readModels: {
+      withMetadataBudget: () => ({
+        metadataConsumption: () => ({ total: 0, headers: 0 }),
+        subjects: { get: async () => subject },
+      }),
+    },
+  };
+  const services = createManagedReadServices({
+    store: { read: (fn) => fn(tx) },
+    tenantId: TENANT,
+    clock: () => NOW,
+  });
+  const read = async (input) => {
+    clearDesignResolutionCache();
+    w.calls.length = 0;
+    const body = await services.designSystem({
+      actor,
+      system: "base",
+      ...input,
+    });
+    return { body, content: w.calls.includes("followerCandidates") };
+  };
+  const plain = await read({ view: "without-usage" });
+  assert.equal(plain.body.usage, null);
+  assert.equal(plain.content, false, "no content is read");
+  const whole = await read({});
+  assert.equal(whole.body.usage.total, 0);
+  assert.equal(whole.content, true, "the whole answer counts");
+  for (const view of ["", "names", "usage", null, true])
+    await assert.rejects(
+      read({ view }),
+      (error) => error?.code === "invalid-input",
+      String(view),
+    );
 });

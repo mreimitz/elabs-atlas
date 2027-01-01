@@ -1,6 +1,7 @@
 // DG-625: a design system's page keeps its mount and its one running read when the Design area
 // read lands. The hosted page is mounted (no StrictMode) over a client fake whose area and system
-// reads the test answers by hand, in either order.
+// reads the test answers by hand, in either order. The page reads the system twice by design, once
+// without its usage counts and then whole: one of each, and neither again when the area lands.
 import assert from "node:assert/strict";
 import { after, afterEach, test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -94,14 +95,19 @@ const areaAnswer = () => {
   };
 };
 
+/** The system as `view=without-usage` answers it, for what these pages draw. */
+const UNCOUNTED = { ...FIXTURE_CORPORATE, usage: null };
+
 /** Every area and system read, each waiting for the test to answer it. */
 function fakeClient() {
-  const reads = { area: [], system: [] };
+  const reads = { area: [], uncounted: [], system: [] };
   const held = (list, signal) =>
     new Promise((resolve, reject) => list.push({ signal, resolve, reject }));
   configureManaged({
     client: {
       getDesignArea: ({ signal }) => held(reads.area, signal),
+      getDesignSystemWithoutUsage: (_id, signal) =>
+        held(reads.uncounted, signal),
       getDesignSystem: (_id, signal) => held(reads.system, signal),
       getDesignSystems: async () => ({ systems: [] }),
       listLibrary: async () => ({ items: [] }),
@@ -149,23 +155,32 @@ for (const view of [undefined, "colours"]) {
   test(`${where}: the area answering after the system read started leaves that one read running`, async () => {
     const reads = fakeClient();
     const host = await mount({ system: SYSTEM, page: view });
-    assert.equal(reads.system.length, 1);
+    assert.equal(reads.uncounted.length, 1);
     const drawn = page(host);
     await answer(reads.area[0], areaAnswer());
-    assert.equal(reads.system.length, 1, "one read of the system");
-    assert.equal(reads.system[0].signal.aborted, false);
+    assert.equal(reads.uncounted.length, 1, "one read of the system");
+    assert.equal(reads.uncounted[0].signal.aborted, false);
+    assert.equal(reads.system.length, 0, "the counts are asked for after it");
     assert.equal(page(host), drawn, "the page kept its mount");
+    await answer(reads.uncounted[0], UNCOUNTED);
+    assert.equal(ready(host), true, "ready before the counts");
     await answer(reads.system[0], FIXTURE_CORPORATE);
+    assert.equal(reads.uncounted.length, 1);
+    assert.equal(reads.system.length, 1, "one read of the counts");
     assert.equal(ready(host), true);
   });
 
   test(`${where}: the system read answering first is not asked again when the area lands`, async () => {
     const reads = fakeClient();
     const host = await mount({ system: SYSTEM, page: view });
-    await answer(reads.system[0], FIXTURE_CORPORATE);
+    await answer(reads.uncounted[0], UNCOUNTED);
     const drawn = page(host);
+    // The area lands while the counts are still on their way.
     await answer(reads.area[0], areaAnswer());
-    assert.equal(reads.system.length, 1, "one read of the system");
+    assert.equal(reads.uncounted.length, 1, "one read of the system");
+    assert.equal(reads.system.length, 1, "one read of the counts");
+    assert.equal(reads.system[0].signal.aborted, false);
+    await answer(reads.system[0], FIXTURE_CORPORATE);
     assert.equal(page(host), drawn, "the page kept its mount");
     assert.equal(ready(host), true);
   });
@@ -196,10 +211,14 @@ for (const first of ["area", "system"]) {
     });
     const order = [
       () => answer(reads.area[0], areaAnswer()),
-      () => answer(reads.system[0], FIXTURE_CORPORATE),
+      async () => {
+        await answer(reads.uncounted[0], UNCOUNTED);
+        await answer(reads.system[0], FIXTURE_CORPORATE);
+      },
     ];
     if (first === "system") order.reverse();
     for (const step of order) await step();
+    assert.equal(reads.uncounted.length, 1);
     assert.equal(reads.system.length, 1);
     assert.equal(ready(host), true);
     assert.ok(

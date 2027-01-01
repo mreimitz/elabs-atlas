@@ -239,6 +239,7 @@ export const documentRequests = {
       title: document.title,
       folderId: document.folderId,
       kind: document.kind,
+      publicationId: document.publicationId,
     },
   }),
 } as const;

@@ -222,6 +222,8 @@ export function healthItems({
     action:
       missing.length && !builtIn ? { kind: "upload", page: "type" } : null,
   });
+  // DG-625: a read that did not count says nothing about adoption, never "All 0 documents".
+  if (usage === null) return items;
   const older = usage.byVersion
     .filter((v) => !v.current)
     .reduce((sum, v) => sum + v.count, 0);
@@ -348,7 +350,7 @@ export function systemSummary(system, effective, usage) {
     isDefault: system.isDefault,
     owners: system.owners ?? [],
     lastPublished: system.lastPublished ?? null,
-    usage: { total: usage.total, chosen: usage.chosen ?? 0 },
+    usage: usage ? { total: usage.total, chosen: usage.chosen ?? 0 } : null,
     board: boardOf(effective),
   };
 }
@@ -368,7 +370,9 @@ export function systemSummary(system, effective, usage) {
  * one-system read counted per member (`countUses` `designsOf`): `layouts` (member document ID ->
  * layout id -> `{ slides, stories }`) and `documents` (member document ID -> `[{ id, title }]`),
  * each null when the read was partial. Without it every layout answers `usage: null` and every
- * design `usage.documents: null`, never a made-up zero.
+ * design `usage.documents: null`, never a made-up zero. DG-625: a null `usage` is a read that did
+ * not count (`DesignSystemWithoutUsage`): `usage` answers null, every colour's `usedBy.count`
+ * too, and `health` has no `adoption` or `usage-partial` item.
  */
 export function systemDetail(
   system,
@@ -418,12 +422,14 @@ export function systemDetail(
     diagrams: diagramsPart(effective),
     contrast,
     health: healthItems({ contrast, type, logos, usage, builtIn }),
-    usage: {
-      total: usage.total,
-      chosen: usage.chosen ?? 0,
-      byVersion: usage.byVersion,
-      byKind: usage.byKind,
-    },
+    usage: usage
+      ? {
+          total: usage.total,
+          chosen: usage.chosen ?? 0,
+          byVersion: usage.byVersion,
+          byKind: usage.byKind,
+        }
+      : null,
     counts: {
       // One source: the Slides part's own count (DG-606), never the summary's second tally.
       slideLayouts: slides.layoutCount,
@@ -531,6 +537,10 @@ export async function loadDesignSystems(tx, options) {
  * `{ systems, health }`. `health` is null unless the whole list is read (`only` null) and
  * `readsFolder(folderId)` → boolean (`folder.read`) is given; then it is
  * `[trashedChoiceHealth(...)]`, counted over the same content the usage read loaded.
+ *
+ * DG-625: with `countsUsage` false a one-system read (`only`) reads no content at all, so its work
+ * does not grow with the workspace. Which systems and members the reader sees, and the 404, are
+ * decided as always; `usage` and `designUses` answer null and no piece has a usage.
  */
 export async function loadDesignHome(
   tx,
@@ -543,8 +553,10 @@ export async function loadDesignHome(
     readsContent,
     prepare = async () => {},
     readsFolder = null,
+    countsUsage = true,
   },
 ) {
+  const counted = countsUsage || only === null;
   const designs = await loadDesignEntries(tx, tenantId);
   const candidates = designs.packages
     .filter((entry) => entry.current)
@@ -577,7 +589,7 @@ export async function loadDesignHome(
       : undefined;
   };
   const content =
-    only === null || only === BASE_SYSTEM || visible.length
+    counted && (only === null || only === BASE_SYSTEM || visible.length)
       ? await contentSubjects(tx, USAGE_KINDS)
       : { subjects: [], truncated: new Set() };
   const themes = visible.map(themeOf).filter(Boolean);
@@ -605,16 +617,27 @@ export async function loadDesignHome(
     );
     return resolved?.effective ?? mergeThemeLayers([]);
   };
-  const uses = await countUses({
-    designs,
-    loaded,
-    content,
-    wanted: new Set([
-      ...visible.map((e) => e.documentId),
-      ...(only === null || only === BASE_SYSTEM ? [BASE_SYSTEM] : []),
-    ]),
-    readsContent,
-    prepare: (subjects) => prepare(subjects.map((s) => s.documentId)),
+  const uses = counted
+    ? await countUses({
+        designs,
+        loaded,
+        content,
+        wanted: new Set([
+          ...visible.map((e) => e.documentId),
+          ...(only === null || only === BASE_SYSTEM ? [BASE_SYSTEM] : []),
+        ]),
+        readsContent,
+        prepare: (subjects) => prepare(subjects.map((s) => s.documentId)),
+      })
+    : null;
+  const usageOf = (id, version) =>
+    uses && {
+      ...usageSummary(uses.of(id), version),
+      complete: uses.complete,
+    };
+  const placedOf = (id) => ({
+    placed: uses?.piecesOf(id) ?? new Map(),
+    complete: uses?.complete ?? false,
   });
   const out = [];
   for (const entry of visible) {
@@ -666,25 +689,21 @@ export async function loadDesignHome(
     out.push({
       system,
       effective,
-      usage: {
-        ...usageSummary(uses.of(entry.documentId), entry.version),
-        complete: uses.complete,
-      },
+      usage: usageOf(entry.documentId, entry.version),
       ...(only === null
         ? {}
         : {
             pieces: await measurePieces(tx, {
               tenantId,
               effective,
-              placed: uses.piecesOf(entry.documentId),
-              complete: uses.complete,
+              ...placedOf(entry.documentId),
               designs: documentDesignsOf(listed.get(entry), designs),
             }),
             // DG-606: the members' stored manifests, for the Slides and Documents parts; DG-611
             // review (DG-603 carry-over 3): only the members the reader may read.
             manifests: memberManifests(listed.get(entry), designs),
             // DG-623: the uses of each story design's layouts and each document design.
-            designUses: uses.designsOf(entry),
+            designUses: uses?.designsOf(entry) ?? null,
           }),
     });
   }
@@ -693,17 +712,13 @@ export async function loadDesignHome(
     out.push({
       system: baseSystem(defaultThemeId === null),
       effective,
-      usage: {
-        ...usageSummary(uses.of(BASE_SYSTEM), SHIPPED_BASE.version),
-        complete: uses.complete,
-      },
+      usage: usageOf(BASE_SYSTEM, SHIPPED_BASE.version),
       ...(only === BASE_SYSTEM
         ? {
             pieces: await measurePieces(tx, {
               tenantId,
               effective,
-              placed: uses.piecesOf(BASE_SYSTEM),
-              complete: uses.complete,
+              ...placedOf(BASE_SYSTEM),
               designs: [],
             }),
           }

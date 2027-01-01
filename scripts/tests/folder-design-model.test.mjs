@@ -527,7 +527,20 @@ test("a design system's trash dialog counts who follows it and who chose it firs
   assert.equal(model.trashDesignSentence(null), "");
 });
 
-test("a design system's trash counts read once; a failed read gives none", async () => {
+test("DG-625: a count that stopped early with no use found does not read as no use", () => {
+  const counts = model.trashDesignCounts({
+    usage: { total: 0, chosen: 0 },
+    health: [
+      { id: "usage-partial", status: "warning", text: "", action: null },
+    ],
+  });
+  assert.match(
+    model.trashDesignSentence(counts),
+    /^Atlas could not count what uses it\. /,
+  );
+});
+
+test("a design system's trash counts read once; a failed read says so (DG-625)", async () => {
   const read = await trashed.readTrashDesignCounts(
     () => ({
       getDesignSystem: async (id) => {
@@ -546,7 +559,12 @@ test("a design system's trash counts read once; a failed read gives none", async
     }),
     A,
   );
-  assert.equal(failed, null);
+  // Not null: null is a design system that nothing uses.
+  assert.equal(failed, "failed");
+  assert.equal(
+    model.trashDesignSentence(failed),
+    "Atlas could not count what uses it. Stories, documents and diagrams may draw with it. Until it is restored, they draw with the next folder up or the workspace default.",
+  );
 });
 
 test("a design system's trash toast Undo restores it with the tombstone's ETag", async () => {

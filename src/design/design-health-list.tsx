@@ -5,6 +5,7 @@
 import { cn } from "@elabs-ai/components-ui";
 import { CircleAlert, CircleCheck, TriangleAlert } from "lucide-react";
 import type { HealthRow } from "./design-system-model";
+import { countsText, useSystemCounts } from "./system-counts";
 
 export function HealthIcon({ status }: { status: HealthRow["status"] }) {
   if (status === "ok")
@@ -39,7 +40,9 @@ export function HealthList({
   rows: readonly HealthRow[];
   empty?: string;
 }) {
-  if (rows.length === 0)
+  // DG-625: the checks built on usage (which versions are in use) are not in the list yet.
+  const waiting = countsText(useSystemCounts());
+  if (rows.length === 0 && !waiting)
     return <p className="text-caption text-muted-foreground">{empty}</p>;
   return (
     <ul className="flex flex-col gap-2" data-health="">
@@ -70,6 +73,14 @@ export function HealthList({
           ) : null}
         </li>
       ))}
+      {waiting ? (
+        <li
+          data-health-counts=""
+          className="text-caption text-muted-foreground"
+        >
+          {waiting}
+        </li>
+      ) : null}
     </ul>
   );
 }

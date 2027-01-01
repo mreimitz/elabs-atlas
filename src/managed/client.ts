@@ -74,6 +74,7 @@ import {
   parseDesignSystemList,
   parseFolderDesignSystem,
   parseDesignSystemNames,
+  parseDesignSystemWithoutUsage,
   parseDesignDefaults,
   parsePublicArea,
   parseProposal,
@@ -118,6 +119,7 @@ import {
   type DesignSystemList,
   type FolderDesignSystem,
   type DesignSystemNames,
+  type DesignSystemWithoutUsage,
   type DesignDefaults,
   type PublicAreaBody,
   type PrincipalDisplay,
@@ -1775,6 +1777,14 @@ export interface ManagedClient {
   getDesignSystemNames(signal?: AbortSignal): Promise<DesignSystemNames>;
   /** DG-603: `GET /api/v1/design-systems/{system}` (a package's document ID, or `base`). */
   getDesignSystem(system: string, signal?: AbortSignal): Promise<DesignSystem>;
+  /**
+   * DG-625: `GET /api/v1/design-systems/{system}?view=without-usage`, the same system without its
+   * usage counts, so a page can draw it before they are known.
+   */
+  getDesignSystemWithoutUsage(
+    system: string,
+    signal?: AbortSignal,
+  ): Promise<DesignSystemWithoutUsage>;
   /** DG-611: `GET /api/v1/folders/{folderId}/design-system`, the folder's own and nearest setting. */
   getFolderDesignSystem(
     folderId: string,
@@ -4027,6 +4037,12 @@ export function createManagedClient(
       get(
         `${V1}/design-systems/${encodeURIComponent(system)}`,
         parseDesignSystem,
+        signal,
+      ),
+    getDesignSystemWithoutUsage: async (system, signal) =>
+      get(
+        `${V1}/design-systems/${encodeURIComponent(system)}?view=without-usage`,
+        parseDesignSystemWithoutUsage,
         signal,
       ),
     getDesignSystemExport: async (system, signal, format = "design-md") =>

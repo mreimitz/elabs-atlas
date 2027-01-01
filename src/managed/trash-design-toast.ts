@@ -1,7 +1,8 @@
 /**
  * DG-611 (RS-50 §5): moving a design system to the Trash redraws every asset that follows it or
  * chose it, so its trash dialog counts them first and its toast offers Undo, which restores it.
- * The counts come from the system's one-system read; a failed read only means no counts. A copy's
+ * The counts come from the system's one-system read; the dialog waits for them, and says so when
+ * they did not load (DG-625). A copy's
  * "Copy made" notice counts its copies and its Undo moves them to the Trash (`copyUndoAction`).
  * Toast calls are injected so a unit test can read what was said.
  */
@@ -9,19 +10,22 @@ import type { ManagedClient } from "./client";
 import {
   FOLDER_DESIGN_LABELS,
   trashDesignCounts,
-  type TrashDesignCounts,
+  type TrashDesignRead,
 } from "./folder-design-model";
 
-/** The counts for the trash dialog of design system `systemId`, or null (none, or no read). */
+/**
+ * The counts for the trash dialog of `systemId`, a published design system: null when nothing uses
+ * it, `failed` when that is not known. A 404 is `failed` too: the person may not read it.
+ */
 export async function readTrashDesignCounts(
   client: () => ManagedClient,
   systemId: string,
   signal?: AbortSignal,
-): Promise<TrashDesignCounts | null> {
+): Promise<TrashDesignRead> {
   try {
     return trashDesignCounts(await client().getDesignSystem(systemId, signal));
   } catch {
-    return null;
+    return "failed";
   }
 }
 

@@ -6,4 +6,5 @@ export {
 } from "../../../src/managed/name-dialog";
 export { DeleteDocumentDialog } from "../../../src/managed/delete-document";
 export { DeleteFolderDialog } from "../../../src/managed/delete-folder";
+export { ManagedApiError } from "../../../src/managed/client";
 export { configureManaged } from "../../../src/managed/store";

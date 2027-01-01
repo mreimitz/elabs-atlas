@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2027-01-01T11:28:19Z"
+timestamp: "2027-01-01T16:02:27Z"
 status: "active"
 ---
 
@@ -38,6 +38,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [2026-12-22-projects-with-templates-plan](plans/2026-12-22-projects-with-templates-plan.md) — Projects with templates: delivery order, dependencies and release points · `planned`
 * [2026-12-31-live-editing-plan](plans/2026-12-31-live-editing-plan.md) — Live editing: delivery order, dependencies and proof before build · `planned`
 * [2026-12-31-people-parts-plan](plans/2026-12-31-people-parts-plan.md) — People in the interface: delivery order and dependencies · `planned`
+* [2027-01-01-governed-reuse-plan](plans/2027-01-01-governed-reuse-plan.md) — Governed reuse and Lineage: delivery order and dependencies · `planned`
 * [2027-01-01-shared-editor-parts-plan](plans/2027-01-01-shared-editor-parts-plan.md) — Shared editor parts: delivery order and dependencies · `planned`
 * [current](plans/current.md) — Current roadmap · `active`
 * [execution-guidance](plans/execution-guidance.md) — Roadmap execution guidance · `active`
@@ -126,6 +127,15 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-681-shared-editor-parts-people](DG-681-shared-editor-parts-people/item.md) — Shared editor parts where people meet · `planned`
 * [DG-682-default-design-inside-design-area](DG-682-default-design-inside-design-area/item.md) — Default design stays inside the Design area · `planned`
 * [DG-683-stale-suggestion-shown-text](DG-683-stale-suggestion-shown-text/item.md) — Every stale suggestion is approved as the text shown · `planned`
+* [DG-684-reuse-baseline-measurements](DG-684-reuse-baseline-measurements/item.md) — Reuse baseline: two measurements before the first slice · `planned`
+* [DG-685-lineage-study](DG-685-lineage-study/item.md) — Lineage study: the modal, the mark and the card from Atlas's own components · `planned`
+* [DG-686-lineage-mark-modal-list](DG-686-lineage-mark-modal-list/item.md) — Lineage: the mark, the modal and the list · `planned`
+* [DG-687-already-in-atlas](DG-687-already-in-atlas/item.md) — Already in Atlas: look first when something new is made · `planned`
+* [DG-688-standing-and-confirm](DG-688-standing-and-confirm/item.md) — Standing and Confirm: who stands behind an asset, and is it still true · `planned`
+* [DG-689-changed-since-last-shown](DG-689-changed-since-last-shown/item.md) — What changed since you last showed it · `planned`
+* [DG-690-hold-a-part](DG-690-hold-a-part/item.md) — Hold a part, and hold all for today · `planned`
+* [DG-691-reach-receipt-requests](DG-691-reach-receipt-requests/item.md) — Reach, receipt, requests and the weekly note · `planned`
+* [DG-692-reuse-rate](DG-692-reuse-rate/item.md) — The reuse rate · `planned`
 
 ## Completed Roadmap Items
 

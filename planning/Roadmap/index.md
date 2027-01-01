@@ -87,4 +87,13 @@
 * [Shared editor parts where people meet](DG-681-shared-editor-parts-people/) - Browse shared editor parts where people meet.
 * [Default design stays inside the Design area](DG-682-default-design-inside-design-area/) - Browse default design stays inside the design area.
 * [Every stale suggestion is approved as the text shown](DG-683-stale-suggestion-shown-text/) - Browse every stale suggestion is approved as the text shown.
+* [Reuse baseline: two measurements before the first slice](DG-684-reuse-baseline-measurements/) - Browse reuse baseline: two measurements before the first slice.
+* [Lineage study: the modal, the mark and the card from Atlas's own components](DG-685-lineage-study/) - Browse lineage study: the modal, the mark and the card from atlas's own components.
+* [Lineage: the mark, the modal and the list](DG-686-lineage-mark-modal-list/) - Browse lineage: the mark, the modal and the list.
+* [Already in Atlas: look first when something new is made](DG-687-already-in-atlas/) - Browse already in atlas: look first when something new is made.
+* [Standing and Confirm: who stands behind an asset, and is it still true](DG-688-standing-and-confirm/) - Browse standing and confirm: who stands behind an asset, and is it still true.
+* [What changed since you last showed it](DG-689-changed-since-last-shown/) - Browse what changed since you last showed it.
+* [Hold a part, and hold all for today](DG-690-hold-a-part/) - Browse hold a part, and hold all for today.
+* [Reach, receipt, requests and the weekly note](DG-691-reach-receipt-requests/) - Browse reach, receipt, requests and the weekly note.
+* [The reuse rate](DG-692-reuse-rate/) - Browse the reuse rate.
 * [Plans and Delivery Order](plans/) - Browse plans and delivery order.

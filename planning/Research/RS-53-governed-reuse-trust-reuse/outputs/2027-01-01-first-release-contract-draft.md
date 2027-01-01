@@ -43,6 +43,8 @@ All 180 migrations of `server/managed/migrations/` were applied to a local Postg
 
 ## 3. The slices
 
+What each slice can be built from, component by component, and the house rules for controls: [existing components inventory](../notes/2027-01-01-existing-components-inventory.md). Of 63 needs, 33 exist and fit, 24 exist and need extending, 6 are new.
+
 ### Slice 1. The mark, the Lineage modal and the list (read only)
 
 | | |

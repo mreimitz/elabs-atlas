@@ -251,7 +251,7 @@ test("the brand line and the custom colours on PostgreSQL: create, save, restore
   const row = async (id) =>
     (
       await db.query(
-        "SELECT d.id,d.publication_id,d.head_revision_id,d.version,p.revision_id AS published_revision_id FROM documents d LEFT JOIN publications p ON p.id=d.publication_id WHERE d.id=$1",
+        "SELECT d.id,d.visibility,d.publication_id,d.head_revision_id,d.version,p.revision_id AS published_revision_id FROM documents d LEFT JOIN publications p ON p.id=d.publication_id WHERE d.id=$1",
         [id],
       )
     ).rows[0];
@@ -286,12 +286,17 @@ test("the brand line and the custom colours on PostgreSQL: create, save, restore
       { "If-Match": await documentEtag(id) },
     );
   };
-  const save = async (id, yaml) =>
-    change(id, "revisions", {
+  const save = async (id, yaml) => {
+    const { visibility, publication_id } = await row(id);
+    return change(id, "revisions", {
       yaml,
       schemaVersion: "1",
-      reviewBasePublicationId: (await row(id)).publication_id,
+      // A private copy keeps the review base it was made from.
+      ...(visibility === "private"
+        ? {}
+        : { reviewBasePublicationId: publication_id }),
     });
+  };
   const audited = async (id) =>
     (
       await db.query(
@@ -305,6 +310,14 @@ test("the brand line and the custom colours on PostgreSQL: create, save, restore
         "SELECT (SELECT count(*) FROM documents) AS documents,(SELECT count(*) FROM revisions) AS revisions,(SELECT count(*) FROM audit) AS audits",
       )
     ).rows[0];
+  /** Refused 422 as invalid content, with nothing written. */
+  const invalid = async (run) => {
+    const before = await counts(),
+      response = await run();
+    assert.equal(response.status, 422, response.body);
+    assert.equal(response.json.code, "validation-failed", response.body);
+    assert.deepEqual(await counts(), before);
+  };
   /** Refused 400 for `rule`, with nothing written. */
   const refused = async (run, rule) => {
     const before = await counts(),
@@ -329,6 +342,28 @@ test("the brand line and the custom colours on PostgreSQL: create, save, restore
       requestId: randomUUID(),
     })
   ).value.id;
+  /**
+   * A private draft on brand: Erin's own copy of a published diagram. A document created in the
+   * Personal area is shared, not private.
+   */
+  const privateDraft = async () => {
+    const source = await made(pub["public-assets"], ON);
+    const { publication_id: sourcePublicationId } = await row(source);
+    assert.notEqual(sourcePublicationId, null);
+    const copied = await postJson(erin, "/api/v1/copies", {
+      sourcePublicationId,
+    });
+    assert.equal(copied.status, 201, copied.body);
+    const id = copied.json.documentId;
+    assert.equal((await row(id)).visibility, "private");
+    return id;
+  };
+  /** An on-brand document created in the Personal area. */
+  const sharedInPersonal = async () => {
+    const id = await made(erinPersonal, ON);
+    assert.equal((await row(id)).visibility, "shared");
+    return id;
+  };
 
   await t.test(
     "a new document written off brand has one audit row, one on brand none, and its text is kept",
@@ -352,7 +387,7 @@ test("the brand line and the custom colours on PostgreSQL: create, save, restore
     "back on brand with a colour left is refused for a save and for a restore; without one it goes",
     async () => {
       // A private draft may hold the colour as an error before it goes off brand.
-      const id = await made(erinPersonal, ON);
+      const id = await privateDraft();
       const draft = await save(id, LEFT);
       assert.equal(draft.status, 201, draft.body);
       const earlier = draft.json.id;
@@ -376,11 +411,31 @@ test("the brand line and the custom colours on PostgreSQL: create, save, restore
   );
 
   await t.test(
+    "a document in the Personal area is shared: an invalid text is refused, and so is back on brand with a colour left",
+    async () => {
+      const id = await sharedInPersonal();
+      await invalid(() => save(id, LEFT));
+      await refused(() => save(id, diagram("Off")), "brand-line-invalid");
+      const off = await save(id, OFF);
+      assert.equal(off.status, 201, off.body);
+      assert.deepEqual(
+        (await refused(() => save(id, LEFT), "brand-colours-left"))
+          .brandColours,
+        { values: ["#ff6600"], more: false },
+      );
+      assert.deepEqual(
+        (await audited(id)).map(({ action }) => action),
+        ["document.brand-off"],
+      );
+    },
+  );
+
+  await t.test(
     "a malformed brand line makes no document; a private draft keeps it",
     async () => {
       const wrong = diagram("Off");
       await refused(() => create(erinPersonal, wrong), "brand-line-invalid");
-      const id = await made(erinPersonal, ON);
+      const id = await privateDraft();
       const kept = await save(id, wrong);
       assert.equal(kept.status, 201, kept.body);
       const { rows } = await db.query(

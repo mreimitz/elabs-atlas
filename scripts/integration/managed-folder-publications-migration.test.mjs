@@ -22,6 +22,8 @@ import {
   migratedFrom,
   prefixMigration,
   addFixtureAccessMarks,
+  addFixtureFolderTrash,
+  dropFixtureFolderTrash,
   addFixtureDesignTables,
   addFixtureFolderGrantTime,
   addFixtureSubjectColumns,
@@ -214,6 +216,8 @@ test("migration 037: folder publications on an upgraded PostgreSQL", async (t) =
   await addFixtureTagTables(db);
   // ...and the DG-325 design defaults (see addFixtureDesignTables).
   await addFixtureDesignTables(db);
+  // ...read with the Design area's live folders (see addFixtureFolderTrash).
+  await addFixtureFolderTrash(db);
   // ...and the comment marker colour of each session's subject (see addFixtureSubjectColumns).
   await addFixtureSubjectColumns(db);
   // ...and the access mark an approval writes (see addFixtureAccessMarks).
@@ -341,6 +345,7 @@ test("migration 037: folder publications on an upgraded PostgreSQL", async (t) =
   // The full migration applies exactly 037.
   await dropFixtureTagTables(db);
   await dropFixtureDesignTables(db);
+  await dropFixtureFolderTrash(db);
   await dropFixtureSubjectColumns(db);
   await dropFixtureAccessMarks(db);
   await dropFixtureFolderGrantTime(db);

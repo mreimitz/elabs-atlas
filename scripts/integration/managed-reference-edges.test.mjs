@@ -34,6 +34,10 @@ import {
   MIGRATION_FILES,
   prefixMigration,
   addFixtureAccessMarks,
+  addFixtureFolderTrash,
+  dropFixtureFolderTrash,
+  addFixtureStarterDeliveries,
+  dropFixtureStarterDeliveries,
   addFixtureDesignTables,
   addFixtureSubjectColumns,
   addFixtureTagTables,
@@ -206,6 +210,10 @@ test("the reference index on PostgreSQL", async (t) => {
   await addFixtureTagTables(db);
   // ...and the DG-325 design defaults (see addFixtureDesignTables).
   await addFixtureDesignTables(db);
+  // ...read with the Design area's live folders (see addFixtureFolderTrash).
+  await addFixtureFolderTrash(db);
+  // ...and the release story design's delivery (see addFixtureStarterDeliveries).
+  await addFixtureStarterDeliveries(db);
   // ...and the comment marker colour of each session's subject (see addFixtureSubjectColumns).
   await addFixtureSubjectColumns(db);
   // ...and the access mark an approval writes (see addFixtureAccessMarks).
@@ -622,6 +630,8 @@ test("the reference index on PostgreSQL", async (t) => {
     async () => {
       await dropFixtureTagTables(db);
       await dropFixtureDesignTables(db);
+      await dropFixtureFolderTrash(db);
+      await dropFixtureStarterDeliveries(db);
       await dropFixtureSubjectColumns(db);
       await dropFixtureAccessMarks(db);
       await dropFixtureFolderGrantTime(db);

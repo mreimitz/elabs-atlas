@@ -10,6 +10,7 @@
 * **Open for 590-C: what the author sees.** The author sees that the form takes no answers and must be published again. A respondent reads only that it takes no answers, with no reason that names the table.
 * **Open for 590-C: names copied from a linked table** (`fixed_names`). When the row behind a name is erased, the name stays in the published form. 590-C handles that, with a test, before it writes the column.
 * **Open for 590-C: a table a form stands on.** Moving, trashing or purging a table warns nobody that a form stands on it.
+* **Known limits of what is built** (slice 590-B3). Search finds a form by its title only. Whoever contributes to the form's folder can read the form's text, also without the right to its table. An open page shows a new answer at its next look, not at once. Restoring a whole history checks no form. An answer holds neither the rows of a linked table nor the shared choices of a workbook, so either can change while it is written.
 * **Open: references of a form.** A form has none today, so "Used in" names it nowhere. If it gets one to its table, a reader of the form must not learn the table from it, and the table must name the form only to people who may see it.
 
 ## 2026-12-31

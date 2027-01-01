@@ -3484,16 +3484,15 @@ export function createTableRowServices(config) {
      *   (migration 174) the comments on the rows and the copies of this table
      *   by id. It locks no document, before or after.
      * - An approval: policy (shared), the documents (`lockPublished`,
-     *   review-services.mjs), then the stores (`hold` and `move`,
-     *   table-publishing.mjs).
+     *   review-services.mjs), then every store it locks or changes at once
+     *   (`holdAll`, table-publishing.mjs), before it changes the first.
      * - Emptying the Trash: the documents and folders, then everything of them
      *   in one statement (`lockEntry` and `removeSet`, trash-purge.mjs). This
      *   erase never meets it: a table in the Trash is refused here.
      * - An erase of a person's answers, their own or an administrator's:
      *   policy, then store by store in id order (`eraseAnswerBatches`). It
-     *   takes several stores, and the approval of a workbook moves its tables
-     *   in the workbook's order: those two can meet in a circle. PostgreSQL
-     *   then ends one, which wrote nothing and is done again (DG-593, log).
+     *   takes several stores, and so does the approval of a workbook, which
+     *   holds them all by id first: one of the two waits for the other.
      */
     async erase(input) {
       const enabled = config.tableErasure === true;

@@ -22,6 +22,7 @@ import { call, templateWorld } from "./template-versions-fixture.mjs";
 import { personalFolders } from "./personal-folders.mjs";
 import { createFolderServices } from "../../server/managed/folder-services.mjs";
 import { lockAnswerStore } from "../../server/managed/form-answers.mjs";
+import { createFormServices } from "../../server/managed/form-services.mjs";
 import { aggregateEtag } from "../../server/managed/preconditions.mjs";
 import { backfillSearchText } from "../../server/managed/search-text.mjs";
 import { runTrashPurge } from "../../server/managed/trash-purge.mjs";
@@ -57,7 +58,29 @@ const sha = (text) =>
 const nap = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 test("DG-590 the document kind form", async (t) => {
+  // Runs inside an answer's transaction, once it found its table without rows
+  // and before it makes the store for them.
+  let beforeStore = null;
   const w = await templateWorld(t, {
+    seams: {
+      createFormServices: (config) => {
+        const transaction = (fn, options) =>
+          config.store.transaction((tx) => {
+            const { query } = tx;
+            tx.query = async (...statement) => {
+              const text = statement[0]?.text ?? statement[0];
+              if (/^INSERT INTO table_stores\b/.test(text))
+                await beforeStore?.();
+              return query.apply(tx, statement);
+            };
+            return fn(tx);
+          }, options);
+        return createFormServices({
+          ...config,
+          store: { ...config.store, transaction },
+        });
+      },
+    },
     services: {
       apiKeyPepper: Buffer.alloc(32, 7).toString("base64url"),
       mcpEnabled: true,
@@ -1189,6 +1212,109 @@ test("DG-590 the document kind form", async (t) => {
       );
       ok(sent, 201);
       assert.equal((await rowsOf(tableId)).length, 2);
+    },
+  );
+
+  // The answer read the table as a draft without rows. Sending the table for approval makes the
+  // store and the approval moves it to Public, both before the answer makes one. No lock holds
+  // the answer up: it has none yet that either of them waits for.
+  // Revert, each alone: in form-services.mjs `lockedTable` the line
+  // `publishedAs: named.published_as,` (the answer then lies in a second store, of the draft); in
+  // form-services.mjs `write` the repeat, `return repeatOnTypeChange(async () => {` and its
+  // `});` (the person is then told to try again).
+  await t.test(
+    "a first answer beside its table's move to Public lands there, once",
+    async () => {
+      const { id, tableId } = await pair("First answer");
+      const [wish, other] = ok(await fill(named, id)).questions.map(
+        (question) => question.id,
+      );
+      const ada = await w.employee("Ada Approver", [w.adminGroup]);
+      const { children } = await folders.ensurePublicArea({
+        actor: ada.actor,
+        requestId: randomUUID(),
+      });
+      const storesOf = (ids) =>
+        all(
+          "SELECT document_id, kind, row_count::int AS n FROM table_stores WHERE document_id=ANY($1::uuid[])",
+          [ids],
+        );
+      const moveToPublic = async () => {
+        const proposal = ok(
+          await send(author, "POST", "/api/v1/proposals", {
+            targetFolderId: Object.values(children)[0].id,
+            submittedDocumentId: tableId,
+            submittedRevisionId: (await head(tableId)).headRevisionId,
+            expectedPublicationId: null,
+            summary: "For everyone",
+            rows: "move",
+          }),
+          201,
+        );
+        const approved = await w.approve(ada, proposal);
+        assert.ok([200, 201].includes(approved.status), approved.body);
+      };
+      assert.deepEqual(await storesOf([tableId]), []);
+      let moves = 0;
+      let failed = null;
+      beforeStore = async () => {
+        moves += 1;
+        if (moves > 1) return;
+        try {
+          await moveToPublic();
+        } catch (error) {
+          // Thrown in here it would only be the answer's own refusal.
+          failed = error;
+        }
+      };
+      const key = randomUUID();
+      let res;
+      try {
+        res = await answer(named, id, { [wish]: "First" }, key);
+      } finally {
+        beforeStore = null;
+      }
+      if (failed) throw failed;
+      assert.equal(moves, 1, "the table moved while the answer was under way");
+      assert.deepEqual(ok(silent(res, tableId, "moved"), 201), { sent: true });
+
+      const [{ published_as: shown }] = await all(
+        "SELECT published_as FROM documents WHERE id=$1",
+        [tableId],
+      );
+      assert.notEqual(shown, null);
+      const once = async () => {
+        // One store, of the table in Public, and none left under the draft.
+        assert.deepEqual(await storesOf([tableId, shown]), [
+          { document_id: shown, kind: "table", n: 1 },
+        ]);
+        const rows = await rowsOf(shown);
+        assert.deepEqual(
+          rows.map((row) => [row.cells, row.via_form]),
+          [[{ zz_wish: "First" }, id]],
+        );
+        assert.deepEqual(
+          await all(
+            "SELECT store_id, row_id, respondent FROM form_answers WHERE form_id=$1",
+            [id],
+          ),
+          [
+            {
+              store_id: await storeOf(shown),
+              row_id: rows[0].id,
+              respondent: named.actor.id,
+            },
+          ],
+        );
+        assert.deepEqual(
+          ok(await fill(named, id)).answers.map(({ answers }) => answers),
+          [{ [wish]: "First", [other]: null }],
+        );
+      };
+      await once();
+      // The same request again is the same answer.
+      ok(await answer(named, id, { [wish]: "First" }, key), 201);
+      await once();
     },
   );
 

@@ -696,3 +696,42 @@ test("every place where an approval can write a table's text lets its rows follo
     ["appendAgain"],
   );
 });
+
+test("an approval holds all its tables once, before it writes anything", () => {
+  const text = readFileSync(
+    new URL("../../server/managed/review-services.mjs", import.meta.url),
+    "utf8",
+  );
+  const from = text.indexOf("  async function approveIn(");
+  const approval = text.slice(from, text.indexOf("\n  }\n", from));
+  const at = (words, after = 0) => {
+    const index = approval.indexOf(words, after);
+    assert.notEqual(index, -1, words);
+    return index;
+  };
+  // The documents of the tables are locked with the request's own.
+  assert.match(
+    approval.slice(at("await lockPublished("), at("tx.idempotency.lockOnly(")),
+    /tables\?\.documents/,
+  );
+  // One call in each of the two ways: into a folder, and to a document there.
+  const calls = [...approval.matchAll(/await holdTables\(\);/g)].map(
+    ({ index }) => index,
+  );
+  const other = at("const run = togetherRun(");
+  assert.equal(calls.length, 2);
+  assert.ok(at("const folderPlan = await draftPlan(") < calls[0]);
+  assert.ok(calls[0] < at("approveIntoFolder(") && calls[0] < other);
+  assert.ok(at(": await draftPlan(", other) < calls[1]);
+  for (const write of [
+    "preparedCommands.execute(",
+    "await rowsFollow(",
+    "await publishDocumentProposal(",
+  ])
+    assert.ok(calls[1] < at(write), write);
+  // Without tables it asks the database nothing.
+  assert.match(
+    approval.slice(at("const holdTables = ")),
+    /^const holdTables = async \(\) => \{\s*if \(tables\)\s*await tablePublishing\(\)\.holdAll\(/,
+  );
+});

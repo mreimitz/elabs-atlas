@@ -1222,7 +1222,16 @@ test("a merged text with colours left tells the approver what its author does; a
   // brand rules (brand-save.test.mjs proves that they refuse these texts).
   const diagram = (brand, fill, title = "Plan") =>
     `diagram: "1"\n${brand}title: ${title}\nnodes:\n  - id: a\n    fill: "${fill}"\n`;
-  for (const [rule, base, current, submitted] of [
+  const story = (brand, style) =>
+    `---\n${brand}title: Deck\n---\n\n# One\n\n<span${style}>Live</span>\n`;
+  for (const [rule, base, current, submitted, kind = "diagram"] of [
+    [
+      "brand-colours-left",
+      story("brand: off\n", ""),
+      story("brand: off\n", ' style="color: #ff6600"'),
+      story("", ""),
+      "story",
+    ],
     [
       "brand-colours-left",
       diagram("brand: off\n", "accent"),
@@ -1242,8 +1251,8 @@ test("a merged text with colours left tells the approver what its author does; a
     const prepared = w.config.contentServices.preparedCommands;
     prepared.prepareSave = async ({ input }) => {
       try {
-        requireColoursGone("diagram", current, input.yaml);
-        requireBrandLine("diagram", input.yaml);
+        requireColoursGone(kind, current, input.yaml);
+        requireBrandLine(kind, input.yaml);
       } catch (error) {
         refusal = error;
         throw error;
@@ -1269,6 +1278,11 @@ test("a merged text with colours left tells the approver what its author does; a
         );
       }
       assert.match(tool.hint, /Do not retry/);
+      assert.match(
+        tool.error,
+        /^This suggestion puts the diagram or story back/,
+      );
+      assert.match(tool.hint, /a story: a class of the design/);
     }
     assert.deepEqual(w.saved, []);
     // Another refusal of the save stays what it is.

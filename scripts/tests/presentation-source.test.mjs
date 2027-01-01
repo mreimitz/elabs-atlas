@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
+import ts from "typescript";
 import {
   addPresentationIds,
   parseAttributes,
@@ -254,6 +255,43 @@ const FIGURE_DISPLAY = "../../src/illustration/figure/display.mjs";
 const DESIGN_FOLLOW = "../../src/spec/design-follow.mjs";
 /** DG-610: the brand line and the strict colour grammar of an off-brand story's styles. */
 const BRAND_RULES = "../../src/spec/brand-rules.mjs";
+/**
+ * The statements of a module's source that load another module, as written: `import … from`, a bare
+ * `import "…"` and `export … from`, wherever they stand in a line.
+ */
+const moduleStatements = (source) => {
+  const file = ts.createSourceFile(
+    "module.mjs",
+    source,
+    ts.ScriptTarget.Latest,
+  );
+  return file.statements
+    .filter((statement) => statement.moduleSpecifier)
+    .map((statement) => statement.getText(file));
+};
+
+test("a module is loaded by three forms of statement, and each one is seen", () => {
+  for (const statement of [
+    'import { a } from "./x.mjs";',
+    'import {\n  a,\n} from "./x.mjs"',
+    'import "./x.mjs";',
+    'import"./x.mjs"',
+    'export * from "./x.mjs";',
+    'export { a } from "./x.mjs";',
+  ]) {
+    assert.deepEqual(moduleStatements(statement), [statement]);
+    assert.deepEqual(moduleStatements(`const b = 1; ${statement}`), [
+      statement,
+    ]);
+  }
+  for (const other of [
+    '// import "./x.mjs";',
+    "export const a = 'import \"./x.mjs\"';",
+    "export { b }; const b = 1;",
+  ])
+    assert.deepEqual(moduleStatements(other), []);
+});
+
 test("the presentation modules run in a browser bundle: no Node APIs, only yaml and siblings", async () => {
   for (const name of [
     "story-source.mjs",
@@ -324,7 +362,7 @@ test("the presentation modules run in a browser bundle: no Node APIs, only yaml 
     "utf8",
   );
   assert.deepEqual(
-    [...rules.matchAll(/^\s*import\s[^;]*;/gm)].map((m) => m[0].trim()),
+    moduleStatements(rules),
     ['import { dialectAliases } from "../themes/base-theme-data.mjs";'],
     "brand-rules.mjs imports",
   );

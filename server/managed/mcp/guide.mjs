@@ -664,6 +664,7 @@ const DESIGN_ARGUMENT = Object.freeze({
  */
 const STORY_GUIDE_PARTS = Object.freeze({
   operations: Object.freeze({
+    customColours: STORY_GUIDE.customColours,
     operations: STORY_GUIDE.operations,
     operationsExample: STORY_GUIDE.operationsExample,
   }),
@@ -683,7 +684,7 @@ export const GUIDE_STORY_PARTS = Object.freeze(Object.keys(STORY_GUIDE_PARTS));
 
 /** What write kind story says in place of its operations (DG-343). */
 const STORY_OPERATIONS_POINTER =
-  'The write operations (every op with its arguments, and an operations example) are served on their own: guide {verb: "write", kind: "story", part: "operations"}. Read it before you save with operations.';
+  'The write operations (with an example) and customColours (brand: off only) are served on their own: guide {verb: "write", kind: "story", part: "operations"}. Read it before you save either.';
 
 /** The write verb's `part` argument (DG-343). */
 const PART_ARGUMENT = Object.freeze({

@@ -892,6 +892,25 @@ test("hosted MCP on PostgreSQL: the person's own permissions through the route a
       );
       assert.equal(saved.diagnosticCount, bad.diagnosticCount);
       assert.match(saved.diagnosticsNote, /pinned references/);
+      // DG-610: a colour of its own on brand: the refusal names the way out, never the value.
+      const coloured = await refused(
+        alex,
+        "diagram_write",
+        {
+          documentId,
+          etag: read.etag,
+          expectedRevisionId: read.revision.id,
+          yaml: 'diagram: "1"\nnodes:\n  - id: root\n    fill: "#ff6600"\nedges: []\n',
+          schemaVersion: "1",
+        },
+        "validation-failed",
+      );
+      assert.match(
+        coloured.error,
+        /^Content failed validation: Use a theme fill name \([^)]*\baccent\b[^)]*\), not a colour\. To allow custom colours in this diagram, write "brand: off" at its top level\./,
+      );
+      assert.doesNotMatch(coloured.error, /#ff6600/);
+      assert.ok(coloured.diagnosticCount >= 1);
       // Validation writes nothing; neither does a refused save.
       assert.deepEqual(await counts(), before);
     },

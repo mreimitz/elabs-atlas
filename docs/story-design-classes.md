@@ -2,7 +2,8 @@
 
 A Story design (`story-template`, schema `schema/story-template.v1.json`) issues the only classes a
 slide's free HTML may use. `story` verb `contract` lists them (`sections: ["classes"]`) and
-`story` verb `validate` refuses any other class, an inline style, a literal colour and inline SVG. This
+`story` verb `validate` refuses any other class, an inline style, a literal colour and inline SVG (a story
+that says `brand: off` may colour its text: `docs/dialect-v2.md`, "Stories"). This
 page covers the parts of that vocabulary added for RS-36 (DG-418), the ink precedence fixed
 with DG-419, the type scale on a wrapper and Markdown tables fixed with DG-421, and the region
 type keys of RS-37 (DG-429), and the panel frames, layout utilities, arrow labels and legend of

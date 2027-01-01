@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { request } from "node:http";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
@@ -28,11 +29,13 @@ import { FRESH_MIGRATION } from "./migration-expectations.mjs";
 import { buildManagedEngine } from "../build-managed-engine.mjs";
 import { configInput, tenantId } from "../tests/helpers/identity-harness.mjs";
 import { unsafeThenAuthenticate } from "../tests/helpers/unsafe-identity.mjs";
+import { findStarterContent, noPackContent } from "./helpers/active-pack.mjs";
 
 /**
  * DG-610 on PostgreSQL, through the real composition and routes: a diagram's custom colours and
- * its brand line over create, save, restore, copy and the publication of a save in Public. Erin
- * is an administrator and owns the Public area. What is refused writes no revision and no audit
+ * its brand line over create, save, restore, copy and the publication of a save in Public, and a
+ * story's over save, restore and the approval of a stale suggestion. Erin is an administrator and
+ * owns the Public area; Bob contributes to her team folder. What is refused writes no revision and no audit
  * row; what is written off brand has exactly one `document.brand-off` row.
  */
 const connectionString = process.env.ATLAS_DB_TEST_URL;
@@ -54,6 +57,12 @@ const diagram = (brand, fill) =>
 const ON = diagram(null),
   OFF = diagram("off", "#ff6600"),
   LEFT = diagram(null, "#ff6600");
+const CORPORATE_TEMPLATE = findStarterContent(
+  "templates/corporate.story-template.yaml",
+);
+/** A story valid for `corporate`, with a custom colour in its first slide when `colour`. */
+const story = (brand, colour, { title = "Main" } = {}) =>
+  `---\nkind: customer-pitch\ntemplate: corporate\ncustomer: Fixture\ntitle: Pitch\n${brand ? `brand: ${brand}\n` : ""}story:\n  scenes:\n    - { type: slide, id: s-open }\n    - { type: slide, id: s-close }\n  routes:\n    - { title: "${title}", id: rt-main, default: true, stops: [s-open, s-close] }\n---\n\n--- {#s-open}\n# Opening\n\n${colour ? `Now <span style="color: ${colour}">live</span>.` : "Now live."}\n\n--- {#s-close}\n# Close\n\nThe end.\n`;
 
 async function serve(t, dependencies) {
   const dir = await mkdtemp(join(tmpdir(), "atlas-brand-save-db-"));
@@ -277,25 +286,30 @@ test("the brand line and the custom colours on PostgreSQL: create, save, restore
     return response.json.id;
   };
   /** A change of the document's head, as the editor sends it. */
-  const change = async (id, path, body) => {
+  const change = async (id, path, body, who = erin) => {
     const at = await row(id);
     return postJson(
-      erin,
+      who,
       `/api/v1/documents/${id}/${path}`,
       { expectedRevisionId: at.head_revision_id, summary: "", ...body },
       { "If-Match": await documentEtag(id) },
     );
   };
-  const save = async (id, yaml) => {
+  const save = async (id, yaml, who) => {
     const { visibility, publication_id } = await row(id);
-    return change(id, "revisions", {
-      yaml,
-      schemaVersion: "1",
-      // A private copy keeps the review base it was made from.
-      ...(visibility === "private"
-        ? {}
-        : { reviewBasePublicationId: publication_id }),
-    });
+    return change(
+      id,
+      "revisions",
+      {
+        yaml,
+        schemaVersion: "1",
+        // A private copy keeps the review base it was made from.
+        ...(visibility === "private"
+          ? {}
+          : { reviewBasePublicationId: publication_id }),
+      },
+      who,
+    );
   };
   const audited = async (id) =>
     (
@@ -317,6 +331,7 @@ test("the brand line and the custom colours on PostgreSQL: create, save, restore
     assert.equal(response.status, 422, response.body);
     assert.equal(response.json.code, "validation-failed", response.body);
     assert.deepEqual(await counts(), before);
+    return response.json;
   };
   /** Refused 400 for `rule`, with nothing written. */
   const refused = async (run, rule) => {
@@ -414,7 +429,15 @@ test("the brand line and the custom colours on PostgreSQL: create, save, restore
     "a document in the Personal area is shared: an invalid text is refused, and so is back on brand with a colour left",
     async () => {
       const id = await sharedInPersonal();
-      await invalid(() => save(id, LEFT));
+      // Created or saved, the refusal says that it is the colour and how to go on.
+      for (const run of [
+        () => create(erinPersonal, LEFT),
+        () => save(id, LEFT),
+      ]) {
+        const { error } = await invalid(run);
+        assert.match(error, /Use a theme fill name .*"brand: off"/);
+        assert.doesNotMatch(error, /ff6600/);
+      }
       await refused(() => save(id, diagram("Off")), "brand-line-invalid");
       const off = await save(id, OFF);
       assert.equal(off.status, 201, off.body);
@@ -427,6 +450,173 @@ test("the brand line and the custom colours on PostgreSQL: create, save, restore
         (await audited(id)).map(({ action }) => action),
         ["document.brand-off"],
       );
+    },
+  );
+
+  await t.test(
+    "a story goes back on brand as a diagram does: refused for a save, a restore and an approval while a colour is left",
+    async (t) => {
+      if (!CORPORATE_TEMPLATE)
+        return t.skip(noPackContent("story template `corporate`"));
+      const bob = await employee("Bob");
+      await folders.ensurePersonalArea({
+        actor: bob.actor,
+        requestId: randomUUID(),
+      });
+      // Erin's team folder, which Bob contributes to; the template is published there.
+      const team = await store.transaction(
+        async (tx) => {
+          const folder = await tx.folders.create({
+            audit: {
+              actorId: erin.actor.id,
+              action: "brand-save.fixture",
+              requestId: randomUUID(),
+            },
+            name: "Team",
+            ownerIds: [erin.actor.id],
+            accessMode: "restricted",
+          });
+          for (const [who, role] of [
+            [erin, "folder-owner"],
+            [bob, "contributor"],
+          ])
+            await tx.grants.add({
+              folderId: folder.id,
+              tenantId,
+              principalType: "user",
+              objectId: who.actor.objectId,
+              role,
+            });
+          return folder;
+        },
+        { policyMutation: true },
+      );
+      const suggest = async (who, target, from, expectedPublicationId) => {
+        const sent = await postJson(who, "/api/v1/proposals", {
+          targetDocumentId: target,
+          submittedDocumentId: from,
+          submittedRevisionId: (await row(from)).head_revision_id,
+          expectedPublicationId,
+          summary: "Suggested",
+        });
+        assert.equal(sent.status, 201, sent.body);
+        return sent.json;
+      };
+      const approve = async (proposal) => {
+        const path = `/api/v1/proposals/${proposal.id}`,
+          read = await getHttp(erin, path);
+        assert.equal(read.status, 200, read.body);
+        return postJson(
+          erin,
+          `${path}/approve`,
+          {
+            expectedPublicationId: proposal.expectedPublicationId,
+            submittedRevisionId: proposal.submittedRevisionId,
+            comment: "Approved",
+          },
+          { "If-Match": read.headers.etag, "Idempotency-Key": randomUUID() },
+        );
+      };
+      const publish = async (id) => {
+        const { publication_id: now } = await row(id);
+        const approved = await approve(await suggest(erin, id, id, now));
+        assert.equal(approved.status, 201, approved.body);
+        return (await row(id)).publication_id;
+      };
+      const template = await createContentServices({
+        store,
+        tenantId,
+        clock: Date.now,
+        administratorEvidence,
+        ...compatibility,
+      }).createTemplate({
+        actor: erin.actor,
+        folderId: team.id,
+        title: "Corporate",
+        manifest: readFileSync(CORPORATE_TEMPLATE, "utf8"),
+        requestId: randomUUID(),
+      });
+      await publish(template.value.id);
+      const madeStory = async (folderId, yaml) => {
+        const response = await postJson(erin, "/api/v1/stories", {
+          folderId,
+          title: "Pitch",
+          yaml,
+        });
+        assert.equal(response.status, 201, response.body);
+        return response.json.id;
+      };
+
+      // Save and restore, in a private draft: Erin's own copy of a published story.
+      const source = await madeStory(team.id, story(null));
+      const copiedOwn = await postJson(erin, "/api/v1/copies", {
+        sourcePublicationId: await publish(source),
+      });
+      assert.equal(copiedOwn.status, 201, copiedOwn.body);
+      const own = copiedOwn.json.documentId;
+      assert.equal((await row(own)).visibility, "private");
+      const draft = await save(own, story(null, "#1f5f32"));
+      assert.equal(draft.status, 201, draft.body);
+      assert.equal((await save(own, story("off", "#1f5f32"))).status, 201);
+      for (const run of [
+        () => save(own, story(null, "#1f5f32")),
+        () => change(own, "restore", { revisionId: draft.json.id }),
+      ])
+        assert.deepEqual(
+          (await refused(run, "brand-colours-left")).brandColours,
+          { values: ["#1f5f32"], more: false },
+        );
+      // A number in a nested title is no colour.
+      const on = await save(own, story(null, null, { title: "Ticket #1234" }));
+      assert.equal(on.status, 201, on.body);
+      assert.deepEqual(
+        (await audited(own)).map(({ action }) => action),
+        ["document.brand-off", "document.brand-on"],
+      );
+
+      // A story created in the Personal area is shared: a colour on brand is not stored at all.
+      const personal = await madeStory(erinPersonal, story(null));
+      assert.equal((await row(personal)).visibility, "shared");
+      await invalid(() => save(personal, story(null, "#1f5f32")));
+      const personalOff = await save(personal, story("off", "#1f5f32"));
+      assert.equal(personalOff.status, 201, personalOff.body);
+      assert.deepEqual(
+        (
+          await refused(
+            () => save(personal, story(null, "#1f5f32")),
+            "brand-colours-left",
+          )
+        ).brandColours,
+        { values: ["#1f5f32"], more: false },
+      );
+      assert.deepEqual(
+        (await audited(personal)).map(({ action }) => action),
+        ["document.brand-off"],
+      );
+
+      // The approval: Bob takes his copy back on brand while Erin adds a colour to hers.
+      const shared = await madeStory(team.id, story("off"));
+      const first = await publish(shared);
+      const copied = await postJson(bob, "/api/v1/copies", {
+        sourcePublicationId: first,
+      });
+      assert.equal(copied.status, 201, copied.body);
+      const copy = copied.json.documentId;
+      assert.equal((await row(copy)).visibility, "private");
+      const his = await save(copy, story(null), bob);
+      assert.equal(his.status, 201, his.body);
+      const proposal = await suggest(bob, shared, copy, first);
+      const hers = await save(shared, story("off", "#1f5f32"));
+      assert.equal(hers.status, 201, hers.body);
+      if ((await row(shared)).publication_id === first) await publish(shared);
+      assert.notEqual((await row(shared)).publication_id, first);
+      const answer = await refused(
+        () => approve(proposal),
+        "brand-colours-left",
+      );
+      assert.equal(Object.hasOwn(answer, "brandColours"), false);
+      assert.doesNotMatch(JSON.stringify(answer), /1f5f32/);
+      assert.match(answer.error, /author removes the custom colours, or keeps/);
     },
   );
 

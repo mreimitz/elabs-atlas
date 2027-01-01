@@ -12,6 +12,9 @@ import {
   brandOf,
   brandReading,
   brandSwitch,
+  fillColourProblems,
+  OTHER_ERRORS,
+  requireColoursGone,
 } from "../../server/managed/brand-mode.mjs";
 import {
   brandSettingsEtag,
@@ -20,8 +23,14 @@ import {
 import { REFUSAL_RULES } from "../../server/managed/store-errors.mjs";
 import { compilePresentation } from "../../server/managed/story-compile.mjs";
 import { renderSlide } from "../../server/managed/story-render.mjs";
+import { parsePresentation } from "../../server/managed/story-source.mjs";
 import contract from "../../tests/fixtures/presentation-contract/corporate.mjs";
 import { sampleDesign } from "./helpers/presentation-brand.mjs";
+import {
+  STYLE_ATTACKS,
+  STYLE_IN_CODE,
+  storyText,
+} from "./helpers/story-colour-cases.mjs";
 
 /**
  * DG-610 (slice A): an asset's brand mode, the switch audit it implies, the conservative colour
@@ -45,6 +54,41 @@ test("brand mode: off and on as written, no line is on, a broken line is neither
   // Kinds without a brand mode answer null.
   assert.equal(brandOf("theme", "brand: off\n"), null);
   assert.equal(brandOf("whiteboard", "brand: off\n"), null);
+});
+
+test("a refused diagram: a colour of its own is named once, anything else is only said to be there", () => {
+  const yamlText =
+    'nodes:\n  - id: a\n    fill: "#ff6600"\n  - id: b\n    titleFill: red\n  - id: c\n    fill: accnt\n';
+  const issue = (path, line, over = {}) => ({
+    path,
+    code: "not-in-enum",
+    message: "Use a fill name.",
+    severity: "error",
+    stage: "dialect",
+    range: { start: { line, col: 11 } },
+    ...over,
+  });
+  const colour = issue("nodes[0].fill", 3),
+    other = issue("nodes[1].titleFill", 5),
+    named = { message: "Use a fill name.", sceneId: null, line: 3 },
+    more = { message: OTHER_ERRORS, sceneId: null, line: null };
+  const of = (issues, errors) =>
+    fillColourProblems({ yamlText, issues }, errors);
+  assert.deepEqual(of([colour, other], 2), [named]);
+  // Two sentences (one form is unread, say) are both told.
+  assert.equal(of([colour, { ...other, message: "Other." }], 2).length, 2);
+  for (const beside of [
+    issue("nodes[2].fill", 7, { message: '"accnt" is no name.' }),
+    issue("nodes[0].fill", 3, { stage: "dependency" }),
+    issue("nodes", 1, { code: "wrong-type" }),
+  ]) {
+    assert.deepEqual(of([colour, beside], 2), [named, more]);
+    assert.deepEqual(of([beside], 1), [], "alone it is not a colour's error");
+  }
+  // An error that only the refusal knows, and a warning, which is none.
+  assert.deepEqual(of([colour], 2), [named, more]);
+  assert.deepEqual(of([colour, { ...other, severity: "warning" }], 1), [named]);
+  assert.deepEqual(fillColourProblems(null, 1), []);
 });
 
 test("brand switch: a revision that changes the mode names its audit action", () => {
@@ -258,6 +302,151 @@ test("no colour the story page reads is ever taken for code: 3000 mixed texts", 
   assert.ok(drawn > 100 && code > 20, `${drawn} drawn, ${code} code`);
 });
 
+/** The `style` attributes outside code that the page draws for a story text (DG-610 S2). */
+const drawnStyles = (text) =>
+  (compilePresentation(text, contract, null).tree?.slides ?? []).flatMap(
+    (slide) => [
+      ...renderSlide(slide, manifest)
+        .replace(/<code\b[^>]*>.*?<\/code>/gs, "")
+        .matchAll(/<[a-z][^<>]*\sstyle="(?:background-)?color:[^"]*"/gi),
+    ],
+  );
+const storyValues = (text) => [...brandFacts("story", text).colourValues];
+const waitingStory = (body, brand = "brand: off") =>
+  storyText(
+    "Body",
+    `${brand}\nwaitingScreen:\n  source: ${JSON.stringify(`--- {#s-w layout=title-content}\n# Soon\n\n${body}\n`)}`,
+  );
+/** Every kind of block that draws markup in its text, around `text` (a heading shows it as text). */
+const BLOCKS = {
+  paragraph: (text) => `Some ${text} here`,
+  list: (text) => `- item ${text}\n- two`,
+  "numbered list": (text) => `1. item ${text}`,
+  table: (text) => `| A | B |\n| - | - |\n| ${text} | y |`,
+  card: (text) => `<div class="pr-card">${text}</div>`,
+  "behind a code span": (text) => `Write \`code\` and ${text}`,
+  "behind a formula": (text) => `\\\`:value[a]{n="\`"} \`${text}\``,
+};
+
+test("every style the page draws off brand is counted, in each kind of block and in the waiting screen", () => {
+  const good = [
+    ["color: #1F8F52", "#1F8F52"],
+    ["color:#abc", "#abc"],
+    ["background-color: rgb(16, 32, 48)", "rgb(16, 32, 48)"],
+    ["color: rgba(0, 0, 0, 1);", "rgba(0, 0, 0, 1)"],
+    ["background-color: #ffffff; color: #00000080", "#ffffff"],
+  ].map(([style, value]) => [
+    style,
+    `<span style="${style}">word</span>`,
+    value,
+  ]);
+  for (const [block, around] of Object.entries(BLOCKS))
+    for (const [name, text, value] of good) {
+      const story = storyText(around(text), "brand: off");
+      assert.ok(drawnStyles(story).length > 0, `${block}, drawn: ${name}`);
+      assert.ok(storyValues(story).includes(value), `${block}: ${name}`);
+      assert.ok(
+        storyValues(waitingStory(around(text))).includes(value),
+        `waiting screen, ${block}: ${name}`,
+      );
+    }
+  // What the page refuses or shows as code: were one drawn, it would have to count.
+  for (const [block, around] of Object.entries(BLOCKS))
+    for (const [name, text] of [...STYLE_ATTACKS, ...STYLE_IN_CODE]) {
+      const story = storyText(around(text), "brand: off");
+      if (drawnStyles(story).length)
+        assert.ok(storyValues(story).length > 0, `${block}: ${name}`);
+    }
+});
+
+test("quotes in code and a formula's result hide no drawn colour", () => {
+  const red = '<span style="color: #f00">x</span>';
+  for (const body of [
+    // What looks like one quoted value from the code on holds the attribute that is drawn.
+    `\`\` color=" <x y=' \`\` ${red} don' >`,
+    // On the page the formula's result stands in the place of a text that holds a backtick.
+    `\\\`:value[a]{n="\`"} \`${red}\``,
+  ]) {
+    const story = storyText(body, "brand: off");
+    assert.equal(drawnStyles(story).length, 1, body);
+    assert.deepEqual(storyValues(story), ["#f00"], body);
+  }
+});
+
+test("front matter: what counts is what the story compiler refuses, and a nested number does not", () => {
+  const refusedKeys = (text) =>
+    compilePresentation(text, contract, null).diagnostics.flatMap(
+      ({ code, message }) =>
+        code === "L-103"
+          ? (/^Literal colour in front matter (.*)\.$/.exec(message)?.[1] ?? [])
+          : [],
+    );
+  for (const [line, expected] of [
+    ["subtitle: '#ff6600'", ["#ff6600"]],
+    ["accent: 'rgb(1, 2, 3)'", ["rgb(1, 2, 3)"]],
+    ["subtitle: 'Ticket #1234'", ["#1234"]],
+    ["subtitle: 'Ticket #12'", []],
+    ["tags: ['#ff6600']", []],
+    ["extra:\n  title: 'Ticket #1234'\n  deep: { more: '#ff6600' }", []],
+    ["story:\n  scenes:\n    - { id: s-a, title: 'Ticket #1234' }", []],
+    ["accent: 1234", []],
+    ["a: &x '#ff6600'\nb: [*x]", null],
+  ]) {
+    const text = storyText("Body", line),
+      values = storyValues(text);
+    if (expected) assert.deepEqual(values, expected, line);
+    assert.equal(values.length > 0, refusedKeys(text).length > 0, line);
+  }
+});
+
+test("the waiting screen counts as a slide body does", () => {
+  for (const [body, expected] of [
+    ['<span style="color: #1f5f32">x</span>', ["#1f5f32"]],
+    ['<b style="color:red">x</b>', ["red"]],
+    ['<b style="color:&#35;abc">x</b>', ["#abc"]],
+    ["Ticket #1234", []],
+    ['Write `<b style="color:#abc">x</b>` there', []],
+    ['```\n<b style="color:#abc">x</b>\n```', []],
+  ])
+    assert.deepEqual(storyValues(waitingStory(body)), expected, body);
+  // The front matter, then the waiting screen, then the body.
+  const all = waitingStory('<b style="color:#222222">x</b>')
+    .replace("title: Colours", 'title: "#111111"')
+    .replace("\nBody\n", '\n<b style="color:#333333">x</b>\n');
+  assert.deepEqual(storyValues(all), ["#111111", "#222222", "#333333"]);
+  // A source that is no text, or a screen that is none, is nothing to read.
+  for (const screen of ["x", "[a]", "{ source: 3 }", "{ source: null }"])
+    assert.deepEqual(
+      storyValues(storyText("Body", `waitingScreen: ${screen}`)),
+      [],
+    );
+});
+
+test("no style the page draws off brand goes uncounted: 3000 mixed texts", () => {
+  let seed = 6102,
+    drawn = 0;
+  const pick = (list) =>
+    list[
+      (seed = (Math.imul(seed, 1103515245) + 12345) & 0x7fffffff) % list.length
+    ];
+  const red = '<span style="color: #f00">x</span>';
+  const parts = [
+    ...[red, red, red, "`", "`", "``", "```", '"', "'", "<x y='", ' color="'],
+    ...[" style='", ':value[a]{n="`"}', ":calc[1+1]", "\n", "\n\n", "- "],
+    ...["| ", " | ", "<div>", "</div>", "<!-- ", " -->", " a ", ">", "don't"],
+  ];
+  for (let n = 0; n < 3000; n++) {
+    let body = "";
+    for (let k = 0; k < 12; k++) body += pick(parts);
+    if (!body.includes(red)) continue;
+    const story = storyText(body, "brand: off");
+    if (!drawnStyles(story).length) continue;
+    drawn += 1;
+    assert.ok(storyValues(story).includes("#f00"), JSON.stringify(body));
+  }
+  assert.ok(drawn > 300, `${drawn} drawn`);
+});
+
 test("rules: both Public rules are 400 refusals and name their setting", () => {
   assert.equal(REFUSAL_RULES[OFF_BRAND_PUBLIC_RULE], 400);
   assert.equal(REFUSAL_RULES[FOLDER_SYSTEM_PUBLIC_RULE], 400);
@@ -421,6 +610,9 @@ for (const [name, text, expected] of [
     [],
   ],
   ["tags and backticks", filled("<a ` "), []],
+  ["quoted values that never end", filled('color=" '), []],
+  ["quoted values in both quotes", filled(`color=" style=' `), []],
+  ["formulas and backticks", filled("`:value[a]` "), []],
   [
     "200,000 code spans in a paragraph",
     `# A\n\n${"`a` ".repeat(200000)}<b style="color:red">x</b>`,
@@ -460,3 +652,176 @@ for (const [name, text, expected] of [
     assert.deepEqual([...colourValues], expected);
     assert.ok(took < 5000, `took ${took} ms`);
   });
+
+/**
+ * The characters that patterns and searches go over while `run` runs: up to each match, the match
+ * and what it only looks at (a look ahead is a group here), or the rest of the text without one.
+ */
+function charactersRead(run) {
+  const { exec } = RegExp.prototype,
+    { slice, indexOf } = String.prototype;
+  let read = 0;
+  RegExp.prototype.exec = function (text) {
+    const from = this.global || this.sticky ? this.lastIndex : 0,
+      match = exec.call(this, text);
+    read += 1;
+    if (match)
+      for (const part of [...match, { length: match.index - from }])
+        read += part?.length ?? 0;
+    else if (!this.sticky) read += Math.max(0, String(text).length - from);
+    return match;
+  };
+  String.prototype.slice = function (...args) {
+    const part = slice.apply(this, args);
+    read += part.length;
+    return part;
+  };
+  String.prototype.indexOf = function (search, from = 0) {
+    const found = indexOf.call(this, search, from);
+    read += Math.max(0, (found === -1 ? this.length : found) - from);
+    return found;
+  };
+  try {
+    run();
+  } finally {
+    RegExp.prototype.exec = exec;
+    Object.assign(String.prototype, { slice, indexOf });
+  }
+  return read;
+}
+
+// Counted, not timed: four times the text is about four times the work, never sixteen times.
+for (const [name, body] of [
+  ['many style="', (n) => 'style="'.repeat(n)],
+  ["many style='", (n) => "style='".repeat(n)],
+  [
+    "many style=\" and one ' never closed",
+    (n) => `style='${'style="'.repeat(n)}`,
+  ],
+  [
+    "many style=' and one \" never closed",
+    (n) => `style="${"style='".repeat(n)}`,
+  ],
+  ["both quotes in turn", (n) => `style="style='`.repeat(n)],
+  [
+    "both quotes, all of one kind first",
+    (n) => 'style="'.repeat(n) + "style='".repeat(n),
+  ],
+  [
+    "one closing quote far away",
+    (n) => `${'style="'.repeat(n)}${"x ".repeat(4 * n)}"`,
+  ],
+  [
+    "one closing ' far away",
+    (n) => `${"style='".repeat(n)}${"x ".repeat(4 * n)}'`,
+  ],
+])
+  for (const [way, read] of [
+    [
+      "the Public check",
+      (text) =>
+        assert.equal(
+          brandFacts("story", storyText(text, "brand: off")).colourValues
+            .length,
+          0,
+        ),
+    ],
+    [
+      "the save",
+      (text) =>
+        requireColoursGone(
+          "story",
+          storyText(text, "brand: off"),
+          storyText(text, "brand: on"),
+        ),
+    ],
+  ])
+    test(`four times as many styles are about four times the work of ${way}: ${name}`, () => {
+      const work = (count) => charactersRead(() => read(body(count)));
+      const [small, large] = [work(500), work(2000)];
+      assert.ok(small > 500 * 7, `${small} characters: the text was not read`);
+      assert.ok(large < small * 6, `${small} then ${large} characters read`);
+    });
+
+test("the body starts where the compiler's own reading of the story starts it", () => {
+  const nested = `story:\n  scenes:\n    - { id: s-a, title: '<b style="color: #00ff00">n</b>' }\n`,
+    body = '<b style="color: #ff0000">first</b>\n\n--- {#s-a}\n# A\n',
+    lf = `---\nbrand: off\n${nested}---\n${body}`;
+  const crlf = (text) => text.replaceAll("\n", "\r\n");
+  // [name, text, whether its front matter can be read; else the whole text counts]
+  for (const [name, text, readable] of [
+    ["plain", lf, true],
+    ["CRLF", crlf(lf), true],
+    ["a BOM", `\uFEFF${lf}`, true],
+    ["a BOM and CRLF", `\uFEFF${crlf(lf)}`, true],
+    [
+      "spaces behind the closing line",
+      lf.replace(`---\n${body}`, `--- \t\n${body}`),
+      true,
+    ],
+    [
+      "--- in a value",
+      lf.replace(
+        "brand: off\n",
+        'brand: off\nnote: |\n  ---\n  more\nother: "a --- b"\n',
+      ),
+      true,
+    ],
+    [
+      "--- as a line of a quoted value, which ends the front matter",
+      `---\nbrand: off\n${nested}note: "a\n---\n${body}`,
+      false,
+    ],
+    ["unclosed", `---\nbrand: off\n${nested}\n${body.split("---")[0]}`, false],
+    ["empty", `---\n---\n${body}`, true],
+    ["empty, with a BOM and CRLF", `\uFEFF${crlf(`---\n---\n${body}`)}`, true],
+    ["none", body, true],
+  ]) {
+    const { frontMatter, slides } = parsePresentation(text),
+      start = frontMatter === null ? 0 : slides[0].firstLineStart,
+      hexes = (part) => part.match(/#[0-9a-f]{6}\b/g) ?? [];
+    if (frontMatter !== null)
+      assert.ok(
+        text.startsWith("<b style", start),
+        `${name}: starts at ${start}`,
+      );
+    const expected = hexes(readable ? text.slice(start) : text);
+    assert.ok(expected.includes("#ff0000"), name);
+    assert.deepEqual(storyValues(text), expected, name);
+  }
+});
+
+test("markup in a nested title of the front matter draws no colour and is not counted", () => {
+  const title = '<b style="color: #ff6600">Plan</b>',
+    story = (brand) =>
+      storyText(
+        "Body",
+        [
+          `brand: ${brand}`,
+          "story:",
+          "  scenes:",
+          "    - { type: slide, id: s-a }",
+          `    - { type: video, id: s-v, title: '${title}', src: "https://example.com/a.mp4", fallback: '${title}' }`,
+          "  routes:",
+          `    - { id: rt-main, title: '${title}', default: true, stops: [s-a, s-v] }`,
+        ].join("\n"),
+      );
+  const compiled = compilePresentation(story("off"), contract, null);
+  assert.deepEqual(compiled.diagnostics, []);
+  // The compiler keeps both as written, so the page gets them: as text, outside the slides.
+  assert.equal(
+    compiled.story.scenes.find(({ id }) => id === "s-v").title,
+    title,
+  );
+  assert.equal(compiled.story.routes[0].title, title);
+  const html = compiled.tree.slides
+    .map((slide) => renderSlide(slide, manifest))
+    .join("");
+  assert.match(html, /Body/);
+  assert.doesNotMatch(html, /ff6600|Plan/);
+  assert.deepEqual(drawnStyles(story("off")), []);
+  assert.deepEqual(storyValues(story("off")), []);
+  assert.doesNotThrow(() =>
+    requireColoursGone("story", story("off"), story("on")),
+  );
+});

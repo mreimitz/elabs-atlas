@@ -163,8 +163,8 @@ const BRAND_CASES = Object.freeze({
   // `brand-colours-left` for an approval: the approver sent no text and can change none.
   merged: {
     error:
-      "This suggestion puts the diagram back on brand, but together with the current version custom colours are left in it, so nothing was published. Its author removes the custom colours, or keeps the line brand: off, and suggests it again.",
-    hint: "Refused by rule brand-colours-left: the suggestion merged with the current version is on brand and still holds custom colours, so nothing was published. Do not retry. The author of the suggestion updates it to the current version, then replaces each custom colour in fill and titleFill with a fill of the design, or keeps brand: off, and suggests it again.",
+      "This suggestion puts the diagram or story back on brand, but together with the current version custom colours are left in it, so nothing was published. Its author removes the custom colours, or keeps the line brand: off, and suggests it again.",
+    hint: "Refused by rule brand-colours-left: the suggestion merged with the current version is on brand and still holds custom colours, so nothing was published. Do not retry. The author of the suggestion updates it to the current version, then replaces each custom colour with a colour of the design (a diagram: a fill name in fill and titleFill; a story: a class of the design instead of the style), or keeps brand: off, and suggests it again.",
   },
 });
 /** The sentences of a brand refusal that its rule's own would not say truly, or null. */

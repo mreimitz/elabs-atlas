@@ -9,6 +9,7 @@ import { createAuthoringServices } from "../../server/managed/authoring-services
 import { createContentCompatibility } from "../../server/managed/content-compatibility.mjs";
 import { createContentServices } from "../../server/managed/content-services.mjs";
 import { authoringTools } from "../../server/managed/mcp/authoring-tools.mjs";
+import { writeError } from "../../server/managed/routes/domain.mjs";
 import { provePublicationAudience } from "../../server/managed/policy.mjs";
 import { aggregateEtag } from "../../server/managed/preconditions.mjs";
 import { mergeIntoCurrent } from "../../server/managed/proposal-merge.mjs";
@@ -258,6 +259,8 @@ function world({
     revisions: { get: async (key) => facts.revisions[key] },
     publications: { get: async (key) => facts.publications[key] },
     designRecords: { packagePublications: async () => [] },
+    // No template is published: a story is saved as a draft with that as its error.
+    presentationTemplates: { publications: async () => [] },
     documentBlocks: { pinned: async () => [], heads: async () => [] },
     chartConversions: {
       list: async () => [],
@@ -453,6 +456,98 @@ for (const visibility of ["private", "shared"]) {
   });
 }
 
+/** A story with these front matter lines and this text on its slide. */
+const story = (front, body = "Words", title = "Deck") =>
+  `---\nkind: customer-pitch\ntemplate: corporate\ntitle: ${title}\ncustomer: Example\n${front}---\n\n--- {#s-a layout=title-content}\n# One\n\n${body}\n`;
+const COLOURED = '<span style="color: #1f5f32">Live</span>';
+const WAITING = `waitingScreen:\n  source: |\n    --- {#s-w layout=title-content}\n    # Soon\n\n    ${COLOURED}\n`;
+
+test("a story goes back on brand as a diagram does: refused while a colour is left, by save and restore", async () => {
+  const off = story("brand: off\n", COLOURED);
+  for (const visibility of ["private", "shared"])
+    for (const head of [
+      off,
+      story("brand: nope\n", COLOURED),
+      "---\nbrand: off\ntitle: [\n---\n# One\n",
+    ])
+      for (const [text, values] of [
+        [story("", COLOURED), ["#1f5f32"]],
+        [story("brand: on\n", COLOURED), ["#1f5f32"]],
+        [story(WAITING), ["#1f5f32"]],
+        [story("subtitle: '#ff6600'\n"), ["#ff6600"]],
+      ]) {
+        const saved = world({ kind: "story", visibility, head }),
+          answer = await refused(saved, saved.save(text), "brand-colours-left");
+        for (const body of answer)
+          assert.deepEqual(body.brandColours, { values, more: false });
+        const restored = world({
+          kind: "story",
+          visibility,
+          head,
+          earlier: text,
+        });
+        assert.deepEqual(
+          await refused(restored, restored.restore(), "brand-colours-left"),
+          answer,
+        );
+      }
+});
+
+test("a story without a colour left goes back on brand, a number in a nested title too", async () => {
+  const nested =
+    "story:\n  id: st-a\n  scenes:\n    - { id: s-a, title: 'Ticket #1234' }\n";
+  for (const text of [story(""), story(nested, "Ticket #1234")]) {
+    const w = world({
+      kind: "story",
+      visibility: "private",
+      head: story("brand: off\n", COLOURED),
+    });
+    await w.save(text);
+    assert.equal(w.written.length, 1);
+    assert.deepEqual(actions(w), ["document.brand-on"]);
+  }
+  // Nothing is asked of a story that stays off brand, or was on brand already.
+  for (const [head, text] of [
+    [story("brand: off\n"), story("brand: off\n", COLOURED)],
+    [story(""), story("", COLOURED)],
+  ]) {
+    const w = world({ kind: "story", visibility: "private", head });
+    await w.save(text);
+    assert.equal(w.written.length, 1);
+  }
+});
+
+test("who may not write a story learns nothing, and a stale save of one is stale first", async () => {
+  const w = world({ kind: "story", head: story("brand: off\n", COLOURED) }),
+    text = story("", COLOURED);
+  for (const body of answers(await errorOf(w.save(text, "carol"))))
+    assert.doesNotMatch(JSON.stringify(body), /1f5f32|brand/);
+  const ifMatch = aggregateEtag({
+    tenantId: randomUUID(),
+    kind: "document",
+    id: randomUUID(),
+    version: "1",
+  });
+  assert.equal(
+    (await errorOf(w.save(text, "bob", { ifMatch }))).code,
+    "precondition-failed",
+  );
+  assert.deepEqual(w.written, []);
+});
+
+test("the messages of a colour left name both kinds and what to do in each", async () => {
+  const w = world({ kind: "story", head: story("brand: off\n", COLOURED) });
+  const [http, mcp] = await refused(
+    w,
+    w.save(story("", COLOURED)),
+    "brand-colours-left",
+  );
+  for (const body of [http, mcp])
+    assert.match(body.error, /^This diagram or story still holds custom/);
+  assert.match(mcp.hint, /fill and titleFill: write a fill name\./);
+  assert.match(mcp.hint, /In a story .*waiting screen.*class of the design/);
+});
+
 test("the list of colours is cut at 20 and says so; each is one short, visible line", async () => {
   const w = world({ head: OFF }),
     hex = (n) => `#0000${String(n + 10)}`;
@@ -591,6 +686,88 @@ test("a colour added to an on-brand diagram is an error in a private draft, and 
   const shared = world();
   assert.equal((await errorOf(shared.save(text))).code, "invalid-content");
   assert.deepEqual(shared.written, []);
+});
+
+const GO_ON =
+  /^Content failed validation: Use a theme fill name \([^)]*\baccent\b[^)]*\), not a colour\. To allow custom colours in this diagram, write "brand: off" at its top level\./;
+const OTHERS = "The diagram has other errors as well.";
+
+test("a diagram refused for a colour says so and how to go on, over HTTP and over MCP", async () => {
+  const title = [
+    'diagram: "2"',
+    "kind: marketecture",
+    "regions:",
+    "  - type: band",
+    "    title: Kundenplan",
+    "    titlePlacement: cell",
+    '    titleFill: "rgb(255, 102, 0)"',
+    "    children: [One]",
+    "",
+  ].join("\n");
+  for (const [name, line, run] of [
+    ["save", 6, (w) => w.save(diagram(null, "#ff6600", "#00ff66"))],
+    ["create", 6, (w) => w.create(diagram(null, "#ff6600"))],
+    ["create in a team", 6, (w) => w.create(diagram(null, "#ff6600"), "team")],
+    ["a title's colour", 7, (w) => w.save(title)],
+  ]) {
+    const w = world(),
+      before = w.head().id,
+      error = await errorOf(run(w));
+    assert.equal(error.code, "invalid-content", name);
+    assert.deepEqual([w.head().id, w.written, w.audits], [before, [], []]);
+    const bodies = answers(error, writeError);
+    assert.equal(bodies.length, 2);
+    for (const body of bodies) {
+      assert.equal(body.code, "validation-failed");
+      assert.match(body.error, GO_ON, name);
+      assert.ok(!body.error.includes(OTHERS), name);
+      assert.doesNotMatch(
+        JSON.stringify(body),
+        /ff6600|00ff66|255|kundenplan|nodes|regions/i,
+      );
+    }
+    const [{ problems }] = bodies;
+    assert.equal(problems.length, 1, "two colours are one sentence");
+    assert.deepEqual([problems[0].line, problems[0].sceneId], [line, null]);
+  }
+});
+
+test("a restore of a version with a colour names it too", async () => {
+  const w = world({ earlier: diagram(null, "#ff6600") });
+  for (const body of answers(await errorOf(w.restore()), writeError))
+    assert.match(body.error, GO_ON);
+  assert.deepEqual(w.written, []);
+});
+
+test("a colour beside another error: the refusal says that there is more", async () => {
+  for (const text of [
+    diagram(null, "#ff6600", "accnt"),
+    `${diagram(null, "#ff6600")}zones: 5\n`,
+  ]) {
+    const w = world();
+    for (const body of answers(await errorOf(w.save(text)), writeError)) {
+      assert.match(body.error, GO_ON);
+      assert.ok(body.error.endsWith(OTHERS), body.error);
+      assert.doesNotMatch(JSON.stringify(body), /ff6600|accnt|zones/);
+    }
+    assert.deepEqual(w.written, []);
+  }
+});
+
+test("other invalid content is refused in the words it had", async () => {
+  for (const [name, text] of [
+    ["a misspelt fill name", diagram(null, "accnt")],
+    ["a wrong type", `${ON}zones: 5\n`],
+    ["no YAML", UNREADABLE],
+  ]) {
+    const w = world();
+    for (const body of answers(await errorOf(w.save(text)), writeError)) {
+      assert.equal(body.code, "validation-failed", name);
+      assert.equal(body.error, "Content failed validation.", name);
+      assert.equal(Object.hasOwn(body, "problems"), false, name);
+    }
+    assert.deepEqual(w.written, []);
+  }
 });
 
 test("a merged text that is on brand with a custom colour is never written", async () => {

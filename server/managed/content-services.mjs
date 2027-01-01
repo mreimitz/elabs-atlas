@@ -7,6 +7,7 @@ import {
   FOLDER_SYSTEM_PUBLIC_RULE,
   brandReading,
   brandSwitch,
+  fillColourProblems,
   requireBrandLine,
   requireColoursGone,
 } from "./brand-mode.mjs";
@@ -651,6 +652,15 @@ export function createContentServices(config) {
     // The saver's own text's problems in plain words, for the refusal's message.
     if (kind === "story") {
       const problems = storySaveProblems(data.inspection);
+      if (problems.length) error.storyProblems = problems;
+    }
+    // DG-610: a diagram's names a colour where a fill name belongs. Of any other error it only
+    // says that there is one.
+    if (kind === "diagram") {
+      const problems = fillColourProblems(
+        data.inspection,
+        data.diagnostics.filter((d) => d.severity === "error").length,
+      );
       if (problems.length) error.storyProblems = problems;
     }
     // DG-533: a whiteboard's refusal names each problem in the dialect's own words (a capacity

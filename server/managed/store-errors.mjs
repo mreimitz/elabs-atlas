@@ -230,7 +230,7 @@ export const REFUSAL_MESSAGES = Object.freeze({
   "off-brand-public":
     "This workspace does not allow off-brand assets in Public.",
   "brand-colours-left":
-    "This diagram still holds custom colours, so it cannot go back on brand. Replace them with fills of the design, or keep it off brand.",
+    "This diagram or story still holds custom colours, so it cannot go back on brand. Replace them with colours of the design, or keep it off brand.",
   // Answered with the line's own message where there is one (http.mjs `brandAnswer`).
   "brand-line-invalid":
     'The brand line cannot be read. Write "brand: off" or "brand: on", or remove the line.',

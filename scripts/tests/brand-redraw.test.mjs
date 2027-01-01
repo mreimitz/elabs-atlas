@@ -8,7 +8,7 @@ import {
 import { officialRedraw } from "../../server/managed/brand-public.mjs";
 import { StoreError } from "../../server/managed/store-errors.mjs";
 import { sampleDesign } from "./helpers/presentation-brand.mjs";
-import { brandOf } from "../../server/managed/brand-mode.mjs";
+import { brandFacts, brandOf } from "../../server/managed/brand-mode.mjs";
 
 /**
  * DG-610: the Public copy redrawn with the workspace's official default design system: the
@@ -177,6 +177,34 @@ test("colour values refuse the redraw and are listed", () => {
     ).colourValues,
     ["rgb(1, 2, 3)", "#ff0000", "#00F"],
   );
+});
+
+test("a number in a nested title does not refuse a story's redraw; a colour in its waiting screen does", () => {
+  const front = (lines) =>
+    `---\nbrand: off\ntitle: Deck\n${lines}---\n\n# One\n`;
+  const scene = (title) =>
+    `story:\n  scenes:\n    - { id: s-a, title: '${title}' }\n`;
+  const text = front(scene("Ticket #1234"));
+  assert.equal(
+    done("story", text),
+    text.replace("brand: off", "template: corporate"),
+  );
+  // What the check offers is what the redraw does.
+  for (const [lines, colours] of [
+    [scene("Ticket #1234"), []],
+    ["subtitle: 'Ticket #1234'\n", ["#1234"]],
+    [
+      'waitingScreen:\n  source: |\n    # Soon\n    <span style="color: #1f5f32">x</span>\n',
+      ["#1f5f32"],
+    ],
+    ["waitingScreen:\n  source: |\n    # Ticket #1234\n", []],
+  ]) {
+    const story = front(lines),
+      result = redraw("story", story);
+    assert.deepEqual([...brandFacts("story", story).colourValues], colours);
+    assert.equal(result.ok, colours.length === 0, lines);
+    assert.deepEqual([...(result.colourValues ?? [])], colours);
+  }
 });
 
 test("without an official default there is nothing to redraw with", () => {

@@ -13,8 +13,9 @@
  * - L-110 a class that addresses fixed chrome (`pr-fixed-…`);
  * - L-111 (DG-430, RS-37 P3/P4) an arrow label longer than 16 characters or holding an element,
  *   a `u-legend` with content (the renderer fills it), a `data-legend` longer than 40 characters.
- * Pure: no Node APIs; its one import is the shared brand rules, which import nothing. The colour
- * check names no colour: a colour property whose value is anything but a role token
+ * Pure: no Node APIs; its one import is the shared brand rules, which import only the theme data
+ * the organization pack's build writes (`src/themes/base-theme-data.mjs`, plain data that imports
+ * nothing). The colour check names no colour: a colour property whose value is anything but a role token
  * (`var(--pr-…)`) is a literal.
  *
  * DG-610: the text of a story that says `brand: off` may colour an element: its caller passes

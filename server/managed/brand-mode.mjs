@@ -15,22 +15,26 @@
  * - `brandSwitch(kind, before, after)`: the audit action a revision that changes the mode
  *   writes (`document.brand-off` or `document.brand-on`), or null when the mode is unchanged.
  *   A new document written off brand counts as a switch from on brand.
- * - `requireColoursGone(kind, before, after)`: refuses a diagram going back on brand with
- *   custom colours left (`brand-colours-left`); `requireBrandLine(kind, text)` a malformed brand
+ * - `requireColoursGone(kind, before, after)`: refuses a diagram or story going back on brand
+ *   with colours left (`brand-colours-left`); `requireBrandLine(kind, text)` a malformed brand
  *   line where the text must be valid (`brand-line-invalid`).
+ * - `fillColourProblems(inspection)`: for a diagram refused as invalid content, its errors about a
+ *   colour where a fill name belongs, in the dialect's own sentence.
  * - `brandFacts(kind, text)`: what the Public check reads, with the colours the text holds. What
  *   counts depends on the kind:
  *   - a diagram by position (brand-rules.mjs `countedColours`): `fill` and `titleFill` of its
  *     boxes, a colour name too. An illustration's own artwork never counts.
  *   - a document never: no colour written in it is drawn.
  *   - a story by text: the literal colours (a `#…` hex or a colour function, story-html.mjs
- *     `colourLiteralIn`, the detector the story and design checks use) in any string of its
- *     front matter (its values, never its keys), or in a `style`, `color` or `bgcolor`
- *     attribute of its body. In an HTML tag there, `fill` and `stroke` count too, and so does a
- *     colour name (`red`, colour-names.mjs), which prose about a colour never does. An
- *     attribute's character references (`&#35;`) are read as what they stand for. Markdown code
- *     (fences, and spans within one line) draws no colour and does not count; what may not be
- *     code on the story's page counts.
+ *     `colourLiteralIn`, the detector the story and design checks use) in a top-level string of
+ *     its front matter, the ones the story compiler refuses a colour in (story-compile.mjs), or
+ *     in a `style`, `color` or `bgcolor` attribute of its body. Its waiting screen
+ *     (`waitingScreen.source`) is a slide body too and counts as one; no other nested value of
+ *     the front matter is drawn or counts. In an HTML tag of a body, `fill` and `stroke` count
+ *     too, and so does a colour name (`red`, colour-names.mjs), which prose about a colour never
+ *     does. An attribute's character references (`&#35;`) are read as what they stand for.
+ *     Markdown code (fences, and spans within one line) draws no colour and does not count; what
+ *     may not be code on the story's page counts.
  *   Any one of them makes a redraw impossible (`redraw: false` on the refusal).
  *
  * Nothing here reads the store, decides a permission or writes; the services do.
@@ -43,7 +47,13 @@ import { frontMatterOf } from "./document-inspection.mjs";
 import { YAML_WRITE_LIMITS, safeYaml, yamlWriteProblem } from "./safe-yaml.mjs";
 import { StoreError } from "./store-errors.mjs";
 import { parsePresentation, walkSlide } from "./story-source.mjs";
-import { countedColours, readBrand } from "../../src/spec/brand-rules.mjs";
+import { waitingScreenDocument } from "./story-waiting.mjs";
+import {
+  COLOUR_KEYS,
+  countedColours,
+  isColourLiteral,
+  readBrand,
+} from "../../src/spec/brand-rules.mjs";
 import { followsFolder } from "../../src/spec/theme-resolution.mjs";
 
 /** The front-matter key of the brand mode. */
@@ -155,26 +165,70 @@ export function brandSwitch(kind, before, after) {
   return BRAND_AUDIT[now];
 }
 
+/** Said after the colour sentence when the colours are not all that is wrong. */
+export const OTHER_ERRORS = "The diagram has other errors as well.";
+
+/** What stands at an issue's `path` (`nodes[0].children[1].fill`) in parsed text. */
+function valueAt(data, path) {
+  let value = data;
+  for (const [, key, index] of path.matchAll(/([^.[\]]+)|\[(\d+)\]/g)) {
+    const at = key ?? index;
+    if (
+      value === null ||
+      typeof value !== "object" ||
+      !Object.hasOwn(value, at)
+    )
+      return undefined;
+    value = value[at];
+  }
+  return value;
+}
+
+/**
+ * Why a diagram's text was refused, where that is a colour in `fill` or `titleFill`: problems as
+ * `storySaveProblems` gives a story's, each sentence once, at the line of its first colour. The
+ * sentence is the dialect's (src/spec/dialect/fill-names.ts `refineFillIssue`): for a colour it
+ * holds fill names and how to go on, never the value or the path. Anything else that is wrong is
+ * only said to be there, in a fixed sentence; an embedded diagram's errors are such. Empty without
+ * a colour error. `errors`: how many errors the refusal counts, those outside the inspection too.
+ */
+export function fillColourProblems(inspection, errors = 0) {
+  const text = inspection?.yamlText;
+  const issues = (inspection?.issues ?? []).filter(
+    (issue) => issue?.severity === "error",
+  );
+  const maybe = issues.filter(
+    (issue) =>
+      issue.stage === "dialect" &&
+      issue.code === "not-in-enum" &&
+      COLOUR_KEYS.includes(String(issue.path).split(".").at(-1)),
+  );
+  if (!maybe.length || typeof text !== "string") return [];
+  const data = brandData("diagram", text);
+  const colours = maybe.filter(({ path }) =>
+    isColourLiteral(valueAt(data, path)),
+  );
+  if (!colours.length) return [];
+  const lines = new Map();
+  for (const { message, range } of colours)
+    if (!lines.has(message)) lines.set(message, range?.start?.line ?? null);
+  if (Math.max(issues.length, errors) > colours.length)
+    lines.set(OTHER_ERRORS, null);
+  return [...lines].map(([message, line]) => ({
+    message,
+    sceneId: null,
+    line,
+  }));
+}
+
 /** The most colour values a refusal lists, and the most characters of each. */
 export const MAX_COLOUR_VALUES = 20;
 export const MAX_COLOUR_VALUE_LENGTH = 120;
 
-/** Every distinct string in `value`, in order; what an alias repeats is read once. */
-function* stringsIn(value, seen = new Set(), depth = 0) {
-  if (typeof value === "string") {
-    if (seen.has(value)) return;
-    seen.add(value);
-    yield value;
-  } else if (value !== null && typeof value === "object") {
-    if (depth > 64 || seen.has(value)) return;
-    seen.add(value);
-    for (const item of Object.values(value))
-      yield* stringsIn(item, seen, depth + 1);
-  }
-}
-
+// A value is looked at, not taken: another attribute may start inside what only looks like one (a
+// quote in prose or in code), and is found as well. Each look ends at the next quote of its kind.
 const BODY_COLOUR_ATTRIBUTE =
-  /\b(?:style|color|bgcolor)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/gi;
+  /\b(?:style|color|bgcolor)\s*=\s*(?:"(?=([^"]*)")|'(?=([^']*)')|([^\s"'=<>`]+))/gi;
 
 // An HTML tag is read attribute by attribute (`tagAttributes`), never as one pattern, which would
 // need a step of the pattern's stack for each of a tag's attributes. An attribute cannot hold a
@@ -246,6 +300,8 @@ function* tagAttributes(text) {
 const blanked = (text) => text.replace(/[^\r\n]/g, " ");
 /** Text the story compiler reads as HTML, where a backtick is a character like any other. */
 const HTML_TEXT = /^\s*<[a-z/!]/i;
+/** Where a formula starts (src/spec/document-formulas.mjs `findDirectives`). */
+const FORMULA = /:(?:value|calc)\[/;
 
 /**
  * The code spans of one text of a slide, as `[start, end]` in the story; `lines` are its lines
@@ -254,19 +310,21 @@ const HTML_TEXT = /^\s*<[a-z/!]/i;
  * where all of them agree: single backticks that pair up within one line (one cell of it), with
  * every backtick before them paired in the same way. From the first that does not, or the first
  * tag outside a span, the rest of the text counts: a colour reported too often only costs a
- * redraw, one that is missed goes to Public.
+ * redraw, one that is missed goes to Public. So does the rest from the first formula: the page is
+ * drawn from its result, which may hold other backticks than its text.
  */
 function* spansOf(lines) {
   if (!lines.some(({ text }) => text.includes("`"))) return;
   if (HTML_TEXT.test(lines[0].text)) return;
   for (const { text, start } of lines)
     for (const { 0: cell, index } of text.matchAll(/[^|]+/g)) {
-      const next = /`+|<[a-z/!]/gi;
+      const next = /`+|<[a-z/!]|:(?:value|calc)\[/gi;
       for (let open; (open = next.exec(cell)) !== null;) {
         if (open[0] !== "`") return;
         const close = /`+/g;
         close.lastIndex = next.lastIndex;
         if (close.exec(cell)?.[0] !== "`") return;
+        if (FORMULA.test(cell.slice(open.index, close.lastIndex))) return;
         next.lastIndex = close.lastIndex;
         yield [start + index + open.index, start + index + close.lastIndex];
       }
@@ -314,12 +372,33 @@ function withoutCode(text) {
 }
 
 /**
- * Where a colour can stand in a story (see above): the strings of its front matter, then its body
- * attributes in order, each as `{ value, names }` with the colour names found there (`namesIn`).
+ * Where the body of story `text` starts: behind its front matter, as story-source.mjs
+ * `parsePresentation` ends it, or 0 without one.
+ */
+function bodyStart(text) {
+  if (!/^\uFEFF?---\r?\n/.test(text)) return 0;
+  const close = /\n---[^\S\n]*(?:\n|$)/.exec(text);
+  return close === null ? 0 : close.index + close[0].length;
+}
+
+/**
+ * Where a colour can stand in a story (see above), each as `{ value, names }` with the colour
+ * names found there (`namesIn`): the top-level strings of its front matter `data`, its waiting
+ * screen, then its body. A front matter that cannot be read (`data` null) is read as body text.
  */
 function* colourPlaces(story, data) {
-  for (const value of stringsIn(data)) yield { value, names: [] };
-  const text = withoutCode(story),
+  for (const value of Object.values(data ?? {}))
+    if (typeof value === "string") yield { value, names: [] };
+  const waiting = data?.waitingScreen?.source;
+  // Read as the document the compiler makes of it, so that its code is the same code.
+  if (typeof waiting === "string")
+    yield* bodyPlaces(waitingScreenDocument(waiting));
+  yield* bodyPlaces(story, data === null ? 0 : bodyStart(story));
+}
+
+/** The attributes of story text `story` from `from` on that take a colour, in order. */
+function* bodyPlaces(story, from = bodyStart(story)) {
+  const text = withoutCode(story).slice(from),
     places = [];
   for (const { at, name, value: written } of tagAttributes(text)) {
     const value = unescaped(written);
@@ -405,17 +484,17 @@ export function brandFacts(kind, text) {
 
 /**
  * Refuses text `after` of `kind` when it is on brand, the text `before` it was not, and colours
- * that only an off-brand diagram may hold are left in it: `invalid-input`, rule
+ * that only an off-brand asset may hold are left in it (`coloursIn`): `invalid-input`, rule
  * `brand-colours-left`, with `brandColours: { values, more }`. A `before` whose line is broken
  * counts as off brand, so breaking it first is no way round. `after` is the text the caller just
- * sent: the values come from it alone, and nothing of `before` is told. Only a diagram counts: no
- * other kind takes a custom colour.
+ * sent: the values come from it alone, and nothing of `before` is told. A document takes no custom
+ * colour, so none is ever left in one.
  */
 export function requireColoursGone(kind, before, after) {
-  if (kind !== "diagram" || typeof after !== "string") return;
+  if (!carriesBrand(kind, after)) return;
   const data = brandData(kind, after);
   if (readBrand(data).state !== "on") return;
-  const brandColours = listed(countedColours(data));
+  const brandColours = listed(coloursIn(kind, after, data));
   if (!brandColours.values.length) return;
   if (brandReading(kind, before)?.state === "on") return;
   throw refusal(COLOURS_LEFT_RULE, { brandColours });

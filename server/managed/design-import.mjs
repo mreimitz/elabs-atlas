@@ -19,16 +19,20 @@
  * - pictures the import stored (`imported.pictures`, deliverable D2's seam) as artwork pieces
  *   (artwork-splice.mjs `addArtworkPiece`), and the light and dark logo as the theme's primary
  *   and inverse logo;
+ * - a PowerPoint's slide layouts, slide colours, footers and logo place (`imported.slides`) into
+ *   the story design (design-import-slide-layouts.mjs `withSlideLayouts`);
  * - the extractor's "check this" marks as the package's `checks` list.
  *
- * `imported` = `{ data, checks, problems, pictures? }`: `data` is `DesignMdData` (design-md.mjs),
+ * `imported` = `{ data, checks, problems, pictures?, slides? }`: `data` is `DesignMdData` (design-md.mjs),
  * `checks` `[{ part, key, from }]`, `problems` `[{ line, message }]`, `pictures`
  * `[{ slug, label, image, format, kind? }]` (`image` a stored picture's `sha256:` key).
  *
  * The answer adds `report`: what was brought in (counts by part), what was not (`notImported`,
  * `[{ part, key, reason }]`: a logo or artwork piece naming a slug no stored picture holds, a
  * role a theme has no colour of its own for, a family name a theme cannot hold, a type step Atlas
- * fixes), the parser's problems and the number of open marks.
+ * fixes, a slide layout not used), the parser's problems and the number of open marks. Beside the
+ * report, `slideLayouts` lists the slide layouts taken, `[{ layout, name, index }]`; the import's
+ * HTTP answer carries only how many (`report.brought.layouts`).
  */
 import { applyColours, colourEdits } from "./mcp/design-role-colours.mjs";
 import { editThemeFont, editThemeLogo } from "../../src/design/theme-edit.mjs";
@@ -44,6 +48,7 @@ import { parseDesignTokens } from "./design-export.mjs";
 import { createHash } from "node:crypto";
 import { StoreError } from "./store-errors.mjs";
 import { extractPresentation } from "./design-import-pptx.mjs";
+import { withSlideLayouts } from "./design-import-slide-layouts.mjs";
 import { extractBrandGuide } from "./design-import-pdf.mjs";
 import {
   DesignImportError,
@@ -508,6 +513,16 @@ export function importedPackageTexts({ name, label, extendsTheme, imported }) {
       );
   }
 
+  // The slide layouts, last of the story design's changes: they need the stored logos' names.
+  const slides = withSlideLayouts(story, imported?.slides, {
+    logos: Object.fromEntries(
+      ["light", "dark"].map((g) => [g, stored.get(logos[g]?.slug)]),
+    ),
+  });
+  story = slides.text;
+  for (const row of slides.leftOut) skip("layouts", row.key, row.reason);
+  const filled = new Set(slides.taken.map((t) => t.layout));
+
   // The marks: well-formed and distinct ones only, at most 500.
   const checks = [];
   const seen = new Set();
@@ -523,6 +538,8 @@ export function importedPackageTexts({ name, label, extendsTheme, imported }) {
       if (!stored.has(check.key)) continue;
       check.key = stored.get(check.key);
     }
+    // A layout mark is keyed by the slide layout it filled; one not filled has nothing to check.
+    if (check.part === "layouts" && !filled.has(check.key)) continue;
     if (
       checksProblems([check]).length ||
       seen.has(checkId(check)) ||
@@ -552,8 +569,9 @@ export function importedPackageTexts({ name, label, extendsTheme, imported }) {
   return {
     text,
     members: start.members.map((m) => ({ ...m, text: texts.get(m.kind) })),
+    slideLayouts: slides.taken,
     report: {
-      brought,
+      brought: { ...brought, layouts: slides.taken.length },
       notImported: notImported.slice(0, IMPORT_REPORT_LIMITS.notImported),
       notImportedOmitted: Math.max(
         0,
@@ -589,8 +607,8 @@ const isBase64 = (file) => {
  * The file of import request `input` for its `format`: the DESIGN.md or design tokens JSON text
  * as it is (DG-628: tokens-json too, under the same `MAX_DESIGN_MD_CHARS`), or the
  * PowerPoint or PDF bytes decoded from `file`. The wrong field for the format, an empty file, a
- * text past `MAX_DESIGN_MD_CHARS`, a file that is not canonical base64 or past
- * `MAX_IMPORT_FILE_BYTES` decoded are `invalid-input`.
+ * text past `MAX_DESIGN_MD_CHARS` and a file that is not canonical base64 are `invalid-input`; a
+ * file past `MAX_IMPORT_FILE_BYTES` decoded is 413 `request-too-large`.
  */
 export function importFile(input) {
   if (TEXT_IMPORT_FORMATS.has(input?.format)) {
@@ -840,7 +858,7 @@ function tokensJsonExtractor(text) {
 }
 
 /**
- * DG-609 format table: `format` -> `(file, context) => { data, checks, problems, pictures }`
+ * DG-609 format table: `format` -> `(file, context) => { data, checks, problems, pictures, slides? }`
  * (sync or async), `file` the text or bytes `importFile` answers: DESIGN.md (design-md.mjs),
  * PowerPoint (design-import-pptx.mjs `extractPresentation`, in process) and PDF (`pdfExtractor`,
  * through `context.convert`), and DG-628 design tokens JSON (design-export.mjs). A format mapped to `null` (a caller's own table) is refused,
@@ -855,7 +873,7 @@ export const IMPORT_EXTRACTORS = Object.freeze({
 });
 
 /**
- * The extracted `{ data, checks, problems, pictures }` of import request `input`, through
+ * The extracted `{ data, checks, problems, pictures, slides? }` of import request `input`, through
  * `extractors` (the format table above unless a caller gives its own). A format without an
  * extractor is `invalid-content` with rule `import-format-unavailable` (422), before anything is
  * written.
@@ -885,6 +903,7 @@ export async function extractImport(
     pictures: Array.isArray(out?.pictures)
       ? out.pictures.map(storablePicture)
       : [],
+    ...(out?.slides ? { slides: out.slides } : {}),
   };
 }
 

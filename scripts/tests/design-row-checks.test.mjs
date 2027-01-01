@@ -245,6 +245,96 @@ for (const [label, attribute, id, name] of ROWS) {
   });
 }
 
+// DG-652: an imported slide layout's mark, on its layout in the story design editor.
+const story = await load("/src/design/story-design-editor.tsx");
+const STORY = data.FIXTURE_DESIGN_DATA.storyDesigns[0];
+const [OPEN_LAYOUT, OTHER_LAYOUT] = STORY.model.layouts;
+const opening = STORY.opensOn ?? OPEN_LAYOUT.name;
+const layoutMarks = (id) =>
+  packageChecks.readPackageChecks(
+    `checks:\n  - { part: layouts, key: ${id}, from: "slide master, layout 1" }\n`,
+  );
+
+function storyPage(value, { phone = false } = {}) {
+  return renderToStaticMarkup(
+    createElement(
+      data.DesignDataProvider,
+      { value: data.FIXTURE_DESIGN_DATA },
+      createElement(
+        shared.DesignViewProvider,
+        { value: { ...VIEW, phone } },
+        createElement(
+          TooltipProvider,
+          null,
+          createElement(
+            rowChecks.RowChecksProvider,
+            { value },
+            createElement(story.StoryDesignEditor, { name: STORY.name }),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+test("the open slide layout draws its own mark in its heading, with Confirm", () => {
+  const value = {
+    marks: layoutMarks(opening),
+    confirm: () => {},
+    busy: false,
+  };
+  const html = storyPage(value);
+  assert.equal(
+    html.split(`data-row-check="layouts:${opening}"`).length - 1,
+    1,
+    "once",
+  );
+  assert.match(html, />Check this</);
+  assert.match(html, /data-slot="row-check-confirm"/);
+  // Another layout's mark, or no marks at all, draws nothing on the open one.
+  const other =
+    OTHER_LAYOUT.name === opening ? OPEN_LAYOUT.name : OTHER_LAYOUT.name;
+  for (const value of [
+    { marks: layoutMarks(other), confirm: () => {}, busy: false },
+    null,
+  ])
+    assert.doesNotMatch(storyPage(value), /data-row-check|Check this/);
+});
+
+test("on a phone the layout's entry in the list draws the mark without Confirm", () => {
+  const html = storyPage(
+    { marks: layoutMarks(opening), confirm: () => {}, busy: false },
+    PHONE,
+  );
+  const entry = html.slice(html.indexOf(`data-layout="${opening}"`));
+  assert.match(
+    entry.slice(0, entry.indexOf("</button>")),
+    new RegExp(`data-row-check="layouts:${opening}"`),
+  );
+  assert.equal(
+    html.split(`data-row-check="layouts:${opening}"`).length - 1,
+    1,
+    "once on the whole page",
+  );
+  assert.doesNotMatch(html, /row-check-confirm/);
+});
+
+test("a story design draft's page hands its editor the marks", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const page = await readFile(
+    `${root}src/managed/profile/design-draft-page.tsx`,
+    "utf8",
+  );
+  assert.match(
+    page,
+    /\(kind === "theme" \|\| kind === "story-template"\) && mayEdit/,
+  );
+  assert.match(
+    page,
+    /<RowChecksProvider value=\{rowChecks\}>\s*<StoryDesignEditor /,
+  );
+});
+
 // Clicking needs a DOM: the same page mounted in jsdom (the buttons' handlers are React's).
 // The DOM globals live only inside this suite, so the server-rendered cases above run as on
 // the server, without window or document.
@@ -311,6 +401,103 @@ describe("a mounted row's Confirm", () => {
       },
     };
   }
+
+  test("DG-652: one draft's marks never show on another", async () => {
+    const { configureManaged, managedClient } = await load(
+      "/src/managed/store.ts",
+    );
+    const { useThemeChecks } = await load(
+      "/src/managed/profile/use-theme-checks.ts",
+    );
+    const before = managedClient();
+    configureManaged({
+      client: {
+        // The second draft's read never answers.
+        getDesignDraftPackage: (id) =>
+          id === "first"
+            ? Promise.resolve({
+                bump: {
+                  packageDraftId: "package",
+                  packageDraftRevisionId: "revision",
+                },
+              })
+            : new Promise(() => {}),
+        getRevision: async () => ({ yaml: TEXT }),
+      },
+    });
+    const shown = [];
+    const Probe = ({ id }) => {
+      shown.push([id, useThemeChecks(id, "head")?.marks.length ?? 0]);
+      return null;
+    };
+    const reactRoot = createRoot(document.createElement("div"));
+    try {
+      await act(async () =>
+        reactRoot.render(createElement(Probe, { id: "first" })),
+      );
+      assert.deepEqual(shown.at(-1), ["first", marks.length]);
+      shown.length = 0;
+      await act(async () =>
+        reactRoot.render(createElement(Probe, { id: "second" })),
+      );
+      assert.ok(shown.length, "the second draft was drawn");
+      assert.deepEqual(
+        shown.filter(([, count]) => count > 0),
+        [],
+      );
+    } finally {
+      act(() => reactRoot.unmount());
+      configureManaged({ client: before });
+    }
+  });
+
+  test("DG-652: the slide layout's Confirm confirms that mark", () => {
+    const confirmed = [];
+    const host = document.createElement("div");
+    document.body.append(host);
+    const reactRoot = createRoot(host);
+    try {
+      act(() =>
+        reactRoot.render(
+          createElement(
+            data.DesignDataProvider,
+            { value: data.FIXTURE_DESIGN_DATA },
+            createElement(
+              shared.DesignViewProvider,
+              { value: VIEW },
+              createElement(
+                TooltipProvider,
+                null,
+                createElement(
+                  rowChecks.RowChecksProvider,
+                  {
+                    value: {
+                      marks: layoutMarks(opening),
+                      confirm: (mark) => confirmed.push(mark),
+                      busy: false,
+                    },
+                  },
+                  createElement(story.StoryDesignEditor, { name: STORY.name }),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      const button = host.querySelector(
+        `[data-row-check="layouts:${opening}"] [data-slot="row-check-confirm"]`,
+      );
+      assert.ok(button, "the heading draws Confirm");
+      act(() => button.click());
+      assert.deepEqual(
+        confirmed.map((mark) => `${mark.part}:${mark.key}`),
+        [`layouts:${opening}`],
+      );
+    } finally {
+      act(() => reactRoot.unmount());
+      host.remove();
+    }
+  });
 
   for (const [label, , id, name] of ROWS)
     test(`the ${label} row's Confirm confirms that mark`, () => {

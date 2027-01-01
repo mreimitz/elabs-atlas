@@ -1,7 +1,8 @@
 /**
- * DG-609: the "Check this" marks a theme draft's editor shows on its rows. The marks live in the
- * package draft's text, a different document from the theme draft being edited: this reads the
- * package draft the theme draft belongs to (the draft's package answer names it and its head),
+ * DG-609: the "Check this" marks a theme draft's editor shows on its rows, and (DG-652) a story
+ * design draft's editor on its layouts. The marks live in the package draft's text, a different
+ * document from the design draft being edited: this reads the package draft that draft belongs
+ * to (the draft's package answer names it and its head),
  * takes its marks through the package page's own reader, and confirms one in the package draft
  * (the same request the package page makes), then reads again. Nothing is shown while any read
  * fails or the draft is in no package draft.
@@ -18,6 +19,8 @@ import {
 } from "./package-checks-model";
 
 interface Read {
+  /** The design draft these marks were read for. */
+  documentId: string;
   marks: PackageCheck[];
   packageDraftId: string;
   revisionId: string;
@@ -25,7 +28,7 @@ interface Read {
 
 /**
  * `documentId` is null where the person cannot change the draft (nothing is read). `headId`
- * changes with every save of the theme draft, which reads the package answer again.
+ * changes with every save of the design draft, which reads the package answer again.
  */
 export function useThemeChecks(
   documentId: string | null,
@@ -53,6 +56,7 @@ export function useThemeChecks(
         signal,
       );
       return {
+        documentId,
         marks: readPackageChecks(revision.yaml),
         packageDraftId: bump.packageDraftId,
         revisionId: bump.packageDraftRevisionId,
@@ -94,9 +98,13 @@ export function useThemeChecks(
     },
     [read, busy],
   );
+  // DG-652: a read of another draft, still held while this one is read, shows nothing.
+  const current = read?.documentId === documentId ? read : null;
   return useMemo(
     () =>
-      read && read.marks.length ? { marks: read.marks, confirm, busy } : null,
-    [read, confirm, busy],
+      current && current.marks.length
+        ? { marks: current.marks, confirm, busy }
+        : null,
+    [current, confirm, busy],
   );
 }

@@ -7708,6 +7708,8 @@ export interface DesignImportReport {
     artwork: number;
     rules: number;
     description: boolean;
+    /** DG-652: the slide layouts filled; absent when an older server answered. */
+    layouts?: number;
   };
   notImported: { part: string; key: string; reason: string }[];
   notImportedOmitted: number;
@@ -7750,15 +7752,12 @@ export function parseDesignSystemImport(
     "problems",
     "checks",
   ]);
-  const b = shape(r.brought, `${where}.report.brought`, [
-    "colours",
-    "type",
-    "scale",
-    "logos",
-    "artwork",
-    "rules",
-    "description",
-  ]);
+  const b = shape(
+    r.brought,
+    `${where}.report.brought`,
+    ["colours", "type", "scale", "logos", "artwork", "rules", "description"],
+    ["layouts"],
+  );
   const n = (key: string) =>
     integer(b[key], `${where}.report.brought.${key}`, 0, 1_000_000);
   return {
@@ -7775,6 +7774,7 @@ export function parseDesignSystemImport(
           b.description,
           `${where}.report.brought.description`,
         ),
+        ...("layouts" in b ? { layouts: n("layouts") } : {}),
       },
       notImported: array(
         r.notImported,

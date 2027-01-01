@@ -459,13 +459,16 @@ function mapOf(node) {
 
 /**
  * One shape tree (a master's or a layout's) read into placeholders, pictures, filled rectangles
- * and the "not imported" findings.
+ * and the "not imported" findings. A picture or rectangle carries as `notes` the findings about
+ * itself (its effects, its cropping); `overruled` are findings a later one about the same shape
+ * makes untrue. Both are the same objects as in `notImported`.
  */
 function readTree(tree, { rels, scale, clrMap, slots, layoutName }) {
   const placeholders = [];
   const pictures = [];
   const rects = [];
   const notImported = [];
+  const overruled = [];
   const quoteText = [];
   const groups = [];
   const skip = (shape, reason, detail) =>
@@ -476,6 +479,7 @@ function readTree(tree, { rels, scale, clrMap, slots, layoutName }) {
       ...(detail ? { detail } : {}),
     });
   for (const shape of tree?.children ?? []) {
+    const from = notImported.length;
     const kind = localName(shape.name);
     if (kind === "nvGrpSpPr" || kind === "grpSpPr" || kind === "extLst")
       continue;
@@ -546,7 +550,13 @@ function readTree(tree, { rels, scale, clrMap, slots, layoutName }) {
       // An SVG is cropped through its viewBox; a raster picture would need re-encoding.
       if (crop && !media.toLowerCase().endsWith(".svg"))
         skip(shape, "cropping", "The raster picture is imported uncropped.");
-      pictures.push({ name: shapeName(shape), part: media, crop, ...geometry });
+      pictures.push({
+        name: shapeName(shape),
+        part: media,
+        crop,
+        ...geometry,
+        notes: notImported.slice(from),
+      });
       continue;
     }
     if (kind === "sp") {
@@ -576,9 +586,11 @@ function readTree(tree, { rels, scale, clrMap, slots, layoutName }) {
           name: shapeName(shape),
           ...geometry,
           colour: fill.colour,
+          notes: notImported.slice(from),
         });
         continue;
       }
+      overruled.push(...notImported.slice(from));
       skip(
         shape,
         "shape",
@@ -609,7 +621,7 @@ function readTree(tree, { rels, scale, clrMap, slots, layoutName }) {
       label: "quote marks",
       detail: "A decorative quotation glyph.",
     });
-  return { placeholders, pictures, rects, notImported };
+  return { placeholders, pictures, rects, notImported, overruled };
 }
 
 /** The surface a layout's background implies: `{ surface, slot, tone, background }`. */
@@ -1284,10 +1296,10 @@ export function importPresentation(bytes, options = {}) {
       layoutName: name,
       pkg,
     });
-    notImported.push(...tree.notImported);
+    const findings = [...tree.notImported];
     const surface = surfaceOf(root, master, clrMap, theme.slots);
     if (["gradient", "picture", "pattern"].includes(surface.background))
-      notImported.push({
+      findings.push({
         layout: name,
         shape: "(background)",
         reason:
@@ -1297,6 +1309,7 @@ export function importPresentation(bytes, options = {}) {
         detail:
           "The layout's background is imported as its surface colour only.",
       });
+    notImported.push(...findings);
     return {
       index: index + 1,
       part,
@@ -1309,6 +1322,8 @@ export function importPresentation(bytes, options = {}) {
       ),
       pictures: tree.pictures,
       rects: tree.rects,
+      findings,
+      overruled: tree.overruled,
       quoteMarks: tree.notImported.some((n) => n.label === "quote marks"),
     };
   });
@@ -1715,6 +1730,27 @@ export function importPresentation(bytes, options = {}) {
       return picture;
     });
 
+  // DG-652: what one master or layout carries besides placeholders, for a design system import,
+  // which places none of it. `unplaced`: every picture that is no logo and every filled
+  // rectangle, also one that `artwork` or `notImported` names, with the findings about it as
+  // `notes`; `notImported`: its other findings. `top` marks the wide top picture, which is no
+  // logo even when it uses a logo's file. Additive; the template import's report does not carry
+  // any of it.
+  const carriedOf = ({ pictures, rects, findings, overruled }) => {
+    const top = topPicture({ pictures });
+    const unplaced = [
+      ...pictures.filter((p) => p === top || !logoParts.has(p.part)),
+      ...rects,
+    ].map((shape) => ({
+      name: shape.name,
+      part: shape.part ?? null,
+      top: shape === top,
+      notes: shape.notes,
+    }));
+    const said = new Set([...overruled, ...unplaced.flatMap((p) => p.notes)]);
+    return { unplaced, notImported: findings.filter((n) => !said.has(n)) };
+  };
+
   const draft = structuredClone(manifest);
   const diagnostics = validateTemplate(draft);
   if (missing.length)
@@ -1740,6 +1776,7 @@ export function importPresentation(bytes, options = {}) {
     master: {
       sizes: { title: ptOf("titleStyle"), body: ptOf("bodyStyle") },
       pictures: masterPictures,
+      ...carriedOf({ ...masterTree, findings: masterTree.notImported }),
     },
     reference: {
       dark: reference?.name ?? null,
@@ -1757,6 +1794,7 @@ export function importPresentation(bytes, options = {}) {
       source:
         Object.values(sources).includes(l.name) &&
         sources[l.suggested] === l.name,
+      ...carriedOf(l),
     })),
     draftSources: sources,
     artwork,

@@ -3744,9 +3744,16 @@ export function createContentServices(config) {
   async function importDesignSystem(args) {
     closedInput(args, ["actor", "input", "requestId"]);
     const { actor, input: request, requestId } = args;
-    const input = structuredClone(
-      validateRequest("ImportDesignSystem", request),
+    // The request check bounds every string at 4,000,000 characters, which a file of about
+    // 2.9 MiB passes in base64. So it sees a short stand-in for the file; the file itself is
+    // checked where it is read (design-import.mjs `importFile`: base64, 5 MiB, else 413).
+    validateRequest(
+      "ImportDesignSystem",
+      typeof request?.file === "string" && request.file.length >= 4
+        ? { ...request, file: "AAAA" }
+        : request,
     );
+    const input = structuredClone(request);
     const label = input.label.trim();
     const folderId = input.folderId ?? null;
     const basedOn = input.basedOn ?? null;

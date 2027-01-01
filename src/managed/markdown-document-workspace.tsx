@@ -340,6 +340,12 @@ const TemplatePreview = lazy(() => import("./template-preview"));
 /** A brand template's preview side over the text the page holds. */
 function TemplatePreviewPane() {
   const text = useMarkdownText();
+  // DG-652: keyed, so another template is never drawn with the theme read for this one.
+  const path = useSyncExternalStore(
+    markdownTextStore.subscribe,
+    () => markdownTextStore.get().path,
+    () => markdownTextStore.get().path,
+  );
   return (
     <Suspense
       fallback={
@@ -349,7 +355,7 @@ function TemplatePreviewPane() {
         />
       }
     >
-      <TemplatePreview text={text} />
+      <TemplatePreview key={path} text={text} />
     </Suspense>
   );
 }

@@ -3,7 +3,8 @@
  * no filesystem, no network, no clock. `extractPresentation(bytes, options)` reads the file
  * through the bounded PowerPoint template importer (`importPresentation`, story-import.mjs, and
  * its package reader, ooxml-package.mjs; no second ZIP or XML reader) and answers
- * `{ data, checks, problems, pictures }` (design-import-common.mjs).
+ * `{ data, checks, problems, pictures, slides }` (design-import-common.mjs; `slides` is this
+ * reader's own).
  *
  * What it takes, all from the first slide master:
  *
@@ -14,8 +15,10 @@
  * - the theme's major and minor fonts, as the `Headings` and `Text` type rows;
  * - the master's title and body text sizes, as the `Title` and `Body` scale steps (pt), only
  *   where the master sets them;
- * - every layout's name, as a `layouts` check (a design system has no layout rows to fill; the
- *   checks are the short list the import report shows);
+ * - the slide layouts, as `slides` (design-import-slide-layouts.mjs `slideLayoutsOf`, which
+ *   states which layout is picked), for the mapper to write into the story design. Each picked
+ *   one has a `layouts` check keyed by the Atlas layout it fills; the mapper drops the check of
+ *   a layout that does not go in;
  * - the logos: the template importer's bottom-left logo on its reference layouts (`logo` on a
  *   light layout is the light logo, on a dark one the dark logo; `logo-inverse` the dark logo),
  *   then the master's own small pictures (at most a fifth of the slide each way) for a ground
@@ -46,6 +49,7 @@ import {
   PACKAGE_BOUND_CODES,
   SMALL_THEME_ARTWORK_BYTES,
 } from "./design-import-common.mjs";
+import { slideLayoutsOf } from "./design-import-slide-layouts.mjs";
 
 /** Limits of a design import: the reader's defaults, the archive held to the upload cap. */
 export const DESIGN_IMPORT_PACKAGE_LIMITS = Object.freeze({
@@ -77,7 +81,11 @@ export const PPTX_COLOUR_ROLES = Object.freeze(
   ].map(([role, slot]) => Object.freeze([`brand.${role}`, slot])),
 );
 
-/** A master picture this small (each way, as a share of the slide) may be a logo. */
+/**
+ * A master picture this small (each way, as a share of the slide) may be a logo. Keep it at or
+ * under 0.3: the template reader (story-import.mjs) takes a picture wider than that along the top
+ * edge as artwork of its own, and a logo it also took would be reported as "not placed".
+ */
 const LOGO_SHARE = 0.2;
 /** A picture this large (each way) is a background. */
 const BACKGROUND_SHARE = 0.9;
@@ -193,20 +201,6 @@ export function extractPresentation(bytes, options = {}) {
     check("scale", label, `the slide master's ${style} text style`);
   }
 
-  // Layouts: names only, as checks (the import report's short list).
-  const layoutKeys = new Set();
-  const layouts = result.layouts ?? [];
-  for (const layout of layouts.slice(0, MAX_IMPORT_LAYOUTS)) {
-    const name = cleanText(layout.name) ?? `Layout ${layout.index}`;
-    const key = layoutKeys.has(name) ? `${name} (${layout.index})` : name;
-    layoutKeys.add(key);
-    check("layouts", key, `slide master, layout ${layout.index}`);
-  }
-  if (layouts.length > MAX_IMPORT_LAYOUTS)
-    problem(
-      `${layouts.length - MAX_IMPORT_LAYOUTS} more layouts were not listed: an import lists at most ${MAX_IMPORT_LAYOUTS}.`,
-    );
-
   // Pictures. `taken` holds every media part already used, so no picture is taken twice.
   const taken = new Set();
   const unsafe = (name) =>
@@ -217,6 +211,9 @@ export function extractPresentation(bytes, options = {}) {
     (result.pieces ?? []).find((p) => p.part && p.usedBy?.includes(id));
   const entryOf = (id) => (result.artwork ?? []).find((a) => a.id === id);
 
+  // Where a logo the import took sits, and the files it took as logos (for the slide layouts).
+  let logoAt = null;
+  const logoParts = [];
   const fillLogo = (ground, source, from) => {
     const label = cleanText(source.name) ?? "Logo";
     const slug = picture({
@@ -228,6 +225,8 @@ export function extractPresentation(bytes, options = {}) {
       kind: "logo",
     });
     if (!slug) return;
+    logoAt ??= source.at ?? null;
+    logoParts.push(source.part);
     data.logos[ground] = {
       slug,
       label,
@@ -244,7 +243,13 @@ export function extractPresentation(bytes, options = {}) {
     if (!piece.data) return;
     fillLogo(
       ground,
-      { name: entry.shape, mediaType: piece.mediaType, data: piece.data },
+      {
+        name: entry.shape,
+        mediaType: piece.mediaType,
+        data: piece.data,
+        at: entry.at,
+        part: piece.part,
+      },
       placeOf(entry),
     );
   };
@@ -345,5 +350,14 @@ export function extractPresentation(bytes, options = {}) {
     );
   }
 
-  return finish();
+  // Slide layouts: the picked ones for the story design, each with its check.
+  const slides = slideLayoutsOf(result, { logoAt, logoParts });
+  for (const { layout, name, index } of slides.layouts)
+    check("layouts", layout, `slide master, layout ${index}: ${quoted(name)}`);
+  if (slides.omitted)
+    problem(
+      `${slides.omitted} more layouts were not listed: an import lists at most ${MAX_IMPORT_LAYOUTS}.`,
+    );
+
+  return { ...finish(), slides };
 }

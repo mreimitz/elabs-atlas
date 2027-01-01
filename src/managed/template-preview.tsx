@@ -29,6 +29,9 @@ import {
   templateOf,
   templatePreviewPage,
 } from "./template-preview-model";
+import { loadStandaloneTheme } from "./standalone-theme";
+import { managedClient } from "./store";
+import type { ContentThemeInput } from "../themes/content-root.mjs";
 import { baseLineIconText, storyIconText } from "./story-icon-text";
 import type { TemplateManifest } from "../../server/managed/story-template.mjs";
 
@@ -63,6 +66,49 @@ function useIconSvg(
   return state?.ref === ref ? state.svg : undefined;
 }
 
+/** How long the first drawing waits for its theme: a hosted diagram's canvas waits as long. */
+const HOLD_AT_MOST_MS = 3_000;
+
+/**
+ * DG-652: the effective theme the template names (none named: the tenant's default), whose own
+ * artwork and logos its `design/<slug>` references mean. Only published themes are resolved, so a
+ * template naming a theme still in draft gets no pictures of it until it is published.
+ *
+ * While another name is read the theme already read stays, so an edit does not blank the preview;
+ * a read that fails ends it, one that never settles does not.
+ * The first read holds the drawing (undefined) at most `HOLD_AT_MOST_MS`, then it is drawn without
+ * a theme (null, as when the read fails) until the theme arrives. An answer for an earlier name is
+ * dropped.
+ */
+function useTemplateTheme(
+  manifest: TemplateManifest | null,
+): ContentThemeInput | null | undefined {
+  const name = typeof manifest?.theme === "string" ? manifest.theme : "";
+  const [read, setRead] = useState<{ theme: ContentThemeInput | null } | null>(
+    null,
+  );
+  const [waited, setWaited] = useState(false);
+  const drawn = manifest !== null;
+  useEffect(() => {
+    if (!drawn) return;
+    let live = true;
+    void loadStandaloneTheme(managedClient(), name).then((theme) => {
+      if (live) setRead({ theme });
+    });
+    return () => {
+      live = false;
+    };
+  }, [drawn, name]);
+  const settled = read !== null;
+  useEffect(() => {
+    if (!drawn || settled) return;
+    const timer = setTimeout(() => setWaited(true), HOLD_AT_MOST_MS);
+    return () => clearTimeout(timer);
+  }, [drawn, settled]);
+  if (read) return read.theme;
+  return waited ? null : undefined;
+}
+
 export default function TemplatePreview({ text }: { text: string }) {
   const shown = useDeferredValue(text);
   const template = useMemo(() => templateOf(shown), [shown]);
@@ -74,12 +120,13 @@ export default function TemplatePreview({ text }: { text: string }) {
     [template],
   );
   const iconSvg = useIconSvg(sample, template.manifest);
+  const theme = useTemplateTheme(template.manifest);
   const page = useMemo(
     () =>
-      template.manifest && iconSvg !== undefined
-        ? templatePreviewPage(template.manifest, iconSvg)
+      template.manifest && iconSvg !== undefined && theme !== undefined
+        ? templatePreviewPage(template.manifest, iconSvg, theme)
         : null,
-    [template, iconSvg],
+    [template, iconSvg, theme],
   );
 
   const pane = useRef<HTMLElement>(null);

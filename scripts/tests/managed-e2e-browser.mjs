@@ -116747,7 +116747,8 @@ async function designStartsWalk(
  * values brought in), and a DESIGN.md carries no "Check this" marks, so the page shows none.
  * Then a PowerPoint built here from code (helpers/presentation-deck.mjs, a few KB) is imported: the
  * page shows the "Check this" marks with their count, Submit package is blocked while any is open,
- * and "Confirm all" clears the marks, the count and the block. A PDF is not walked (it needs the
+ * and "Confirm all" clears the marks, the count and the block. DG-652: before that, the deck's slide
+ * layouts are in the story design editor, where one layout's mark is confirmed. A PDF is not walked (it needs the
  * convert service). Calls its own setup; it deletes what it made.
  */
 async function designImportWalk(origin, { admin, adminName }) {
@@ -116978,6 +116979,44 @@ async function designImportWalk(origin, { admin, adminName }) {
     });
     await verify(`${who}: the package page counts one mark fewer`, () =>
       expect(checks).toHaveAttribute("data-open-checks", String(open - 1), {
+        timeout: 30000,
+      }),
+    );
+
+    // DG-652: the deck's slide layouts are in the story design, each with its mark on its layout.
+    await admin
+      .locator('[data-package-member^="story-template:"]')
+      .first()
+      .locator('[data-slot="package-member-edit"]')
+      .click();
+    await designDraftReady(admin, "story-template");
+    const story = admin.locator('[data-design-draft="story-template"]');
+    const imported = story.locator(
+      'nav[aria-label="Master and layouts"] [data-layout="title-content"]',
+    );
+    await imported.click();
+    await expect(imported).toHaveAttribute("aria-current", "true");
+    const layoutCheck = story.locator(
+      '[data-canvas-heading] [data-row-check="layouts:title-content"]',
+    );
+    await verify(
+      `${who}: an imported slide layout shows its Check this mark`,
+      () => expect(layoutCheck).toBeVisible({ timeout: 30000 }),
+    );
+    await shot(admin, "design-import-layout-mark");
+    await layoutCheck.locator('[data-slot="row-check-confirm"]').click();
+    await verify(
+      `${who}: Confirm on a slide layout clears that layout's mark`,
+      async () => {
+        await expect(layoutCheck).toHaveCount(0, { timeout: 30000 });
+        await expect.poll(markCount, { timeout: 30000 }).toBe(open - 2);
+      },
+    );
+    await admin.goto(`${origin}/#m/doc/${packageId}`, {
+      waitUntil: "domcontentloaded",
+    });
+    await verify(`${who}: the package page counts the layout's mark off`, () =>
+      expect(checks).toHaveAttribute("data-open-checks", String(open - 2), {
         timeout: 30000,
       }),
     );

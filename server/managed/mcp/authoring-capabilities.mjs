@@ -137,7 +137,8 @@ import { inputObject } from "./schemas.mjs";
 // 5.61.0 (API contract 1.157.0): DG-611 (document_read, diagram_read and story read answer document.design with its source).
 // 5.62.0 (API contract 1.158.0): DG-593 (folder_publish_preview and folder_publish answer the blocker holds-tables for charts that have or read a table, and for what shows such a chart).
 // 5.63.0 (API contract 1.159.0): DG-610 (a brand refusal of one asset carries brandRefusal: the asset, its design system, the setting and its colour values).
-export const MCP_CONTRACT_VERSION = "5.63.0";
+// 5.64.0 (API contract 1.160.0): DG-652 (design verb import: a PowerPoint also brings its slide layouts; the report counts them as brought.layouts).
+export const MCP_CONTRACT_VERSION = "5.64.0";
 export const AUTHORING_CAPABILITIES_VERSION = "1.0.0";
 const categories = ["tool", "kind", "schema", "recipe", "profile", "playback"];
 const identifier = { type: "string", minLength: 1, maxLength: 128 };

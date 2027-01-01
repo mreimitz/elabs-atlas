@@ -136,7 +136,7 @@ test("pptx: the theme's colours map to brand roles by slot, light only", () => {
   assert.equal(roles["brand.surface-dark-deep"], undefined, "never derived");
 });
 
-test("pptx: major and minor fonts, master text sizes and layout names", () => {
+test("pptx: major and minor fonts, master text sizes and slide layouts", () => {
   const { data, checks } = extractPresentation(designDeck());
   assert.deepEqual(
     data.type.map((t) => [t.use, t.family, t.embedding]),
@@ -157,12 +157,26 @@ test("pptx: major and minor fonts, master text sizes and layout names", () => {
     [
       {
         part: "layouts",
-        key: "Dark Title, Subtitle and Content",
-        from: "slide master, layout 1",
+        key: "title-content",
+        from: 'slide master, layout 1: "Dark Title, Subtitle and Content"',
       },
-      { part: "layouts", key: "Quote", from: "slide master, layout 2" },
+      {
+        part: "layouts",
+        key: "quote",
+        from: 'slide master, layout 2: "Quote"',
+      },
+    ],
+    "keyed by the slide layout each one fills",
+  );
+  const { slides } = extractPresentation(designDeck());
+  assert.deepEqual(
+    slides.layouts.map((l) => [l.layout, l.name, l.index]),
+    [
+      ["title-content", "Dark Title, Subtitle and Content", 1],
+      ["quote", "Quote", 2],
     ],
   );
+  assert.deepEqual(slides.logo, { x: 61, y: 991, w: 126, h: 70 });
   assert.equal(
     checks.find((c) => c.part === "type" && c.key === "Headings").from,
     'the heading font (major font) of the theme "Generated Palette"',

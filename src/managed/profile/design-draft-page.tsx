@@ -110,9 +110,12 @@ function DesignDraftPage({
   const impact = draftImpactLine(
     useDesignDraftImpact(mayEdit ? (documentId ?? null) : null, headId),
   );
-  // DG-609: the imported values of this theme still marked Check this, drawn on their rows.
+  // DG-609: the imported values of this theme still marked Check this, drawn on their rows;
+  // DG-652: and the imported slide layouts of a story design, drawn on their layout.
   const rowChecks = useThemeChecks(
-    kind === "theme" && mayEdit ? (documentId ?? null) : null,
+    (kind === "theme" || kind === "story-template") && mayEdit
+      ? (documentId ?? null)
+      : null,
     headId,
   );
   // DG-629: a theme draft copied as a new theme marks its changes against the copied source.
@@ -242,7 +245,9 @@ function DesignDraftPage({
           ) : kind === "document-design" ? (
             <DocumentDesignEditor name={title} draft={draft} />
           ) : (
-            <StoryDesignEditor name={title} draft={draft} />
+            <RowChecksProvider value={rowChecks}>
+              <StoryDesignEditor name={title} draft={draft} />
+            </RowChecksProvider>
           )}
         </div>
       </DesignViewProvider>

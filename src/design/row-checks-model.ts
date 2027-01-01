@@ -1,7 +1,8 @@
 /**
- * DG-609: which "Check this" mark belongs to which row of the theme editor. The marks sit in the
+ * DG-609: which "Check this" mark belongs to which row of the theme editor, and (DG-652) to
+ * which slide layout of the story design editor. The marks sit in the
  * design system's package text (`checks: [{ part, key, from }]`); the editor's rows are named by
- * theme terms. Colours are keyed by role id, logos by ground (light is the primary logo, dark the
+ * theme terms. Slide layouts are keyed by their Atlas layout id. Colours are keyed by role id, logos by ground (light is the primary logo, dark the
  * inverse), type by the use the import read (the import's own heading and text words decide
  * which of the theme's two font slots a use fills), artwork by its slug. Pure, for the tests.
  */
@@ -44,3 +45,7 @@ export const logoMark = (
 /** The open mark of an artwork piece, by its slug, if any. */
 export const artworkMark = (marks: readonly PackageCheck[], slug: string) =>
   find(marks, "artwork", (key) => key === slug);
+
+/** The open mark of an imported slide layout, by its Atlas layout id (`title-content`). */
+export const layoutMark = (marks: readonly PackageCheck[], layoutId: string) =>
+  find(marks, "layouts", (key) => key === layoutId);

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { once } from "node:events";
 import { test } from "node:test";
 import { createServer, request } from "node:http";
 import { randomUUID } from "node:crypto";
@@ -137,11 +138,13 @@ async function running(t, dependencies) {
       if (res.headersSent) return res.destroy();
       const mapped = publicError(error);
       fail(mapped.status, mapped.code, mapped.message);
+    } finally {
+      server.emit("handled");
     }
   });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   t.after(() => new Promise((resolve) => server.close(resolve)));
-  return { port: server.address().port, logs };
+  return { port: server.address().port, logs, server };
 }
 
 function call(port, path, { method = "POST", headers = {}, body } = {}) {
@@ -770,6 +773,109 @@ test("a brand guide PDF with no convert service is 503 convert-unavailable throu
   assert.deepEqual(state.events.slice(-1), ["import"]);
 });
 
+/** One import request the test ends itself: its client socket goes with `destroy()`. */
+function openImport(port, body, signal) {
+  const req = request({
+    host: "127.0.0.1",
+    port,
+    path: IMPORTS,
+    method: "POST",
+    agent: false,
+    headers: {
+      Cookie: `__Host-atlas_session=${SESSION}`,
+      Origin: ORIGIN,
+      "X-CSRF-Token": CSRF,
+      "Content-Type": "application/json",
+      "Content-Length": Buffer.byteLength(body),
+    },
+  });
+  req.on("error", () => {}); // The test destroys it: "socket hang up".
+  signal.addEventListener("abort", () => req.destroy());
+  return req;
+}
+const DESIGN_MD = JSON.stringify({
+  format: "design-md",
+  name: "harbour",
+  label: "Harbour",
+  text: "# Harbour\n",
+});
+
+test("an import whose upload breaks off never reaches the service", async (t) => {
+  const signal = AbortSignal.timeout(10_000);
+  const state = newState();
+  const { port, server } = await running(t, {
+    identity: fakeIdentity(state),
+    copies: fakeImports(state),
+  });
+  // The route's own reader starts the body; its first piece is the half sent below.
+  const half = new Promise((resolve, reject) => {
+    server.once("request", (req) =>
+      req.once("resume", () =>
+        once(req, "data", { signal }).then(
+          ([chunk]) => resolve({ req, chunk }),
+          reject,
+        ),
+      ),
+    );
+    signal.addEventListener("abort", () => reject(signal.reason));
+  });
+  const handled = once(server, "handled", { signal });
+  const client = openImport(port, DESIGN_MD, signal);
+  const sent = DESIGN_MD.slice(0, DESIGN_MD.length / 2);
+  client.write(sent);
+  const { req, chunk } = await half;
+  assert.equal(chunk.toString(), sent);
+  client.destroy();
+  await handled;
+  assert.equal(req.complete, false, "the body never ended");
+  assert.ok(state.events.includes("authenticate"));
+  assert.deepEqual(state.calls, []);
+  assert.ok(!state.events.includes("import"), state.events.join());
+});
+
+test("an import whose client goes after the whole upload still completes", async (t) => {
+  const signal = AbortSignal.timeout(10_000);
+  const state = newState();
+  const gate = Promise.withResolvers();
+  const started = Promise.withResolvers();
+  signal.addEventListener("abort", () => {
+    gate.reject(signal.reason);
+    started.reject(signal.reason);
+  });
+  const { port, server, logs } = await running(t, {
+    identity: fakeIdentity(state),
+    copies: {
+      // Beside the adapter, so a signal the route passed on would be seen and obeyed.
+      importDesignSystem: async (args) => {
+        state.calls.push(args);
+        started.resolve();
+        await gate.promise;
+        args.signal?.throwIfAborted();
+        state.events.push("completed");
+        return { value: { system: { documentId: "d" }, report: {} } };
+      },
+    },
+  });
+  const arrived = once(server, "request", { signal });
+  const handled = once(server, "handled", { signal });
+  const client = openImport(port, DESIGN_MD, signal);
+  client.end(DESIGN_MD);
+  const [, res] = await arrived;
+  await started.promise;
+  const gone = once(res, "close", { signal });
+  client.destroy();
+  await gone;
+  assert.ok(!state.events.includes("completed"), "still held");
+  gate.resolve();
+  await handled;
+  assert.equal(state.events.at(-1), "completed");
+  assert.deepEqual(state.calls[0].input, JSON.parse(DESIGN_MD));
+  assert.deepEqual(
+    logs.map((l) => l.event),
+    ["command-audited"],
+  );
+});
+
 test("a retryable convert failure says when to retry; the setup refusal does not", async (t) => {
   for (const [failure, status, retryAfter] of [
     [new ConvertError("convert-timeout", 503, { retryable: true }), 503, "30"],
@@ -941,6 +1047,70 @@ test("a refused import reads no file and stores no picture", async () => {
       (error) => error instanceof StoreError,
     );
   assert.deepEqual(seen, [], "no reader and no picture store was asked");
+});
+
+test("an import whose file is too large or cannot be read writes nothing", async () => {
+  const seen = [];
+  const services = createContentServices({
+    // The person, the place and the names pass; every write would be a transaction.
+    store: {
+      async read() {},
+      async transaction() {
+        seen.push("transaction");
+        throw new StoreError("unavailable");
+      },
+    },
+    tenantId: randomUUID(),
+    storeImportedPictures: async () => {
+      seen.push("pictures");
+      return [];
+    },
+  });
+  const chars = Math.ceil(MAX_IMPORT_FILE_BYTES / 3) * 4;
+  for (const [file, code] of [
+    ["A".repeat(chars + 4), "request-too-large"],
+    // Within 5 MiB, past the 4,000,000 characters of the general request check: it is read.
+    ["A".repeat(4_000_004), "validation-failed"],
+    [Buffer.from("no presentation").toString("base64"), "validation-failed"],
+  ])
+    await assert.rejects(
+      services.importDesignSystem({
+        actor,
+        input: {
+          format: "pptx",
+          name: "harbour",
+          label: "Harbour",
+          folderId: randomUUID(),
+          file,
+        },
+        requestId: randomUUID(),
+      }),
+      (error) => {
+        assert.equal(designImportError(error)?.code, code, String(error));
+        return true;
+      },
+    );
+  // A file past the general check's bound does not hide what else is wrong with the request.
+  for (const over of [{ surplus: true }, { format: "design-md" }])
+    await assert.rejects(
+      services.importDesignSystem({
+        actor,
+        input: {
+          format: "pptx",
+          name: "harbour",
+          label: "Harbour",
+          folderId: randomUUID(),
+          file: "A".repeat(4_000_004),
+          ...over,
+        },
+        requestId: randomUUID(),
+      }),
+      (error) => {
+        assert.equal(error?.code, "invalid-input", String(error));
+        return true;
+      },
+    );
+  assert.deepEqual(seen, [], "no document and no picture was written");
 });
 
 test("open marks and a save that changes them answer their named rules", () => {

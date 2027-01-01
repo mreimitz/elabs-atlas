@@ -39,6 +39,7 @@ import {
   withoutChecks,
 } from "../../server/managed/design-packages.mjs";
 import { StoreError } from "../../server/managed/store-errors.mjs";
+import { parseTemplate } from "../../server/managed/story-template.mjs";
 
 /**
  * DG-609 deliverable D1: the import mapper, the "check this" marks of a package text and the
@@ -93,6 +94,7 @@ test("the mapper writes the imported values into the Empty, from Base texts and 
   );
   assert.equal(out.report.brought.colours > 0, true);
   assert.equal(out.report.brought.rules, 1);
+  assert.equal(out.report.brought.layouts, 0, "a DESIGN.md has none");
   assert.ok(
     out.report.notImported.some(
       (row) => row.part === "colours" && row.key === "no-such-role",
@@ -574,17 +576,88 @@ test("an artwork mark is keyed by the theme's artwork slug, and a picture left o
   assert.equal(out.report.checks, 1);
 });
 
-test("a layout mark without a value row is accepted into the checks list", () => {
-  const layout = MARK("layouts", "Quote", "slide master, layout 2");
-  assert.deepEqual(checksProblems([layout]), []);
+test("a PowerPoint's slide layouts fill the story design; each has a mark naming its slide layout", async () => {
+  const read = await extractImport({ format: "pptx", file: b64(deck()) });
   const out = importedPackageTexts({
     name: "harbour",
     label: "Harbour",
-    imported: imported({ checks: [layout] }),
+    imported: {
+      ...read,
+      // The deck's own PNGs are only their first bytes: just the vector logo is stored.
+      pictures: read.pictures
+        .filter((p) => p.slug === "logo-dark")
+        .map(({ slug, label, format, kind }) => ({
+          slug,
+          label,
+          format,
+          kind,
+          image: `sha256:${"a".repeat(64)}`,
+        })),
+    },
   });
-  assert.deepEqual(packageChecks(out.text), [layout]);
-  assert.equal(out.report.checks, 1);
+  const theme = parse(out.members.find((m) => m.kind === "theme").text);
+  const { manifest, diagnostics } = parseTemplate(
+    out.members.find((m) => m.kind === "story-template").text,
+  );
+  assert.deepEqual(diagnostics, []);
+  const { regions } = manifest.layouts["title-content"];
+  assert.deepEqual(regions.content.at, { x: 71, y: 289, w: 1778, h: 661 });
+  // The logo is the theme's stored piece, not a copy.
+  const piece = manifest.artwork["logo-inverse"].ref.replace("design/", "");
+  assert.ok(Object.hasOwn(theme.artwork, piece), `${piece} in the theme`);
+  assert.deepEqual(manifest.fixed.logo.logo, { dark: "logo-inverse" });
+
+  const marks = packageChecks(out.text).filter((c) => c.part === "layouts");
+  assert.deepEqual(
+    marks.map((m) => m.key),
+    ["title-content", "quote"],
+  );
+  for (const { key } of marks) assert.ok(Object.hasOwn(manifest.layouts, key));
   assert.deepEqual(validatePackage(parse(out.text)), []);
+
+  // The taken layouts stand beside the report, which only counts them.
+  assert.deepEqual(
+    out.slideLayouts.map((l) => l.layout),
+    ["title-content", "quote"],
+  );
+  assert.deepEqual(Object.keys(out.report).sort(), [
+    "brought",
+    "checks",
+    "notImported",
+    "notImportedOmitted",
+    "problems",
+  ]);
+  assert.equal(out.report.brought.layouts, 2);
+});
+
+test("a layout mark stays only when its slide layout was filled", async () => {
+  const mark = MARK("layouts", "quote", "slide master, layout 2");
+  assert.deepEqual(checksProblems([mark]), []);
+  const none = importedPackageTexts({
+    name: "harbour",
+    label: "Harbour",
+    imported: imported({ checks: [mark] }),
+  });
+  assert.deepEqual(packageChecks(none.text), []);
+  assert.deepEqual(none.slideLayouts, []);
+
+  const read = await extractImport({ format: "pptx", file: b64(deck()) });
+  read.slides.layouts.find((l) => l.layout === "quote").regions.quote.x = 5000;
+  const out = importedPackageTexts({
+    name: "harbour",
+    label: "Harbour",
+    imported: { ...read, pictures: [] },
+  });
+  assert.deepEqual(
+    packageChecks(out.text)
+      .filter((c) => c.part === "layouts")
+      .map((c) => c.key),
+    ["title-content"],
+  );
+  const row = out.report.notImported.find(
+    (r) => r.part === "layouts" && r.key === "Quote",
+  );
+  assert.match(row.reason, /outside the slide/);
 });
 
 test("composition gives the import its convert service and the default reader and picture step", async () => {

@@ -174,6 +174,8 @@ import {
   type Share,
   type StoryTextFacts,
 } from "./story-design-text.mjs";
+import { RowCheck, useRowChecks } from "./row-checks";
+import { layoutMark } from "./row-checks-model";
 
 type Scope = "master" | string;
 
@@ -1288,6 +1290,8 @@ export function StoryDesignEditor({
   draft?: DesignDraftSource;
 }) {
   const { state, canEdit: viewCanEdit, phone } = useDesignView();
+  // DG-652: the imported layouts still marked Check this.
+  const rowMarks = useRowChecks()?.marks ?? [];
   const {
     storyDesigns: STORY_DESIGNS,
     themes: THEMES,
@@ -1741,6 +1745,10 @@ export function StoryDesignEditor({
             {layout?.dark ? (
               <span className="text-meta text-muted-foreground">Dark</span>
             ) : null}
+            {/* A phone draws no layout heading: its mark is here, without a button. */}
+            {phone && layout ? (
+              <RowCheck mark={layoutMark(rowMarks, layout.name)} name={label} />
+            ) : null}
           </span>
         </button>
       </li>
@@ -2118,9 +2126,17 @@ export function StoryDesignEditor({
       >
         {/* As tall as its button in every mode, so the slide never moves between View and Edit. */}
         <div className="flex min-h-8 flex-wrap items-center justify-between gap-2">
-          <h2 className="text-subtitle text-foreground">
-            {shownScope === "master" ? "Master" : layoutTitle(shownScope)}
-          </h2>
+          <span className="flex min-w-0 flex-wrap items-center gap-2">
+            <h2 className="text-subtitle text-foreground">
+              {shownScope === "master" ? "Master" : layoutTitle(shownScope)}
+            </h2>
+            {shownScope === "master" ? null : (
+              <RowCheck
+                mark={layoutMark(rowMarks, shownScope)}
+                name={layoutTitle(shownScope)}
+              />
+            )}
+          </span>
           <span className="flex items-center gap-2">
             {editable && shownScope !== "master" ? (
               copyBlocked || broken ? (

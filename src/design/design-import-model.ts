@@ -95,6 +95,7 @@ export function broughtCount(brought: DesignImportReport["brought"]): number {
     brought.logos +
     brought.artwork +
     brought.rules +
+    (brought.layouts ?? 0) +
     (brought.description ? 1 : 0)
   );
 }

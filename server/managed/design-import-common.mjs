@@ -8,12 +8,15 @@
  * - `checks` is `[{ part, key, from }]`, one entry per value the extractor filled (lead decision
  *   2026-12-20: every value taken from a PowerPoint or a PDF carries a "check this" mark).
  *   `part` is one of `CHECK_PARTS`; `key` names the value inside its part (a colour's role, a
- *   type row's use, a scale step's label, a logo's ground, an artwork slug, a layout's name);
+ *   type row's use, a scale step's label, a logo's ground, an artwork slug, the Atlas slide layout filled);
  *   `from` says in plain words where in the file it was found;
  * - `problems` is `[{ line: null, message }]`, what was found but not taken;
  * - `pictures` is `[{ slug, name, mediaType, bytes, use, kind }]`, `use` one of `PICTURE_USES`,
  *   `kind` the theme artwork kind it was bounded as, each named by a logo or artwork row of `data`
  *   with the same slug.
+ *
+ * The PowerPoint extractor adds `slides`, the slide layouts for the story design
+ * (design-import-slide-layouts.mjs).
  *
  * A file an extractor cannot read is refused with `DesignImportError`, which carries the
  * transport mapping the PowerPoint template import already answers (template-import-services):

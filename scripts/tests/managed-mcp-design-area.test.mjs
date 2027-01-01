@@ -250,7 +250,7 @@ function adapters({ answers = {}, text = DRAFT_TEXT } = {}) {
         value: {
           system: { documentId: DRAFT, kind: "design-package" },
           report: {
-            brought: { colours: 2 },
+            brought: { colours: 2, layouts: 3 },
             notImported: [],
             notImportedOmitted: 0,
             problems: [],
@@ -1220,6 +1220,12 @@ test("import calls the import service with the file as the route takes it", asyn
     kind: "design-package",
   });
   assert.equal(imported.report.brought.colours, 2);
+  // DG-652: the count of slide layouts reaches the assistant, and the verb says they come.
+  assert.equal(imported.report.brought.layouts, 3);
+  assert.match(
+    tool.facade.verbs.import.summary,
+    /A PowerPoint also brings its slide layouts\./,
+  );
   // DG-628: a design tokens JSON text goes as text with format tokens-json.
   await run(tool, {
     verb: "import",

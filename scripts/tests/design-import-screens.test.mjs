@@ -130,6 +130,17 @@ test("the report names the values brought in, those to check and what was left o
   );
 });
 
+test("DG-652: the slide layouts brought in are counted; an answer without them counts none", () => {
+  const { brought } = report();
+  assert.equal(imp.broughtCount({ ...brought, layouts: 2 }), 17);
+  assert.equal(imp.broughtCount(brought), 15);
+  assert.equal(
+    imp.importReportWords(report({ brought: { ...brought, layouts: 2 } }))
+      .title,
+    "Design system created. 17 values brought in.",
+  );
+});
+
 const TEXT = `package: acme
 version: 1.0.0
 theme: acme
@@ -189,4 +200,30 @@ test("the import answer and the confirm answer are read exactly", () => {
   assert.throws(() =>
     guards.parseDesignSystemImport({ system: {}, report: report() }),
   );
+});
+
+test("the import answer may count the slide layouts, and is read without the count too", () => {
+  const id = "11111111-2222-4333-8444-555555555555";
+  const system = {
+    id,
+    documentId: id,
+    authorId: id,
+    lineage: null,
+    kind: "design-package",
+    basePublicationId: null,
+    sourceVersion: null,
+    currentVersion: null,
+    packageDraftId: null,
+  };
+  const read = (over) =>
+    guards.parseDesignSystemImport({
+      system,
+      report: report({ brought: { ...report().brought, ...over } }),
+    }).report.brought;
+  assert.deepEqual(read({}), report().brought);
+  assert.equal(read({ layouts: 0 }).layouts, 0);
+  assert.equal(read({ layouts: 2 }).layouts, 2);
+  for (const layouts of [-1, 1.5, "2", null, 1_000_001])
+    assert.throws(() => read({ layouts }), String(layouts));
+  assert.throws(() => read({ pictures: 1 }));
 });

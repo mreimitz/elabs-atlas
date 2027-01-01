@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Atlas managed platform target API",
-    "version": "1.159.0",
+    "version": "1.160.0",
     "description": "Internal V1 target contract. An operation is an implemented capability only when its x-status is \"implemented\"; every other domain route is target-only and refused by the managed server. Foundation health/version/anonymous-session refusal can be implemented independently; managed readiness must fail until identity, policy and store are configured and healthy. Existing local API/session v1 is unchanged."
   },
   "jsonSchemaDialect": "https://json-schema.org/draft/2020-12/schema",
@@ -8677,7 +8677,7 @@
             }
           }
         },
-        "description": "DG-609 (API contract 1.137.0): starts a design system from a file, exactly as createDesignDraft with newPackage starts one \"Empty, from Base\" (the same name, label, folderId and basedOn, the same permissions: copy.create, and document.create in the folder or the Design sections without one; the same refusals: a name in use 409 conflict, basedOn without folderId 400 invalid-request, a Public folder rule folder-design-system-public), with the file's values written into the new texts: colours by role (light and dark), the heading and text families, the slide type scale and weights, the description, the rules as comment lines of the theme, and the pictures the file holds as artwork and logos (each passes the theme artwork upload's checks and is stored in the theme artwork store by the same transaction that creates the documents; a picture a check refuses is reported in notImported). Nothing else is created and the file is not stored. format design-md takes the DESIGN.md text in text (at most 1,000,000 characters); pptx and pdf take the file in file as base64 (at most 5 MiB decoded); the wrong field for the format, an empty file and non-canonical base64 are 400 invalid-request; a file past 5 MiB, or past a reader's own bound, is 413 request-too-large, and a file the reader cannot read is 422 validation-failed. A pdf is read through the deployment's convert service (as importFile): without a usable one (none configured, or its settings not valid) 503 convert-unavailable, not retryable and without Retry-After, and its other refusals answer as importFile's (an unreachable service 503 convert-unavailable, 503 convert-timeout and 429 capacity-exceeded, each with Retry-After; 422 convert-encrypted or convert-no-content, 500 convert-failed); a PDF has 25 seconds to convert and at most 120 pages (413 request-too-large past that), and the request may wait up to 55 seconds; nothing is written. A format whose reader is not available is 422 validation-failed with rule import-format-unavailable, and nothing is written. Values read from a PowerPoint or PDF carry \"check this\" marks (the package text's checks list); a design system with an open mark cannot be submitted or published (409 conflict, rule import-unconfirmed) until confirmDesignChecks removes them. The answer is the started system (DesignDraft) and a report of what was brought in and what was not. Over MCP it is the design tool's verb import."
+        "description": "DG-609 (API contract 1.137.0): starts a design system from a file, exactly as createDesignDraft with newPackage starts one \"Empty, from Base\" (the same name, label, folderId and basedOn, the same permissions: copy.create, and document.create in the folder or the Design sections without one; the same refusals: a name in use 409 conflict, basedOn without folderId 400 invalid-request, a Public folder rule folder-design-system-public), with the file's values written into the new texts: colours by role (light and dark), the heading and text families, the slide type scale and weights, the description, the rules as comment lines of the theme, a PowerPoint's slide layouts in the system's story design (DG-652), and the pictures the file holds as artwork and logos (each passes the theme artwork upload's checks and is stored in the theme artwork store by the same transaction that creates the documents; a picture a check refuses is reported in notImported). Nothing else is created and the file is not stored. format design-md takes the DESIGN.md text in text (at most 1,000,000 characters); pptx and pdf take the file in file as base64 (at most 5 MiB decoded); the wrong field for the format, an empty file and non-canonical base64 are 400 invalid-request; a file past 5 MiB, or past a reader's own bound, is 413 request-too-large, and a file the reader cannot read is 422 validation-failed. A pdf is read through the deployment's convert service (as importFile): without a usable one (none configured, or its settings not valid) 503 convert-unavailable, not retryable and without Retry-After, and its other refusals answer as importFile's (an unreachable service 503 convert-unavailable, 503 convert-timeout and 429 capacity-exceeded, each with Retry-After; 422 convert-encrypted or convert-no-content, 500 convert-failed); a PDF has 25 seconds to convert and at most 120 pages (413 request-too-large past that), and the request may wait up to 55 seconds; nothing is written. A format whose reader is not available is 422 validation-failed with rule import-format-unavailable, and nothing is written. Values read from a PowerPoint or PDF carry \"check this\" marks (the package text's checks list); a design system with an open mark cannot be submitted or published (409 conflict, rule import-unconfirmed) until confirmDesignChecks removes them. The answer is the started system (DesignDraft) and a report of what was brought in and what was not. Over MCP it is the design tool's verb import."
       }
     },
     "/api/v1/design-systems/{system}": {
@@ -47404,7 +47404,7 @@
       },
       "DesignImportReport": {
         "type": "object",
-        "description": "DG-609: what an import brought in, counted by part, and what it did not: notImported lists each value left out with its reason (a logo or artwork slug no stored picture holds, a role with no colour of its own, a family a theme cannot name, a type step Atlas fixes), at most 1000 (the rest counted in notImportedOmitted); problems are the reader's own (at most 100, with the file's line where known); checks counts the open marks.",
+        "description": "DG-609: what an import brought in, counted by part, and what it did not: notImported lists each value left out with its reason (a logo or artwork slug no stored picture holds, a role with no colour of its own, a family a theme cannot name, a type step Atlas fixes, a slide layout or slide master picture not used), at most 1000 (the rest counted in notImportedOmitted); problems are the reader's own (at most 100, with the file's line where known); checks counts the open marks.",
         "properties": {
           "brought": {
             "type": "object",
@@ -47423,7 +47423,13 @@
                 "maximum": 1000000
               },
               "rules": { "type": "integer", "minimum": 0, "maximum": 1000000 },
-              "description": { "type": "boolean" }
+              "description": { "type": "boolean" },
+              "layouts": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 1000000,
+                "description": "DG-652 (API contract 1.160.0): the slide layouts of the new system's story design that the file filled. Optional: a server before 1.160.0 does not send it."
+              }
             },
             "required": [
               "colours",
@@ -70642,7 +70648,7 @@
     "serverInfo": {
       "name": "atlas-managed",
       "title": "Atlas",
-      "version": "5.63.0"
+      "version": "5.64.0"
     },
     "limits": {
       "bodyBytes": 4259840,

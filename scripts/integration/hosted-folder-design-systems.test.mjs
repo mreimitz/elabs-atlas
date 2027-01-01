@@ -16,13 +16,20 @@ import { createCatalogCompatibility } from "../../server/managed/catalog-compati
 import { createContentCompatibility } from "../../server/managed/content-compatibility.mjs";
 import { createContentServices } from "../../server/managed/content-services.mjs";
 import { StoreError } from "../../server/managed/store-errors.mjs";
-import { IMPORT_EXTRACTORS } from "../../server/managed/design-import.mjs";
+import {
+  IMPORT_EXTRACTORS,
+  MAX_IMPORT_FILE_BYTES,
+} from "../../server/managed/design-import.mjs";
+import { parseTemplate } from "../../server/managed/story-template.mjs";
 import { parseDesignMd } from "../../server/managed/design-md.mjs";
 import { SLIDE_STEPS } from "../../server/managed/design-system-colours-type.mjs";
 import { packageChecks } from "../../server/managed/design-packages.mjs";
 import { packageWorld } from "./design-packages-fixture.mjs";
 import { call } from "./template-versions-fixture.mjs";
 import { mcpFacade } from "./mcp-facade-fixture.mjs";
+import { deck } from "../tests/helpers/presentation-deck.mjs";
+import { once } from "node:events";
+import { request } from "node:http";
 import { deflateRawSync } from "node:zlib";
 import { createManagedReadServices } from "../../server/managed/read-services.mjs";
 
@@ -1788,6 +1795,8 @@ test("DG-611 folder design systems on PostgreSQL", async (t) => {
       assert.equal(await storedPicture(hex), null, "not stored before");
       const started = await pictureDeck(picturing(w.store, logo), "pictured");
       assert.equal(started.value.report.brought.logos, 1);
+      // DG-652: this stand-in reader answers no slides, so no layout is counted.
+      assert.equal(started.value.report.brought.layouts, 0);
       const held = await storedPicture(hex);
       assert.ok(held, "the logo is in the theme artwork store");
       assert.equal(held.mediaType, "image/svg+xml");
@@ -2697,4 +2706,224 @@ test("DG-628 a brand pack whose stored files pass the bound stops in the read: 4
   });
   assert.equal(read.ok, false, JSON.stringify(read.value));
   assert.equal(read.value.code, "request-too-large");
+});
+
+// DG-652: a PowerPoint through the real reader (no stand-in), the composed services and routes.
+// `gate` holds the reader of one import, so a test can act while the server works on it.
+test("DG-652 a PowerPoint import brings its slide layouts, or leaves nothing behind", async (t) => {
+  let gate = null;
+  const d = await packageWorld(t, {
+    seams: {
+      createContentServices: (config) =>
+        createContentServices({
+          ...config,
+          contentCompatibility: createContentCompatibility(),
+          catalogCompatibility: createCatalogCompatibility(),
+          importExtractors: {
+            ...IMPORT_EXTRACTORS,
+            pptx: async (bytes, context) => {
+              gate?.started.resolve();
+              await gate?.open.promise;
+              return IMPORT_EXTRACTORS.pptx(bytes, context);
+            },
+          },
+        }),
+    },
+  });
+  const { w, nick } = d;
+  await d.backfill();
+  const IMPORTS = "/api/v1/design-systems/imports";
+  const file = deck().toString("base64");
+  const input = (name, over = {}) => ({
+    format: "pptx",
+    name,
+    label: name,
+    folderId: w.brand.id,
+    file,
+    ...over,
+  });
+  const rows = (sql, values = []) =>
+    w.store.read(async (tx) => (await tx.query(sql, values)).rows);
+  /** Everything an import writes, counted over the whole workspace. */
+  const written = async () =>
+    (
+      await rows(
+        `SELECT (SELECT count(*)::int FROM documents) AS documents,
+                (SELECT count(*)::int FROM revisions) AS revisions,
+                (SELECT count(*)::int FROM design_package_draft_members) AS members,
+                (SELECT count(*)::int FROM theme_artwork) AS pictures,
+                (SELECT count(*)::int FROM audit WHERE action IN ('copy.create','document.create','theme-artwork.upload')) AS audits`,
+      )
+    )[0];
+  /** The parts of design system `documentId` as saved: its marks, and its designs by kind. */
+  const partsOf = async (documentId) => {
+    const members = await rows(
+      `SELECT d.id, d.kind, d.folder_id FROM design_package_draft_members m
+         JOIN documents d ON d.id = m.member_document_id
+        WHERE m.package_draft_document_id = $1 ORDER BY d.kind`,
+      [documentId],
+    );
+    const textOf = async (id) =>
+      d.revisionText((await w.record(id)).headRevisionId);
+    const texts = {};
+    for (const member of members) {
+      assert.equal(member.folder_id, w.brand.id, member.kind);
+      texts[member.kind] = await textOf(member.id);
+    }
+    return { marks: packageChecks(await textOf(documentId)), texts };
+  };
+  /** Asserts the deck's layouts stand in the system's story design; answers what it draws with. */
+  const assertBrought = async (documentId) => {
+    const { marks, texts } = await partsOf(documentId);
+    assert.deepEqual(Object.keys(texts), [
+      "document-design",
+      "story-template",
+      "theme",
+    ]);
+    const { manifest, diagnostics } = parseTemplate(texts["story-template"]);
+    assert.deepEqual(diagnostics, []);
+    assert.deepEqual(manifest.layouts["title-content"].regions.content.at, {
+      x: 71,
+      y: 289,
+      w: 1778,
+      h: 661,
+    });
+    assert.deepEqual(
+      marks.filter((mark) => mark.part === "layouts").map((mark) => mark.key),
+      ["title-content", "quote"],
+    );
+    // The logo the layouts draw is a piece of the theme, and its picture is stored.
+    const slug = manifest.artwork["logo-inverse"].ref.replace("design/", "");
+    const image = YAML.parse(texts.theme).artwork[slug].image;
+    assert.match(image, /^sha256:[a-f0-9]{64}$/);
+    assert.ok(
+      await w.store.read((tx) =>
+        tx.themeArtwork.get({ tenantId, hash: image.slice(7) }),
+      ),
+      "the logo is stored",
+    );
+    return { layouts: manifest.layouts, fixed: manifest.fixed };
+  };
+
+  // First, while the workspace holds no picture of the deck.
+  await t.test(
+    "missing rights, a file past the bound and an unreadable file leave nothing behind",
+    async () => {
+      const before = await written();
+      const hidden = await w.post(nick, IMPORTS, input("no-rights"));
+      assert.equal(hidden.status, 404, hidden.body);
+      assert.deepEqual(await written(), before, "missing rights");
+      const large = await w.post(
+        w.author,
+        IMPORTS,
+        input("too-large", {
+          file: "A".repeat(Math.ceil(MAX_IMPORT_FILE_BYTES / 3) * 4 + 4),
+        }),
+      );
+      assert.equal(large.status, 413, large.body);
+      assert.equal(large.json.code, "request-too-large");
+      assert.deepEqual(await written(), before, "past the bound");
+      const broken = await w.post(
+        w.author,
+        IMPORTS,
+        input("unreadable", {
+          file: Buffer.from("no deck").toString("base64"),
+        }),
+      );
+      assert.equal(broken.status, 422, broken.body);
+      assert.deepEqual(await written(), before, "unreadable");
+    },
+  );
+
+  let overHttp;
+  await t.test(
+    "the layouts are in the draft's story design and counted in the report",
+    async () => {
+      const response = await w.post(w.author, IMPORTS, input("layered"));
+      assert.equal(response.status, 201, response.body);
+      assert.equal(response.json.report.brought.layouts, 2);
+      overHttp = {
+        drawn: await assertBrought(response.json.system.documentId),
+        report: response.json.report,
+      };
+    },
+  );
+
+  await t.test("the MCP design import gives the same result", async () => {
+    assert.ok(overHttp, "the import over HTTP passed");
+    const { design } = mcpFacade(w, {
+      store: w.store,
+      tenantId,
+      clock: Date.now,
+      administratorEvidence: w.administratorEvidence,
+    });
+    const answer = await design(w.author, {
+      verb: "import",
+      newPackage: { name: "layered-mcp", label: "layered-mcp" },
+      folderId: w.brand.id,
+      file: { format: "pptx", data: file },
+    });
+    assert.equal(answer.ok, true, JSON.stringify(answer.value));
+    assert.deepEqual(answer.value.report, overHttp.report);
+    assert.deepEqual(
+      await assertBrought(answer.value.system.documentId),
+      overHttp.drawn,
+    );
+  });
+
+  await t.test(
+    "an import that reached the server finishes as a whole after the window closes",
+    async () => {
+      const signal = AbortSignal.timeout(60_000);
+      gate = {
+        started: Promise.withResolvers(),
+        open: Promise.withResolvers(),
+      };
+      const before = await written();
+      const body = JSON.stringify(input("closed-window"));
+      const client = request({
+        host: "127.0.0.1",
+        port: w.port,
+        path: IMPORTS,
+        method: "POST",
+        agent: false,
+        headers: w.headers(w.author, {
+          "Content-Type": "application/json",
+          "Content-Length": Buffer.byteLength(body),
+        }),
+      });
+      client.on("error", () => {}); // The test destroys it: "socket hang up".
+      client.on("response", () => assert.fail("answered while it was held"));
+      signal.addEventListener("abort", () => {
+        client.destroy();
+        gate?.started.reject(signal.reason);
+      });
+      try {
+        client.end(body);
+        await gate.started.promise;
+        // The client's own close: that the server sees it while it still works is proven in
+        // managed-copy-routes.test.mjs. Here the import must finish whichever comes first.
+        const closed = once(client, "close", { signal });
+        client.destroy();
+        await closed;
+        assert.deepEqual(await written(), before, "nothing is written yet");
+      } finally {
+        gate.open.resolve();
+        gate = null;
+      }
+      const found = () =>
+        rows(
+          "SELECT id FROM documents WHERE folder_id=$1 AND kind='design-package' AND title='closed-window' AND deleted_at IS NULL",
+          [w.brand.id],
+        );
+      let drafts = await found();
+      while (!drafts.length) {
+        signal.throwIfAborted();
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        drafts = await found();
+      }
+      assert.equal(drafts.length, 1);
+      assert.deepEqual(await assertBrought(drafts[0].id), overHttp?.drawn);
+    },
+  );
 });

@@ -1,5 +1,10 @@
 # One-time conversion of existing charts Update Log
 
+## 2027-01-01
+
+* **Create from a template**: a document, story or whiteboard is made from a template by its ID; the server copies the template's own charts in the same transaction (API 1.161.0, MCP 5.65.0). Limits: `{{title}}` inside a chart's own text is not filled, and a template over 65,536 bytes that holds `{{title}}` is refused in the browser too.
+* **Publication page**: a publication and a review's published tab draw the placed charts. The published tab gains only where the page is drawn by its fallback; the reviewer's own view of placed charts is a later slice.
+
 ## 2026-12-31
 
 * **Order with the rows migration (DG-593)**: the conversion runs first; moving a chart's rows into a table is a later, separate job on the chart's head, under the same advisory lock, never at the same time. The conversion never writes a table, and converted texts of old revisions keep their rows.

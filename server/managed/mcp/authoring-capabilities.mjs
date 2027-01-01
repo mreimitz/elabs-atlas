@@ -138,7 +138,9 @@ import { inputObject } from "./schemas.mjs";
 // 5.62.0 (API contract 1.158.0): DG-593 (folder_publish_preview and folder_publish answer the blocker holds-tables for charts that have or read a table, and for what shows such a chart).
 // 5.63.0 (API contract 1.159.0): DG-610 (a brand refusal of one asset carries brandRefusal: the asset, its design system, the setting and its colour values).
 // 5.64.0 (API contract 1.160.0): DG-652 (design verb import: a PowerPoint also brings its slide layouts; the report counts them as brought.layouts).
-export const MCP_CONTRACT_VERSION = "5.64.0";
+// 5.65.0 (API contract 1.161.0): DG-557 (story verb create takes templateDocumentId; a document made from a template gets its own copies of the template's charts).
+// 5.66.0 (API contract 1.162.0): DG-593 (diagram_move preview carries opensDrafts when a move opens the mover's own unpublished drafts to others).
+export const MCP_CONTRACT_VERSION = "5.66.0";
 export const AUTHORING_CAPABILITIES_VERSION = "1.0.0";
 const categories = ["tool", "kind", "schema", "recipe", "profile", "playback"];
 const identifier = { type: "string", minLength: 1, maxLength: 128 };

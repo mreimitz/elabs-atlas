@@ -2,6 +2,7 @@
 
 ## 2027-01-01
 
+* **Moves and own drafts**: a move tells the mover when people in the new place could read the mover's own unpublished drafts (`opensDrafts`, API 1.162.0, MCP 5.66.0) and needs the same confirmation as any wider access. A move out of Public, the Catalog or Design counts folder and document grants that take effect again, and a subfolder in the Trash past the depth limit no longer stops its folder's moves.
 * **Moves and the Trash**: moving a document or chart counts other people's unpublished drafts in its tables that lie in the Trash, as a folder move does; a chart moves together with the table of its own. The database cases pass, and fail with the server change taken out.
 
 ## 2026-12-31

@@ -79,6 +79,14 @@ import {
 import { publicationAnswers } from "./table-published.mjs";
 import { holdingTables } from "./chart-table-guard.mjs";
 import {
+  brokenChart,
+  chartFromSource,
+  chartInPlace,
+  chartIntoLinked,
+  storedPastBound,
+  wantedChartRevision,
+} from "./approval-charts.mjs";
+import {
   placementIndex,
   rewritePlacements,
 } from "./whiteboard-placement-index.mjs";
@@ -128,11 +136,7 @@ import {
   reconcileMerge,
 } from "./proposal-merge.mjs";
 import { compareExactTexts } from "./snapshot-assembly.mjs";
-import {
-  requireYamlBounds,
-  yamlBoundsDiagnostics,
-  yamlLimitError,
-} from "./safe-yaml.mjs";
+import { requireYamlBounds, yamlLimitError } from "./safe-yaml.mjs";
 import {
   MAX_DESIGN_PUBLICATIONS,
   RESOLVER_KIND,
@@ -262,14 +266,6 @@ export function checkedUpdate(engine, kind, r, next, publicDocumentId, ids) {
 // copies along from its author's Personal area, and the most documents one
 // publication publishes or copies along with it.
 const COPIED_ALONG = new Set(["doc", "diagram", "component", "image"]);
-/**
- * DG-443: the YAML bound diagnostics of stored revision `r` as a document of `kind`
- * (safe-yaml.mjs `yamlBoundsDiagnostics`: null within its kind's write bounds, or for a kind
- * that is not YAML). A revision stored before DG-64 can be past one; a publish path checks it
- * before anything parses that text or anything is published.
- */
-const storedPastBound = (kind, r) =>
-  yamlBoundsDiagnostics(kind, Buffer.from(r.sourceBytes).toString("utf8"));
 /**
  * DG-574: what fails the save of an owned chart in Public when its parent
  * cannot be published again (`publishSavedOwned`): someone else is editing
@@ -2597,7 +2593,8 @@ export function createReviewServices(config) {
    * document's (`deliverOwned`, `planOwned`); its own tables count too, as
    * such a copy takes them only with the answers of a request of its own
    * (`deliverTables`). `parentId` is the document published in place
-   * (`publishOwnedIn`), each chart with `ownHeads` at its head; its own tables
+   * (`publishOwnedIn`), each chart with `ownHeads` at its head, and those of a
+   * whiteboard as they were when `proposalId` was submitted; its own tables
    * are published with it as they stand, so they are not asked about.
    * A chart already published as it would be again is not asked about.
    *
@@ -2609,7 +2606,7 @@ export function createReviewServices(config) {
     state,
     run,
     part,
-    { from = null, parentId = null, ownHeads = false } = {},
+    { from = null, parentId = null, ownHeads = false, proposalId = null } = {},
   ) {
     const asked =
       (from !== null || part.kind === OWNED_KIND) &&
@@ -2621,6 +2618,7 @@ export function createReviewServices(config) {
         from,
         parentId,
         ownHeads,
+        proposalId,
       })),
     );
     if (!asked.length || !(await holdingTables(tx, asked)).size) return;
@@ -2651,10 +2649,10 @@ export function createReviewServices(config) {
     actor,
     state,
     part,
-    { from, parentId, ownHeads },
+    { from, parentId, ownHeads, proposalId },
   ) {
     if (!mayOwnCharts(part.kind)) return [];
-    // A whiteboard pins nothing: it shows each chart as last saved.
+    // A whiteboard pins nothing: it shows each chart it places.
     const board = assetKind(part.kind)?.format === "whiteboard",
       shown = board
         ? placementIndex(part.revision.yaml).map(({ asset }) => ({
@@ -2682,20 +2680,23 @@ export function createReviewServices(config) {
     for (const [id, pin] of pins) {
       const chart = await tx.documents.get(id);
       if (chart.deletedAt) continue;
-      const revisionId =
-        board || ownHeads ? chart.headRevisionId : pin.revisionId;
-      if (!left.has(id) && chart.publicationId) {
-        // As `publishOwnedIn`: that revision, or a later one, stays public.
-        const now = await tx.revisions.get(
-          (await tx.publications.get(chart.publicationId)).revisionId,
-        );
-        if (
-          now.id === revisionId ||
-          Date.parse(now.createdAt) >
-            Date.parse((await tx.revisions.get(revisionId)).createdAt)
-        )
-          continue;
-      }
+      const revisionId = wantedChartRevision({
+        board,
+        atHead: ownHeads,
+        atProposal: board
+          ? await tx.revisions.atProposal(id, proposalId)
+          : null,
+        headRevisionId: chart.headRevisionId,
+        pinnedRevisionId: pin.revisionId,
+      });
+      if (revisionId === null) continue;
+      // As `publishOwnedIn`: that revision, or a later one, stays public.
+      if (
+        !left.has(id) &&
+        (await ownInPlace(tx, chart, parentId, revisionId)).chosen.use ===
+          "current"
+      )
+        continue;
       going.push({ id, kind: chart.kind, headRevisionId: revisionId });
     }
     return going;
@@ -2985,7 +2986,7 @@ export function createReviewServices(config) {
           kind: source.kind,
           revision: f.revisions[p.submittedRevisionId],
         },
-        { from: source.id, parentId: target.id },
+        { from: source.id, parentId: target.id, proposalId: p.id },
       );
       run.active.add(source.id);
       run.active.add(target.id);
@@ -3189,7 +3190,11 @@ export function createReviewServices(config) {
       let pub = ownedBy(d, parentId)
         ? await publishOwnedIn(tx, actor, state, run, {
             chartId: d.id,
-            revisionId: ownHeads ? d.headRevisionId : pin.revisionId,
+            revisionId: wantedChartRevision({
+              atHead: ownHeads,
+              headRevisionId: d.headRevisionId,
+              pinnedRevisionId: pin.revisionId,
+            }),
             parentId,
           })
         : null;
@@ -3252,6 +3257,23 @@ export function createReviewServices(config) {
     return plan;
   }
   /**
+   * DG-557: what publishing document `parentId` in place does with revision
+   * `revisionId` of its own, locked chart (`chartInPlace`): `chosen`, with the
+   * revision `r` and the chart's current publication.
+   */
+  async function ownInPlace(tx, chart, parentId, revisionId) {
+    const r = await tx.revisions.get(revisionId),
+      current = chart.publicationId
+        ? await tx.publications.get(chart.publicationId)
+        : null,
+      published = current ? await tx.revisions.get(current.revisionId) : null;
+    return {
+      chosen: chartInPlace({ chart, parentId, r, published }),
+      r,
+      current,
+    };
+  }
+  /**
    * DG-574: publishes revision `revisionId` of chart `chartId` in the
    * caller's transaction, with its parent `parentId`, which `actor` is
    * publishing in this same run. This is the only way an owned chart is
@@ -3265,39 +3287,30 @@ export function createReviewServices(config) {
    * publication is that revision, or a later one (another approval of the
    * parent published it), keeps it: a chart never goes back. Null when the
    * chart cannot be published: in the Trash, not this parent's, not the
-   * chart's own revision, or one that is not valid.
+   * chart's own revision, or one that is not valid. `broken(reason, chart,
+   * revisionId)` is asked before that null and may refuse (`refuseBroken`).
    */
   async function publishOwnedIn(
     tx,
     actor,
     state,
     run,
-    { chartId, revisionId, parentId, handOver = null },
+    { chartId, revisionId, parentId, handOver = null, broken = null },
   ) {
     return ownAllowance(state, async () => {
       await lock(tx, actor, state, [chartId]);
       const chart = await tx.documents.get(chartId);
-      if (
-        chart.deletedAt ||
-        !ownedBy(chart, parentId) ||
-        chart.visibility !== "shared"
-      )
+      const { chosen, r, current } = await ownInPlace(
+        tx,
+        chart,
+        parentId,
+        revisionId,
+      );
+      if (chosen.use === "current") return current;
+      if (chosen.use === "none") {
+        await broken?.(chosen.reason, chart, r.id);
         return null;
-      const r = await tx.revisions.get(revisionId);
-      if (r.documentId !== chart.id) return null;
-      const current = chart.publicationId
-        ? await tx.publications.get(chart.publicationId)
-        : null;
-      if (current) {
-        const published = await tx.revisions.get(current.revisionId);
-        if (
-          published.id === r.id ||
-          Date.parse(published.createdAt) > Date.parse(r.createdAt)
-        )
-          return current;
       }
-      // DG-443: never published past a YAML bound, as an invalid revision.
-      if (r.valid !== true || storedPastBound(chart.kind, r)) return null;
       if (++run.count > MAX_TOGETHER) throw new StoreError("capacity-exceeded");
       const proposal = await tx.proposals.insert({
         targetDocumentId: chart.id,
@@ -3372,19 +3385,13 @@ export function createReviewServices(config) {
   }
   /**
    * DG-574: chart `chartId` of `sourceId` and its revision `revisionId`
-   * (`{ chart, r }`) when that revision can be published as a chart of
-   * another document, else null.
+   * (`{ chart, r, reason }`); `reason` says why that revision cannot be
+   * published as a chart of another document, null when it can.
    */
   async function publishableOwned(tx, { chartId, revisionId, sourceId }) {
     const chart = await tx.documents.get(chartId),
       r = await tx.revisions.get(revisionId);
-    return chart.deletedAt ||
-      !ownedBy(chart, sourceId) ||
-      r.documentId !== chart.id ||
-      r.valid !== true ||
-      storedPastBound(chart.kind, r)
-      ? null
-      : { chart, r };
+    return { chart, r, reason: chartFromSource({ chart, sourceId, r }).reason };
   }
   /** DG-574: chart revision `r` as the next one of another chart. */
   const deliveredRevision = (r, reviewBasePublicationId) => ({
@@ -3435,26 +3442,27 @@ export function createReviewServices(config) {
    * `revisionId`, for the document an approval is about to create from
    * `sourceId`: `plan.own` holds the chart and the ID its copy gets, and
    * `plan.ids` names that copy for the text. False when it cannot be
-   * published.
+   * published; `broken` is asked first, as in `publishOwnedIn`.
    */
   async function planOwned(
     tx,
     actor,
     state,
     plan,
-    { chartId, revisionId, sourceId },
+    { chartId, revisionId, sourceId, broken = null },
   ) {
     if (plan.own.has(chartId)) return true;
     return ownAllowance(state, async () => {
       await lock(tx, actor, state, [chartId]);
-      const source = await publishableOwned(tx, {
+      const { chart, r, reason } = await publishableOwned(tx, {
         chartId,
         revisionId,
         sourceId,
       });
-      if (!source || (source.chart.publishedAs ?? null) !== null) return false;
+      if (reason !== null) await broken?.(reason, chart, r.id);
+      if (reason !== null || (chart.publishedAs ?? null) !== null) return false;
       const createdId = randomUUID();
-      plan.own.set(chartId, { ...source, createdId });
+      plan.own.set(chartId, { chart, r, createdId });
       plan.ids.set(chartId, createdId);
       return true;
     });
@@ -3469,12 +3477,13 @@ export function createReviewServices(config) {
       placed = new Set(placementIndex(text).map((item) => item.asset));
     for (const chartId of await tx.documents.ownedChartIds(sourceId)) {
       if (!placed.has(chartId)) continue;
-      const revisionId = await tx.revisions.atProposal(chartId, p.id);
+      const revisionId = await placedRevision(tx, chartId, p.id);
       if (revisionId !== null)
         await planOwned(tx, actor, state, plan, {
           chartId,
           revisionId,
           sourceId,
+          broken: refuseBroken(tx, actor, state),
         });
     }
     return plan;
@@ -3504,19 +3513,37 @@ export function createReviewServices(config) {
     actor,
     state,
     run,
-    { chartId, revisionId, receivedRevisionId, sourceId, parentId },
+    {
+      chartId,
+      revisionId,
+      receivedRevisionId,
+      sourceId,
+      parentId,
+      broken = null,
+    },
   ) {
     return ownAllowance(state, async () => {
       await lock(tx, actor, state, [chartId, parentId]);
       const parent = await tx.documents.get(parentId),
-        source = await publishableOwned(tx, { chartId, revisionId, sourceId });
-      if (!source || parent.deletedAt || parent.visibility !== "shared")
+        {
+          chart,
+          r,
+          reason: unpublishable,
+        } = await publishableOwned(tx, {
+          chartId,
+          revisionId,
+          sourceId,
+        });
+      if (parent.deletedAt || parent.visibility !== "shared") return null;
+      if (unpublishable !== null) {
+        await broken?.(unpublishable, chart, r.id);
         return null;
-      const { chart, r } = source,
-        audit = commandAudit(actor, "publication.approve", run.requestId);
+      }
+      const audit = commandAudit(actor, "publication.approve", run.requestId);
       if ((chart.publishedAs ?? null) === null) {
         const pub = await createOwned(tx, actor, state, run, {
-          ...source,
+          chart,
+          r,
           createdId: randomUUID(),
           parentId,
         });
@@ -3530,34 +3557,33 @@ export function createReviewServices(config) {
       }
       await lock(tx, actor, state, [chart.publishedAs]);
       const linked = await tx.documents.get(chart.publishedAs);
-      const inLibrary = (linked.parentDocumentId ?? null) === null;
-      if (
-        linked.deletedAt ||
-        !(inLibrary || ownedBy(linked, parentId)) ||
-        (inLibrary && !linked.publicationId)
-      )
-        return null;
-      if (!linked.publicationId)
-        return firstOwned(tx, actor, state, run, { linked, r, parentId });
-      const current = await tx.publications.get(linked.publicationId),
-        hashes = [
-          (await tx.revisions.get(current.revisionId)).contentHash,
-          ...(receivedRevisionId === null
-            ? []
-            : [(await tx.revisions.get(receivedRevisionId)).contentHash]),
-        ];
-      if (hashes.includes(r.contentHash)) return current;
-      const converted = await tx.chartConversions?.chart(chart.id);
-      if (
-        converted?.chartRevisionId === r.id &&
-        !converted.changedFromPublication
-      )
-        return current;
-      // Moved to the library since: it is changed there, by its own writers.
-      if (inLibrary)
+      const current = linked.publicationId
+          ? await tx.publications.get(linked.publicationId)
+          : null,
+        { use, reason } = chartIntoLinked({
+          linked,
+          parentId,
+          r,
+          published: current
+            ? await tx.revisions.get(current.revisionId)
+            : null,
+          received:
+            receivedRevisionId === null
+              ? null
+              : await tx.revisions.get(receivedRevisionId),
+          converted: (await tx.chartConversions?.chart(chart.id)) ?? null,
+        });
+      if (use === "current") return current;
+      if (reason === "moved-since")
         throw Object.assign(new StoreError("owned-chart-refused"), {
           refusal: "moved-since",
         });
+      if (use === "none") {
+        await broken?.(reason, linked, linked.headRevisionId);
+        return null;
+      }
+      if (!current)
+        return firstOwned(tx, actor, state, run, { linked, r, parentId });
       return nextOwned(tx, actor, state, run, { linked, r, parentId });
     });
   }
@@ -3856,9 +3882,12 @@ export function createReviewServices(config) {
   ) {
     return ownAllowance(state, async () => {
       const run = togetherRun({ requestId, changes, profile }),
-        source = await publishableOwned(tx, { chartId, revisionId, sourceId });
-      if (!source) throw new StoreError("conflict");
-      const { chart, r } = source;
+        { chart, r, reason } = await publishableOwned(tx, {
+          chartId,
+          revisionId,
+          sourceId,
+        });
+      if (reason !== null) throw new StoreError("conflict");
       let pub;
       if (create)
         pub = await createOwned(tx, actor, state, run, {
@@ -3967,31 +3996,69 @@ export function createReviewServices(config) {
       source: r,
     });
   }
+  /** The revision of a chart a whiteboard places that proposal `proposalId` takes, or null. */
+  const placedRevision = async (tx, chartId, proposalId) =>
+    wantedChartRevision({
+      board: true,
+      atProposal: await tx.revisions.atProposal(chartId, proposalId),
+    });
+  /**
+   * DG-557: refuses a board's approval for a chart it shows that is broken
+   * (`brokenChart`), and does nothing for any other reason. The chart's title
+   * and what is wrong with it go only to an `actor` who may read that
+   * revision. In a folder publication it is the plain conflict a batch
+   * records, as `refuseTables`.
+   */
+  const refuseBroken =
+    (tx, actor, state, run = null) =>
+    async (reason, chart, revisionId) => {
+      const wrong = brokenChart(reason);
+      if (wrong === null) return;
+      if (run?.withFolder) throw new StoreError("conflict");
+      const readable = await firstReadablePin([chart], () =>
+        authorized(tx, actor, state, "history.read", {
+          kind: "document",
+          id: chart.id,
+          revisionId,
+        }),
+      );
+      throw ownedChartRefused(
+        (chart.parentDocumentId ?? null) === null
+          ? "board-library-chart"
+          : "board-chart",
+        readable ? { title: chart.title, reason: wrong } : {},
+      );
+    };
   /**
    * DG-574: a whiteboard shows what it places as it is now and pins no
    * revision, so publishing the board publishes each of its own charts that
    * the proposed text places, as the chart was when `p` was submitted (what
    * its author saw). A chart of the copy or original `p` comes from becomes a
    * chart of the board (`deliverOwned`), and the returned plan's `ids` name
-   * it for the text. A chart that cannot be published shows readers what any
-   * unpublished placement does.
+   * it for the text.
+   *
+   * DG-557: a chart the proposed text shows that is in the Trash, has errors
+   * or is past its bound refuses the approval (`refuseBroken`); any other that
+   * is not published shows readers what an unpublished placement does.
    */
   async function publishPlacedOwned(tx, actor, state, run, { text, p }) {
     const plan = emptyPlan(),
       parentId = p.targetDocumentId,
       sourceId = p.submittedDocumentId,
       placed = new Set(placementIndex(text).map((item) => item.asset)),
+      broken = refuseBroken(tx, actor, state, run),
       ownPlaced = async (id) =>
         (await tx.documents.ownedChartIds(id)).filter((chartId) =>
           placed.has(chartId),
         );
     for (const chartId of await ownPlaced(parentId)) {
-      const revisionId = await tx.revisions.atProposal(chartId, p.id);
+      const revisionId = await placedRevision(tx, chartId, p.id);
       if (revisionId !== null)
         await publishOwnedIn(tx, actor, state, run, {
           chartId,
           revisionId,
           parentId,
+          broken,
         });
     }
     if (sourceId === parentId) return plan;
@@ -4000,15 +4067,16 @@ export function createReviewServices(config) {
         ? await tx.proposals.lastDelivery(sourceId, parentId)
         : null;
     for (const chartId of charts) {
-      const revisionId = await tx.revisions.atProposal(chartId, p.id);
+      const revisionId = await placedRevision(tx, chartId, p.id);
       if (revisionId === null) continue;
       const pub = await deliverOwned(tx, actor, state, run, {
         chartId,
         revisionId,
         receivedRevisionId:
-          last === null ? null : await tx.revisions.atProposal(chartId, last),
+          last === null ? null : await placedRevision(tx, chartId, last),
         sourceId,
         parentId,
+        broken,
       });
       if (pub) plan.ids.set(chartId, pub.documentId);
     }
@@ -4091,7 +4159,7 @@ export function createReviewServices(config) {
           kind: target.kind,
           revision: f.revisions[p.submittedRevisionId],
         },
-        { parentId: target.id, ownHeads: true },
+        { parentId: target.id, ownHeads: true, proposalId: p.id },
       );
       const text = f.revisions[p.submittedRevisionId].yaml;
       await freeProjectSlug(tx, { kind: target.kind, text, except: target.id });
@@ -4547,6 +4615,7 @@ export function createReviewServices(config) {
                 changes,
                 profile,
                 active: [target.id, p.submittedDocumentId],
+                withFolder,
               }),
             { text: f.revisions[p.submittedRevisionId].yaml, p },
           )

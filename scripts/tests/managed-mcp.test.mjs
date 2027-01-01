@@ -3807,6 +3807,29 @@ test("service failures map exactly like the HTTP routes", async (t) => {
   );
   assert.equal(refused.value.code, "conflict");
   assert.match(refused.value.idempotencyKey, new RegExp(UUID_PATTERN));
+  // DG-557: why a board's own chart stops its approval, in the words the browser gets.
+  const broken = build({
+    overrides: {
+      approveProposal: () => {
+        throw Object.assign(new StoreError("owned-chart-refused"), {
+          refusal: "board-chart",
+          title: "Sales",
+          reason: "invalid",
+        });
+      },
+    },
+  });
+  const brokenPort = await serve(t, { mcp: broken.mcp });
+  const stopped = await tool(
+    brokenPort,
+    "proposal_approve",
+    VALID.proposal_approve,
+  );
+  assert.equal(stopped.value.code, "conflict");
+  assert.match(
+    JSON.stringify(stopped.value),
+    /This board shows its own chart “Sales”, which has errors\. Correct the chart/,
+  );
   // folder_access_get: a folder that changed between the reads is 409.
   let reads = 0;
   const raced = build({

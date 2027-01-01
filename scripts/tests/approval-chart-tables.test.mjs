@@ -12,12 +12,17 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { createFolderPublicationServices } from "../../server/managed/folder-publication-services.mjs";
 import { createReviewServices } from "../../server/managed/review-services.mjs";
 import { aggregateEtag } from "../../server/managed/preconditions.mjs";
 import { hashBytes } from "../../server/managed/repositories/common.mjs";
 import { CONTENT_RENDERER } from "../../server/managed/source-selection.mjs";
 import { approvalError } from "../../server/managed/routes/domain.mjs";
+import {
+  OWNED_CHART_REFUSALS,
+  ownedChartMessage,
+} from "../../server/managed/owned-charts.mjs";
 import { StoreError } from "../../server/managed/store-errors.mjs";
 import { FACTS_READ_BUDGET } from "../../server/managed/facts.mjs";
 import { CHART_STARTERS } from "../../src/spec/chart-starters.mjs";
@@ -42,6 +47,17 @@ const INLINE = CHART_STARTERS["chart-only"],
     (_, columns) =>
       `data:\n  table:\n    ref: ws/${LIBRARY_TABLE}\n${columns.replace(/^/gm, "  ").trimEnd()}\n`,
   );
+const SMALL_BOARD = readFileSync(
+  new URL("./fixtures/whiteboards/wb-small.yaml", import.meta.url),
+  "utf8",
+);
+/** A whiteboard that places `asset`. */
+const boardText = (asset) =>
+  SMALL_BOARD.replace(
+    "\nareas:\n",
+    () =>
+      `\n  - { id: p-chart, type: placement, asset: ${asset}, resolution: live, box: { x: 40, y: 600, w: 300, h: 200 } }\nareas:\n`,
+  );
 test("the linked chart text reads a table", () => {
   assert.equal(
     loadChartDefinition(LINKED).chart.rowsFrom.ref,
@@ -58,7 +74,8 @@ test("the linked chart text reads a table", () => {
  * and `published` that the chart is public as it is.
  * `readable`: Alice shares the folder of her part with Dana. `ownTable`: the part has a table of its
  * own. `isChart`: the part itself is a library chart with this text. `received`: the Public document
- * already holds the part's head.
+ * already holds the part's head. `isBoard`: the part is a whiteboard that places its chart; the
+ * world's `saveChart` is a later save of that chart.
  */
 function world(
   way,
@@ -69,14 +86,18 @@ function world(
     isChart = null,
     received = false,
     readable = false,
+    isBoard = false,
   } = {},
 ) {
+  // The order things were made in, for `atProposal`.
+  const made = [];
   const inPublic = way === "head",
     folderId = inPublic ? PUBLIC : PERSONAL,
     owner = inPublic ? "dana" : "alice",
     tables = new Set(),
     hooks = {
       locked: () => {},
+      proposed: () => {},
       create() {
         throw new Error("No document is created here.");
       },
@@ -84,6 +105,7 @@ function world(
   let facts, like, part, own, copy, earlier, whole, proposal;
   const revision = (documentId, text, pins = [], over = {}) => {
     const id = randomUUID();
+    made.push(id);
     facts.revisions[id] = {
       ...like.revision,
       id,
@@ -133,6 +155,7 @@ function world(
   };
   const propose = (over) => {
     const id = randomUUID();
+    made.push(id);
     return (facts.proposals[id] = {
       id,
       tenantId: TENANT,
@@ -181,7 +204,15 @@ function world(
       ownedTables: async () => [],
       createWithRevision: async (values) => hooks.create(values),
     },
-    revisions: { get: row("revisions") },
+    revisions: {
+      get: row("revisions"),
+      atProposal: async (documentId, proposalId) =>
+        made
+          .slice(0, made.indexOf(proposalId))
+          .findLast((id) => facts.revisions[id]?.documentId === documentId) ??
+        null,
+      refuseRetiredWhiteboardIds: async () => {},
+    },
     dependencies: {
       listMany: async (ids) =>
         new Map(ids.map((id) => [id, facts.revisions[id].dependencies])),
@@ -203,14 +234,17 @@ function world(
         new Map(ids.map((id) => [id, facts.revisions[id]])),
     },
     proposals: {
-      insert: async (values) =>
-        propose({
+      insert: async (values) => {
+        const row = propose({
           ...values,
           displayMetadata: {
             status: "recorded",
             title: values.submittedTitle,
           },
-        }),
+        });
+        hooks.proposed(row);
+        return row;
+      },
       lastReceived: async () => (received ? part.headRevisionId : earlier),
     },
   };
@@ -227,7 +261,9 @@ function world(
           ...facts.grants[PUBLIC].find(({ role }) => role === "folder-owner"),
           role: "reader",
         });
-      part = document({ kind: isChart ? "chart" : "doc" });
+      part = document({
+        kind: isBoard ? "whiteboard" : isChart ? "chart" : "doc",
+      });
       let base = null;
       if (way === "again") {
         copy = document({ folderId: PUBLIC });
@@ -245,11 +281,13 @@ function world(
           : shown;
         if (chart.published) publish(own);
         if (chart.table) tables.add(own.id);
-        pins.push([own, shown]);
+        if (!isBoard) pins.push([own, shown]);
       }
       part.headRevisionId = revision(
         part.id,
-        isChart ?? `# Part\n${own ? `\n![Chart](ws/${own.id})\n` : ""}`,
+        isBoard
+          ? boardText(own.id)
+          : (isChart ?? `# Part\n${own ? `\n![Chart](ws/${own.id})\n` : ""}`),
         pins,
         copy ? { reviewTargetId: copy.id, reviewBasePublicationId: base } : {},
       );
@@ -280,6 +318,9 @@ function world(
     own,
     tables,
     hooks,
+    saveChart(text) {
+      own.headRevisionId = revision(own.id, text);
+    },
     run: () =>
       outcome(() =>
         inPublic
@@ -588,6 +629,108 @@ test("the revision that would go is asked about, not a later save of the chart",
   // A draft in Public is published with its charts as last saved.
   const w = world("head", { chart: { text: INLINE, later: LINKED } });
   assertRefused(w, (await w.run()).error, { named: true });
+});
+
+test("a board's chart is asked about as it is published: a revision that lands after the request row is not", async () => {
+  // The formula job saves a chart without its board's lock (chart-formula-conversion.mjs).
+  const late = (shown, later) => {
+    const w = world("head", { isBoard: true, chart: { text: shown } });
+    w.hooks.proposed = ({ submittedDocumentId }) => {
+      if (submittedDocumentId === w.part.id) w.saveChart(later);
+    };
+    return w;
+  };
+  const reads = late(LINKED, INLINE);
+  assertRefused(reads, (await reads.run()).error, { named: true });
+  const plain = late(INLINE, LINKED);
+  assertWent(plain, (await plain.run()).error);
+});
+
+test("a broken chart a board shows refuses the approval: named to who may read it, neutral otherwise", async () => {
+  const run = async (edit, options = {}) => {
+    const w = world("head", {
+      isBoard: true,
+      chart: { text: INLINE },
+      ...options,
+    });
+    edit(w);
+    return { w, error: (await w.run()).error };
+  };
+  const refused = ({ w, error }, sentence) => {
+    assert.equal(error?.code, "owned-chart-refused", error?.stack);
+    for (const write of ["publications.insert", "proposals.decide"])
+      assert.ok(!w.calls.includes(write), w.calls.join(", "));
+    for (const body of answers(error, approvalError)) {
+      assert.equal(body.code, "conflict");
+      assert.equal(body.error, sentence);
+    }
+  };
+  const errors = (w) => {
+    w.own.title = "Sales";
+    w.facts.revisions[w.own.headRevisionId].valid = false;
+  };
+  refused(
+    await run(errors),
+    "This board shows its own chart “Sales”, which has errors. Correct the chart, or take it off the board, then send the board for review again.",
+  );
+  refused(
+    await run((w) => {
+      w.own.title = "Sales";
+      Object.assign(w.facts.revisions[w.own.headRevisionId], {
+        sourceBytes: bytes(`a: ${"[".repeat(300)}${"]".repeat(300)}\n`),
+      });
+    }),
+    "This board shows its own chart “Sales”, which is too large. Make the chart smaller, or take it off the board, then send the board for review again.",
+  );
+  // `history.read` opens nothing in the Trash, for anyone: no title, and no reason.
+  const trashed = await run((w) => {
+    w.own.title = "Sales";
+    w.own.deletedAt = new Date(NOW).toISOString();
+  });
+  refused(trashed, OWNED_CHART_REFUSALS["board-chart"]);
+  assert.equal(trashed.error.title, undefined);
+  assert.equal(trashed.error.reason, undefined);
+  // The same broken chart, no longer on the board, is nobody's business here.
+  const off = await run((w) => {
+    errors(w);
+    w.facts.revisions[w.part.headRevisionId].yaml = SMALL_BOARD;
+    w.facts.revisions[w.part.headRevisionId].sourceBytes = bytes(SMALL_BOARD);
+  });
+  assertWent(off.w, off.error);
+});
+
+test("the sentence about a board's chart tells a reason only with the title", () => {
+  const say = (given) =>
+    ownedChartMessage({ refusal: "board-chart", ...given });
+  const neutral = OWNED_CHART_REFUSALS["board-chart"];
+  assert.equal(say({}), neutral);
+  assert.equal(say({ reason: "trashed" }), neutral);
+  assert.equal(say({ title: "  ", reason: "invalid" }), neutral);
+  assert.equal(say({ title: "a\nb", reason: "invalid" }), neutral);
+  assert.match(
+    say({ title: "Sales", reason: "trashed" }),
+    /“Sales”, which is in the Trash\. Restore the chart,/,
+  );
+  assert.match(say({ title: "Sales" }), /“Sales”, which cannot be published\./);
+  assert.match(
+    ownedChartMessage({
+      refusal: "board-library-chart",
+      title: "Sales",
+      reason: "trashed",
+    }),
+    /^This board shows the library chart “Sales”, which is in the Trash\./,
+  );
+  assert.equal(
+    ownedChartMessage({ refusal: "board-library-chart" }),
+    OWNED_CHART_REFUSALS["board-library-chart"],
+  );
+  // Another refusal never takes a title, and an unknown one has no sentence.
+  assert.equal(
+    ownedChartMessage({ refusal: "moved-since", title: "Sales" }),
+    OWNED_CHART_REFUSALS["moved-since"],
+  );
+  assert.equal(ownedChartMessage({ refusal: "toString" }), null);
+  assert.equal(ownedChartMessage({}), null);
 });
 
 test("a library chart drafted in Public is refused when it has or reads a table", async () => {

@@ -1180,6 +1180,73 @@ test("DG-574 on PostgreSQL: charts that belong to a document", async (t) => {
     },
   );
 
+  // DG-557: an approval publishes what the board shows, or nothing. The chart of a private copy
+  // is the only kind that is stored with errors; Dana, who approves, may not read it.
+  /** A copy of a new published board, by Carol, with a chart of its own that has errors. */
+  const brokenCopy = async (title, shows) => {
+    const board = await create(bob, team, title, "whiteboard", boardText());
+    await publish(board);
+    const copy = await copyOf(carol, board);
+    const mine = await own(carol, copy, "Broken secret");
+    await save(carol, copy, boardText(mine));
+    await save(carol, copy, `${boardText(shows ? mine : null)}# Changed\n`);
+    await store.transaction(async (tx) => {
+      const d = await tx.documents.get(mine);
+      await tx.documents.append({
+        documentId: mine,
+        expectedHeadRevisionId: d.headRevisionId,
+        expectedVersion: d.version,
+        revision: {
+          sourceBytes: Buffer.from("chart: nonsense\n"),
+          actorId: carol.actor.id,
+          valid: false,
+          schemaVersion: "1",
+          rendererVersion: CONTENT_RENDERER,
+        },
+        audit: fixtureAudit(carol),
+      });
+    });
+    return { board, mine, proposal: await proposeCopy(carol, copy, board) };
+  };
+
+  await t.test(
+    "DG-557: a board that shows a broken chart of its own is not approved, and its name stays with who may read it",
+    async () => {
+      const { board, mine, proposal } = await brokenCopy("Broken board", true);
+      const before = await row(board);
+      await assert.rejects(approve(proposal), (error) => {
+        assert.equal(error.code, "owned-chart-refused", error.stack);
+        assert.equal(error.refusal, "board-chart");
+        assert.equal(error.title, undefined);
+        assert.equal(error.reason, undefined);
+        return true;
+      });
+      assert.deepEqual(await row(board), before);
+      assert.deepEqual(await chartsOf(board), []);
+      assert.equal(await linkOf(mine), null);
+      assert.equal(
+        (
+          await review.proposal({
+            actor: dana.actor,
+            proposalId: proposal.id,
+          })
+        ).status,
+        "submitted",
+      );
+    },
+  );
+
+  await t.test(
+    "DG-557: a broken chart the board no longer shows does not stop its approval",
+    async () => {
+      const { board, mine, proposal } = await brokenCopy("Mended board", false);
+      await approve(proposal);
+      assert.equal(await publishedText(board), `${boardText()}# Changed\n`);
+      assert.deepEqual(await chartsOf(board), []);
+      assert.equal(await linkOf(mine), null);
+    },
+  );
+
   await t.test(
     "the database takes the link of a copy's chart only to a published chart of the original",
     async () => {

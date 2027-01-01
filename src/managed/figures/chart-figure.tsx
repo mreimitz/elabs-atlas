@@ -90,8 +90,11 @@ export function ChartFigure({
       <NotedPlaceholder entry={entry} note={CHART_FIGURE_LABELS.couldNotRead} />
     );
   if (text === null) return <EmbedPlaceholder entry={entry} ref={target} />;
-  const invalid = (
-    <NotedPlaceholder entry={entry} note={CHART_FIGURE_LABELS.invalid} />
+  const invalid = (note: string | null) => (
+    <NotedPlaceholder
+      entry={entry}
+      note={note ?? CHART_FIGURE_LABELS.invalid}
+    />
   );
   return (
     <figure

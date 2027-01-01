@@ -15,6 +15,7 @@ import {
   chartPicturePageUrl,
 } from "../../server/managed/story-exports.mjs";
 import { loadSource } from "./helpers/chart-sheet-mount.mjs";
+import { ROWS_NOT_LOADED, TABLE_CHART } from "./helpers/table-chart.mjs";
 
 // The page draws outside a test's `act`.
 globalThis.IS_REACT_ACT_ENVIRONMENT = false;
@@ -226,4 +227,46 @@ test("a page left while it reads never reports ready", async () => {
     "nothing is drawn any more",
   );
   assert.equal(pages().length, 0);
+});
+
+test("a chart that reads a table is a finished picture of the sentence that says so", async () => {
+  open(
+    { id: CHART, revision: REVISION, width: "column", theme: "dark" },
+    reader(TABLE_CHART),
+  );
+  await settled();
+  assert.equal(signal().renderState, "ready", signal().renderError);
+  const [page, ...others] = pages();
+  assert.equal(others.length, 0);
+  assert.equal(page.textContent, ROWS_NOT_LOADED);
+  assert.equal(page.dataset.colorScheme, "dark");
+  assert.equal(page.style.width, `${CHART_PICTURE_WIDTHS.column}px`);
+  assert.equal(document.querySelector('[role="alert"]'), null);
+});
+
+test("the sentence page waits for the fonts, and one left meanwhile is never ready", async () => {
+  const pause = () => new Promise((next) => setTimeout(next, 50));
+  try {
+    for (const leave of [false, true]) {
+      let come;
+      Object.defineProperty(document, "fonts", {
+        configurable: true,
+        value: { ready: new Promise((resolve) => (come = resolve)) },
+      });
+      open(
+        { id: CHART, revision: REVISION, width: "full", theme: "light" },
+        reader(TABLE_CHART),
+      );
+      await until(() => pages().length === 1, "the sentence");
+      await pause();
+      assert.equal(signal().renderState, "loading");
+      if (leave) left();
+      come();
+      await pause();
+      assert.equal(signal().renderState, leave ? undefined : "ready");
+      left();
+    }
+  } finally {
+    delete document.fonts;
+  }
 });

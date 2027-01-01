@@ -22,6 +22,8 @@ import { StepText } from "../../chart/chart-walkthrough";
 import { isCardChart, type Chart } from "../../spec/chart-source.mjs";
 import { chartOf, preloadChart } from "./chart-figure-sheet";
 
+export { unloadedNote } from "./chart-figure-sheet";
+
 /** The chart in `text` with its drawing code loaded; null when the text holds no chart. */
 export async function prepareChart(text: string): Promise<Chart | null> {
   const chart = chartOf(text);

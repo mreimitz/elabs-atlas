@@ -922,7 +922,7 @@ export function blockerFix(blocker: FolderPublicationBlocker): string {
     case "title-too-long":
       return "Rename the one whose title is too long, this document or its Public copy, then publish the folder again.";
     case "holds-tables":
-      return "Open it and publish it on its own; its rows then go with it.";
+      return "If this is a chart that reads a table, it cannot be published yet: move it out of this folder. Otherwise open it and publish it on its own; its rows then go with it.";
     case "off-brand-public":
       return offBrandFix(blocker.brandRefusal?.colourValues ?? []);
     case "folder-design-system-public":

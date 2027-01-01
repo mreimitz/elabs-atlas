@@ -6,6 +6,7 @@
  * DG-566: a filled map's page also holds the one border layer it draws (`borders`), and nothing
  * else of the boundary files; a map whose layer is not served is written without it and says so.
  */
+import { chartFailure } from "../chart/chart-unloaded";
 import type { MapBoundaryLayer } from "../geography/map-boundaries.mjs";
 import { MAP_FORM, normalMap } from "../spec/chart-map.mjs";
 import { chartSource, readChart, type Chart } from "../spec/chart-source.mjs";
@@ -91,7 +92,7 @@ export function readChartSnapshot(source: string | null | undefined): {
   const { chart, diagnostics } = readChart(JSON.stringify(value.chart), {
     maxBytes: Infinity,
   });
-  if (!chart) throw new Error(diagnostics[0]?.message ?? UNSUPPORTED);
+  if (!chart) throw new Error(chartFailure(diagnostics) ?? UNSUPPORTED);
   return {
     theme: value.theme,
     chart,

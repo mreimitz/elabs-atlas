@@ -17,6 +17,7 @@ import {
   revision,
   uuid,
 } from "./helpers/managed-ui-fixtures.mjs";
+import { ROWS_NOT_LOADED, TABLE_CHART } from "./helpers/table-chart.mjs";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const storage = new Map();
@@ -116,14 +117,18 @@ const PERMISSIONS = {
 };
 
 /** Shows a managed document of `kind` the way the page does; returns its path. */
-function show(kind, settled = true) {
+function show(kind, settled = true, yaml = undefined) {
   const document = documentBody({ id: uuid(800), kind, title: "Notes" });
   const path = ui.managedPath(document.id);
   ui.diagramStore.set({ path, text: "" });
   ui.managedDocumentActions.show({
     path,
     document,
-    head: revision({ id: document.headRevisionId, documentId: document.id }),
+    head: revision({
+      id: document.headRevisionId,
+      documentId: document.id,
+      ...(yaml === undefined ? {} : { yaml }),
+    }),
     permissions: PERMISSIONS,
     settled,
   });
@@ -429,6 +434,37 @@ test("DG-560: a chart's Export offers its width, its theme and its files in ever
     assert.equal(disabledEntries(waiting), CHART_ENTRIES.length);
   } finally {
     globalThis.__exportMenuPhone = false;
+    ui.chartReaderActions.detach(path);
+  }
+});
+
+test("DG-593: a chart that reads a table offers no file, and the menu says why", () => {
+  const { path } = show("chart", true, TABLE_CHART);
+  ui.chartReaderActions.attach(path);
+  try {
+    const menu = render(h(ui.ExportMenuItems, { chart: path }));
+    assert.equal(disabledEntries(menu), CHART_ENTRIES.length);
+    assert.ok(menu.includes(ROWS_NOT_LOADED));
+    // A screen reader hears the reason with every entry, and with what holds them.
+    const bar = render(h(ui.ExportMenu, { compact: false, chart: path }));
+    for (const [markup, holder] of [
+      [menu, "sub-content"],
+      [bar, "content"],
+    ]) {
+      const [, id] = new RegExp(`id="([^"]+)"[^>]*>${ROWS_NOT_LOADED}<`).exec(
+        markup,
+      );
+      const tied = [
+        ...markup.matchAll(
+          new RegExp(
+            `data-test-menu="([^"]+)"[^>]*aria-describedby="${id}"`,
+            "g",
+          ),
+        ),
+      ].map((found) => found[1]);
+      assert.deepEqual(tied, [holder, ...CHART_ENTRIES.map(() => "item")]);
+    }
+  } finally {
     ui.chartReaderActions.detach(path);
   }
 });

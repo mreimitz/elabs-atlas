@@ -285,14 +285,14 @@ function SlideChartElement() {
                 text={text}
                 paper
                 hideHeading={this.dataset.heading === "false"}
-                invalid={
+                invalid={(note) => (
                   <p
                     data-slot="slide-chart-invalid"
                     className="m-0 rounded-sm border bg-card p-6 text-sm text-muted-foreground"
                   >
-                    {CHART_FIGURE_LABELS.invalid}
+                    {note ?? CHART_FIGURE_LABELS.invalid}
                   </p>
-                }
+                )}
               />
             </Suspense>
           </div>

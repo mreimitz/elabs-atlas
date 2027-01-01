@@ -17,11 +17,19 @@ interface Props {
   children?: ReactNode;
   disabled?: boolean;
   "aria-label"?: string;
+  "aria-describedby"?: string;
+  id?: string;
 }
 
 const part =
   (slot: string, role?: string) =>
-  ({ children, disabled, "aria-label": label }: Props) =>
+  ({
+    children,
+    disabled,
+    id,
+    "aria-label": label,
+    "aria-describedby": describedBy,
+  }: Props) =>
     h(
       "div",
       {
@@ -29,6 +37,8 @@ const part =
         role,
         "aria-label": label,
         "data-disabled": disabled ? "" : undefined,
+        id,
+        "aria-describedby": describedBy,
       },
       children,
     );

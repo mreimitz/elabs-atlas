@@ -12,6 +12,7 @@ import {
   loadChartSheetPlot,
 } from "../../chart/chart-sheet";
 import { ChartWalkthrough } from "../../chart/chart-walkthrough";
+import { rowsNote } from "../../chart/chart-unloaded";
 import { isCardChart, loadChart, readChart } from "../../spec/chart-source.mjs";
 
 export type LoadedChart = ReturnType<typeof loadChart>;
@@ -22,6 +23,12 @@ export type LoadedChart = ReturnType<typeof loadChart>;
  */
 export function chartOf(text: string): LoadedChart["chart"] | null {
   return readChart(text).chart ?? null;
+}
+
+/** The sentence for a `text` whose rows are not loaded (DG-593); else null. */
+export function unloadedNote(text: string): string | null {
+  const read = readChart(text);
+  return read.chart ? null : rowsNote(read.diagnostics);
 }
 
 /**
@@ -47,11 +54,14 @@ export default function ChartFigureSheet({
   readonly hideHeading?: boolean;
   /** A reader may click through the chart's steps here (DG-558); never on paper. */
   readonly walkthrough?: boolean;
-  /** Drawn in place of a chart the text does not hold. */
-  readonly invalid: ReactNode;
+  /**
+   * Drawn in place of a chart the text does not hold; `note` says why when only the rows of its
+   * table are missing.
+   */
+  readonly invalid: (note: string | null) => ReactNode;
 }) {
   const chart = useMemo(() => chartOf(text), [text]);
-  if (!chart) return <>{invalid}</>;
+  if (!chart) return <>{invalid(unloadedNote(text))}</>;
   const Drawing = walkthrough ? ChartWalkthrough : ChartSheet;
   return <Drawing chart={chart} paper={paper} hideHeading={hideHeading} />;
 }

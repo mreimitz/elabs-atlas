@@ -606,7 +606,17 @@ function restoreTx({
               s.source_document_id === values[4] &&
               s.source_view === values[5]),
         );
-        return { rowCount: found.length, rows: found };
+        // As the driver reads jsonb.
+        return {
+          rowCount: found.length,
+          rows: found.map((s) => ({
+            ...s,
+            shown_columns:
+              typeof s.shown_columns === "string"
+                ? JSON.parse(s.shown_columns)
+                : s.shown_columns,
+          })),
+        };
       }
       if (sql.includes("FROM public.table_rows WHERE store_id"))
         return { rowCount: 0, rows: [] };
@@ -848,6 +858,15 @@ const copies = () => [
     proposal_id: id(7),
     shown_columns: '{"columns": []}',
   }),
+  // Read from an older copy: it keeps that one's day.
+  aStore(3, {
+    kind: "copy",
+    document_id: null,
+    shown_in: id(1003),
+    source_store_id: id(8),
+    proposal_id: id(7),
+    shown_columns: '{"asOf": "2026-11-30T10:00:00.000Z"}',
+  }),
 ];
 
 test("a publication's copies go into the dump and come back for the document they are shown in", async () => {
@@ -855,7 +874,7 @@ test("a publication's copies go into the dump and come back for the document the
     fakeTx({ stores: copies(), rows: [aRow(1, 1), aRow(1, 2)] }),
   );
   const tx = restoreTx({
-    documents: [ours(1), ours(2)],
+    documents: [ours(1), ours(2), ours(3)],
     stores: [emptyStore(8)],
   });
   const report = await applyTableRowsDump(tx, {
@@ -865,6 +884,7 @@ test("a publication's copies go into the dump and come back for the document the
   assert.deepEqual(report.documents, [
     { documentId: id(1001), storeId: id(1), rows: 2 },
     { documentId: id(1002), storeId: id(2), rows: 0 },
+    { documentId: id(1003), storeId: id(3), rows: 0 },
   ]);
   const written = tx.calls
     .filter((c) => c.sql.startsWith("INSERT INTO public.table_stores"))
@@ -882,6 +902,17 @@ test("a publication's copies go into the dump and come back for the document the
       null,
       null,
     ],
+    [
+      null,
+      "copy",
+      id(1003),
+      id(8),
+      id(7),
+      '{"asOf": "2026-11-30T10:00:00.000Z"}',
+      "0",
+      null,
+      null,
+    ],
   ]);
   // A copy that names no document, or claims to be a table's own rows, is a damaged dump.
   for (const over of [
@@ -889,9 +920,43 @@ test("a publication's copies go into the dump and come back for the document the
     { document_id: id(1999) },
     { kind: "table" },
     { kind: "other" },
+    // Beside its day, a copy of a whole table holds nothing there.
+    ...[
+      "{}",
+      "null",
+      "[]",
+      '"2026-11-30"',
+      '{"title": "x"}',
+      '{"asOf": "2026-11-30", "title": "x"}',
+      '{"asOf": 5}',
+      '{"asOf": null}',
+      ...notDays.map((day) => JSON.stringify({ asOf: day })),
+      "no json",
+    ].map((text) => ({ shown_columns: text })),
+    // The other two kinds say more there, and their day is as strict.
+    ...["source", "numbers"].flatMap((kind) =>
+      [
+        null,
+        "null",
+        "[]",
+        "no json",
+        '{"columns": [], "asOf": null}',
+        ...notDays.map((day) => JSON.stringify({ columns: [], asOf: day })),
+      ].map((text) => ({ kind, shown_columns: text })),
+    ),
   ]) {
     const { lines: bad } = await dumpOf(
-      fakeTx({ stores: [{ ...copies()[0], ...over }] }),
+      fakeTx({
+        stores: [
+          {
+            ...copies()[0],
+            ...over,
+            ...(["source", "numbers"].includes(over.kind)
+              ? { document_id: null }
+              : {}),
+          },
+        ],
+      }),
     );
     await assert.rejects(
       applyTableRowsDump(restoreTx({ documents: [ours(1)] }), {
@@ -938,6 +1003,16 @@ test("a version 1 dump, from before copies existed, is still restored", async ()
     ["table", null, null, null, null, "0", null, null],
   );
 });
+
+/** No day as the server writes one: days are compared as text. */
+const notDays = [
+  "no date",
+  "",
+  "2026-11-30",
+  "2026-11-30T10:00:00Z",
+  "2026-11-30T10:00:00.000+00:00",
+  "2026-13-45T10:00:00.000Z",
+];
 
 // DG-593: the fixed copies a published document shows, one a view of a table in each publication.
 const fixedCopy = (n, source, over = {}) =>
@@ -1003,16 +1078,33 @@ test("a document's fixed copies come back, each for its own view of a table", as
     [id(2002), null],
     [id(2001), "open"],
   ]);
-  // The same store, but the copy of another table or of another view.
+  // The same store, but the copy of another table or of another view, or one that shows something
+  // else or another day: nothing would write that again, and its rows would stand under it.
   for (const other of [
     { source_document_id: id(2003) },
     { source_view: "closed" },
+    { shown_columns: '{"columns": [], "asOf": "2026-11-30T10:00:00.000Z"}' },
+    { shown_columns: '{"columns": [{"key": "a"}]}' },
   ]) {
     const differs = await restored(lines, [{ ...taken, id: id(1), ...other }]);
     assert.deepEqual(differs.report.skipped, [
       { storeId: id(1), reason: "store-differs" },
     ]);
   }
+  // The very same one, still empty, is filled, its keys in whatever order the database keeps them.
+  const dated = '{"columns": [], "asOf": "2026-11-30T10:00:00.000Z"}';
+  const { lines: again } = await dumpOf(
+    fakeTx({ stores: [fixedCopy(1, 2001, { shown_columns: dated })] }),
+  );
+  const same = await restored(again, [
+    {
+      ...taken,
+      id: id(1),
+      shown_columns: '{"asOf": "2026-11-30T10:00:00.000Z", "columns": []}',
+    },
+  ]);
+  assert.deepEqual(same.report.skipped, []);
+  assert.equal(same.report.restored.stores, 1);
   // Only such a copy names a table, by a document's id, and a view of it.
   for (const store of [
     { ...copies()[0], source_document_id: id(2001) },

@@ -299,16 +299,16 @@ exists; after the permanent purge they stay text.
   changes only with the next publication). Agree with the person who may change rows there
   (`define` `setRights {rows: owner, named or everyone, people?}`), then ask one question for each of
   `plan.sources`, a table the new readers may not open: `show` (only the rows in use, with the columns
-  named, as they are now), `leave-out` (others do not see those columns) or `publish` (that table goes to
-  review too). Never choose for them. Send it with `rows` and `sourceAnswers`; a source without an answer
-  is refused by name. Before you ask, tell them each `plan.sources[].notes`: what `show` would leave empty.
-  Private answers of a form never go along.
+  named, as they are now; with `asOf`, as in the fixed copy of that day: name it), `leave-out` (others
+  do not see those columns) or `publish` (that table goes to review too). Never choose for them. Send it
+  with `rows` and `sourceAnswers`; a source without an answer is refused by name. Before you ask, tell
+  them each `plan.sources[].notes`: what `show` would leave empty, and `notShown`: why it is not offered. Private answers of a form never go along.
 - After it: `describe` marks `hiddenInPublic` (left out) and `fixedSince` (values of that moment);
   `proposal_get` answers `table`, with how many rows changed since the request was sent.
 - While that request waits, `describe` names it as `waitingRequest` and the columns are fixed: a `define`
   that changes one is refused (`validation-failed`, and it says so). Rows go on changing. To change a column, ask the
   person, then `proposal_decide` with `decision: "withdraw"`, change it and send it again.
-- An approval refused with `source-left-public`: a table it shows is no longer open to everyone in Public.
+- An approval refused with `source-left-public`: a table it shows left Public or was published again.
   Its author withdraws the request and sends it again with new answers.
 - In a table moved to Public, a `write` that would show rows of the person's private table to everyone
   answers `needs-confirmation` with `shows` and saves nothing. Say what it shows; only on their yes send

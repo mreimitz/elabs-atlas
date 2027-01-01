@@ -660,8 +660,10 @@ test("the nightly row dump, restored into a fresh database, gives the same rows,
     // is a store without a document of its own; the dump carries it and the restore brings it back.
     for (const [kind, columns] of [
       ["copy", null],
-      ["source", { columns: ["Name"] }],
-      ["numbers", { columns: ["Amount"] }],
+      // Read from an older copy: it holds that one's day and nothing else.
+      ["copy", { asOf: "2026-11-30T10:00:00.000Z" }],
+      ["source", { columns: ["Name"], asOf: "2026-11-30T10:00:00.000Z" }],
+      ["numbers", { columns: ["Amount"], asOf: "2026-11-30T10:00:00.000Z" }],
     ]) {
       const id = randomUUID();
       const cells = JSON.stringify({ Name: `In a ${kind}` });
@@ -685,7 +687,7 @@ test("the nightly row dump, restored into a fresh database, gives the same rows,
       );
     }
     const shown = await everything(pool);
-    assert.equal(shown.table_stores.length, 7);
+    assert.equal(shown.table_stores.length, 8);
     const second = join(dir, "second");
     await mkdir(second, { mode: 0o700 });
     await runTableRowsDump({
@@ -718,6 +720,20 @@ test("the nightly row dump, restored into a fresh database, gives the same rows,
     });
     assert.deepEqual(whole.skipped, []);
     assert.deepEqual(await everything(freshPool), shown);
+    // DG-593: the day their values are from comes back too, beside the day they were taken. Revert:
+    // `shown_columns - 'asOf'` in the store query of server/managed/table-rows-dump.mjs. Only for a
+    // copy of a whole table: `o.shownColumns !== null ||` in `storeLine` (scripts/restore-table-rows.mjs)
+    // refuses the whole dump.
+    const { rows: dated } = await freshPool.query(
+      "SELECT kind, shown_columns->>'asOf' AS day FROM table_stores WHERE kind<>'table' ORDER BY kind, day NULLS FIRST",
+    );
+    assert.deepEqual(dated, [
+      { kind: "copy", day: null },
+      ...["copy", "numbers", "source"].map((kind) => ({
+        kind,
+        day: "2026-11-30T10:00:00.000Z",
+      })),
+    ]);
 
     // DG-590: a restore does not keep a deleted answer longer. Its changes in this dump are older
     // than the kept days; the next clean-up after the restore takes them, and the entry with them.

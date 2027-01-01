@@ -42,6 +42,7 @@ import {
   type PublishWay,
 } from "./table-client";
 import { usePersonSearch } from "./table-cell-picker";
+import { fixedDay } from "./table-public-marks";
 import { headForReview } from "./table-view-save";
 
 interface Chosen {
@@ -485,8 +486,18 @@ function SourceQuestion({
       <p id={id} className="text-sm">
         {L.asks(shownBy, source.columns, source.title, numbers)}
       </p>
+      {source.notShown ? (
+        <p
+          id={`${id}-not-shown`}
+          data-slot="publish-table-not-shown"
+          className="text-xs text-muted-foreground"
+        >
+          {source.notShown}
+        </p>
+      ) : null}
       <RadioGroup
         aria-labelledby={id}
+        aria-describedby={source.notShown ? `${id}-not-shown` : undefined}
         value={answer ?? ""}
         onValueChange={(value) => onAnswer(value as SourceAnswer)}
         className="flex flex-col gap-2"
@@ -496,7 +507,7 @@ function SourceQuestion({
             <Choice
               key={one}
               value={one}
-              title={L.answer.show(numbers)}
+              title={L.answer.show(numbers, fixedDay(source.asOf))}
               hint={L.answerHint.show(
                 numbers,
                 source.usedRows,

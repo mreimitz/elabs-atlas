@@ -275,11 +275,16 @@ function world(
     [
       "s.shown_in=",
       ([id]) =>
-        (docs[id]?.copies ?? []).map(({ of, columns }) => ({
+        (docs[id]?.copies ?? []).map(({ of, columns, asOf }) => ({
           id: randomUUID(),
           kind: "source",
           source_store_id: docs[of].store,
-          shown_columns: { documentId: of, title: docs[of].title, columns },
+          shown_columns: {
+            documentId: of,
+            title: docs[of].title,
+            columns,
+            ...(asOf ? { asOf } : {}),
+          },
           created_at: NOW,
         })),
     ],
@@ -714,6 +719,40 @@ test("a link into a fixed copy stays out when the column its names came from is 
       mark ? ["Job"] : ["Job", "Supplier", "Suppliers named"],
     );
     if (mark) assert.match(omittedOf(table).Supplier, /^worked-out/);
+  }
+});
+
+// DG-593. Revert: `valuesFrom` in server/managed/table-published.mjs answering `created_at` alone.
+test("a column from a fixed copy names the day its values are from, else the day it was taken", async () => {
+  const from = "2026-01-02T03:04:05.000Z";
+  for (const asOf of [from, undefined]) {
+    const w = world((ids) => {
+      const text = tableText("Work", [
+        "key: no, label: Job, type: text",
+        `key: sup, label: Supplier, type: link, table: ws/${ids.suppliers}`,
+      ]);
+      return {
+        suppliers: {
+          title: "Suppliers",
+          text: tableText("Suppliers", ["key: name, label: Name, type: text"]),
+        },
+        work: {
+          title: "Work",
+          text,
+          published: text,
+          copies: [
+            {
+              of: ids.suppliers,
+              columns: [{ key: "name", label: "Name", type: "text" }],
+              asOf,
+            },
+          ],
+        },
+      };
+    });
+    const [table] = (await w.plan("alice", "work", BODY)).tables;
+    const column = table.columns.find(({ key }) => key === "sup");
+    assert.equal(column.asOf, asOf ?? new Date(NOW).toISOString());
   }
 });
 

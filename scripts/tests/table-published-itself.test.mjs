@@ -16,7 +16,13 @@ const id = (n) => `${String(n).repeat(8)}-1111-4111-8111-111111111111`;
 const [TOP, LINES, DRAFT, SHOWN, OWN, ME, OTHER] = [1, 2, 3, 4, 5, 6, 7].map(
   id,
 );
+/** The author's own table that is only a fixed copy. */
+const COPY = id("0");
 const ROW = id("a");
+/** The publication of each table in Public, and a later one. */
+const [PUBLISHED, AGAIN] = ["1", "2"].map(
+  (n) => `${n}0000000-2222-4222-8222-222222222222`,
+);
 /** The revision id of Orders as a save would change it (`next`). */
 const NEXT = id("c");
 const column = (key, type, more = {}) => ({ key, label: key, type, ...more });
@@ -31,6 +37,7 @@ const TITLES = {
   [DRAFT]: "Suppliers",
   [SHOWN]: "Suppliers in Public",
   [OWN]: "Own suppliers",
+  [COPY]: "Copied",
 };
 
 /**
@@ -41,7 +48,11 @@ const TITLES = {
  * today, once Orders are in Public with a copy of their column `tag`.
  * `next(orders)`: Orders at the revision `NEXT`. `people`: the type `tag` has
  * in that copy (`stored`), the `own` columns of Own suppliers, and the rows
- * `of(table)`; what is written to the copy is kept in its `written`.
+ * `of(table)`; what is written to the copy is kept in its `written`. `mine`:
+ * the draft and the published table are the author's own. The fixed copy
+ * `COPY` links to `source` and does not hold it. `asOf`: the older day kept
+ * with the copy of Lines in Public. `publication`: the one `COPY` has in
+ * Public now; its columns are read from `PUBLISHED`.
  */
 function world({
   source,
@@ -53,6 +64,9 @@ function world({
   now = null,
   next = null,
   people = null,
+  mine = false,
+  asOf = null,
+  publication = null,
 }) {
   const asked = [];
   const lines = now ?? [
@@ -65,6 +79,11 @@ function world({
     [DRAFT]: [name, rate],
     [SHOWN]: [name, rate],
     [OWN]: people?.own ?? [name, rate],
+    [COPY]: [
+      name,
+      link("sup", source),
+      column("supplier", "lookup", { via: "sup", column: "name" }),
+    ],
   };
   const top = {
     title: "Orders",
@@ -104,15 +123,20 @@ function world({
         .filter(
           (one) =>
             (one === SHOWN && /o\.id(=| IN \()d\.id/.test(sql)) ||
+            (one === COPY && publication && sql.includes("o.id=d.id")) ||
             (one === DRAFT && sql.includes("d.published_as")),
         )
-        .map((one) => ({ id: one }));
+        .map((one) => ({
+          id: one,
+          publication_id: one === COPY ? publication : PUBLISHED,
+        }));
     }
     if (sql.startsWith("SELECT publication_id FROM documents"))
       return [{ publication_id: id(9) }];
     if (sql.startsWith("SELECT a.answers"))
       return [{ answers: { rows: "move", sources: { [LINES]: "show" } } }];
-    if (sql.includes("s.shown_columns"))
+    // The copies a publication shows, not the one store behind it (`BEHIND`).
+    if (sql.includes("s.shown_columns") && !sql.includes("in_trash"))
       return [
         {
           id: id(8),
@@ -123,6 +147,7 @@ function world({
             documentId: LINES,
             title: "Lines",
             columns: [column("tag", people?.stored ?? "text")],
+            ...(asOf ? { asOf } : {}),
           },
         },
       ];
@@ -134,7 +159,7 @@ function world({
       return first.map((one) => ({
         id: one,
         title: TITLES[one],
-        owner_id: [DRAFT, SHOWN].includes(one) ? OTHER : ME,
+        owner_id: !mine && [DRAFT, SHOWN].includes(one) ? OTHER : ME,
         private_answers: false,
         sendable: false,
         parent_document_id: null,
@@ -144,6 +169,11 @@ function world({
   const tx = {
     query: async (sql, values) => ({ rows: answer(sql, values) }),
     audit: { append: async () => {} },
+    documents: {
+      lockShared: async (one) => {
+        asked.push(`HELD ${one}`);
+      },
+    },
     readModels: {
       withMetadataBudget: () => ({
         folders: { areaSlots: async () => [PUBLIC_ROOT_SLOT] },
@@ -170,6 +200,13 @@ function world({
           storeId: now ? documentId : null,
           title: TITLES[documentId],
           table: { title: TITLES[documentId], columns: tables[documentId] },
+          ...(documentId === COPY
+            ? {
+                copied: true,
+                asOf: "2020-01-02T03:04:05.000Z",
+                publicationId: PUBLISHED,
+              }
+            : {}),
         }),
       });
       return {
@@ -294,14 +331,21 @@ test("a place in Public for everyone has no restricted folder below the Public r
 });
 
 test("a further row is asked about only when every column of the copy may show it", async () => {
-  const further = async (source, { hidden, confirm } = {}) => {
+  const further = async (
+    source,
+    { hidden, confirm, mine, behind = false } = {},
+  ) => {
     const { publishing, tx, asked } = world({
       source,
       hidden,
+      mine,
       now: [
         column("title", "text"),
-        link("sup", source),
-        column("tag", "lookup", { via: "sup", column: "name" }),
+        link("sup", behind ? COPY : source),
+        column("tag", "lookup", {
+          via: "sup",
+          column: behind ? "supplier" : "name",
+        }),
       ],
     });
     let error = null;
@@ -342,6 +386,132 @@ test("a further row is asked about only when every column of the copy may show i
     assert.equal(error?.code, "needs-confirmation", String(error?.stack));
     // The copy's own name for the row, not the column that names it today.
     assert.deepEqual(error.details.shows[0].rows, [{ id: ROW, text: "Ben's" }]);
+  }
+  // A fixed copy in between does not hold it: today's value goes to Public only from the published
+  // table itself, whoever owns the others.
+  for (const [source, code] of [
+    [SHOWN, "needs-confirmation"],
+    [DRAFT, undefined],
+    [OWN, undefined],
+  ]) {
+    const { error } = await further(source, { mine: true, behind: true });
+    assert.equal(error?.code, code, String(error?.stack));
+  }
+});
+
+test("a further row joins a copy in Public only with values of that copy's day", async () => {
+  const DAY = "2020-01-02T09:00:00.000Z";
+  const LATER = "2021-01-02T09:00:00.000Z";
+  for (const [source, asOf, code] of [
+    [COPY, DAY, "needs-confirmation"],
+    // The older copy it was taken from was replaced by one of another day.
+    [COPY, LATER, undefined],
+    [COPY, null, undefined],
+    [OWN, null, "needs-confirmation"],
+    [OWN, DAY, undefined],
+  ])
+    for (const confirm of code ? [undefined] : [undefined, true]) {
+      const { publishing, tx, asked } = world({
+        source: OWN,
+        asOf,
+        now: [
+          column("title", "text"),
+          link("sup", source),
+          column("tag", "lookup", { via: "sup", column: "name" }),
+        ],
+      });
+      let error;
+      await publishing
+        .exposed(
+          tx,
+          { id: ME },
+          {},
+          {
+            d: { id: TOP, publishedAs: id("b") },
+            storeId: id(9),
+            rows: [{ id: ROW, cells: { line: [{ id: ROW }] } }],
+            held: () => [],
+            confirm,
+            requestId: id(9),
+          },
+        )
+        .catch((thrown) => {
+          error = thrown;
+        });
+      assert.equal(error?.code, code, String(error?.stack));
+      assert.deepEqual(
+        asked.filter((sql) => sql.trim().startsWith("INSERT")),
+        [],
+      );
+    }
+});
+
+test("a further row takes what a live table reads of the version published now", async () => {
+  const further = async ({ publication, asOf = null, confirm }) => {
+    const people = {
+      own: [name],
+      of: (table) => [
+        {
+          id: ROW,
+          cells:
+            table === LINES
+              ? { title: "Plain", sup: [{ id: ROW }] }
+              : { name: "As published" },
+        },
+      ],
+    };
+    const { publishing, tx, asked } = world({
+      source: OWN,
+      people,
+      asOf,
+      publication,
+      now: [
+        column("title", "text"),
+        link("sup", COPY),
+        column("tag", "lookup", { via: "sup", column: "name" }),
+      ],
+    });
+    const error = await publishing
+      .exposed(
+        tx,
+        { id: ME },
+        {},
+        {
+          d: { id: TOP, publishedAs: id("b") },
+          storeId: id(9),
+          rows: [{ id: ROW, cells: { line: [{ id: ROW }] } }],
+          held: () => [],
+          confirm,
+          requestId: id(9),
+        },
+      )
+      .then(
+        () => null,
+        (thrown) => thrown,
+      );
+    return { error, asked, written: people.written };
+  };
+  const first = await further({ publication: PUBLISHED });
+  assert.equal(first.error?.code, "needs-confirmation", first.error?.stack);
+  const { error, asked, written } = await further({
+    publication: PUBLISHED,
+    confirm: true,
+  });
+  assert.equal(error, null, String(error?.stack));
+  assert.match(JSON.stringify(written[0].cells.tag), /As published/);
+  // Held before it is decided, so nobody publishes it again until the row is saved.
+  const held = asked.indexOf(`HELD ${COPY}`);
+  const decided = asked.findLastIndex((sql) => sql.includes("o.id=d.id"));
+  assert.ok(held >= 0 && held < decided, `${held} ${decided}`);
+  for (const not of [
+    // Published again since its columns were read, with the same copy of the rows.
+    { publication: AGAIN },
+    // The copy in Public is of an older day than what is published now.
+    { publication: PUBLISHED, asOf: "2020-01-02T09:00:00.000Z" },
+  ]) {
+    const out = await further({ ...not, confirm: true });
+    assert.equal(out.error, null, String(out.error?.stack));
+    assert.equal(out.written, undefined);
   }
 });
 
@@ -445,6 +615,43 @@ test("an approval asks for the published table itself too", async () => {
   ])
     await assert.rejects(approve(whileOpen, open, hidden), (error) => {
       assert.equal(error.storyProblems[0].code, "source-left-public");
+      return true;
+    });
+});
+
+test("an approval asks for the very publication whose values were shown", async () => {
+  const approve = (publicationId, open = true) => {
+    const { publishing, tx } = world({
+      source: OWN,
+      open,
+      publication: PUBLISHED,
+    });
+    const query = async (sql, values) =>
+      sql.startsWith("SELECT answers FROM table_publication_answers")
+        ? {
+            rows: [
+              {
+                answers: {
+                  rows: "copy",
+                  whilePublished: { [COPY]: publicationId },
+                },
+              },
+            ],
+          }
+        : tx.query(sql, values);
+    return publishing.attach(
+      { ...tx, query },
+      { proposalId: id(9), draft: { id: TOP, kind: "table" }, createdId: TOP },
+    );
+  };
+  await approve(PUBLISHED);
+  for (const [publicationId, open] of [
+    [AGAIN, true],
+    [PUBLISHED, false],
+  ])
+    await assert.rejects(approve(publicationId, open), (error) => {
+      assert.equal(error.storyProblems[0].code, "source-left-public");
+      assert.match(error.storyProblems[0].message, /published again or left/);
       return true;
     });
 });

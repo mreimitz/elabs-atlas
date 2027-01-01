@@ -4,6 +4,7 @@ import { Text } from "@elabs-ai/components-ui";
 import { isAbort } from "../client";
 import { PUBLISH_TABLE_LABELS } from "./labels";
 import { fetchProposalTable, type ProposalTable } from "./table-client";
+import { fixedDay } from "./table-public-marks";
 
 const L = PUBLISH_TABLE_LABELS.request;
 
@@ -52,12 +53,12 @@ export function ReviewTableRows({
       {table.sources.length > 0 ? (
         <ul className="mt-1 list-disc pl-5 text-muted-foreground">
           {table.sources.map(
-            ({ documentId, title, answer, rowCount, columns, notes }) => {
+            ({ documentId, title, answer, rowCount, asOf, columns, notes }) => {
               const name = title ?? PUBLISH_TABLE_LABELS.anotherTable;
               return (
                 <li key={documentId}>
                   {answer === "show"
-                    ? L.show(name, rowCount, columns)
+                    ? L.show(name, rowCount, columns, fixedDay(asOf))
                     : answer === "publish"
                       ? L.publish(name)
                       : L["leave-out"](name, columns)}

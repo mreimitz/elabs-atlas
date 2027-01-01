@@ -16,3 +16,7 @@ export {
 } from "../../../src/managed/tables/publish-table";
 export { ReviewTableRows } from "../../../src/managed/tables/review-table";
 export { TakeBackDialog } from "../../../src/managed/tables/take-back-dialog";
+export {
+  fetchPublishPlan,
+  fetchProposalTable,
+} from "../../../src/managed/tables/table-client";

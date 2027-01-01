@@ -2814,6 +2814,16 @@ test("DG-588 a table on its way to Public: mounted, session or one API key, read
       ["readProposalTable", "proposal.read"],
     ],
   );
+  // DG-593: the day of a source that is itself a fixed copy; a source read live has none.
+  const reviewed = JSON.stringify(schemas.ProposalTable);
+  const { required, properties } = schemas.TablePublishSource;
+  assert.equal(properties.asOf.format, "date-time");
+  assert.ok(!required.includes("asOf"));
+  // Why values of different days cannot be shown: only where that is so.
+  assert.equal(properties.notShown.type, "string");
+  assert.ok(!required.includes("notShown"));
+  assert.match(reviewed, /"asOf":\{"type":"string","format":"date-time"/);
+  assert.doesNotMatch(reviewed, /"required":\[[^\]]*"asOf"/);
 });
 
 test("DG-587 workbooks: mounted, session only as for every document, at most 20 tables, If-Match on what moves a table", () => {

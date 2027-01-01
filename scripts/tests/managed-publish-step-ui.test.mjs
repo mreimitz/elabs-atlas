@@ -864,6 +864,113 @@ test("DG-593 a table that leaves nothing empty says nothing about it", async () 
   }
 });
 
+// DG-593: a source that is itself only a fixed copy is shown with that copy's values.
+const FIXED = "2020-01-02T12:00:00.000Z";
+const showText = () => $('[data-choice="show"]').textContent;
+
+test("the question names the day of a fixed copy, and says today only for today's values", async () => {
+  for (const [extra, words] of [
+    [{}, /Show them as they are today/],
+    [{ asOf: null }, /Show them as they are today/],
+    [{ asOf: FIXED }, /Show them as in the fixed copy of .*2020/],
+    [{ kind: "numbers", shownColumns: [] }, /Show the numbers of today/],
+    [
+      { kind: "numbers", shownColumns: [], asOf: FIXED },
+      /Show the numbers of the fixed copy of .*2020/,
+    ],
+  ]) {
+    const view = await tableStep({ sources: [source(extra)] });
+    try {
+      assert.match(showText(), words);
+      if (extra.asOf) assert.doesNotMatch(showText(), /today/);
+    } finally {
+      await view.unmount();
+    }
+  }
+});
+
+test("a table whose values are of different days says why it cannot be shown, and the ways out", async () => {
+  const notShown =
+    "Orders shows Phone from Suppliers, and those values are of different days. Leave them out, or publish Suppliers itself.";
+  for (const why of [notShown, undefined]) {
+    const view = await tableStep({
+      sources: [
+        source({
+          answers: ["leave-out", "publish"],
+          ...(why ? { notShown: why } : {}),
+        }),
+      ],
+    });
+    try {
+      const said = $('[data-slot="publish-table-not-shown"]');
+      const group = $(`[data-source="${SUPPLIERS}"] [role="radiogroup"]`);
+      assert.equal(said?.textContent, why);
+      assert.equal(group.getAttribute("aria-describedby"), said?.id ?? null);
+    } finally {
+      await view.unmount();
+    }
+  }
+});
+
+test("a day that cannot be read is an error, never today", async () => {
+  for (const asOf of ["soon", "", 5]) {
+    const id = uuid();
+    setUpTable({
+      [`GET /api/v1/tables/${id}/publish-plan`]: () =>
+        respond(200, planFor({ id }, { sources: [source({ asOf })] })),
+      [`GET /api/v1/proposals/${id}/table`]: () =>
+        respond(200, {
+          proposalId: id,
+          table: {
+            rows: "move",
+            rowCount: 7,
+            rowsChanged: 0,
+            sources: [{ ...shownSource, asOf }],
+          },
+        }),
+    });
+    await assert.rejects(ui.fetchPublishPlan(id), /invalid-publish-plan/);
+    await assert.rejects(ui.fetchProposalTable(id), /invalid-proposal-table/);
+  }
+});
+
+const shownSource = {
+  documentId: SUPPLIERS,
+  title: "Suppliers",
+  answer: "show",
+  rowCount: 2,
+  columns: ["Supplier", "Phone"],
+};
+test("the reviewer reads the day of an older fixed copy, else the day it was sent", async () => {
+  for (const [extra, words] of [
+    [{}, /from Suppliers, as on the day it was sent/],
+    [{ asOf: FIXED }, /from Suppliers, as in the fixed copy of .*2020/],
+  ]) {
+    const id = uuid();
+    setUpTable({
+      [`GET /api/v1/proposals/${id}/table`]: () =>
+        respond(200, {
+          proposalId: id,
+          table: {
+            rows: "move",
+            rowCount: 7,
+            rowsChanged: 0,
+            sources: [{ ...shownSource, ...extra }],
+          },
+        }),
+    });
+    const view = await mount(h(ui.ReviewTableRows, { proposalId: id }));
+    try {
+      await until(() => $('[data-slot="review-table-rows"]'), "the rows part");
+      const { textContent } = $('[data-slot="review-table-rows"]');
+      assert.match(textContent, words);
+      if (extra.asOf) assert.doesNotMatch(textContent, /day it was sent/);
+    } finally {
+      await view.unmount();
+    }
+  }
+});
+
 test("a table holding private answers can only go as a fixed copy", async () => {
   const view = await tableStep({ privateAnswers: 3, sources: [] });
   try {

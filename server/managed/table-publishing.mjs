@@ -10,6 +10,7 @@ import { tablesLinkingTo } from "./table-linked-from.mjs";
 import { nameText, plainNameKey, tableRef } from "./table-links.mjs";
 import {
   draftsOf,
+  heldWith,
   publicationAnswers,
   shownIn,
   storeBehind,
@@ -40,7 +41,9 @@ import { StoreError } from "./store-errors.mjs";
  *
  * What a source question may offer is decided here and never by the caller:
  * a person answers `show` only for tables that are theirs, along the whole
- * chain the shown columns read, and never for one holding private answers.
+ * chain the shown columns read, and never for one holding private answers. A
+ * table that only has a fixed copy shows what that copy holds and no more
+ * (`heldBy`), whatever its source says today or was answered then.
  *
  * DG-593: a published document that is no table (a chart, a document, a
  * story, a whiteboard) shows tables by fixed copies of its own, one a view of
@@ -210,11 +213,223 @@ const mergedNotes = (notes) => [
 const withNotes = (notes) => (notes?.length ? { notes } : {});
 
 /**
+ * DG-593: the tables that the column `key` of `node` takes a value from, at
+ * any distance, and that a fixed copy on its way reads without holding them
+ * (their ids). A copy's own cells, what is worked out from them and what it
+ * holds of other tables (`given`, `numbers`) come from it; for anything else
+ * its column would be worked out from the other table as it is now, under the
+ * copy's old day.
+ */
+export async function strays(
+  graph,
+  node,
+  key,
+  found = { met: new Map(), tables: new Set() },
+) {
+  const { met, tables } = found;
+  if (!met.has(node)) met.set(node, new Set());
+  if (met.get(node).has(key)) return tables;
+  met.get(node).add(key);
+  const { column, numbers, target } = await graph.sourceOf(node, key);
+  if (!column || numbers) return tables;
+  let at = target;
+  let reads;
+  if (column.type === "formula") {
+    at = node;
+    reads = node.plan.reads.get(key) ?? [];
+  } else {
+    if (!target) return tables;
+    if (node.copied && target !== node && !target.given)
+      tables.add(target.documentId);
+    reads =
+      column.type === "link"
+        ? [await graph.nameKeyOf(target)]
+        : [column.column, column.where?.key];
+  }
+  for (const read of reads)
+    if (read != null) await strays(graph, at, read, found);
+  return tables;
+}
+
+/**
+ * DG-593: where the values of column `key` of `node` come from, at any
+ * distance: nodes, or the numbers a copy holds. A value read through other
+ * tables is of the table it is kept in, or of the copy that holds it, and a
+ * linked row is its name. Which row a link picks is not a value. A total is
+ * also of the table whose rows it goes over, as it changes with them, and of
+ * the column that picks them.
+ *
+ * Behind a live table a value kept in a fixed copy is answered as `{ behind,
+ * documentId, publicationId, asOf }`, for `publishedValues` to decide its day.
+ * What a copy holds of other tables keeps its own.
+ */
+async function readFrom(
+  graph,
+  node,
+  key,
+  { met = new Map(), behind = false } = {},
+) {
+  const kept = (one) =>
+    behind && one.copied && !one.given
+      ? {
+          behind,
+          documentId: one.documentId,
+          publicationId: one.publicationId,
+          asOf: one.asOf,
+        }
+      : one;
+  if (!met.has(node)) met.set(node, new Set());
+  if (met.get(node).has(key)) return [];
+  met.get(node).add(key);
+  const { column, numbers, target } = await graph.sourceOf(node, key);
+  if (!column) return [];
+  if (numbers) return [numbers];
+  let at = target;
+  let reads;
+  const out = [];
+  if (column.type === "formula") {
+    at = node;
+    reads = [...(node.plan.reads.get(key) ?? [])].filter((read) =>
+      node.byKey.has(read),
+    );
+    if (!reads.length) return [kept(node)];
+  } else if (["link", "lookup", "rollup"].includes(column.type)) {
+    // Closed, or gone: nothing of it is shown.
+    if (!target) return [];
+    behind ||= !node.copied;
+    if (column.type === "link") {
+      const name = await graph.nameKeyOf(target);
+      if (name === null) return [kept(target)];
+      reads = [name];
+    } else {
+      if (column.type === "rollup") out.push(kept(target));
+      reads = [column.column, column.where?.key];
+    }
+  } else return [kept(node)];
+  for (const read of reads)
+    if (read != null)
+      out.push(...(await readFrom(graph, at, read, { met, behind })));
+  return out;
+}
+
+/** The day `asOf` in a sentence. */
+const dayOf = (asOf) => asOf.slice(0, 10);
+
+/** The different days of values read from `read` (nodes, or what a copy holds), null for the live one. */
+const daysIn = (read) => [
+  ...new Set(
+    read.filter(Boolean).map(({ asOf }) => (asOf ? dayOf(asOf) : null)),
+  ),
+];
+
+const dayWords = (day) => (day === null ? "today" : day);
+
+/** "A as of today and B as of 2020-01-02", of `[[label, days]]` (`daysIn`). */
+function daysSaid(entries) {
+  const byDays = new Map();
+  for (const [label, days] of entries) {
+    if (!days.length) continue;
+    const said = listed(days.map(dayWords));
+    byDays.set(said, (byDays.get(said) ?? new Set()).add(label));
+  }
+  return listed(
+    [...byDays].map(([said, labels]) => `${listed([...labels])} as of ${said}`),
+  );
+}
+
+/** Why a table of a workbook cannot show a source that only another one cannot. */
+const OTHER_CANNOT = "another table sent with it cannot show them";
+
+/**
+ * `show` is not offered for `one` after all; `apart` says why, after "… shows
+ * A from B, and ". It may name tables, columns and days: only where `show` was
+ * offered, so the author reads every table behind it. Anyone else is told what
+ * was said before (`requireAnswers`).
+ */
+function notShown(one, apart) {
+  if (!one.answers.includes("show")) return;
+  one.answers = one.answers.filter((answer) => answer !== "show");
+  one.apart = apart;
+  // They say what `show` would leave empty.
+  one.notes = [];
+}
+
+/**
+ * DG-593: what is shown of a source names one day, and so do all totals of a
+ * table, which are one copy. Where the values are of different days, or some
+ * of a day and others live, `show` is offered for none of them. `tables` are
+ * the questions of each table of one request; a source that several of them
+ * show is answered once, so it offers what all of them offer.
+ */
+function offerOneDay(tables) {
+  const differ = (days) => new Set(days).size > 1;
+  for (const asked of tables) {
+    for (const one of asked)
+      if (one.days.length > 1)
+        notShown(
+          one,
+          `those values are of different days (${daysSaid(
+            one.read.map(({ label, from }) => [label, daysIn(from)]),
+          )}), so they cannot be shown as a whole`,
+        );
+    const added = asked.filter(
+      (one) => one.totalDays.length && one.answers.includes("show"),
+    );
+    const addedDays = added.flatMap((one) => one.totalDays);
+    for (const one of asked)
+      if (
+        one.days.length > 1 ||
+        (one.totalDays.length && differ([...addedDays, ...one.totalDays]))
+      )
+        one.drafts = [];
+    if (differ(addedDays)) {
+      const said = daysSaid(
+        added.flatMap(({ title, read }) =>
+          read
+            .filter(({ total }) => total)
+            .map(({ label, from }) => [`${label} from ${title}`, daysIn(from)]),
+        ),
+      );
+      for (const one of added)
+        notShown(
+          one,
+          `its totals are of different days (${said}), so they cannot be shown together`,
+        );
+    }
+  }
+  const sources = new Map();
+  for (const one of tables.flat())
+    sources.set(one.documentId, [...(sources.get(one.documentId) ?? []), one]);
+  for (const every of sources.values()) {
+    const offered = (answer) =>
+      every.every(({ answers }) => answers.includes(answer));
+    const days = [...new Set(every.flatMap((one) => one.days))];
+    const apart = days.length > 1;
+    // Another way is named only where nothing but the drafts stands in the way.
+    if (
+      apart ||
+      every.some((one) => !one.answers.includes("show") && !one.drafts.length)
+    )
+      for (const one of every) one.drafts = [];
+    if (!offered("show")) for (const one of every) notShown(one, OTHER_CANNOT);
+    else if (apart)
+      for (const one of every)
+        notShown(
+          one,
+          `the tables sent together show ${one.title} as of different days (${listed(days.map(dayWords))}), so it cannot be shown`,
+        );
+    const answers = ANSWERS.filter(offered);
+    for (const one of every) one.answers = answers;
+  }
+}
+
+/**
  * @param {{
  *   c: object, tenantId: string, limits: object,
  *   definitionOf: Function, storeOf: Function, liveGraph: Function,
  * }} config `liveGraph(tx, actor, state, read, storeId)` is the table as its
- *   author works on it, never as a publication shows it.
+ *   author works on it, never as a publication shows it; with a sixth
+ *   argument (`heldBy`) what it shows of other tables comes from that.
  */
 export function createTablePublishing({
   c,
@@ -230,7 +445,8 @@ export function createTablePublishing({
   /**
    * Those of `ids` with a document (`o`, joined to it by `on`) published with
    * its rows that lies in Public now; with `everyone`, in no hidden folder there,
-   * with `current`, its newest saved version being the one published now.
+   * with `current`, its newest saved version being the one published now. A
+   * `Map` from each to the publication `o` has now.
    */
   async function inPublicBy(
     tx,
@@ -238,15 +454,15 @@ export function createTablePublishing({
     on,
     { everyone = true, current = false } = {},
   ) {
-    if (!ids.length) return new Set();
+    if (!ids.length) return new Map();
     const { rows } = await tx.query(
-      `SELECT DISTINCT d.id FROM documents d JOIN documents o ON ${on}
+      `SELECT DISTINCT d.id, p.id AS publication_id FROM documents d JOIN documents o ON ${on}
          JOIN publications p ON p.id=o.publication_id
          JOIN table_publication_answers a ON a.proposal_id=p.proposal_id
         WHERE d.id=ANY($1::uuid[])${current ? " AND p.revision_id=o.head_revision_id" : ""} AND o.deleted_at IS NULL AND ${inPublicSql("o.folder_id", "$2", { everyone })}`,
       [ids, c.settings.limits.maxFolderDepth - 1],
     );
-    return new Set(rows.map(({ id }) => id));
+    return new Map(rows.map((row) => [row.id, row.publication_id]));
   }
 
   /**
@@ -268,6 +484,69 @@ export function createTablePublishing({
    */
   const publishedItself = (tx, ids) => inPublicBy(tx, ids, "o.id=d.id");
 
+  /** Of `ids`, those of `publishedItself` whose newest saved version is the one published now. */
+  const publishedNow = (tx, ids) =>
+    inPublicBy(tx, ids, "o.id=d.id", { current: true });
+
+  /** Keeps the documents `ids` as they are until the transaction ends: none is published again, moved or deleted. One that is gone is no matter. */
+  async function keepPublished(tx, ids) {
+    for (const id of [...ids].sort())
+      await tx.documents.lockShared(id).catch((error) => {
+        if (error?.code !== "not-found") throw error;
+      });
+  }
+
+  /**
+   * DG-593: a published fixed copy is what everyone sees of its table today.
+   * So behind a live table the version published in Public now has no day of
+   * its own; an older one, and a copy held inside another, keep theirs.
+   * `read` is what `readFrom` found. Answers `{ relied, now }`: `relied` the
+   * publication of each table this was decided for, `{ documentId:
+   * publicationId }`, and `now(some)` that part of `read` with the days that
+   * count.
+   *
+   * Each statement sees what was committed before it, so a table can be
+   * published again after the graph read it, also with the same copy and only
+   * other columns. So the publication it was read with has to be the one it has
+   * now; one nobody knows counts as another. That covers the copy too: it was
+   * read after that publication and changes only with the next one. What is
+   * published later is for the approval to find (`stillOpen`); with `keep`
+   * nothing can be until the transaction ends. A table of `going` is published
+   * again by this very request, and one of `gone` leaves Public with it, so
+   * the version of now has a day.
+   */
+  async function publishedValues(
+    tx,
+    read,
+    { going = new Set(), gone = new Set(), keep = false } = {},
+  ) {
+    const readWith = new Map();
+    for (const { behind, documentId, publicationId } of read.filter(Boolean))
+      if (behind)
+        readWith.set(
+          documentId,
+          (readWith.get(documentId) ?? new Set()).add(publicationId),
+        );
+    const ids = [...readWith.keys()];
+    if (keep) await keepPublished(tx, ids);
+    const relied = {};
+    for (const [id, publicationId] of await publishedNow(tx, ids)) {
+      if ([...readWith.get(id)].some((one) => one !== publicationId)) continue;
+      const names = going.size ? [id, ...(await draftsOf(tx, id))] : [id];
+      if (names.some((name) => going.has(name) || gone.has(name))) continue;
+      relied[id] = publicationId;
+    }
+    return {
+      relied,
+      now: (some) =>
+        some.map((one) =>
+          one?.behind && Object.hasOwn(relied, one.documentId)
+            ? { asOf: null }
+            : one,
+        ),
+    };
+  }
+
   /**
    * THE rule for what may be copied into Public: `barred` are those of `ids`
    * whose values may not be, because they are neither the person's own (without
@@ -280,7 +559,7 @@ export function createTablePublishing({
    */
   async function copyRight(tx, actor, ids) {
     const facts = await factsOf(tx, ids);
-    const public_ = await inPublicBy(tx, ids, "o.id=d.id", { current: true });
+    const public_ = await publishedNow(tx, ids);
     const others = ids.filter(
       (id) =>
         facts.get(id)?.owner_id !== actor.id ||
@@ -325,42 +604,123 @@ export function createTablePublishing({
     ]);
   }
 
-  /** The rows of another table that this one's links name, its private answers' links left aside. */
-  async function usedRows(tx, storeId, links, targetStoreId, max) {
-    if (!storeId || !targetStoreId || !links.length) return [];
+  /**
+   * The rows of `target` that this table's links name, its private answers'
+   * links left aside; of a fixed copy only those it holds.
+   */
+  async function usedRows(tx, storeId, links, target, max) {
+    // Without a target a fixed copy holds only numbers of it, and no rows.
+    if (!storeId || !target?.linkStoreId || !links.length) return [];
     const { rows } = await tx.query(
       `SELECT DISTINCT k.target_row_id AS id FROM table_links k JOIN table_rows r ON r.store_id=k.store_id AND r.id=k.row_id
         WHERE k.store_id=$1::uuid AND k.column_key=ANY($2::text[]) AND k.target_store_id=$3::uuid AND NOT r.private_answer
+          AND ($5::uuid IS NULL OR EXISTS (SELECT 1 FROM table_rows t WHERE t.store_id=$5::uuid AND t.id=k.target_row_id))
         ORDER BY 1 LIMIT $4`,
-      [storeId, links.map(({ key }) => key), targetStoreId, max],
+      [
+        storeId,
+        links.map(({ key }) => key),
+        target.linkStoreId,
+        max,
+        target.copied ? target.storeId : null,
+      ],
     );
     return rows.map(({ id }) => id);
   }
 
   /**
-   * The questions the author has to answer: one per table shown that the new
-   * readers may not open. `going` are tables sent in this same request.
+   * DG-593: what the fixed copy `store` (`storeOf`) holds of other tables, for
+   * `liveGraph`, or null when `table` has rows of its own. A rollup that
+   * works out something else than when the copy was taken is not in it.
    */
-  async function questions(tx, actor, { d, table, graph, node, going }) {
-    const found = sourcesOf(table, await ownNames(tx, d));
-    const open = await openToAll(tx, [...found.keys()]);
+  async function heldBy(tx, table, store) {
+    if (store?.kind !== "copy") return null;
+    const { sources, numbers, revisionId, documentId } = await heldWith(
+      tx,
+      store.id,
+    );
+    const then =
+      numbers && revisionId
+        ? await definitionOf(tx, revisionId, documentId)
+        : null;
+    const old = new Map(
+      (then?.table.columns ?? []).map((column) => [
+        column.key,
+        meaning(column),
+      ]),
+    );
+    const types = Object.fromEntries(
+      table.columns.flatMap((column) =>
+        numbers?.types[column.key] && old.get(column.key) === meaning(column)
+          ? [[column.key, numbers.types[column.key]]]
+          : [],
+      ),
+    );
+    return {
+      sources,
+      numbers: numbers && { ...numbers, types },
+      leftOut: new Set(),
+    };
+  }
+
+  /**
+   * The questions the author has to answer: one per table shown that the new
+   * readers may not open. `going` are tables sent in this same request, `gone`
+   * those it takes out of Public. What a table read from its fixed copy shows
+   * is only offered where every column of it comes from that copy (`heldBy`);
+   * else it can only be left out. Its source is never sent along: today's
+   * values would stand beside old rows.
+   * The same holds for a source that is itself only a fixed copy, for what
+   * that copy does not hold (`strays`), and for a live one that reads such a
+   * copy, unless what the copy does not hold is itself the published table
+   * (`publishedNow`, also for the person's own): a live source shows today's
+   * values, and the approval checks that again (`whileOpen`). `asOf` is the
+   * day of the values where they come from a copy, also one behind a live
+   * table (`readFrom`), unless it is the version published in Public now
+   * (`publishedValues`; `whilePublished` are the publications relied on). The
+   * counts are that copy's where the source itself is read from it, and
+   * `countedOn` is their day. `offerOneDay` decides about values of different
+   * days (`days`, `totalDays`) afterwards.
+   */
+  async function questions(
+    tx,
+    actor,
+    { d, table, graph, node, going, gone = new Set() },
+  ) {
+    const sources = sourcesOf(table, await ownNames(tx, d));
+    const open = await openToAll(tx, [...sources.keys()]);
     const out = [];
-    for (const [documentId, columns] of found) {
+    for (const [documentId, columns] of sources) {
       if (open.has(documentId) || going.has(documentId)) continue;
       const every = columnsOf(columns);
       const described = [];
       for (const { key } of every)
         described.push(await graph.sourceOf(node, key));
       const target = described.find((source) => source.target)?.target ?? null;
+      const found = { met: new Map(), tables: new Set() };
+      for (const { key } of every) await strays(graph, node, key, found);
       const { facts, barred, whileOpen } = await copyRight(
         tx,
         actor,
         shownBy(documentId, described),
       );
+      // Of these today's values would go to Public, also where the table is the person's own.
+      const behind = await publishedNow(tx, [...found.tables]);
       const own = facts.get(documentId);
-      const mine = own?.owner_id === actor.id && target !== null;
+      const mine =
+        own?.owner_id === actor.id &&
+        (target !== null || described.some((source) => source.numbers));
+      // Of numbers alone a copy holds none of the rows behind them.
+      const held = target
+        ? target.copied
+        : described.some((source) => source.numbers);
+      const missing =
+        (node.copied &&
+          described.some((source) => source.closed || source.error)) ||
+        [...found.tables].some((id) => node.copied || held || !behind.has(id));
       const legible =
-        mine && described.every((source) => !source.closed && !source.error);
+        mine &&
+        !missing &&
+        described.every((source) => !source.closed && !source.error);
       const showable = legible && !barred.length;
       // Only drafts of tables in Public stand in the way: the author reads
       // them, and can link to the published tables instead.
@@ -373,10 +733,33 @@ export function createTablePublishing({
             tx,
             node.storeId,
             columns.links,
-            target.linkStoreId,
+            target,
             PUBLISH_LIMITS.rowsPerSource + 1,
           )
         : [];
+      const rowCount = !held
+        ? target || mine
+          ? (own?.row_count ?? 0)
+          : null
+        : target
+          ? await rowsIn(tx, target.storeId)
+          : null;
+      // Where the values of each column come from.
+      const read = [];
+      for (const { key, label, type } of every)
+        read.push({
+          label,
+          total: type === "rollup",
+          from: await readFrom(graph, node, key),
+        });
+      const { relied, now } = await publishedValues(
+        tx,
+        read.flatMap(({ from }) => from),
+        { going, gone },
+      );
+      for (const one of read) one.from = now(one.from);
+      const fromOf = (some) => some.flatMap(({ from }) => from);
+      const totals = fromOf(read.filter(({ total }) => total));
       const nameKey = target ? await graph.nameKeyOf(target) : null;
       // None of a table that can not be read (closed, in the Trash, purged),
       // and none a lookup reads that the table no longer has.
@@ -387,12 +770,12 @@ export function createTablePublishing({
       // to who may show it, the owner of that table.
       const notes = showable
         ? [
-            ...emptyNotes(
-              target.title,
-              columns.links.length
-                ? await plainColumns(graph, target, shownKeys)
-                : [],
-            ),
+            ...(columns.links.length
+              ? emptyNotes(
+                  target.title,
+                  await plainColumns(graph, target, shownKeys),
+                )
+              : []),
             ...emptyNotes(
               d.title,
               await plainColumns(
@@ -405,21 +788,34 @@ export function createTablePublishing({
         : [];
       out.push({
         documentId,
-        title: target?.title ?? null,
+        title: target?.title ?? (mine ? own.title : null),
         notes,
         mine,
+        missing,
         kind: columns.links.length ? "rows" : "numbers",
         columns,
         labels: every.map(({ label }) => label),
         used,
-        rowCount: target ? (own?.row_count ?? 0) : null,
+        rowCount,
+        ...valuesOfDay(fromOf(read)),
+        countedOn: valuesOfDay(
+          held
+            ? [target ?? described.find((source) => source.numbers).numbers]
+            : [],
+        ),
+        read,
+        days: daysIn(fromOf(read)),
+        totalDays: daysIn(totals),
+        rowsOfDay: valuesOfDay(fromOf(read.filter(({ total }) => !total))),
+        totalsFrom: totals,
         target,
         shownKeys,
         shownLabels: shownKeys.map((key) => target.byKey.get(key).label),
         sourceLabels: target ? target.columns.map(({ label }) => label) : [],
         head: own?.head_revision_id ?? null,
         // Shown only because they are the published tables; never part of an answer.
-        whileOpen,
+        whileOpen: [...new Set([...whileOpen, ...behind.keys()])],
+        whilePublished: relied,
         drafts:
           inDraft.size === barred.length
             ? barred.map((id) => facts.get(id).title)
@@ -428,6 +824,8 @@ export function createTablePublishing({
           ...(showable ? ["show"] : []),
           "leave-out",
           ...(mine &&
+          !node.copied &&
+          !(missing && held) &&
           own.sendable &&
           own.saved_by === actor.id &&
           own.parent_document_id === null
@@ -456,15 +854,19 @@ export function createTablePublishing({
   /**
    * How the rows of `d` may go: `{ way, ways, carries }`. A way is fixed
    * once a table is published; `carries` is a change someone else proposes
-   * to it, which goes with what the table already shows.
+   * to it, which goes with what the table already shows. A table that only
+   * shows a fixed copy has no rows of its own to move.
    */
   async function waysOf(tx, { d, target }) {
-    if (!target)
-      return {
-        way: (await unshared(tx, d)) ? "move" : "copy",
-        ways: WAYS,
-        carries: false,
-      };
+    const free = async () =>
+      (await storeOf(tx, d))?.kind === "copy"
+        ? { way: "copy", ways: ["copy"], carries: false, isCopy: true }
+        : {
+            way: (await unshared(tx, d)) ? "move" : "copy",
+            ways: WAYS,
+            carries: false,
+          };
+    if (!target) return free();
     const itself = target.id === d.id;
     if (!itself && d.publishedAs !== target.id)
       return { way: null, ways: [], carries: true };
@@ -481,11 +883,7 @@ export function createTablePublishing({
         : { way: "move", ways: ["move"], carries: false };
     return shown?.kind === "copy"
       ? { way: "copy", ways: ["copy"], carries: false }
-      : {
-          way: (await unshared(tx, d)) ? "move" : "copy",
-          ways: WAYS,
-          carries: false,
-        };
+      : free();
   }
 
   async function privateAnswers(tx, storeId) {
@@ -610,42 +1008,80 @@ export function createTablePublishing({
     (ways.find((one) => one.ways.length === 1) ?? ways.find((one) => one.way))
       ?.way ?? null;
 
+  /**
+   * The counts of one source in two tables, and the day they are of: the
+   * larger ones of the same day, else those of the later view, the live one
+   * the latest. So no more rows are in use than there are.
+   */
+  function countsOf(had, one) {
+    if (daysIn([had, one]).length > 1) {
+      const later = !one.asOf || (had.asOf && one.asOf > had.asOf) ? one : had;
+      const { usedRows, rowCount } = later;
+      return { usedRows, rowCount, ...valuesOfDay([later]) };
+    }
+    return {
+      usedRows: Math.max(had.usedRows, one.usedRows),
+      rowCount:
+        had.rowCount === null || one.rowCount === null
+          ? (had.rowCount ?? one.rowCount)
+          : Math.max(had.rowCount, one.rowCount),
+      ...valuesOfDay([had, one]),
+    };
+  }
+
   /** What sending `d` into Public asks, for the dialog and an assistant; writes nothing. */
   async function plan(tx, actor, state, { d, revisionId }) {
-    if (d.kind === "table")
-      return planTable(tx, actor, state, { d, revisionId }, new Set());
+    if (d.kind === "table") {
+      const asking = await askTable(
+        tx,
+        actor,
+        state,
+        { d, revisionId },
+        new Set(),
+      );
+      offerOneDay([asking.asked]);
+      return planTable(tx, asking);
+    }
     const own = await ownTables(tx, d);
     const going = new Set(own.map(({ id }) => id));
-    const plans = [];
+    const target = await targetOf(tx, state, d);
+    const gone = new Set(await goneFrom(tx, d, target));
+    const every = [];
     for (const table of own)
-      plans.push(
-        await planTable(
+      every.push(
+        await askTable(
           tx,
           actor,
           state,
           { d: table, revisionId: table.headRevisionId },
           going,
+          gone,
         ),
       );
-    const target = await targetOf(tx, state, d);
+    offerOneDay(every.map(({ asked }) => asked));
+    const plans = [];
+    for (const asking of every) plans.push(await planTable(tx, asking));
     const way = bookWay(plans);
     const sources = new Map();
     for (const one of plans.flatMap((table) => table.sources)) {
-      const had = sources.get(one.documentId);
+      const { asOf, ...had } = sources.get(one.documentId) ?? {};
       const both = (key) => [...new Set([...had[key], ...one[key]])];
       sources.set(
         one.documentId,
-        had
+        had.documentId
           ? {
               ...had,
               kind: had.kind === "rows" ? "rows" : one.kind,
               columns: both("columns"),
-              usedRows: Math.max(had.usedRows, one.usedRows),
+              ...countsOf({ ...had, asOf }, one),
               shownColumns: both("shownColumns"),
               answers: had.answers.filter((a) => one.answers.includes(a)),
               ...withNotes(
                 mergedNotes([...(had.notes ?? []), ...(one.notes ?? [])]),
               ),
+              ...(had.notShown || one.notShown
+                ? { notShown: had.notShown ?? one.notShown }
+                : {}),
               // Asked anew unless every table that shows it was answered alike.
               before: had.before === one.before ? had.before : null,
             }
@@ -692,7 +1128,7 @@ export function createTablePublishing({
             ),
           }
         : null,
-      ...(target ? { gone: (await goneFrom(tx, d, target)).length } : {}),
+      ...(target ? { gone: gone.size } : {}),
       sources: [...sources.values()],
     };
   }
@@ -715,7 +1151,8 @@ export function createTablePublishing({
     return null;
   }
 
-  async function planTable(tx, actor, state, { d, revisionId }, going) {
+  /** The questions of one table of a plan, with what `planTable` says beside them. */
+  async function askTable(tx, actor, state, { d, revisionId }, going, gone) {
     const target = await targetOf(tx, state, d);
     const read = await definitionOf(tx, revisionId, d.id);
     if (!read) throw new TableRowsError("table-unreadable");
@@ -726,6 +1163,7 @@ export function createTablePublishing({
       state,
       { d, table: read.table },
       store?.id ?? null,
+      await heldBy(tx, read.table, store),
     );
     const way = await waysOf(tx, { d, target });
     const asked = way.carries
@@ -736,18 +1174,27 @@ export function createTablePublishing({
           graph,
           node,
           going,
+          gone,
         });
+    return { d, target, store, graph, way, asked };
+  }
+
+  /** `{ notShown }`: why values of different days cannot be shown, and what can be done instead. */
+  function whyNotShown(d, { apart, labels, title, answers }) {
+    if (!apart || apart === OTHER_CANNOT) return {};
+    const too = answers.includes("publish")
+      ? `, or publish ${title} itself`
+      : "";
+    return {
+      notShown: `${d.title} shows ${listed(labels)} from ${title}, and ${apart}. Leave them out${too}.`,
+    };
+  }
+
+  async function planTable(tx, { d, target, store, graph, way, asked }) {
     const before = target?.publicationId
       ? await shownBefore(tx, target.id, target.publicationId)
       : null;
-    const count = store
-      ? (
-          await tx.query(
-            "SELECT row_count::int AS n FROM table_stores WHERE id=$1::uuid",
-            [store.id],
-          )
-        ).rows[0].n
-      : 0;
+    const count = store ? await rowsIn(tx, store.id) : 0;
     return {
       documentId: d.id,
       title: d.title,
@@ -756,20 +1203,28 @@ export function createTablePublishing({
       way: way.way,
       ways: [...way.ways],
       inPublic: await inPublicNow(tx, d, graph),
-      sources: asked.map((one) => ({
-        documentId: one.documentId,
-        title: one.title,
-        mine: one.mine,
-        kind: one.kind,
-        columns: one.labels,
-        usedRows: one.used.length,
-        rowCount: one.rowCount,
-        sourceColumns: one.sourceLabels,
-        shownColumns: one.kind === "rows" ? one.shownLabels : [],
-        answers: one.answers,
-        before: answeredBefore(before, one),
-        ...withNotes(one.notes),
-      })),
+      sources: asked.map((one) => {
+        const why = whyNotShown(d, one);
+        return {
+          documentId: one.documentId,
+          title: one.title,
+          mine: one.mine,
+          kind: one.kind,
+          columns: one.labels,
+          usedRows: one.used.length,
+          rowCount: one.rowCount,
+          // The day of a copy further behind only to who may show it.
+          ...(one.answers.includes("show") || why.notShown
+            ? valuesOfDay([one])
+            : one.countedOn),
+          sourceColumns: one.sourceLabels,
+          shownColumns: one.kind === "rows" ? one.shownLabels : [],
+          answers: one.answers,
+          before: answeredBefore(before, one),
+          ...withNotes(one.notes),
+          ...why,
+        };
+      }),
     };
   }
 
@@ -843,6 +1298,21 @@ export function createTablePublishing({
     return new Map(rows.map((row) => [row.id, Number(row.change_seq)]));
   }
 
+  /** The date a copy read from older copies keeps (`valuesFrom`, table-published.mjs): the oldest, or none when all are live. */
+  const valuesOfDay = (read) => {
+    const [asOf] = read.flatMap((one) => one?.asOf ?? []).sort();
+    return asOf ? { asOf } : {};
+  };
+
+  const rowsIn = async (tx, storeId) =>
+    (
+      await tx.query(
+        "SELECT row_count::int AS n FROM table_stores WHERE id=$1::uuid",
+        [storeId],
+      )
+    ).rows[0]?.n ?? 0;
+
+  /** An empty copy. `from` is the table whose rows it takes, never another copy of them: a delete there finds it by that name. */
   async function newStore(
     tx,
     {
@@ -868,7 +1338,10 @@ export function createTablePublishing({
         shown
           ? JSON.stringify({
               ...shown,
-              columns: shown.columns.map(storedColumn),
+              // A copy of the table itself keeps its day alone.
+              ...(shown.columns
+                ? { columns: shown.columns.map(storedColumn) }
+                : {}),
             })
           : null,
         of,
@@ -1172,8 +1645,8 @@ export function createTablePublishing({
    * document `shownIn` shows once request `proposalId` is published, in the
    * caller's transaction: the columns `columns` of the rows `rowIds`, in that
    * order (an id given twice counts at its first place), or of every row in
-   * the table's own order. Answers `{ storeId, rowCount, reads, notes }`,
-   * `notes` a sentence for the publisher on each column that stays empty
+   * the table's own order. Answers `{ storeId, rowCount, reads, published,
+   * notes }`, `notes` a sentence for the publisher on each column that stays empty
    * because it is made from a person's id (`emptyNotes`).
    *
    * A column is its key, or `{ key, type }` with what it is read as (number,
@@ -1185,8 +1658,11 @@ export function createTablePublishing({
    * here, and nothing of it is applied: the caller works out which rows it
    * shows, in which order, and which columns. A key that is no column is
    * refused, and so is a column that reads a table `actor` cannot open or that
-   * cannot be worked out. A row that is gone or holds a private answer is left
-   * out; a column that was not asked for is not stored.
+   * cannot be worked out, and one that a table which is itself a fixed copy
+   * does not hold (`strays`; behind a live table one that is itself the published
+   * table is none). A copy keeps one day, so columns of different days are refused. A
+   * row that is gone or holds a private answer is left out; a column that was
+   * not asked for is not stored.
    *
    * Checked here: `actor` may read the table. NOT checked here, and the
    * caller's to decide first:
@@ -1200,7 +1676,16 @@ export function createTablePublishing({
    *   or is itself the published table, where everyone in Public may read it
    *   (`copyRight`), never somebody else's draft of it (so not `openToAll`). `reads` is for
    *   checking that afterwards, in the same transaction, where a refusal
-   *   takes the copy back.
+   *   takes the copy back;
+   * - nothing is approved here. Behind a live table the version of a table
+   *   published in Public now counts as today (`publishedValues`), and
+   *   `published` names those relied on, `{ documentId: publicationId }`,
+   *   empty for most copies. The caller keeps it with its request, on the
+   *   server alone. Its approval holds those documents (`keepPublished`) and
+   *   refuses the whole request unless each is in Public for everyone and
+   *   still has that very publication, as `stillOpen` does for
+   *   `whilePublished`. One that publishes without an approval does the same
+   *   in the transaction that publishes.
    *
    * It locks the store of the table until the transaction ends. A caller that
    * takes several copies takes them in the order of their tables' stores, or
@@ -1253,6 +1738,7 @@ export function createTablePublishing({
         "columns",
       );
     const reads = new Set([of]);
+    const from = new Map();
     for (const key of keys) {
       if (!target.byKey.has(key))
         throw refuse(
@@ -1269,8 +1755,34 @@ export function createTablePublishing({
             : `${source.column.label} in ${target.title} cannot be worked out.`,
           "columns",
         );
+      const behind = [...(await strays(graph, target, key))];
+      const open = await publishedNow(tx, behind);
+      if (behind.some((id) => target.copied || !open.has(id)))
+        throw refuse(
+          "column-not-readable",
+          `${source.column.label} in ${target.title} comes from another table, and a fixed copy behind ${target.title} does not hold it.`,
+          "columns",
+        );
       for (const id of source.shows) reads.add(id);
+      from.set(source.column.label, [
+        ...(from.get(source.column.label) ?? []),
+        ...(await readFrom(graph, target, key)),
+      ]);
     }
+    const { relied, now } = await publishedValues(
+      tx,
+      [...from.values()].flat(),
+    );
+    for (const [label, read] of from) from.set(label, now(read));
+    const values = [...from.values()].flat();
+    if (daysIn(values).length > 1)
+      throw refuse(
+        "different-days",
+        `The columns asked for of ${target.title} have values of different days: ${daysSaid(
+          [...from].map(([label, read]) => [label, daysIn(read)]),
+        )}. One fixed copy keeps one day, so leave out those of the other days.`,
+        "columns",
+      );
     await hold(tx, [target.storeId, target.linkStoreId]);
     const { rows: had } = await tx.query(
       "SELECT 1 FROM table_stores WHERE shown_in=$1::uuid AND proposal_id=$2::uuid AND source_document_id=$3::uuid AND source_view IS NOT DISTINCT FROM $4::text",
@@ -1306,6 +1818,7 @@ export function createTablePublishing({
       documentId: of,
       title: target.title,
       columns: await fixedColumns(graph, target, asked),
+      ...valuesOfDay(values),
     };
     const storeId = await newStore(tx, {
       kind: "source",
@@ -1326,6 +1839,7 @@ export function createTablePublishing({
       storeId,
       rowCount: used.length,
       reads: [...reads],
+      published: relied,
       notes: emptyNotes(target.title, shown.columns),
     };
   }
@@ -1412,7 +1926,7 @@ export function createTablePublishing({
   }
 
   /** Each question without an answer, or with one it does not offer, in words that name what is shown. */
-  function requireAnswers(d, asked, given) {
+  function requireAnswers(d, asked, given, isCopy) {
     const problems = [];
     for (const one of asked) {
       const answer = given.get(one.documentId);
@@ -1420,15 +1934,25 @@ export function createTablePublishing({
       const where = one.title ?? "a table you cannot open";
       const shows = `${d.title} shows ${listed(one.labels)} from ${where}`;
       const ways = {
-        show: "show them as they are today",
+        show: one.asOf
+          ? `show them as in the fixed copy of ${dayOf(one.asOf)}`
+          : "show them as they are today",
         "leave-out": "leave them out",
         publish: `publish ${where} too`,
       };
       problems.push({
         code: answer === undefined ? "answer-missing" : "answer-not-offered",
         path: "sourceAnswers",
-        message: `${shows}, which ${
-          one.mine ? "the new readers cannot open" : "is not yours to show"
+        message: `${shows}, ${
+          !one.mine
+            ? "which is not yours to show"
+            : one.missing
+              ? isCopy
+                ? "which this fixed copy does not hold"
+                : `which a fixed copy behind ${where} does not hold in full`
+              : one.apart
+                ? `and ${one.apart}`
+                : "which the new readers cannot open"
         }. Say whether to ${one.answers
           .map((name) => ways[name])
           .join(", or ")} (source ${one.documentId}).${
@@ -1473,9 +1997,11 @@ export function createTablePublishing({
     const root = trip === null;
     trip ??= {
       going: new Set(),
+      gone: new Set(),
       given: answersGiven(sourceAnswers),
       used: new Set(),
     };
+    for (const id of gone) trip.gone.add(id);
     const going = [];
     if (one) going.push({ d, target, revisionId });
     else
@@ -1501,26 +2027,36 @@ export function createTablePublishing({
       if (rows !== undefined && !part.ways.includes(rows))
         throw refuse(
           "way-fixed",
-          `${part.target.title} is already in Public ${part.ways[0] === "copy" ? "as a fixed copy" : "as the table itself"}, and that stays.`,
+          part.isCopy
+            ? `${part.d.title} is itself a fixed copy, so it can go to Public only as a fixed copy.`
+            : `${part.target.title} is already in Public ${part.ways[0] === "copy" ? "as a fixed copy" : "as the table itself"}, and that stays.`,
           "rows",
         );
       part.rows = part.ways.includes(chosen) ? chosen : part.ways[0];
+      const read = await storeOf(tx, part.d);
       part.store =
-        (await storeOf(tx, part.d))?.id ??
+        read?.id ??
         (await createStore(tx, { tenantId, documentId: part.d.id })).storeId;
+      // The table whose rows these are, also when they are read from a copy.
+      part.original = read?.sourceId ?? part.store;
+      part.behind = read;
     }
     // All of them at once, in one order, before the first copy is taken.
     if (taking.length > 1)
       await hold(
         tx,
-        taking.map(({ store }) => store),
+        taking.flatMap(({ original, store }) => [original, store]),
       );
+    // All of them before the first copy is taken: one answer counts for each.
+    for (const part of taking)
+      part.asking = await askOf(tx, actor, state, part, trip);
+    offerOneDay(taking.map(({ asking }) => asking.asked));
     const tables = {};
     const also = [];
     for (const part of going) {
       const taken = part.carries
         ? await carried(tx, part, trip)
-        : await takeTable(tx, actor, state, { ...part, proposalId }, trip);
+        : await takeTable(tx, actor, { ...part, proposalId }, trip);
       also.push(...(taken?.also ?? []));
       if (taken)
         tables[part.d.id] = {
@@ -1566,19 +2102,14 @@ export function createTablePublishing({
     return d.parentDocumentId ? { entry: { carries: true } } : null;
   }
 
-  /**
-   * One table of a request: its answers checked and its copies taken.
-   * `{ entry, also }`: what the request keeps for it, and the tables its
-   * author sends along (`{ documentId, head }`).
-   */
-  async function takeTable(
+  /** What one table of a request is asked, and how it is read: `{ read, graph, node, asked }`. */
+  async function askOf(
     tx,
     actor,
     state,
-    { d, target, revisionId, proposalId, rows: chosen, store },
-    trip,
+    { d, revisionId, store, behind },
+    { going, gone },
   ) {
-    const { given } = trip;
     const read = await definitionOf(tx, revisionId, d.id);
     if (!read) throw new TableRowsError("table-unreadable");
     const { graph, node } = await liveGraph(
@@ -1587,15 +2118,33 @@ export function createTablePublishing({
       state,
       { d, table: read.table },
       store,
+      await heldBy(tx, read.table, behind),
     );
     const asked = await questions(tx, actor, {
       d,
       table: read.table,
       graph,
       node,
-      going: trip.going,
+      going,
+      gone,
     });
-    requireAnswers(d, asked, given);
+    return { read, graph, node, asked };
+  }
+
+  /**
+   * One table of a request: its answers checked and its copies taken.
+   * `{ entry, also }`: what the request keeps for it, and the tables its
+   * author sends along (`{ documentId, head }`).
+   */
+  async function takeTable(
+    tx,
+    actor,
+    { d, target, proposalId, rows: chosen, store, original, behind, asking },
+    trip,
+  ) {
+    const { given } = trip;
+    const { read, graph, node, asked } = asking;
+    requireAnswers(d, asked, given, node.copied);
     for (const { documentId } of asked) trip.used.add(documentId);
     if (chosen === "move" && target?.id !== d.id) {
       const n = await privateAnswers(tx, store);
@@ -1604,15 +2153,18 @@ export function createTablePublishing({
     const showing = asked.filter(
       ({ documentId }) => given.get(documentId) === "show",
     );
-    // A table shown from its own fixed copy is held with the table behind it:
+    // A table read from its own fixed copy is held with the table behind it:
     // the new copy is named after that one, and a delete there must wait, or
     // it would miss the copy and leave its row in Public.
-    const held = await hold(tx, [
-      store,
-      ...showing.flatMap(({ target: of }) =>
-        [of.linkStoreId, of.storeId].filter(Boolean),
-      ),
-    ]);
+    const held = await hold(
+      tx,
+      [
+        original,
+        store,
+        node.shown?.numbers?.storeId,
+        ...showing.flatMap(({ target: of }) => [of?.linkStoreId, of?.storeId]),
+      ].filter(Boolean),
+    );
     if (chosen === "copy") {
       const { rows: size } = await tx.query(
         "SELECT row_count::int AS n FROM table_stores WHERE id=$1::uuid",
@@ -1627,8 +2179,10 @@ export function createTablePublishing({
       const to = await newStore(tx, {
         kind: "copy",
         shownIn: d.id,
-        from: store,
+        from: original,
         proposalId,
+        // Read from an older copy, it keeps that one's day; else its own counts.
+        shown: behind?.asOf ? valuesOfDay([behind]) : undefined,
       });
       const kept = read.table.columns.filter(
         ({ type }) => !["lookup", "rollup", "formula"].includes(type),
@@ -1647,7 +2201,7 @@ export function createTablePublishing({
         tx,
         store,
         one.columns.links,
-        one.target.linkStoreId,
+        one.target,
         PUBLISH_LIMITS.rowsPerSource + 1,
       );
       if (one.used.length > PUBLISH_LIMITS.rowsPerSource)
@@ -1660,6 +2214,7 @@ export function createTablePublishing({
         documentId: one.documentId,
         title: one.title,
         columns: await plainColumns(graph, one.target, one.shownKeys),
+        ...one.rowsOfDay,
       };
       const from = one.target.linkStoreId;
       if (!from) continue;
@@ -1683,9 +2238,14 @@ export function createTablePublishing({
       const to = await newStore(tx, {
         kind: "numbers",
         shownIn: d.id,
-        from: store,
+        from: original,
         proposalId,
-        shown: { documentId: d.id, title: d.title, columns },
+        shown: {
+          documentId: d.id,
+          title: d.title,
+          columns,
+          ...valuesOfDay(showing.flatMap(({ totalsFrom }) => totalsFrom)),
+        },
       });
       await copyNumbers(tx, actor, { graph, node, columns, storeId: to });
       await settle(tx, to);
@@ -1716,11 +2276,22 @@ export function createTablePublishing({
       columns: Object.fromEntries(
         asked.map(({ documentId, labels }) => [documentId, labels]),
       ),
+      // Said to the reviewer also when the copies have gone.
+      days: Object.fromEntries(
+        showing.flatMap(({ documentId, asOf }) =>
+          asOf ? [[documentId, asOf]] : [],
+        ),
+      ),
       sources,
       ...(Object.keys(notes).length ? { notes } : {}),
     };
     const whileOpen = new Set(showing.flatMap((one) => one.whileOpen));
     if (whileOpen.size) entry.whileOpen = [...whileOpen];
+    const relied = Object.assign(
+      {},
+      ...showing.map((one) => one.whilePublished),
+    );
+    if (Object.keys(relied).length) entry.whilePublished = relied;
     return {
       entry,
       also: asked.flatMap(({ documentId, head }) =>
@@ -1801,13 +2372,27 @@ export function createTablePublishing({
    * while they still are. Otherwise the whole approval is refused and the
    * request stays as it is. The approver may not know those tables, so none
    * is named. A request sent before this was kept has no such list.
+   *
+   * `whilePublished` are the publications whose values counted as today's
+   * (`publishedValues`): each has to be the one its table has in Public still.
+   * Their documents are held first, so none changes before this is approved.
    */
-  async function stillOpen(tx, { whileOpen = [] }) {
-    const open = await publishedItself(tx, whileOpen);
+  async function stillOpen(tx, { whileOpen = [], whilePublished = {} }) {
+    const relied = Object.entries(whilePublished);
+    await keepPublished(tx, Object.keys(whilePublished));
+    const open = await publishedItself(tx, [
+      ...new Set([...whileOpen, ...Object.keys(whilePublished)]),
+    ]);
     if (whileOpen.some((id) => !open.has(id)))
       throw refuse(
         "source-left-public",
         "This shows values from a table that not everyone in Public can open any more. It has to be sent again.",
+        null,
+      );
+    if (relied.some(([id, publicationId]) => open.get(id) !== publicationId))
+      throw refuse(
+        "source-left-public",
+        "This shows values from a published table that was published again or left Public since. It has to be sent again.",
         null,
       );
   }
@@ -1833,12 +2418,13 @@ export function createTablePublishing({
   async function handOver(tx, { proposalId, childId, entry, draft, publicId }) {
     if (entry.carries) return;
     await stillOpen(tx, entry);
-    const { rows, seq, titles, columns, sources, notes } = entry;
+    const { rows, seq, titles, columns, days, sources, notes } = entry;
     await keepAnswers(tx, childId, {
       rows,
       seq,
       titles,
       columns,
+      days,
       sources,
       ...(notes ? { notes } : {}),
     });
@@ -1988,7 +2574,12 @@ export function createTablePublishing({
    * `needs-confirmation`, naming what everyone would see; with it those rows
    * join the copy, with the columns it already has. Someone who may not show
    * them is not asked: their link stands, and Public does not show it. So it is
-   * when any column of the copy reads a table they may not show by now.
+   * when any column of the copy reads a table they may not show by now, and
+   * when its values today are of another day than the copy's, which names one.
+   * There is no approval after this, so what counts as published now
+   * (`publishedValues`) is decided with those documents held: until the row is
+   * saved none is published again or deleted, and the policy lock every
+   * transaction has keeps them from moving.
    */
   async function exposed(
     tx,
@@ -2046,19 +2637,33 @@ export function createTablePublishing({
     })) {
       const { documentId, target, answers } = one;
       if (!named.has(documentId) || !answers.includes("show")) continue;
-      const filled = keysStillThere(
-        before.shown.sources.get(documentId),
-        target,
-      );
+      const copy = before.shown.sources.get(documentId);
+      const filled = keysStillThere(copy, target);
       const sources = [];
-      for (const key of filled) sources.push(await graph.sourceOf(target, key));
+      const values = [];
+      const found = { met: new Map(), tables: new Set() };
+      for (const key of filled) {
+        sources.push(await graph.sourceOf(target, key));
+        await strays(graph, target, key, found);
+        values.push(...(await readFrom(graph, target, key)));
+      }
       // The copy's columns may read more today than what was just asked about.
       const { barred } = await copyRight(
         tx,
         actor,
         shownBy(documentId, sources),
       );
-      if (!barred.length) mine.push(one);
+      const behind = await publishedNow(tx, [...found.tables]);
+      const { now } = await publishedValues(tx, values, {
+        keep: confirm === true,
+      });
+      if (
+        !barred.length &&
+        // The day the copy was given, none where it was taken from live values.
+        daysIn([...now(values), { asOf: copy.fixedOn }]).length === 1 &&
+        [...found.tables].every((id) => !target.copied && behind.has(id))
+      )
+        mine.push(one);
     }
     if (!mine.length) return;
     if (confirm !== true) {
@@ -2215,6 +2820,7 @@ export function createTablePublishing({
         [ids, entry.seq ?? 0],
       );
       const copy = mine.find(({ kind }) => kind === "copy");
+      const numbers = mine.find(({ kind }) => kind === "numbers");
       rowCount += copy?.n ?? rows[0]?.n ?? 0;
       if (entry.rows === "move") rowsChanged += rows[0]?.changed ?? 0;
       for (const [documentId, answer] of Object.entries(entry.sources)) {
@@ -2227,6 +2833,23 @@ export function createTablePublishing({
           entry.columns?.[documentId] ??
           [];
         const had = sources.get(documentId);
+        // As kept with the answers, which approval does not change; of a
+        // request sent before they kept it, as long as its copies are there.
+        const added = numbers?.shown_columns.columns.some(({ label }) =>
+          entry.columns?.[documentId]?.includes(label),
+        );
+        const day =
+          answer === "show"
+            ? valuesOfDay([
+                had,
+                ...(entry.days
+                  ? [{ asOf: entry.days[documentId] }]
+                  : [
+                      shown?.shown_columns,
+                      added ? numbers.shown_columns : null,
+                    ]),
+              ])
+            : {};
         sources.set(documentId, {
           documentId,
           title: had?.title ?? entry.titles?.[documentId] ?? null,
@@ -2235,6 +2858,7 @@ export function createTablePublishing({
             had?.rowCount == null
               ? (shown?.n ?? null)
               : Math.max(had.rowCount, shown?.n ?? 0),
+          ...day,
           columns: [...new Set([...(had?.columns ?? []), ...columns])],
           ...withNotes(
             mergedNotes([

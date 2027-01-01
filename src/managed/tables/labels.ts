@@ -950,8 +950,15 @@ export const PUBLISH_TABLE_LABELS = Object.freeze({
       : `${table} shows ${joinNames(columns)} from ${from}${why}.`;
   },
   answer: {
-    show: (numbers: boolean) =>
-      numbers ? "Show the numbers of today" : "Show them as they are today",
+    /** `day`: of the fixed copy they are read from; null when they are today's. */
+    show: (numbers: boolean, day: string | null) =>
+      day === null
+        ? numbers
+          ? "Show the numbers of today"
+          : "Show them as they are today"
+        : numbers
+          ? `Show the numbers of the fixed copy of ${day}`
+          : `Show them as in the fixed copy of ${day}`,
     "leave-out": (columns: readonly string[]) =>
       `Leave ${joinNames(columns)} out`,
     publish: (source: string) => `Publish ${source} too`,
@@ -977,8 +984,13 @@ export const PUBLISH_TABLE_LABELS = Object.freeze({
       `A fixed copy with ${tables === null ? "" : `${tablesOf(tables)} and `}${rowsOf(rows)}`,
     changed: (rows: number) =>
       `${rowsOf(rows)} changed since it was sent. ${rows === 1 ? "It goes" : "They go"} along.`,
-    show: (source: string, rows: number | null, columns: readonly string[]) =>
-      `Shows ${joinNames(columns)}${rows ? ` of ${rowsOf(rows)}` : ""} from ${source}, as on the day it was sent`,
+    show: (
+      source: string,
+      rows: number | null,
+      columns: readonly string[],
+      day: string | null,
+    ) =>
+      `Shows ${joinNames(columns)}${rows ? ` of ${rowsOf(rows)}` : ""} from ${source}, as ${day === null ? "on the day it was sent" : `in the fixed copy of ${day}`}`,
     "leave-out": (source: string, columns: readonly string[]) =>
       `Leaves out what comes from ${source}${columns.length ? `: ${joinNames(columns)}` : ""}`,
     publish: (source: string) => `${source} is published with it`,

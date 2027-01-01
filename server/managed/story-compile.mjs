@@ -183,14 +183,42 @@ const CONTAINER_TAGS = new Set(
   HTML_TAGS.filter((name) => name !== "br" && name !== "img"),
 );
 const HTML_TAG =
-  /<(\/?)([A-Za-z][A-Za-z0-9-]*)\b(?:"[^"]*"|'[^']*'|[^'">])*?(\/?)>/g;
+  /<(\/?)([A-Za-z][A-Za-z0-9-]*)\b(?:"[^"]*"|'[^']*'|[^'">])*?(\/?)>/y;
+
+/**
+ * The tags of `source` as `HTML_TAG` matches them, from left to right.
+ *
+ * DG-SLOW: a `<` is tried only when a `>` outside quotes follows it; else each `<` of a text
+ * without one is read to the end of the text. One pass from the end finds that: at a quote,
+ * reading goes on after the next quote of its kind, and with none left no tag closes.
+ */
+function* htmlTags(source) {
+  const closes = new Uint8Array(source.length);
+  let outside = 0;
+  // What holds after the next double and after the next single quote.
+  let afterDouble = 0;
+  let afterSingle = 0;
+  for (let at = source.length - 1; at >= 0; at--) {
+    const char = source[at];
+    if (char === ">") outside = 1;
+    else if (char === '"') [outside, afterDouble] = [afterDouble, outside];
+    else if (char === "'") [outside, afterSingle] = [afterSingle, outside];
+    closes[at] = outside;
+  }
+  for (let at = source.indexOf("<"); at !== -1; at = source.indexOf("<", at)) {
+    HTML_TAG.lastIndex = at;
+    const tag = closes[at] ? HTML_TAG.exec(source) : null;
+    if (tag) yield tag;
+    at += tag ? tag[0].length : 1;
+  }
+}
 
 /** How many allowed container tags `source` leaves open (comments skipped). */
 function openTags(source) {
   const open = [];
-  for (const [, closing, raw, self] of source
-    .replace(/<!--[\s\S]*?(?:-->|$)/g, "")
-    .matchAll(HTML_TAG)) {
+  for (const [, closing, raw, self] of htmlTags(
+    source.replace(/<!--[\s\S]*?(?:-->|$)/g, ""),
+  )) {
     const name = raw.toLowerCase();
     if (!CONTAINER_TAGS.has(name) || self) continue;
     if (!closing) open.push(name);

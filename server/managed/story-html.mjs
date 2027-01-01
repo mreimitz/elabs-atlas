@@ -62,13 +62,13 @@ export const carrySlideColours = (from, copy) => {
 export function tagStartsOf(markdown) {
   const starts = [];
   const codeSpanEnd = codeSpanEnds(markdown);
+  const tagAt = tagReader(markdown);
   for (let at = 0; at < markdown.length;) {
     if (markdown[at] === "`") {
       at = codeSpanEnd(at);
       continue;
     }
-    TAG.lastIndex = at;
-    const tag = markdown[at] === "<" ? TAG.exec(markdown) : null;
+    const tag = markdown[at] === "<" ? tagAt(at) : null;
     if (tag) starts.push(at);
     at += tag ? tag[0].length : 1;
   }
@@ -107,6 +107,41 @@ function lastRunStarts(source) {
   return starts;
 }
 
+/**
+ * `(at) => match | null` for `source`: what `TAG` matches at `at`. Only `TAG` reads a tag; this
+ * leaves out the tries that must fail.
+ *
+ * DG-SLOW: a tag that never closes was read to the end of the text, and so again was each later
+ * `<a` that the first had passed over as an attribute. What may follow a tag's name or a whole
+ * attribute depends on that position alone, and the attributes from there can be taken in one way
+ * only. So when a tag does not close, no tag that comes to one of these positions does: each is
+ * kept, for this text, and none is read from twice.
+ */
+function tagReader(source) {
+  const endOf = (pattern, at) => {
+    pattern.lastIndex = at;
+    return pattern.test(source) ? pattern.lastIndex : -1;
+  };
+  const neverCloses = new Set();
+  return (at) => {
+    const passed = [];
+    let last = endOf(TAG_START, at);
+    if (last === -1) return null;
+    while (!neverCloses.has(last)) {
+      passed.push(last);
+      const next = endOf(TAG_ATTRIBUTE, last);
+      if (next === -1) {
+        if (endOf(TAG_END, last) === -1) break;
+        TAG.lastIndex = at;
+        return TAG.exec(source);
+      }
+      last = next;
+    }
+    for (const position of passed) neverCloses.add(position);
+    return null;
+  };
+}
+
 export const HTML_TAGS = Object.freeze([
   "div",
   "span",
@@ -137,6 +172,11 @@ export const LEGEND_LABEL_MAX = 40;
 
 const TAG =
   /<(\/?)([A-Za-z][A-Za-z0-9-]*)((?:\s+[^\s"'>/=]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'=<>`]+))?)*)\s*(\/?)>/y;
+// The parts of TAG, for `tagReader`: its start, one of its attributes, its end. Change them with it.
+const TAG_START = /<\/?[A-Za-z][A-Za-z0-9-]*/y;
+const TAG_ATTRIBUTE =
+  /\s+[^\s"'>/=]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'=<>`]+))?/y;
+const TAG_END = /\s*\/?>/y;
 const ATTRIBUTE =
   /([^\s"'>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g;
 const COLOUR_LITERAL =
@@ -251,6 +291,7 @@ export function sanitizeHtml(
 ) {
   const colours = customColours === true;
   const codeSpanEnd = codeSpanEnds(source);
+  const tagAt = tagReader(source);
   const problems = [];
   const elements = [];
   const open = [];
@@ -302,8 +343,7 @@ export function sanitizeHtml(
       at = close === -1 ? source.length : close + 3;
       continue;
     }
-    TAG.lastIndex = at;
-    const tag = TAG.exec(source);
+    const tag = tagAt(at);
     if (!tag) {
       html += "&lt;";
       ticked = false;

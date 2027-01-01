@@ -291,6 +291,8 @@ export const DB_SUITES = [
   "scripts/integration/managed-workbooks.test.mjs",
   // DG-591: its own database; what a download of a table or a workbook may hold, and its record.
   "scripts/integration/managed-table-downloads.test.mjs",
+  // DG-592: its own database; an Excel or CSV file in parts, its plan, its end and its clean-up.
+  "scripts/integration/managed-table-imports.test.mjs",
 ];
 
 /**

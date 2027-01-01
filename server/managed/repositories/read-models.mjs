@@ -1002,6 +1002,8 @@ export const KEEPS_POLICY_PLACE = Object.freeze([
   "revision_override_bases",
   "revisions",
   "search_index_state",
+  "table_import_parts",
+  "table_imports",
 ]);
 const keptTables = new Set(KEEPS_POLICY_PLACE);
 /** DG-342: whether a write to table `name` keeps the policy place reads. */

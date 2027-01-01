@@ -137,6 +137,11 @@ const NON_ID_PARAMS = Object.freeze({
     reason:
       "A skill's name (routes/mcp-skills.mjs, DG-333), lowercase words joined by hyphens, checked before any service; the foundation still refuses `..` and encoded slashes.",
   },
+  "PUT table-import-part": {
+    params: ["number"],
+    reason:
+      "The part's number in the file, from 1 (routes/table-imports.mjs, DG-592), not a resource id; any other value is refused before the service.",
+  },
   "PUT design-transfer-put": {
     params: ["token", "file"],
     reason:
@@ -320,6 +325,16 @@ const VALID_INPUT = Object.freeze({
   "POST workbook-download-plan": { body: A_DOWNLOAD },
   "POST table-download-rows": { body: A_DOWNLOAD },
   "PUT document-download-setting-set": { body: { downloadAllowed: true } },
+  // DG-592: an import names its file first; a part is raw bytes under its number.
+  "POST table-import-start": {
+    headers: ONE_TIME,
+    body: { fileName: "Budget.xlsx", bytes: 10 },
+  },
+  "PUT table-import-part": {
+    params: { number: "1" },
+    headers: { "content-type": "application/octet-stream" },
+    body: "x",
+  },
   "POST admin-announcements-send": { headers: ONE_TIME },
   "POST admin-announcements-home": { headers: ONE_TIME },
 });

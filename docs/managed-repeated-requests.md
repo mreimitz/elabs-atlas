@@ -27,7 +27,8 @@ listed below exactly once, so a new write cannot be added without saying what it
   and request answer the first combination again, looked up before the `If-Match` check; without
   a key the repeat is 412, because the first withdrew the stale proposal) and
   `publishFolderDesignSystem` (DG-611: the same key and request answer the first published
-  version again). The test
+  version again) and `startTableImport` (DG-592: required; the same key and file answer the same
+  unfinished import again, while it is kept). The test
   reads this list from the contract and compares it with this one. Every other route refuses the header (400), so a client cannot
   believe it is protected when it is not.
 - **`If-Match`.** An operation that requires the resource's ETag (every edit, save, rename, move,
@@ -213,6 +214,9 @@ A repeat leaves the same state, or only plans, reads or signs in again.
 - `previewFolderPublication`: writes nothing.
 - `planTableDownload`: only reads and keeps nothing.
 - `planWorkbookDownload`: only reads and keeps nothing.
+- `sendTableImportPart`: the same bytes under the same number change nothing; other bytes are
+  409 `conflict`.
+- `finishTableImport`: the plan is worked out once; a repeat answers how far it is.
 - `listTableDownloadRows`: only reads and keeps nothing; the same cursor asks for the same page.
 - `continueFolderPublication`: a finished or stopped publication is answered as it is.
 - `followProject`: following again changes nothing.
@@ -276,6 +280,7 @@ nothing. The client shows the refusal; the change was made once.
 - `betterAuthAcceptInvitation`: the link works once.
 - `betterAuthPasskeyRegistration`: a used challenge is 400 and stores nothing.
 - `revokeApiKey`: an already revoked key is 404.
+- `stopTableImport`: the import is gone (404), and its key may start a new one.
 - `revokeProvisioningToken`: an already revoked token is 404 and nothing is written.
 - `scimCreateUser`: the `userName` is taken (409 `uniqueness`).
 - `scimCreateGroup`: the `displayName` is taken (409 `uniqueness`).

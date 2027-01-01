@@ -4,6 +4,10 @@ import { RESTORE_TEST_DAYS_MAX } from "./restore-test-status.mjs";
 import { TABLE_LIMIT_SETTINGS, tableLimits } from "./table-rows.mjs";
 import { TABLE_CHANGES_DAYS } from "./table-changes-prune.mjs";
 import { TABLE_LIVE_SETTINGS } from "./table-live.mjs";
+import {
+  TABLE_IMPORT_SETTINGS,
+  isImportLimit,
+} from "./table-import-limits.mjs";
 
 const defaultDist = fileURLToPath(new URL("../../dist/", import.meta.url));
 
@@ -603,6 +607,8 @@ function servicesFrom(env) {
   // DG-584: the table limits of RS-45 contract section 4.5, each an operator
   // setting (ATLAS_TABLE_*); none set leaves the row store's defaults.
   const tables = tableLimitsFrom(env);
+  // DG-592: what one import of an Excel or CSV file may take (ATLAS_TABLE_IMPORT_*).
+  const tableImports = tableImportLimitsFrom(env);
   return Object.freeze({
     ...(scheduler ? { scheduler } : {}),
     ...(restoreTestDays ? { restoreTestDays } : {}),
@@ -618,6 +624,8 @@ function servicesFrom(env) {
     // DG-594: present only when set; composition keeps 90 days otherwise.
     ...(tableChangesDays ? { tableChangesDays } : {}),
     ...(tables ? { tableLimits: tables } : {}),
+    // DG-592: present only when one is set; the import's defaults otherwise.
+    ...(tableImports ? { tableImportLimits: tableImports } : {}),
     ...(mail ? { mail } : {}),
     ...(storage ? { storage } : {}),
     store,
@@ -666,6 +674,21 @@ function tableLimitsFrom(env) {
       { setting },
     );
   }
+}
+
+// DG-592: the import limits the operator set, or null when none is.
+function tableImportLimitsFrom(env) {
+  const limits = {};
+  for (const [key, setting] of Object.entries(TABLE_IMPORT_SETTINGS)) {
+    if (!present(env[setting])) continue;
+    if (!isImportLimit(key, env[setting]))
+      throw new ManagedConfigError(
+        `${setting} must be a positive whole number within what Atlas supports. Set it to the limit, or unset it for the default.`,
+        { setting },
+      );
+    limits[key] = Number(env[setting]);
+  }
+  return Object.keys(limits).length ? Object.freeze(limits) : null;
 }
 
 // DG-589: the stream limits the operator set (an empty object: the defaults).

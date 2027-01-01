@@ -675,6 +675,18 @@ GRANT SELECT, INSERT ON public.document_import_sources TO atlas_runtime;
 GRANT SELECT, INSERT, DELETE ON public.file_import_jobs TO atlas_runtime;
 GRANT UPDATE (state, lease_until, document_id, revision_id, result, error, finished_at) ON public.file_import_jobs TO atlas_runtime;
 
+-- Excel and CSV imports (DG-592, schema 182): a file sent in parts and the
+-- plan worked out from it (server/managed/repositories/table-imports.mjs).
+-- The runtime inserts an import and its parts, moves it forward (the trigger
+-- guard_table_import refuses any other change), ends its time and frees its
+-- key when its person stops it, and deletes expired imports and the parts of
+-- failed ones, a few parts at a time. A part is never updated. No TRUNCATE; the backup
+-- role has no access (an import lives half an hour and its person still has
+-- the file, so a backup does not hold unfinished imports).
+GRANT SELECT, INSERT, DELETE ON public.table_imports TO atlas_runtime;
+GRANT SELECT, INSERT, DELETE ON public.table_import_parts TO atlas_runtime;
+GRANT UPDATE (received_bytes, state, lease_until, stage, rows_read, rows_compared, plan, error, expires_at, finished_at, idempotency_key) ON public.table_imports TO atlas_runtime;
+
 -- Scheduled job days (DG-403, schema 102): the last successful UTC day of
 -- each daily job (server/managed/repositories/scheduled-jobs.mjs). The
 -- scheduler reads the days of its jobs and records a day with one upsert

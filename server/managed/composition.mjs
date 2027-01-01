@@ -194,6 +194,10 @@ import { createImageFetch } from "./image-fetch.mjs";
 import { createTemplateImportServices } from "./template-import-services.mjs";
 import { createMarkdownImportServices } from "./markdown-import-services.mjs";
 import { createFileImportServices } from "./file-import-services.mjs";
+import {
+  cleanTableImportsDaily,
+  createTableImportServices,
+} from "./table-import-services.mjs";
 import { FILE_FETCH_LIMITS, FILE_FETCH_TYPES } from "./file-import-jobs.mjs";
 import { fileImportFailure } from "./routes/file-imports.mjs";
 import { createPresentationContractServices } from "./story-contract-services.mjs";
@@ -1829,6 +1833,18 @@ function composeWith({
         }),
         describeFailure: fileImportFailure,
       });
+      // DG-592: an Excel or CSV file sent in parts and its plan, worked out in a worker
+      // thread; nothing is made from it here. Expired files go with the daily jobs.
+      dependencies.tableImports = (
+        seams.createTableImportServices ?? createTableImportServices
+      )({
+        ...catalogConfig,
+        ...(services?.tableImportLimits
+          ? { importLimits: services.tableImportLimits }
+          : {}),
+        ...(services?.tableLimits ? { tableLimits: services.tableLimits } : {}),
+        logger: (event) => logSafely(logger ?? (() => {}), event),
+      });
       // DG-222-D: the compiler contract of a published brand template the
       // caller may read, by name and optional version, over the shared engine.
       dependencies.presentationContracts = (
@@ -2136,6 +2152,15 @@ function composeWith({
       // are deleted here, never on a request (access-mark-prune.mjs).
       dailyJobs.register("access-marks", () =>
         pruneAccessMarks({ store, clock }),
+      );
+      // DG-592: an Excel or CSV file nobody finished importing, and its plan, are deleted
+      // half an hour after the last step; here the ones no later start or stop removed.
+      dailyJobs.register("table-imports", () =>
+        cleanTableImportsDaily({
+          store,
+          clock,
+          logger: (event) => logSafely(logger ?? (() => {}), event),
+        }),
       );
       // DG-521: stored request answers older than the 7-day replay window
       // are deleted here in bounded batches, never on a request; the window
@@ -3190,6 +3215,7 @@ function composeWith({
         dailyJobs.stop(),
         searchRetry?.stop(),
         feedbackWorker?.stop(),
+        dependencies.tableImports?.close?.(),
         Promise.resolve().then(() => closeIdentity()),
       ]).then(() => (ownsStore ? store.close?.() : undefined));
       return closing.catch(() => {});

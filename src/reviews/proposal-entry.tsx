@@ -69,6 +69,7 @@ import {
   type AssetViews,
   type DocumentKind,
   type PackageProposalMember,
+  type ProposalMerge,
   type Publication,
   type Review,
 } from "../managed/guards";
@@ -112,14 +113,21 @@ import { ReviewTiles } from "./review-tiles";
 import { useDesignImpact } from "./use-design-impact";
 import { useDesignPreview } from "./use-design-preview";
 import { ProposalThreads, type ThreadAnchorOption } from "./proposal-threads";
+import { RedrawnText } from "./redrawn-text";
+import { useProposalMerge, type MergeRead } from "./use-proposal-merge";
 import {
+  REDRAW_LABELS,
   REVIEWS_MODAL_LABELS,
   audienceText,
   diffLineCounts,
   lineCountText,
   proposalItemTag,
 } from "./reviews-model";
-import { reviewsActions, type ReviewSelection } from "./reviews-store";
+import {
+  OVER_THE_DIALOG,
+  reviewsActions,
+  type ReviewSelection,
+} from "./reviews-store";
 
 const DesignImpactReport = lazy(() => import("./design-impact-report"));
 const DesignPreviewTab = lazy(() => import("./design-preview"));
@@ -272,7 +280,9 @@ function Problem({
   title,
   message,
   retry,
+  titleAs = "h2",
 }: {
+  titleAs?: "h2" | "h4";
   title: string;
   message: string;
   retry: () => void;
@@ -280,7 +290,7 @@ function Problem({
   return (
     <StatePanel
       kind="error"
-      titleAs="h2"
+      titleAs={titleAs}
       title={title}
       description={message}
       actions={<Button onClick={retry}>{REVIEW_LABELS.retry}</Button>}
@@ -481,9 +491,31 @@ function ProposalEntry({
   subjectId: string | null;
 }) {
   const [attempt, setAttempt] = useState(0);
-  const state = useTagged(id, attempt, (signal) =>
+  const loaded = useTagged(id, attempt, (signal) =>
     managedClient().getReview(id, signal),
   );
+  // DG-610: the same review read again without leaving the page, so a typed note stays.
+  const [fresh, setFresh] = useState<{
+    of: object;
+    value: Review;
+    etag: string;
+  } | null>(null);
+  const state = useMemo(
+    () =>
+      loaded.kind === "ready" && fresh?.of === loaded
+        ? { ...loaded, value: fresh.value, etag: fresh.etag }
+        : loaded,
+    [loaded, fresh],
+  );
+  // What a late answer is checked against.
+  const onScreen = useRef<object | null>(loaded);
+  useLayoutEffect(() => {
+    onScreen.current = loaded;
+  }, [loaded]);
+  const refusedHere = useRef<string | null>(null);
+  // Only the newest of these reads counts, and none once the person has left the proposal.
+  const rereading = useRef<AbortController | null>(null);
+  useEffect(() => () => rereading.current?.abort(), [id]);
   const review = state.kind === "ready" ? state.value : null;
   const { publication, views, settled } = useAudience(review);
   const [openThreads, setOpenThreads] = useState<number | null>(null);
@@ -503,6 +535,8 @@ function ProposalEntry({
   } | null>(null);
   // Refused because something changed since they looked: the reload opens where they looked.
   const [lookAgain, setLookAgain] = useState(false);
+  // DG-610: the charts can change without a new state of the review; each look reads them anew.
+  const [look, setLook] = useState(0);
   const reviewEtag = state.kind === "ready" ? state.etag : null;
   const shownProposalId = review?.proposal.id ?? null;
   const onShownCharts = useCallback(
@@ -530,10 +564,82 @@ function ProposalEntry({
     setNote("");
     setShownCharts(null);
     setLookAgain(false);
+    setRetried(false);
   }, [id]);
 
   const proposal = review?.proposal ?? null;
   const targetId = proposal?.targetDocumentId ?? null;
+  // DG-610: only a waiting proposal with a redraw publishes another text than its own.
+  const [mergeAttempt, setMergeAttempt] = useState(0);
+  const merge = useProposalMerge(
+    proposal?.status === "submitted" && proposal.redrawDesign ? id : null,
+    mergeAttempt,
+  );
+  const mergedStale =
+    merge?.status === "ready" &&
+    merge.merge.status === "merged" &&
+    merge.merge.publishedTextDigest !== null;
+  const rereadMerge = () => setMergeAttempt((n) => n + 1);
+  // What would publish is read anew with the review, never shown from before the reload.
+  const reload = () => {
+    setAttempt((n) => n + 1);
+    rereadMerge();
+  };
+  // "Try again" leaves with its panel: the section it stood in takes the focus.
+  const [retried, setRetried] = useState(false);
+  const retryMerge = () => {
+    setRetried(true);
+    rereadMerge();
+  };
+  // A decision changes this entry and the row beside it: both are read again.
+  const decided = () => {
+    awaitDecidedRead();
+    reload();
+    reviewsActions.refresh();
+  };
+  const rereadReview = async () => {
+    rereading.current?.abort();
+    const controller = new AbortController();
+    rereading.current = controller;
+    const of = onScreen.current;
+    const read = await managedClient()
+      .getReview(id, controller.signal)
+      .catch(() => null);
+    if (controller.signal.aborted) return;
+    if (!read || of === null || onScreen.current !== of) return;
+    const { status } = read.value.proposal;
+    if (status === "submitted") {
+      setFresh({ of, value: read.value, etag: read.etag });
+      return;
+    }
+    onScreen.current = null;
+    if (refusedHere.current === id)
+      toast.info(
+        status === "withdrawn"
+          ? REDRAW_LABELS.withdrawn
+          : status === "changes-requested"
+            ? REDRAW_LABELS.changesRequested
+            : REDRAW_LABELS.alreadyDecided,
+        OVER_THE_DIALOG,
+      );
+    setShownCharts(null);
+    setLookAgain(false);
+    decided();
+  };
+  // A merge without a redraw says the proposal no longer waits: the review tells what happened.
+  const orphan =
+    merge?.status === "ready" && !merge.merge.redraw ? merge.merge : null;
+  const [checked, setChecked] = useState<ProposalMerge | null>(null);
+  useEffect(() => {
+    if (orphan) void rereadReview().then(() => setChecked(orphan));
+    // Once per such answer; `rereadReview` is a fresh closure over `id`.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [orphan]);
+  const read: MergeRead | null = !orphan
+    ? merge
+    : checked === orphan
+      ? { status: "failed", message: "" }
+      : { status: "loading" };
   const kind = proposal?.kind ?? "diagram";
   // A design proposal that waits carries the impact report (DG-326). A decided one has none: the
   // report is worked out against what is live now, not what was live when it was decided.
@@ -662,13 +768,6 @@ function ProposalEntry({
     : targetId
       ? toHash(followerRoute(kind, targetId))
       : null;
-  const reload = () => setAttempt((n) => n + 1);
-  // A decision changes this entry and the row beside it: both are read again.
-  const readAgain = () => {
-    awaitDecidedRead();
-    reload();
-    reviewsActions.refresh();
-  };
 
   const documents = (
     <section className="flex min-w-0 flex-col gap-2">
@@ -679,6 +778,7 @@ function ProposalEntry({
       </h3>
       <ul className="flex flex-col gap-2">
         <DocumentRow
+          key={look}
           title={proposal.submittedTitle}
           tag={
             <Badge variant="secondary" data-slot="proposal-item-tag">
@@ -901,9 +1001,11 @@ function ProposalEntry({
             <AlertDescription>
               {toFolder
                 ? REVIEW_LABELS.folderStaleBody
-                : isPackage
-                  ? REVIEW_LABELS.packageStaleBody
-                  : REVIEW_LABELS.staleBody}
+                : mergedStale
+                  ? REDRAW_LABELS.mergedStaleBody
+                  : isPackage
+                    ? REVIEW_LABELS.packageStaleBody
+                    : REVIEW_LABELS.staleBody}
             </AlertDescription>
             {reconcilable ? (
               <div className="mt-2">
@@ -928,6 +1030,22 @@ function ProposalEntry({
         ) : null}
       </header>
       {previewable ? null : tiles}
+      {read ? (
+        <RedrawnText
+          read={read}
+          retried={retried}
+          problem={
+            read.status === "failed" ? (
+              <Problem
+                titleAs="h4"
+                title={REDRAW_LABELS.failed}
+                message={read.message}
+                retry={retryMerge}
+              />
+            ) : null
+          }
+        />
+      ) : null}
       {DESIGN_PROPOSAL_KINDS.includes(kind) ? null : publication &&
         viewed !== undefined &&
         views ? (
@@ -1017,12 +1135,12 @@ function ProposalEntry({
             onDone={() => {
               setShownCharts(null);
               setLookAgain(false);
-              readAgain();
+              decided();
             }}
             onStale={() => {
               setLookAgain(charts?.digest != null);
               if (charts?.digest) setExpanded(true);
-              readAgain();
+              decided();
             }}
             onStopped={() =>
               setShownCharts(
@@ -1058,6 +1176,20 @@ function ProposalEntry({
                   }
             }
             onApproved={setPublished}
+            merge={read}
+            onTextRefused={(lookAgain) => {
+              refusedHere.current = id;
+              if (lookAgain) {
+                // Opened where they looked, without leaving the page: the focus stays with the
+                // decision block, which says what happened.
+                setLookAgain(true);
+                setExpanded(true);
+                compare.setTab("visual");
+                setLook((n) => n + 1);
+              }
+              rereadMerge();
+              void rereadReview();
+            }}
           />
         </>
       }

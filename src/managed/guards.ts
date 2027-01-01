@@ -5647,6 +5647,116 @@ export interface Review {
   stalePins?: StalePin[];
 }
 
+/**
+ * DG-315/DG-610: what an approval would publish now. `publishedTextDigest` names the text the
+ * approver is shown (`redraw.yaml`, or the merged `yaml` of a stale proposal) and goes back with
+ * the approval; it is null when an approval could not succeed.
+ */
+export interface ProposalMerge {
+  proposalId: string;
+  status: "current" | "merged" | "conflicts" | "unavailable";
+  basePublicationId: string | null;
+  currentPublicationId: string | null;
+  yaml: string | null;
+  exactYamlDiff: string | null;
+  conflicts: {
+    path: (string | number)[];
+    base: unknown;
+    ours: unknown;
+    theirs: unknown;
+  }[];
+  conflictsTruncated: boolean;
+  /** Only on a proposal sent with a redraw: the text drawn with the Public design. */
+  redraw?: {
+    design: string;
+    status: "ready" | "unavailable";
+    yaml: string | null;
+    exactYamlDiff: string | null;
+  };
+  publishedTextDigest: string | null;
+}
+
+export function parseProposalMerge(
+  value: unknown,
+  where = "ProposalMerge",
+): ProposalMerge {
+  const v = shape(
+    value,
+    where,
+    [
+      "proposalId",
+      "status",
+      "basePublicationId",
+      "currentPublicationId",
+      "yaml",
+      "exactYamlDiff",
+      "conflicts",
+      "conflictsTruncated",
+      "publishedTextDigest",
+    ],
+    ["redraw"],
+  );
+  const text = (x: unknown, w: string) =>
+    nullable(x, w, (s, at) => string(s, at, { max: 2_000_000 }));
+  const diff = (x: unknown, w: string) =>
+    nullable(x, w, (s, at) => string(s, at, { max: 4_000_000 }));
+  const redraw = (x: unknown, w: string) => {
+    const r = shape(x, w, ["design", "status", "yaml", "exactYamlDiff"], []);
+    return {
+      design: string(r.design, `${w}.design`, { pattern: REDRAW_DESIGN }),
+      status: oneOf(r.status, `${w}.status`, ["ready", "unavailable"] as const),
+      yaml: text(r.yaml, `${w}.yaml`),
+      exactYamlDiff: diff(r.exactYamlDiff, `${w}.exactYamlDiff`),
+    };
+  };
+  return {
+    proposalId: uuid(v.proposalId, `${where}.proposalId`),
+    status: oneOf(v.status, `${where}.status`, [
+      "current",
+      "merged",
+      "conflicts",
+      "unavailable",
+    ] as const),
+    basePublicationId: nullable(
+      v.basePublicationId,
+      `${where}.basePublicationId`,
+      uuid,
+    ),
+    currentPublicationId: nullable(
+      v.currentPublicationId,
+      `${where}.currentPublicationId`,
+      uuid,
+    ),
+    yaml: text(v.yaml, `${where}.yaml`),
+    exactYamlDiff: diff(v.exactYamlDiff, `${where}.exactYamlDiff`),
+    conflicts: array(v.conflicts, `${where}.conflicts`, 100, (item, w) => {
+      const c = shape(item, w, ["path", "base", "ours", "theirs"], []);
+      return {
+        path: array(c.path, `${w}.path`, 64, (step, at) =>
+          typeof step === "number" && Number.isInteger(step)
+            ? step
+            : string(step, at, { max: 4096 }),
+        ),
+        base: c.base,
+        ours: c.ours,
+        theirs: c.theirs,
+      };
+    }),
+    conflictsTruncated: boolean(
+      v.conflictsTruncated,
+      `${where}.conflictsTruncated`,
+    ),
+    ...(v.redraw === undefined
+      ? {}
+      : { redraw: redraw(v.redraw, `${where}.redraw`) }),
+    publishedTextDigest: nullable(
+      v.publishedTextDigest,
+      `${where}.publishedTextDigest`,
+      (s, w) => string(s, w, { pattern: /^[a-f0-9]{64}$/ }),
+    ),
+  };
+}
+
 export function parseReview(value: unknown, where = "Review"): Review {
   const v = shape(
     value,

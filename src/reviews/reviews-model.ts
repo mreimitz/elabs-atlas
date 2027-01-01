@@ -299,3 +299,48 @@ export async function loadEveryPage<T extends { id: string }>(
     } else return;
   }
 }
+
+/**
+ * DG-610: a proposal sent to Public with a redraw publishes another text than the one submitted.
+ * The review says so, shows that text, and Approve waits until it can be read.
+ */
+export const REDRAW_LABELS = {
+  notice: (design: string) =>
+    `The published text differs from the submitted one: it is drawn with "${design}".`,
+  loading: "Approve waits until the text that will be published has loaded.",
+  reading: "Loading the text that will be published.",
+  failed: "The text that will be published could not be read.",
+  waitsFailed:
+    "Approve waits until the text that will be published can be read.",
+  outdated:
+    "This can no longer be drawn with the official design. The author has to send it again.",
+  blocked:
+    "This cannot be merged with the published version. The author has to update it.",
+  changed:
+    "The published text has changed. Read the new result, then approve again.",
+  notRecorded: "Your approval was not recorded.",
+  otherDecisions: "You can still request changes or reject it.",
+  checkAgain:
+    "Your approval was not recorded. Check the proposal and try again.",
+  // The approval named charts too, and the server does not say which of the two had changed.
+  changedWithCharts:
+    "The published text has changed. Read the new result and look at the charts again, then approve again.",
+  checkChartsAgain:
+    "Your approval was not recorded. Something changed since you looked. Look at the charts again, then approve again.",
+  changesRequested:
+    "Your approval was not recorded. Changes have been requested.",
+  alreadyDecided: "This proposal has already been decided.",
+  withdrawn: "This proposal has been withdrawn.",
+  identical: "The two texts are identical.",
+  heading: "What will be published",
+  textHeading: "Published text",
+  differsEditor: "Text before and after the redraw",
+  differsMergedEditor:
+    "Current published version and the text that will be published",
+  approveDescription:
+    "Readers will see the redrawn text shown here as the new published version.",
+  approveNewDescription: (path: string) =>
+    `Readers will see the redrawn text shown here as a new document in ${path}.`,
+  mergedStaleBody:
+    "Approving publishes these changes merged with the current version, as shown below.",
+} as const;

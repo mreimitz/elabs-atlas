@@ -254,10 +254,12 @@ export async function approveOwnChange(
   client: Pick<ManagedClient, "getReview" | "approveProposal">,
   proposal: Pick<
     Proposal,
-    "id" | "expectedPublicationId" | "submittedRevisionId"
+    "id" | "expectedPublicationId" | "submittedRevisionId" | "redrawDesign"
   >,
   idempotencyKey: () => string = newUuid,
 ): Promise<PublishNowResult> {
+  // DG-610: a redrawn text is approved in the review, by someone who was shown it.
+  if (proposal.redrawDesign) return { kind: "submitted", error: null };
   try {
     const review = await client.getReview(proposal.id);
     if (

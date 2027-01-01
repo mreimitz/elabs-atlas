@@ -7,7 +7,15 @@
  * `Idempotency-Key` per click and `If-Match` from the review; a stale proposal cannot be
  * approved, and its author brings it up to date (`proposal-reconcile.tsx`).
  */
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import {
+  lazy,
+  Suspense,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type RefObject,
+} from "react";
 import {
   Alert,
   AlertDescription,
@@ -445,7 +453,10 @@ export function CommentDecisionDialog({
   wayOn,
   onDone,
   onStale,
+  keepFocus,
 }: {
+  /** DG-610: set before closing when the caller places focus itself, once. */
+  keepFocus?: RefObject<boolean>;
   text: DecisionText | null;
   destructive: boolean;
   note?: string;
@@ -517,7 +528,10 @@ export function CommentDecisionDialog({
           opener.current = document.activeElement as HTMLElement | null;
         }}
         onCloseAutoFocus={(event) => {
-          if (opener.current?.isConnected) {
+          if (keepFocus?.current) {
+            keepFocus.current = false;
+            event.preventDefault();
+          } else if (opener.current?.isConnected) {
             event.preventDefault();
             opener.current.focus();
           }

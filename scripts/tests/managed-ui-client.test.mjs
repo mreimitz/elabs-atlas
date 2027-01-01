@@ -272,6 +272,61 @@ test("guards refuse what the schema refuses", () => {
   refused("CsrfToken", { token: "short" }, guards.parseCsrfToken);
 });
 
+test("DG-610: what an approval would publish parses as the contract sends it", () => {
+  const merge = (over) => ({
+    proposalId: uuid(),
+    status: "current",
+    basePublicationId: uuid(),
+    currentPublicationId: null,
+    yaml: null,
+    exactYamlDiff: null,
+    conflicts: [],
+    conflictsTruncated: false,
+    publishedTextDigest: null,
+    ...over,
+  });
+  const clash = (path, over) => ({
+    path,
+    base: "a\n",
+    ours: "b\n",
+    theirs: "c\n",
+    ...over,
+  });
+  for (const body of [
+    merge({ basePublicationId: null }),
+    merge({
+      redraw: {
+        design: "public-style",
+        status: "ready",
+        yaml: "title: Redrawn\n",
+        exactYamlDiff: "",
+      },
+      publishedTextDigest: "a".repeat(64),
+    }),
+    // A line, keys with an item's place, and the whole text; a side may not have the value.
+    merge({
+      status: "conflicts",
+      currentPublicationId: uuid(),
+      conflicts: [
+        clash([7]),
+        clash(["steps", 2, "label"], { base: null }),
+        clash([], { theirs: null }),
+      ],
+      conflictsTruncated: true,
+    }),
+  ])
+    assert.deepEqual(
+      valid("ProposalMerge", body, guards.parseProposalMerge),
+      body,
+    );
+  for (const path of ["steps", [1.5], [null]])
+    refused(
+      "ProposalMerge",
+      merge({ status: "conflicts", conflicts: [clash(path)] }),
+      guards.parseProposalMerge,
+    );
+});
+
 test("DG-300: a Shared item with its placement parses (the Shared listing is not refused)", () => {
   for (const sharedPlacement of [
     { area: "top", sharedWithEveryone: false },

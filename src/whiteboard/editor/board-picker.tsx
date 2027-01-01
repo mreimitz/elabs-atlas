@@ -12,6 +12,9 @@ import type { BoardPickerProps } from "./board-assets";
 import { EDITOR_LABELS } from "./editor-labels";
 import type { PlacedAsset } from "./placement";
 
+/** DG-590: every kind but a form, which nothing offers until its page arrives. */
+const PLACED_KINDS = DOCUMENT_KINDS.filter((kind) => kind !== "form");
+
 const placed = (pick: ChosenPick, scene: string | null): PlacedAsset | null =>
   pick.source === "ws"
     ? {
@@ -46,7 +49,7 @@ export default function BoardPicker({
       onClose={onClose}
       onCloseAutoFocus={onCloseAutoFocus}
       choose={{
-        kinds: DOCUMENT_KINDS,
+        kinds: PLACED_KINDS,
         title: words.title,
         labels: words,
         review: true,

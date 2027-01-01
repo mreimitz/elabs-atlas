@@ -140,6 +140,10 @@ GRANT SELECT (store_id, id, position, cells, version, created_by, created_at, up
 GRANT SELECT (store_id, seq, row_id, actor, via, before, after, at) ON public.table_row_changes TO atlas_backup;
 GRANT SELECT (store_id, row_id, column_key, target_store_id, target_row_id) ON public.table_links TO atlas_backup;
 GRANT SELECT (store_id, row_id, form_id, respondent, once, at, gone_at) ON public.form_answers TO atlas_backup;
+-- public.published_forms (schema 184, DG-590): no access. A form's text is in
+-- its revisions, which the export reads. After a restore a form takes no
+-- answers until its author publishes it again; its answers come back with the
+-- rows of its table.
 -- public.asset_views (schema 41): no access. View rows are per-person
 -- activity that only points at documents and publications; the backup does
 -- not read them.

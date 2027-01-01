@@ -365,6 +365,12 @@ function safeNumber(value) {
     factFailure();
   return Number(value);
 }
+/**
+ * DG-590: the operation of a read that answers a document's title and place
+ * only, never its text or anything made of it: a form's text is not for
+ * everybody who may read the form (policy.mjs `formText`).
+ */
+const IDENTITY_ONLY = Object.freeze({ identityOnly: true });
 const policyDecision = (facts, actor, now, action, resource, operation = {}) =>
   evaluatePolicy({ facts, actor, now, action, resource, operation });
 function requireAllowed(decision) {
@@ -1602,7 +1608,8 @@ export function createManagedReadServices(config) {
             now,
             "document.read",
             { kind: "document", id },
-            { partial: true },
+            // The document's card: no text (`IDENTITY_ONLY`).
+            { partial: true, ...IDENTITY_ONLY },
           );
         const view = authoringExists(facts, actor, now, facts.documents[id]);
         const model = documentModel(facts.documents[id], facts, view);
@@ -2931,7 +2938,11 @@ export function createManagedReadServices(config) {
                 now,
                 action,
                 resource,
-                reviewer ? { reviewer: true } : {},
+                reviewer
+                  ? { reviewer: true }
+                  : namespace === "documents" || collection === "library"
+                    ? IDENTITY_ONLY
+                    : {},
               ),
             toItem,
             // DG-281: a proposal naming a document in the Trash is left out.
@@ -3138,6 +3149,7 @@ export function createManagedReadServices(config) {
               now,
               action,
               resource,
+              IDENTITY_ONLY,
             );
             if (!decision.allowed && denied(decision))
               return skip(facts.readConsumption, resource);
@@ -3982,6 +3994,8 @@ export function createManagedReadServices(config) {
           ));
         }
         if (typeof text !== "string") factFailure();
+        // DG-590: found by its title alone, by everybody, as in the index.
+        if (kind === "form") text = "";
         hitFolders.set(c.id, c.folderId);
         if (paths) {
           const shown = visibleFolderId(facts, actor, now, folderId);
@@ -4056,6 +4070,9 @@ export function createManagedReadServices(config) {
    * metadata first (the folder), then only the closure that will be matched:
    * the head for an author, else the current publication. Denials the scan
    * skips come back as `not-found`; anything else fails closed.
+   * DG-590: a form passes for its title (`IDENTITY_ONLY`), so no caller may
+   * answer its text: a form is indexed by its title alone (search-fields.ts),
+   * and the unranked search matches no text of one.
    */
   function searchCandidateLoad(tx, actor, now, ledger) {
     const { remaining, charge } = ledger;
@@ -4122,6 +4139,7 @@ export function createManagedReadServices(config) {
           now,
           "document.read",
           head,
+          IDENTITY_ONLY,
         );
         if (!headDecision.allowed)
           return denied(headDecision)
@@ -4161,6 +4179,7 @@ export function createManagedReadServices(config) {
             now,
             "publication.read",
             current,
+            IDENTITY_ONLY,
           ),
           view: { source: "publication", facts: publicationFacts },
         },

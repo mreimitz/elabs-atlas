@@ -18,6 +18,7 @@ import {
 // Also registers the content revision hooks (search text, block pins, comment anchors, locks).
 import { lockSourceDocuments } from "./content-services.mjs";
 import { canonicalMetadata } from "./content-compatibility.mjs";
+import { formTableIn } from "./form-source-check.mjs";
 import { assetKind, MAX_ASSET_SOURCE_BYTES } from "./asset-kinds.mjs";
 import { kindsPlaceable } from "./catalog-documents.mjs";
 import { profilesPlaceable } from "./profile-placement.mjs";
@@ -2410,6 +2411,8 @@ export function createRestoreServices(config) {
           manifest: d.manifest?.version === 2 ? d.manifest : undefined,
           // Filled before they are linked, once the pictures are stored (`before`).
           assetIds: [],
+          // DG-590: an operator restores a form as it was, with the table it named.
+          ...formTableIn(l.kind, l.text),
         };
         const { requestId, details } = audits.get(run);
         const create = report.action === "create",

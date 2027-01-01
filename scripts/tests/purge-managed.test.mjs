@@ -144,6 +144,8 @@ test("a key into a partitioned child of the purge refuses the run", async () => 
               { child: "form_answers", column: "respondent" },
               { child: "table_erasures", column: "store_id" },
               { child: "table_erasure_runs", column: "store_id" },
+              { child: "published_forms", column: "publication_id" },
+              { child: "published_forms", column: "table_id" },
             ].filter(({ column }) => new RegExp(values[0]).test(column)),
           };
         throw new Error(`unexpected query: ${text}`);
@@ -153,7 +155,9 @@ test("a key into a partitioned child of the purge refuses the run", async () => 
   assert.ok(base.purgeable.includes("table_rows"));
   assert.ok(
     !base.unclassified.some((name) =>
-      /^(form_answers|table_erasures|table_erasure_runs)\./.test(name),
+      /^((form_answers|table_erasures|table_erasure_runs)\.|published_forms\.(publication_id|table_id)$)/.test(
+        name,
+      ),
     ),
   );
   // DG-590: whose answer a row is goes with the row's store; the receipts of

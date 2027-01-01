@@ -129,8 +129,10 @@ import { locksAdapter } from "./routes/locks.mjs";
 import { tableRowsAdapter } from "./routes/table-rows.mjs";
 import { storeBehind } from "./table-published.mjs";
 import { createTableRowServices } from "./table-row-services.mjs";
+import { formsAdapter } from "./routes/forms.mjs";
 import { tableHistoryAdapter } from "./routes/table-history.mjs";
 import { configureTableGraph } from "./table-graph.mjs";
+import { createFormServices } from "./form-services.mjs";
 import { createTableHistoryServices } from "./table-history.mjs";
 import { tableLiveAdapter } from "./routes/table-live.mjs";
 import { createTableDownloadServices } from "./table-downloads.mjs";
@@ -2485,6 +2487,17 @@ function composeWith({
           ["add", "change", "remove", "erase"],
           () => tableStreams,
         ),
+      });
+      // DG-590: answering a form, over the same row store and limits. Whoever
+      // has the table open learns of an answer at the live page's next look,
+      // not at once: nothing here may name the row's table to a respondent.
+      dependencies.forms = formsAdapter({
+        forms: (seams.createFormServices ?? createFormServices)({
+          ...serviceConfig,
+          ...(services?.tableLimits
+            ? { tableLimits: services.tableLimits }
+            : {}),
+        }),
       });
       // DG-594: a row's changes (90 days) and restore, over the same row
       // store and limits (the restore limits among them:

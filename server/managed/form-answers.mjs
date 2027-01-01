@@ -93,7 +93,9 @@ const idOf = (value, what) => {
  * a form that has been closed since. DG-593: a save that changes a column's
  * type holds this lock too, so a definition read after it stays true, and an
  * answer needs no check of its own (table-type-check.mjs). A table without a
- * store gets one first (`createStore`, which locks the document).
+ * store gets one first (`createStore`, which locks the document and, told the
+ * `publishedAs` the caller read, makes none beside rows that went to Public:
+ * the caller then does the whole answer again).
  */
 export async function lockAnswerStore(tx, { storeId }) {
   const { rows } = await runStatement(
@@ -114,7 +116,7 @@ function openOrRefuse(published, day) {
  * The published questions the table can still take, by key: the question as
  * asked and `now`, its column as it is now.
  */
-function liveQuestions(published, table, lists) {
+export function liveQuestions(published, table, lists) {
   const now = new Map(
     questionsOf(
       { questions: published.questions.map((q) => q.key) },

@@ -12,6 +12,7 @@ import {
   REVIEW_RESULT_MAX_BYTES,
 } from "../review-preparation.mjs";
 import { canonicalMetadata } from "../content-compatibility.mjs";
+import { refuseFormSource } from "../form-source-check.mjs";
 const CANONICAL_UUID =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 /**
@@ -1582,10 +1583,24 @@ export function platformRepositories(tx) {
           [id, revisionId],
         );
         const captured = await tx.query(
-          "INSERT INTO publication_display_metadata(publication_id,tenant_id,source_reviewed_proposal_id,status,title,kind) SELECT $1,$2,proposal_id,'recorded',submitted_title,submitted_kind FROM proposal_display_metadata WHERE proposal_id=$3 AND tenant_id=$2 AND status='recorded' RETURNING publication_id",
+          "INSERT INTO publication_display_metadata(publication_id,tenant_id,source_reviewed_proposal_id,status,title,kind) SELECT $1,$2,proposal_id,'recorded',submitted_title,submitted_kind FROM proposal_display_metadata WHERE proposal_id=$3 AND tenant_id=$2 AND status='recorded' RETURNING publication_id,kind",
           [id, tenantId, proposalId],
         );
         if (captured.rowCount !== 1) throw new StoreError("invalid-input");
+        // DG-590: whichever way leads here, a form that may not be stored today (one that hides
+        // who answered, which only a whole history's restore brings back) is never published.
+        if (captured.rows[0].kind === "form") {
+          const { rows } = await tx.query(
+            "SELECT source_bytes FROM revisions WHERE id=$1::uuid",
+            [revisionId],
+          );
+          refuseFormSource(
+            "form",
+            new TextDecoder("utf-8", { fatal: true }).decode(
+              requireRow(rows[0]).sourceBytes,
+            ),
+          );
+        }
         await tx.audit.append({ ...audit, resourceId: id });
         tx.outbox.enqueue({
           type: "publication.created",

@@ -77,6 +77,7 @@ test("every document kind has its default size, and an unknown kind gets a card"
     table: "280x96",
     // DG-587: so does a workbook.
     workbook: "280x96",
+    form: "280x96",
   });
   assert.deepEqual(ui.tileSize(null), { w: 280, h: 96 });
 });
@@ -493,6 +494,7 @@ test("a picture keeps its shape in a resize; a document and a typed card are fre
     // DG-584: a table card resizes freely.
     table: false,
     workbook: false,
+    form: false,
     null: true,
   });
   const dragged = (kind, shift) => {

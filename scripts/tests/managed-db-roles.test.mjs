@@ -665,6 +665,10 @@ test("seals, receipts and migration records are read-only; nothing is truncatabl
   // already marked, by the restore, or by keep_form_answers for a deleted
   // answer that has none.
   assert.deepEqual([...grants.tables.form_answers], ["SELECT"]);
+  // DG-590 (schema 184): a form as it was sent out is read only, until
+  // publishing a form writes it.
+  assert.deepEqual([...grants.tables.published_forms], ["SELECT"]);
+  assert.ok(!hasUpdate("published_forms"));
   // DG-339 (schema 90): access marks are inserted and pruned, never updated;
   // the database refuses to delete the newest mark of a group.
   assert.deepEqual([...grants.tables.access_marks].sort(), [

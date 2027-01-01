@@ -306,6 +306,16 @@ export function workbookSearchFields(root: Record<string, unknown>): string[] {
   return about === undefined ? [] : [about];
 }
 
+/** DG-590: the stored kind of a form (server/managed/asset-kinds.mjs). */
+export const FORM_KIND = "form";
+
+/**
+ * DG-590: a form is found by its title alone, by everybody: its text names a table and its
+ * columns, which most of its readers may not know, and the index keeps one text per document,
+ * not one per reader.
+ */
+const formSearchFields = (): string[] => [];
+
 /** DG-533: the stored kind of a whiteboard (server/managed/asset-kinds.mjs). */
 export const WHITEBOARD_KIND = "whiteboard";
 
@@ -407,6 +417,7 @@ const PROFILE_SEARCH_FIELDS: Record<
   chart: chartSearchFields,
   table: tableSearchFields,
   workbook: workbookSearchFields,
+  form: formSearchFields,
 };
 
 /**

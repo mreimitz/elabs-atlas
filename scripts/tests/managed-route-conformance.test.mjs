@@ -313,6 +313,9 @@ const VALID_INPUT = Object.freeze({
   // control safe. The administrator's erase takes dryRun only.
   "POST me-answers-erase": { body: { all: true, dryRun: true } },
   "POST admin-users-answers-erase": { body: { dryRun: true } },
+  // DG-590: an answer needs its request's id; changing one takes none.
+  "POST form-answer-send": { headers: ONE_TIME, body: { answers: {} } },
+  "PUT form-answer-change": { body: { answers: {} } },
   // DG-594: a restore names its scope and the change to go back to.
   "POST table-restore": { body: { scope: "table", seq: 1, dryRun: true } },
   // DG-585: the deleted rows need no input; one page of one row, the

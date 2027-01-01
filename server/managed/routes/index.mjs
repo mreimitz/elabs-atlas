@@ -42,6 +42,7 @@ import { storyExportRoutes } from "./story-exports.mjs";
 import { storyRoutes } from "./stories.mjs";
 import { lockRoutes } from "./locks.mjs";
 import { myAnswerRoutes, tableRowRoutes } from "./table-rows.mjs";
+import { formRoutes } from "./forms.mjs";
 import { tableHistoryRoutes } from "./table-history.mjs";
 import { tableLiveRoutes } from "./table-live.mjs";
 import { tableDownloadRoutes } from "./table-downloads.mjs";
@@ -125,6 +126,7 @@ const coreRoutes = defineRoutes([
  * `lockRoutes` (DG-204) read, acquire, heartbeat, release, request, answer and take over a document's draft lock (browser session).
  * `tableRowRoutes` (DG-584) read pages, query, add, change and delete a table's rows (browser session or personal API key).
  * `myAnswerRoutes` (DG-615, milestone 3) list, download and erase the person's own form answers (the same credentials).
+ * `formRoutes` (DG-590) answer a form's published questions, take and change the person's own answer, and answer its totals (the same credentials).
  * `tableHistoryRoutes` (DG-594) answer a row's changes of the last 90 days and restore a cell, a row or a table, as new changes; DG-585 adds a table's deleted rows.
  * `tableLiveRoutes` (DG-589) answer what others changed in a table since a change number and who is in it, as one page or as the table's stream.
  * `tableDownloadRoutes` (DG-591) say what a file made of a table or a workbook may hold, answer its rows by the same decision, and read and set whether it may be downloaded (browser session).
@@ -247,6 +249,7 @@ export const managedRouteFragments = Object.freeze([
   lockRoutes,
   tableRowRoutes,
   myAnswerRoutes,
+  formRoutes,
   tableHistoryRoutes,
   tableLiveRoutes,
   tableDownloadRoutes,

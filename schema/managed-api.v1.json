@@ -1339,6 +1339,347 @@
         }
       }
     },
+    "/api/v1/forms/{formId}/fill": {
+      "get": {
+        "operationId": "readFormToFill",
+        "summary": "readFormToFill",
+        "security": [
+          {
+            "managedSession": []
+          },
+          {
+            "personalApiKey": []
+          }
+        ],
+        "x-status": "implemented",
+        "x-authorization-action": "form.answer",
+        "x-work-item": "DG-590",
+        "description": "The published questions of a form for the person who answers it, whether it takes answers now (open), and their own newest answers with the ids to change them by. Choices are those the table offers now. open false gives no reason. Decided form.answer: named on the form, or a reader of the publication it went out with. 404 not-found, and the same answer for each: a form that is unknown, was never published, lies in the Trash, hides who answered (until DG-590 offers that), or that this person may not answer. No answer or refusal names the form's table, its title or a column's key; a question's id is opaque. MCP: none yet (DG-590). Accepts a browser session or one personal API key (acting as its person; checked and rate limited as /mcp checks it; an API-key request with an Origin is 403 csrf-invalid; both credentials together are 400; without hosted MCP no key is accepted, 401 with WWW-Authenticate).",
+        "parameters": [
+          {
+            "name": "formId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "maxLength": 36
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The form and the person's own answers.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FormToFill"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        }
+      }
+    },
+    "/api/v1/forms/{formId}/answers": {
+      "post": {
+        "operationId": "sendFormAnswer",
+        "summary": "sendFormAnswer",
+        "security": [
+          {
+            "managedSession": []
+          },
+          {
+            "personalApiKey": []
+          }
+        ],
+        "x-status": "implemented",
+        "x-authorization-action": "form.answer",
+        "x-work-item": "DG-590",
+        "description": "Sends one answer: a value per question id. Kept as a row of the form's table, with the person beside it; the response names neither. Idempotency-Key is required: the same key and answers answer the first result again and store one answer, whatever the form's once says, also after it closed; the same key with other answers is 409 idempotency-conflict. 409 form-closed: the form takes no answers now (closed, past its day, or its table takes none; the answer does not say which). 409 already-answered: one answer per person. 400 invalid-answer with reason (required, does-not-fit, not-a-name, too-many, too-long, not-asked) and, where it is about one question, question (its id). Commands need the exact Origin and X-CSRF-Token with a session; an If-Match header is 400. 404 not-found, and the same answer for each: a form that is unknown, was never published, lies in the Trash, hides who answered (until DG-590 offers that), or that this person may not answer. No answer or refusal names the form's table, its title or a column's key; a question's id is opaque. MCP: none yet (DG-590). Accepts a browser session or one personal API key (acting as its person; checked and rate limited as /mcp checks it; an API-key request with an Origin is 403 csrf-invalid; both credentials together are 400; without hosted MCP no key is accepted, 401 with WWW-Authenticate).",
+        "parameters": [
+          {
+            "name": "formId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "maxLength": 36
+            }
+          },
+          {
+            "$ref": "#/components/parameters/Csrf"
+          },
+          {
+            "$ref": "#/components/parameters/Origin"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FormAnswers"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Sent.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FormAnswerSent"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error413"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        }
+      }
+    },
+    "/api/v1/forms/{formId}/answers/{answerId}": {
+      "put": {
+        "operationId": "changeFormAnswer",
+        "summary": "changeFormAnswer",
+        "security": [
+          {
+            "managedSession": []
+          },
+          {
+            "personalApiKey": []
+          }
+        ],
+        "x-status": "implemented",
+        "x-authorization-action": "form.answer",
+        "x-work-item": "DG-590",
+        "description": "Replaces the person's own answer whole, while the form takes answers. An id that is unknown and the id of somebody else's answer are the same 404 not-found as a form one may not answer. 409 form-closed as for sendFormAnswer. 400 invalid-answer with reason (required, does-not-fit, not-a-name, too-many, too-long, not-asked) and, where it is about one question, question (its id). An Idempotency-Key is 400: a repeat writes the same answer. Commands need the exact Origin and X-CSRF-Token with a session; an If-Match header is 400. 404 not-found, and the same answer for each: a form that is unknown, was never published, lies in the Trash, hides who answered (until DG-590 offers that), or that this person may not answer. No answer or refusal names the form's table, its title or a column's key; a question's id is opaque. MCP: none yet (DG-590). Accepts a browser session or one personal API key (acting as its person; checked and rate limited as /mcp checks it; an API-key request with an Origin is 403 csrf-invalid; both credentials together are 400; without hosted MCP no key is accepted, 401 with WWW-Authenticate).",
+        "parameters": [
+          {
+            "name": "formId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "maxLength": 36
+            }
+          },
+          {
+            "name": "answerId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "maxLength": 36
+            }
+          },
+          {
+            "$ref": "#/components/parameters/Csrf"
+          },
+          {
+            "$ref": "#/components/parameters/Origin"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FormAnswers"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Saved.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FormAnswerSaved"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error413"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        }
+      }
+    },
+    "/api/v1/forms/{formId}/totals": {
+      "get": {
+        "operationId": "readFormTotals",
+        "summary": "readFormTotals",
+        "security": [
+          {
+            "managedSession": []
+          },
+          {
+            "personalApiKey": []
+          }
+        ],
+        "x-status": "implemented",
+        "x-authorization-action": "form.answer",
+        "x-work-item": "DG-590",
+        "description": "How often each choice was given, where the form shows its totals to those who answered. totals is null, without a reason, where it does not, before the person answered, and where too few answered. Never who chose what. 404 not-found, and the same answer for each: a form that is unknown, was never published, lies in the Trash, hides who answered (until DG-590 offers that), or that this person may not answer. No answer or refusal names the form's table, its title or a column's key; a question's id is opaque. MCP: none yet (DG-590). Accepts a browser session or one personal API key (acting as its person; checked and rate limited as /mcp checks it; an API-key request with an Origin is 403 csrf-invalid; both credentials together are 400; without hosted MCP no key is accepted, 401 with WWW-Authenticate).",
+        "parameters": [
+          {
+            "name": "formId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "maxLength": 36
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The totals, or null.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FormTotals"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        }
+      }
+    },
     "/api/v1/tables/{tableId}/rows/erase": {
       "post": {
         "operationId": "eraseTableRows",
@@ -32244,7 +32585,8 @@
                 "whiteboard",
                 "chart",
                 "table",
-                "workbook"
+                "workbook",
+                "form"
               ],
               "maxLength": 32
             }
@@ -38178,6 +38520,214 @@
           "at": { "type": "string", "maxLength": 40 },
           "basedOn": { "type": "integer", "minimum": 0 },
           "dryRun": { "type": "boolean" }
+        }
+      },
+      "FormAnswers": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["answers"],
+        "properties": {
+          "answers": {
+            "type": "object",
+            "maxProperties": 100,
+            "propertyNames": {
+              "pattern": "^q[0-9a-f]{16}$"
+            },
+            "additionalProperties": {},
+            "description": "A value per question id: text, a number, true or false, a date (YYYY-MM-DD), one of the choices, a person's id, or for a question of names a name or a list of them."
+          }
+        }
+      },
+      "FormAnswerSent": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["sent"],
+        "properties": {
+          "sent": {
+            "const": true
+          }
+        }
+      },
+      "FormAnswerSaved": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["saved"],
+        "properties": {
+          "saved": {
+            "const": true
+          }
+        }
+      },
+      "FormToFill": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "title",
+          "intro",
+          "open",
+          "closes",
+          "once",
+          "after",
+          "questions",
+          "answers",
+          "people"
+        ],
+        "properties": {
+          "title": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "intro": {
+            "type": ["string", "null"],
+            "maxLength": 2000
+          },
+          "open": {
+            "type": "boolean"
+          },
+          "closes": {
+            "type": ["string", "null"],
+            "maxLength": 10,
+            "description": "The last day it takes answers, by the organization's date."
+          },
+          "once": {
+            "type": "boolean"
+          },
+          "after": {
+            "type": "string",
+            "maxLength": 32
+          },
+          "questions": {
+            "type": "array",
+            "maxItems": 100,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["id", "label", "type", "required"],
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "pattern": "^q[0-9a-f]{16}$"
+                },
+                "label": {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                "type": {
+                  "type": "string",
+                  "maxLength": 32
+                },
+                "required": {
+                  "type": "boolean"
+                },
+                "options": {
+                  "type": "array",
+                  "maxItems": 1000,
+                  "items": {
+                    "type": "string",
+                    "maxLength": 1000
+                  }
+                },
+                "unit": {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                "many": {
+                  "const": true
+                },
+                "names": {
+                  "type": "array",
+                  "maxItems": 1000,
+                  "items": {
+                    "type": "string",
+                    "maxLength": 1000
+                  }
+                }
+              }
+            }
+          },
+          "answers": {
+            "type": "array",
+            "maxItems": 200,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["id", "at", "answers"],
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "at": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "answers": {
+                  "type": "object",
+                  "maxProperties": 100,
+                  "propertyNames": {
+                    "pattern": "^q[0-9a-f]{16}$"
+                  },
+                  "additionalProperties": {},
+                  "description": "A value per question id: text, a number, true or false, a date (YYYY-MM-DD), one of the choices, a person's id, or for a question of names a name or a list of them."
+                }
+              }
+            }
+          },
+          "people": {
+            "type": "object",
+            "maxProperties": 1000,
+            "propertyNames": {
+              "format": "uuid"
+            },
+            "additionalProperties": {
+              "type": "string",
+              "maxLength": 1000
+            },
+            "description": "The names of the people the person's own answers hold, by id."
+          }
+        }
+      },
+      "FormTotals": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["totals"],
+        "properties": {
+          "totals": {
+            "type": ["array", "null"],
+            "maxItems": 100,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["question", "counts"],
+              "properties": {
+                "question": {
+                  "type": "string",
+                  "pattern": "^q[0-9a-f]{16}$"
+                },
+                "counts": {
+                  "type": "array",
+                  "maxItems": 1000,
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["value", "count"],
+                    "properties": {
+                      "value": {
+                        "oneOf": [
+                          { "type": "string", "maxLength": 1000 },
+                          { "type": "boolean" }
+                        ]
+                      },
+                      "count": {
+                        "type": "integer",
+                        "minimum": 0
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
         }
       },
       "TableRestored": {
@@ -45860,6 +46410,23 @@
             "required": ["importId", "folderId"],
             "additionalProperties": false
           },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "required",
+              "does-not-fit",
+              "not-a-name",
+              "too-many",
+              "too-long",
+              "not-asked"
+            ],
+            "description": "DG-590: 400 invalid-answer only: why the answer does not fit the form."
+          },
+          "question": {
+            "type": "string",
+            "pattern": "^q[0-9a-f]{16}$",
+            "description": "DG-590: 400 invalid-answer only: the id of the question it is about. Absent when it is about no single one."
+          },
           "missingParts": {
             "type": "array",
             "maxItems": 1024,
@@ -46000,7 +46567,7 @@
           "code": {
             "type": "string",
             "minLength": 1,
-            "description": "Stable machine code. HTTP 400 invalid-request for malformed input; 409 needs-confirmation (DG-588: a row write in a table moved to Public would show rows of the caller's private table there; shows names them, nothing is saved, confirm: true answers it); 400 invalid-cursor for any malformed, tampered, expired or mismatched pagination cursor (restart the listing); 401 authentication-required; 403 csrf-invalid for a failed Origin or CSRF check; 403 consent-required when Microsoft has not allowed Atlas to send email for the caller (sendInvitationEmail, sendShareEmail; sign in again with GET /api/auth/login?consent=mail); 403 directory-sign-in-required: Atlas holds no Microsoft sign-in for the caller; signing in again restores it (people search, administrator member search and lookup, naming another person in a folder's access; sign in again through GET /api/auth/login; a directory outage while a sign-in is held stays 503 service-unavailable); 404 not-found for missing or inaccessible resources; 403 forbidden only when resource existence is already authorized or no resource is involved (a refused root folder bootstrap); 403 rows-copy-not-allowed (DG-591: createPrivateCopy with rows with, saveTableTemplate with rows examples: the caller reads the rows but may not download the table, by the switch of its topmost document; nothing was written, and the same request without rows is allowed); 403 passkey-refused when the passkey plugin refuses a verified registration (betterAuthPasskeyRegistration; nothing stored, start the registration again); 409 conflict for domain/base/idempotency mismatch or a concurrent change; 409 idempotency-conflict when an optional Idempotency-Key was already used for another request, and 409 idempotency-in-progress while the request first sent under it is still running or stopped mid-send (sendShareEmail, sendDocumentShareEmail, sendInvitationEmail, DG-504; it frees 24 hours after the claim); 409 export-parts-changed when a document export's part set differs from the server's own resolution (createExportRecord; render the export again); 409 media-in-use when a Media picture the document's head revision links is deleted (deleteMediaItem; remove it from the text and save first); 409 media-name-taken when a Media folder already holds that name (ignoring case); 409 media-full when a document's Media holds the most pictures or folders it may, or a folder would nest too deep (uploadMedia, importMediaFromLink, createMediaFolder); 400 link-not-public when an address to import a picture from is not a public https address, and 422 link-unreachable when no picture could be fetched from it (importMediaFromLink); 409 media-move-invalid for a Media folder moved into itself, into one of its sub-folders or too deep (updateMediaFolder); 412 precondition-failed for ETag; 428 precondition-required; 413 request-too-large; 422 validation-failed; 422 unknown-route when a story PDF names a route the story does not list (createStoryPdf); 409 merge-conflict when a stale suggestion's changes clash with the current publication, or merge into content that is not valid (approveProposal, DG-315; the author reconciles and suggests again, not retryable as is); 409 locked when another person holds the document's live draft lock (DG-204): the message names the holder, and the write may succeed once they hand it over or their lock expires; 429 capacity-exceeded; 503 service-unavailable; 503 events-disabled when the change stream's server setting is off (subscribeEvents, not retryable until an operator turns it on); 503 session-read-only when a state-changing request is refused because the session is in read-only directory-outage grace (G-REVOCATION): reads still work, nothing was written, and the same request may be retried once identity can be verified again; it names no outage cause or evidence time. 503 service-unavailable and 503 session-read-only are retryable; 503 events-disabled is not. Future codes are additive. 409 design-not-published when an administrator names a design default that no published design of that kind has (setDesignDefault). 409 design-default-in-use when a move would take the current default design of its kind out of the Design area (previewfoldersMove, movefolders, previewdocumentsMove, movedocuments). 409 block-title-taken when another live block of the document has that title (ignoring case; createBlock, renameBlock); 409 blocks-full when a document holds the most blocks it may (createBlock); 409 block-in-use when a block the document's head revision pins is deleted (deleteBlock; remove it from the text and save first); a block definition its kind refuses is 422 validation-failed with problems {path, message} (createBlock, updateBlock). 400 invitation-invalid when an invitation link is unknown, used, cancelled or wrong (betterAuthAcceptInvitation, DG-398; one answer for all; ask the administrator for a new invitation). 409 email-invitations-off when a deployment with single sign-on and without Google sign-in is asked for an email invitation nothing could ever use (inviteEmail, DG-399, contract 1.48.0; directory groups decide access there; not retryable). Setup wizard (DG-401, since 1.49.0): 422 no-sign-in-method when personal sign-in has neither Google nor email and password on (putSetupSignIn, startSetupSignInTest); 422 administrator-required when email and password is the only way to sign in and completeSetup names no administrator; 409 administrator-not-offered when completeSetup names an administrator under any other sign-in. 409 rows-not-at-publication when a table's copy asks with rows of a publication that is not of the table's current definition (createCopy, DG-584; copy the table itself with rows, or this one empty). DG-584 rows API (listTableRows, queryTableRows, addTableRows, changeTableRows, deleteTableRows): 409 cell-changed when a row changed since it was read (nothing saved; rows names each one's current version, values and their authors); 429 capacity-exceeded naming limit and max when a write would pass a table limit; 422 unknown-column naming key. 409 not-deleted when an undelete names a row that cannot come back (undeleteTableRows and the MCP table verb write, op undelete, contract 1.145.0): nothing is written and rows names each refused id with its reason, live, expired or unknown. 409 erasure-off when table rows are to be erased while the operator has not switched erasure on (eraseTableRows and the MCP table verb erase, DG-615, contract 1.126.0; ATLAS_TABLE_ERASURE=on switches it on; answered before any table is read; not retryable until the setting changes). 409 changes-expired when a table's changes are asked from a change number no longer kept (listTableChanges and the MCP table verb changes, DG-589, contract 1.148.0; read the table again); 503 table-live-disabled when the table's stream is asked for while the operator has not switched it on (listTableChanges, ATLAS_TABLE_LIVE; not retryable, ask for the JSON form). DG-583 (formula columns, listTableRows and queryTableRows): 403 hidden-source (\"This comes from a table you cannot open.\") when a sort, filter, sum or group names a formula column reading a table this person may not open; 422 too-large-to-sort (\"Atlas can't sort a table this large by this column\") for one in unsortableColumns; both name key. HTTP 422 too-large-to-draw (readChartRows, DG-593): the table of a chart holds more rows than a chart draws, or takes too long to read; reason says which. HTTP 403 not-own-answer (DG-615): an answer erase named a row that is not the person's own form answer in a table they may open; nothing was erased. HTTP 422 too-many-answers (DG-615): more answers than one download takes, with max. DG-591 (planTableDownload, planWorkbookDownload, listTableDownloadRows, createExportRecord): 403 download-not-allowed when the owner switched downloads off for people who are no owners; 422 view-uses-internal when a customer file's view filters by a column that stays out (key, table and column name it; choose another view). DG-592 (Excel and CSV imports): 415 unsupported-media-type and 413 request-too-large before any of the file is read; 409 conflict for other bytes under a part's number and for missing parts (missingParts); 429 capacity-exceeded when an import of the caller is running (import names it).",
+            "description": "Stable machine code. HTTP 400 invalid-request for malformed input; 409 needs-confirmation (DG-588: a row write in a table moved to Public would show rows of the caller's private table there; shows names them, nothing is saved, confirm: true answers it); 400 invalid-cursor for any malformed, tampered, expired or mismatched pagination cursor (restart the listing); 401 authentication-required; 403 csrf-invalid for a failed Origin or CSRF check; 403 consent-required when Microsoft has not allowed Atlas to send email for the caller (sendInvitationEmail, sendShareEmail; sign in again with GET /api/auth/login?consent=mail); 403 directory-sign-in-required: Atlas holds no Microsoft sign-in for the caller; signing in again restores it (people search, administrator member search and lookup, naming another person in a folder's access; sign in again through GET /api/auth/login; a directory outage while a sign-in is held stays 503 service-unavailable); 404 not-found for missing or inaccessible resources; 403 forbidden only when resource existence is already authorized or no resource is involved (a refused root folder bootstrap); 403 rows-copy-not-allowed (DG-591: createPrivateCopy with rows with, saveTableTemplate with rows examples: the caller reads the rows but may not download the table, by the switch of its topmost document; nothing was written, and the same request without rows is allowed); 403 passkey-refused when the passkey plugin refuses a verified registration (betterAuthPasskeyRegistration; nothing stored, start the registration again); 409 conflict for domain/base/idempotency mismatch or a concurrent change; 409 idempotency-conflict when an optional Idempotency-Key was already used for another request, and 409 idempotency-in-progress while the request first sent under it is still running or stopped mid-send (sendShareEmail, sendDocumentShareEmail, sendInvitationEmail, DG-504; it frees 24 hours after the claim); 409 export-parts-changed when a document export's part set differs from the server's own resolution (createExportRecord; render the export again); 409 media-in-use when a Media picture the document's head revision links is deleted (deleteMediaItem; remove it from the text and save first); 409 media-name-taken when a Media folder already holds that name (ignoring case); 409 media-full when a document's Media holds the most pictures or folders it may, or a folder would nest too deep (uploadMedia, importMediaFromLink, createMediaFolder); 400 link-not-public when an address to import a picture from is not a public https address, and 422 link-unreachable when no picture could be fetched from it (importMediaFromLink); 409 media-move-invalid for a Media folder moved into itself, into one of its sub-folders or too deep (updateMediaFolder); 412 precondition-failed for ETag; 428 precondition-required; 413 request-too-large; 422 validation-failed; 422 unknown-route when a story PDF names a route the story does not list (createStoryPdf); 409 merge-conflict when a stale suggestion's changes clash with the current publication, or merge into content that is not valid (approveProposal, DG-315; the author reconciles and suggests again, not retryable as is); 409 locked when another person holds the document's live draft lock (DG-204): the message names the holder, and the write may succeed once they hand it over or their lock expires; 429 capacity-exceeded; 503 service-unavailable; 503 events-disabled when the change stream's server setting is off (subscribeEvents, not retryable until an operator turns it on); 503 session-read-only when a state-changing request is refused because the session is in read-only directory-outage grace (G-REVOCATION): reads still work, nothing was written, and the same request may be retried once identity can be verified again; it names no outage cause or evidence time. 503 service-unavailable and 503 session-read-only are retryable; 503 events-disabled is not. Future codes are additive. 409 design-not-published when an administrator names a design default that no published design of that kind has (setDesignDefault). 409 design-default-in-use when a move would take the current default design of its kind out of the Design area (previewfoldersMove, movefolders, previewdocumentsMove, movedocuments). 409 block-title-taken when another live block of the document has that title (ignoring case; createBlock, renameBlock); 409 blocks-full when a document holds the most blocks it may (createBlock); 409 block-in-use when a block the document's head revision pins is deleted (deleteBlock; remove it from the text and save first); a block definition its kind refuses is 422 validation-failed with problems {path, message} (createBlock, updateBlock). 400 invitation-invalid when an invitation link is unknown, used, cancelled or wrong (betterAuthAcceptInvitation, DG-398; one answer for all; ask the administrator for a new invitation). 409 email-invitations-off when a deployment with single sign-on and without Google sign-in is asked for an email invitation nothing could ever use (inviteEmail, DG-399, contract 1.48.0; directory groups decide access there; not retryable). Setup wizard (DG-401, since 1.49.0): 422 no-sign-in-method when personal sign-in has neither Google nor email and password on (putSetupSignIn, startSetupSignInTest); 422 administrator-required when email and password is the only way to sign in and completeSetup names no administrator; 409 administrator-not-offered when completeSetup names an administrator under any other sign-in. 409 rows-not-at-publication when a table's copy asks with rows of a publication that is not of the table's current definition (createCopy, DG-584; copy the table itself with rows, or this one empty). DG-584 rows API (listTableRows, queryTableRows, addTableRows, changeTableRows, deleteTableRows): 409 cell-changed when a row changed since it was read (nothing saved; rows names each one's current version, values and their authors); 429 capacity-exceeded naming limit and max when a write would pass a table limit; 422 unknown-column naming key. 409 not-deleted when an undelete names a row that cannot come back (undeleteTableRows and the MCP table verb write, op undelete, contract 1.145.0): nothing is written and rows names each refused id with its reason, live, expired or unknown. 409 erasure-off when table rows are to be erased while the operator has not switched erasure on (eraseTableRows and the MCP table verb erase, DG-615, contract 1.126.0; ATLAS_TABLE_ERASURE=on switches it on; answered before any table is read; not retryable until the setting changes). 409 changes-expired when a table's changes are asked from a change number no longer kept (listTableChanges and the MCP table verb changes, DG-589, contract 1.148.0; read the table again); 503 table-live-disabled when the table's stream is asked for while the operator has not switched it on (listTableChanges, ATLAS_TABLE_LIVE; not retryable, ask for the JSON form). DG-583 (formula columns, listTableRows and queryTableRows): 403 hidden-source (\"This comes from a table you cannot open.\") when a sort, filter, sum or group names a formula column reading a table this person may not open; 422 too-large-to-sort (\"Atlas can't sort a table this large by this column\") for one in unsortableColumns; both name key. HTTP 422 too-large-to-draw (readChartRows, DG-593): the table of a chart holds more rows than a chart draws, or takes too long to read; reason says which. HTTP 403 not-own-answer (DG-615): an answer erase named a row that is not the person's own form answer in a table they may open; nothing was erased. HTTP 422 too-many-answers (DG-615): more answers than one download takes, with max. DG-591 (planTableDownload, planWorkbookDownload, listTableDownloadRows, createExportRecord): 403 download-not-allowed when the owner switched downloads off for people who are no owners; 422 view-uses-internal when a customer file's view filters by a column that stays out (key, table and column name it; choose another view). DG-592 (Excel and CSV imports): 415 unsupported-media-type and 413 request-too-large before any of the file is read; 409 conflict for other bytes under a part's number and for missing parts (missingParts); 429 capacity-exceeded when an import of the caller is running (import names it). DG-590 (the form routes): 409 form-closed (the form takes no answers now, without a reason), 409 already-answered, and 400 invalid-answer with reason and question.",
             "maxLength": 4096
           },
           "requestId": {
@@ -46028,7 +46595,7 @@
             "description": "DG-343 (API contract 1.20.0, tool contract 4.10.0): the named rule a refusal met, answered only with its own status. public-projects-only (400 invalid-request): the top of Public/Projects takes only a project; put the document in a project's folder or create a project. revision-already-proposed (409 conflict): the revision is already in a pending proposal; wait for its decision, or save a new revision and propose that one. title-too-long (DG-525, API contract 1.66.0, tool contract 4.32.0; 400 invalid-request): the title the proposal would publish under (the submitted document's, or for a change to a Public document, that document's) is a legacy title longer than 512 characters or 2048 bytes; rename that document, then propose again. design-package-member (DG-547, API contract 1.82.0, tool contract 4.58.0; 409 conflict): the design belongs to a theme package and is published with it; propose the package's draft. whiteboard-combine (DG-567, API contract 1.120.0, tool contract 5.24.0; 400 invalid-request): reconcileProposal of a whiteboard proposal; its author combines it with the published board in the browser (combineWhiteboardProposal). folder-design-system-public (DG-611, API contract 1.133.0; 400 invalid-request): the workspace's brand settings do not allow folder design systems in Public (DG-610): a design system cannot be started there, a Public folder cannot name one from outside the Design area, and neither an asset that follows one nor a folder that names one may go there. off-brand-public (DG-610; 400 invalid-request): the asset is off brand (brand: off) and the brand settings do not allow that in Public. public-move-refused (DG-610; 400 invalid-request): a move into the Public area of something the brand settings keep out of Public and the mover may not read; it was not moved, and nothing more is told. public-move-trashed (DG-610; 400 invalid-request): a move into the Public area of a folder that holds something in the Trash the brand settings keep out of Public and the mover sees there; it was not moved. Restore that item, then move it somewhere else, or correct it and publish it again (for a folder, remove or change its design system setting); then move again. folder-design-system-in-place (DG-611, API contract 1.133.0; 400 invalid-request): createDesignDraft of a design system in a folder (a theme package in a Personal or team folder, or one of its designs); it has no private draft, so its owner and editors change it where it lies and publish it with publishFolderDesignSystem. import-unconfirmed (DG-609, API contract 1.137.0, placeholder; 409 conflict): the design system holds imported values not yet confirmed (\"check this\" marks); confirm them (confirmDesignChecks), then submit or publish again. import-checks-confirm-only (DG-609; 400 invalid-request): a save added or removed a \"check this\" mark; only confirmDesignChecks removes one. import-format-unavailable (DG-609; 422 validation-failed): importDesignSystem of a format whose reader is not available yet; import a DESIGN.md instead. Absent for every other refusal."
           },
           "problems": {
-            "description": "The problems of a refused write, for a client to open: a refused story save's (each one's sentence and the slide or shared section it is about), a refused whiteboard's (DG-533: each one's sentence and the dialect's code, sceneId and line null), a refused chart's (DG-554: each one's sentence and the chart format's code, sceneId and line null), a chart's publication refused for a blocking chart check (DG-561: each check's sentence, its id as code and the route to its fix, sceneId and line null), or (DG-165) a refused block definition's (each one's sentence and the dotted key it is about, BlockProblem).",
+            "description": "The problems of a refused write, for a client to open: a refused story save's (each one's sentence and the slide or shared section it is about), a refused whiteboard's (DG-533: each one's sentence and the dialect's code, sceneId and line null), a refused chart's (DG-554: each one's sentence and the chart format's code, sceneId and line null), a chart's publication refused for a blocking chart check (DG-561: each check's sentence, its id as code and the route to its fix, sceneId and line null), a refused form's (DG-590: each one's sentence and its code, hidden-names-unavailable and table-not-yours among them, sceneId and line null), or (DG-165) a refused block definition's (each one's sentence and the dotted key it is about, BlockProblem).",
             "type": "array",
             "maxItems": 16,
             "items": {
@@ -48679,7 +49246,8 @@
               "chart",
               "design-package",
               "table",
-              "workbook"
+              "workbook",
+              "form"
             ],
             "maxLength": 4096
           },
@@ -49127,6 +49695,53 @@
               },
               "kind": {
                 "const": "table"
+              },
+              "yaml": {
+                "type": "string",
+                "maxLength": 1000000
+              },
+              "schemaVersion": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096
+              },
+              "dependencySelections": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/DependencySelection"
+                },
+                "maxItems": 0,
+                "minItems": 0
+              }
+            },
+            "required": [
+              "folderId",
+              "title",
+              "kind",
+              "yaml",
+              "schemaVersion",
+              "dependencySelections"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "description": "A form (DG-590): `yaml` carries the exact UTF-8 form YAML (`form: 1`, docs/form-format.md, schema/form.v1.json): its title, its questions and the table that takes the answers (`table: ws/<document id>`), never an answer. It is checked on every create and save; an invalid form is refused (422 validation-failed, its problems carrying each diagnostic's sentence and code) and nothing is stored. The person saving must be allowed to read and change the table it names (else problem code table-not-yours, which does not say whether the table exists), and a form that hides who answered is refused (hidden-names-unavailable). A form carries no pins, so dependencySelections must be empty. It cannot be published yet. The kind is reachable over the API; no screen and no assistant tool (MCP) offers it until slice B2 of DG-590.",
+            "properties": {
+              "folderId": {
+                "type": "string",
+                "minLength": 1,
+                "format": "uuid",
+                "maxLength": 4096
+              },
+              "title": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 512,
+                "pattern": "^[^\\u0000\\uD800-\\uDFFF]*$"
+              },
+              "kind": {
+                "const": "form"
               },
               "yaml": {
                 "type": "string",
@@ -54417,7 +55032,8 @@
                     "chart",
                     "design-package",
                     "table",
-                    "workbook"
+                    "workbook",
+                    "form"
                   ],
                   "maxLength": 4096
                 },
@@ -55005,7 +55621,8 @@
               "chart",
               "design-package",
               "table",
-              "workbook"
+              "workbook",
+              "form"
             ],
             "maxLength": 4096
           },
@@ -55102,7 +55719,8 @@
                   "chart",
                   "design-package",
                   "table",
-                  "workbook"
+                  "workbook",
+                  "form"
                 ],
                 "maxLength": 4096
               },
@@ -55194,7 +55812,8 @@
                   "chart",
                   "design-package",
                   "table",
-                  "workbook"
+                  "workbook",
+                  "form"
                 ],
                 "maxLength": 4096
               },
@@ -55452,7 +56071,8 @@
               "chart",
               "design-package",
               "table",
-              "workbook"
+              "workbook",
+              "form"
             ],
             "maxLength": 4096
           },
@@ -55542,7 +56162,8 @@
                   "chart",
                   "design-package",
                   "table",
-                  "workbook"
+                  "workbook",
+                  "form"
                 ],
                 "maxLength": 4096
               },
@@ -55627,7 +56248,8 @@
                   "chart",
                   "design-package",
                   "table",
-                  "workbook"
+                  "workbook",
+                  "form"
                 ],
                 "maxLength": 4096
               },
@@ -55743,7 +56365,8 @@
               "chart",
               "design-package",
               "table",
-              "workbook"
+              "workbook",
+              "form"
             ],
             "maxLength": 4096
           },
@@ -55851,7 +56474,8 @@
                   "chart",
                   "design-package",
                   "table",
-                  "workbook"
+                  "workbook",
+                  "form"
                 ],
                 "maxLength": 4096
               },
@@ -55956,7 +56580,8 @@
                   "chart",
                   "design-package",
                   "table",
-                  "workbook"
+                  "workbook",
+                  "form"
                 ],
                 "maxLength": 4096
               },
@@ -56269,7 +56894,8 @@
               "chart",
               "design-package",
               "table",
-              "workbook"
+              "workbook",
+              "form"
             ],
             "maxLength": 4096
           },
@@ -56466,7 +57092,8 @@
                   "chart",
                   "design-package",
                   "table",
-                  "workbook"
+                  "workbook",
+                  "form"
                 ],
                 "maxLength": 4096
               },
@@ -56666,7 +57293,8 @@
                   "chart",
                   "design-package",
                   "table",
-                  "workbook"
+                  "workbook",
+                  "form"
                 ],
                 "maxLength": 4096
               },
@@ -57938,7 +58566,8 @@
               "chart",
               "design-package",
               "table",
-              "workbook"
+              "workbook",
+              "form"
             ],
             "maxLength": 4096
           },
@@ -58108,7 +58737,8 @@
               "chart",
               "design-package",
               "table",
-              "workbook"
+              "workbook",
+              "form"
             ],
             "maxLength": 4096
           },
@@ -58518,7 +59148,8 @@
               "chart",
               "design-package",
               "table",
-              "workbook"
+              "workbook",
+              "form"
             ]
           },
           "folderId": {
@@ -61442,7 +62073,8 @@
                   "chart",
                   "design-package",
                   "table",
-                  "workbook"
+                  "workbook",
+                  "form"
                 ]
               },
               "summary": {
@@ -61481,7 +62113,8 @@
                   "chart",
                   "design-package",
                   "table",
-                  "workbook"
+                  "workbook",
+                  "form"
                 ]
               },
               "summary": {
@@ -61523,7 +62156,8 @@
                   "chart",
                   "design-package",
                   "table",
-                  "workbook"
+                  "workbook",
+                  "form"
                 ]
               },
               "createdAt": {
@@ -67785,7 +68419,8 @@
               "chart",
               "design-package",
               "table",
-              "workbook"
+              "workbook",
+              "form"
             ],
             "maxLength": 4096
           },
@@ -67864,7 +68499,8 @@
                   "chart",
                   "design-package",
                   "table",
-                  "workbook"
+                  "workbook",
+                  "form"
                 ]
               },
               {
@@ -67954,7 +68590,8 @@
                   "chart",
                   "design-package",
                   "table",
-                  "workbook"
+                  "workbook",
+                  "form"
                 ]
               },
               {
@@ -71456,7 +72093,8 @@
               "whiteboard",
               "chart",
               "table",
-              "workbook"
+              "workbook",
+              "form"
             ],
             "maxLength": 32
           },
@@ -71545,7 +72183,8 @@
               "chart",
               "design-package",
               "table",
-              "workbook"
+              "workbook",
+              "form"
             ],
             "maxLength": 32
           },
@@ -72029,7 +72668,8 @@
               "chart",
               "design-package",
               "table",
-              "workbook"
+              "workbook",
+              "form"
             ]
           },
           "title": {
@@ -74193,6 +74833,22 @@
       "roles": ["folder-owner", "co-owner", "private-author", "document-owner"],
       "condition": "An owner of a document that is held by no other; on an owned table or chart it is refused owned-by-parent.",
       "workItem": "DG-591"
+    },
+    "form.answer": {
+      "roles": ["named-on-the-form", "publication-reader"],
+      "condition": "A shared form. A person, or a group of theirs, named in the form's own grants, whatever the role (everyone signed in is nobody by name); or, where the stored published form went out with a publication, whoever reads that current publication. Decided on the form alone, never on its table; whether the form still takes answers is no matter of rights (form-closed).",
+      "workItem": "DG-590"
+    },
+    "form.answers.read": {
+      "roles": [
+        "folder-owner",
+        "co-owner",
+        "private-author",
+        "contributor",
+        "reader"
+      ],
+      "condition": "Read access to the head of the form's table. A reader of the table's publication only is refused, and a request that names a publication is invalid-scope: private answers never enter one. The resource is the table; a right on the form counts nothing.",
+      "workItem": "DG-590"
     },
     "admin.design-defaults.manage": {
       "roles": ["platform-administrator"],
@@ -77208,6 +77864,17 @@
         }
       ],
       "planned": [
+        {
+          "family": "form-answers",
+          "workItem": "DG-590",
+          "operations": [
+            "readFormToFill",
+            "sendFormAnswer",
+            "changeFormAnswer",
+            "readFormTotals"
+          ],
+          "note": "Answering a form and reading its totals come to MCP with the release that offers forms; until then no tool names the kind."
+        },
         {
           "family": "folder-publication-charts",
           "workItem": "DG-557",

@@ -106,6 +106,7 @@ const KIND_LABEL: Record<DeletedDocument["kind"], string> = {
   "design-package": kindLabel("design-package"),
   table: kindLabel("table"),
   workbook: kindLabel("workbook"),
+  form: kindLabel("form"),
 };
 
 /** A server from before GitHub #16 has no folder Trash: its absence is an empty list. */
@@ -317,11 +318,14 @@ export function TrashContents() {
           <SelectContent>
             <SelectItem value="all">All kinds</SelectItem>
             <SelectItem value="folder">Folders</SelectItem>
-            {Object.values(ASSET_KINDS).map((entry) => (
-              <SelectItem key={entry.id} value={entry.id}>
-                {entry.plural}
-              </SelectItem>
-            ))}
+            {Object.values(ASSET_KINDS)
+              // DG-590: no kind list offers a form until its page arrives.
+              .filter((entry) => entry.id !== "form")
+              .map((entry) => (
+                <SelectItem key={entry.id} value={entry.id}>
+                  {entry.plural}
+                </SelectItem>
+              ))}
           </SelectContent>
         </Select>
         <Select

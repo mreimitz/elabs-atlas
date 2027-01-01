@@ -41,6 +41,7 @@ import {
   Hash,
   ImageIcon,
   LayoutTemplate,
+  ClipboardList,
   NotebookTabs,
   NotebookText,
   ChartLine,
@@ -261,6 +262,19 @@ const ENTRIES: Record<DocumentKind, AssetKindEntry> = {
     plural: "Workbooks",
     icon: NotebookTabs,
     listIcon: NotebookTabs,
+    catalog: false,
+    creatable: false,
+    opensInDiagramEditor: false,
+    ownedMedia: false,
+  }),
+  // DG-590 (RS-45): a form, the questions whose answers are rows of a table. The server stores and
+  // checks it; nothing here creates or opens one until its page arrives.
+  form: Object.freeze({
+    id: "form",
+    label: "Form",
+    plural: "Forms",
+    icon: ClipboardList,
+    listIcon: ClipboardList,
     catalog: false,
     creatable: false,
     opensInDiagramEditor: false,

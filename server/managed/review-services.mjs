@@ -77,6 +77,7 @@ import {
   ownedChartRefused,
 } from "./owned-charts.mjs";
 import { publicationAnswers } from "./table-published.mjs";
+import { refuseFormPublishing } from "./form-source-check.mjs";
 import { holdingTables } from "./chart-table-guard.mjs";
 import {
   brokenChart,
@@ -905,8 +906,9 @@ export function createReviewServices(config) {
         id: input.submittedDocumentId,
         revisionId: input.submittedRevisionId,
       },
-      f = await authorized(tx, actor, state, "document.read", resource),
-      target = await boundedMetadata(tx, c, state, (r) =>
+      f = await authorized(tx, actor, state, "document.read", resource);
+    refuseFormPublishing(f.documents[input.submittedDocumentId].kind);
+    const target = await boundedMetadata(tx, c, state, (r) =>
         r.documents.getProjectionRecord({
           tenantId: c.settings.tenantId,
           id: input.targetDocumentId,

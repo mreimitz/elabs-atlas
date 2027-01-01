@@ -70,7 +70,9 @@ export type DocumentKind =
   // DG-584: the table (RS-45): its definition stored here, its rows in the row store.
   | "table"
   // DG-587: the workbook: its name, purpose and shared choices; its tables belong to it.
-  | "workbook";
+  | "workbook"
+  // DG-590: the form: questions answered into a table; stored by the server, offered nowhere yet.
+  | "form";
 export type Visibility = "shared" | "private";
 
 /**
@@ -609,6 +611,8 @@ export const DOCUMENT_KINDS = [
   "table",
   // DG-587: the contract lists it; without it no workbook could be opened here.
   "workbook",
+  // DG-590: the contract lists it; without it no list holding a form could be read here.
+  "form",
 ] as const;
 export const VISIBILITIES = ["shared", "private"] as const;
 export const ACCESS_MODES = ["inherited", "restricted"] as const;

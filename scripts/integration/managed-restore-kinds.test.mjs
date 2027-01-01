@@ -137,6 +137,8 @@ test("a restore brings back every kind of content, readable by the same people",
       });
     const project = (name, related) =>
       `${profile(name, related)}type: software\nstage: planning\nowner:\n  subject: ${carol.id}\n`;
+    /** key: { d, kind, who reads it } */
+    const docs = {};
     const KINDS = {
       diagram: { text: (t) => yaml(t) },
       component: { text: (t) => yaml(t) },
@@ -187,6 +189,12 @@ test("a restore brings back every kind of content, readable by the same people",
         text: (t) =>
           `workbook: 1\ntitle: ${t}\nabout: Who delivers what\nlists:\n  status: { options: [Open, Paid] }\n`,
       },
+      // DG-590: it names the team's table, which bob and carol may both change and which is lost
+      // and restored with it.
+      form: {
+        text: (t) =>
+          `form: 1\ntitle: ${t}\ntable: ws/${docs["table: team"].id}\nquestions: [no, days]\n`,
+      },
       project: { text: (t) => project(t), personalOnly: true },
       product: { text: (t) => profile(t), personalOnly: true },
     };
@@ -198,8 +206,6 @@ test("a restore brings back every kind of content, readable by the same people",
       "a new kind needs its sample here",
     );
 
-    /** key: { d, kind, who reads it } */
-    const docs = {};
     const put = async (key, expected, ...args) => {
       const d = await create(...args);
       docs[key] = { id: d.id, expected };

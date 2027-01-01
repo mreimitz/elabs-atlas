@@ -269,6 +269,8 @@ export const DB_SUITES = [
   "scripts/integration/managed-table-answers.test.mjs",
   // DG-590: its own database; sending, changing and reading a form's answers.
   "scripts/integration/managed-form-answers.test.mjs",
+  // DG-590: its own database; the kind form over HTTP and MCP, and who may read what of it.
+  "scripts/integration/managed-forms.test.mjs",
   // DG-594: its own database; the table tool's history and restore over /mcp.
   "scripts/integration/managed-mcp-table-history.test.mjs",
   // DG-584: its own database; the table kind through the document routes.

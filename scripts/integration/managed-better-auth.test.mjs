@@ -275,7 +275,8 @@ test("Better Auth on PostgreSQL: schema auth, the real engine, sessions, keys, i
   // add none); 179 (DG-590, the answers of a form) adds form_answers (180,
   // DG-593's erasures in copies, and 181, the day of a copy, add none); 182
   // (DG-592, Excel and CSV imports) adds table_imports and table_import_parts
-  // (183, DG-593's question whether a definition still stands, adds none).
+  // (183, DG-593's question whether a definition still stands, adds none);
+  // 184 (DG-590, forms) adds published_forms.
   const LATER_PUBLIC_TABLES = [
     "email_invitations",
     "document_search_parts",
@@ -321,6 +322,7 @@ test("Better Auth on PostgreSQL: schema auth, the real engine, sessions, keys, i
     "brand_settings",
     "table_imports",
     "table_import_parts",
+    "published_forms",
   ];
   const publicTablesBefore107 = async () => {
     const tables = await publicTables();

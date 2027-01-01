@@ -33,6 +33,8 @@ export const POLICY_ACTIONS = Object.freeze([
   "table.rows.write",
   "table.download",
   "table.download.manage",
+  "form.answer",
+  "form.answers.read",
   "document.delete",
   "document.deleted.read",
   "document.restore",
@@ -1860,6 +1862,32 @@ function traverse(
   ctx.active.delete(key);
   ctx.done.add(key);
 }
+/**
+ * DG-590: a form's text names its table and the columns behind its questions,
+ * in every version and draft. Whoever only reads the form (to answer it) is
+ * therefore refused its text, and everything a read of it would answer: it is
+ * for its author, its owner and whoever may change it. A list, a search and
+ * the document's own card answer a title and a place, never text: they say so
+ * with `operation.identityOnly`, and only `document.read` and
+ * `publication.read` take it. A caller that does not say so is refused, so a
+ * new way to read a document cannot give a form's text away. A reviewer reads
+ * it with the proposal (`proposal-snapshot`), which does not come here.
+ * Every other kind passes.
+ */
+function formText(ctx, documentId, operation) {
+  const doc = document(ctx, documentId);
+  if (doc.kind !== "form" || operation.identityOnly === true) return;
+  if (doc.visibility === "private") {
+    requireFact(doc.authorId === ctx.actor.id, "forbidden");
+    return;
+  }
+  const value = documentAccess(ctx, doc, "reader");
+  requireFact(
+    roles.indexOf(value.role) >= roles.indexOf("contributor") ||
+      doc.ownerId === ctx.actor.id,
+    "forbidden",
+  );
+}
 function readScope(ctx, resource, operation = {}) {
   requireFact(
     resource?.kind === "document" &&
@@ -1870,10 +1898,12 @@ function readScope(ctx, resource, operation = {}) {
   const view = operation.view ?? "direct";
   if (view === "direct") {
     traverse(ctx, resource.id, resource.revisionId);
+    formText(ctx, resource.id, operation);
     return;
   }
   if (view === "publication") {
     const { pub, target, doc, rev } = publication(ctx, operation.publicationId);
+    formText(ctx, target.id, operation);
     requireFact(
       resource.id === doc.id && resource.revisionId === rev.id,
       "invalid-scope",
@@ -2103,6 +2133,76 @@ function tableDownloadManage(ctx, resource, operation) {
   const value = documentAccess(ctx, doc, "reader");
   requireFact(ownsDownloads(ctx, doc, value), "forbidden");
   notOwned(doc, operation);
+}
+/** DG-590: reads `doc` as its current publication `publicationId` shows it. */
+function readsPublished(ctx, doc, publicationId) {
+  const read = publication(ctx, publicationId);
+  requireFact(
+    read.target.id === doc.id && doc.publicationId === publicationId,
+    "invalid-scope",
+  );
+  ownContent(ctx, () =>
+    traverse(ctx, read.doc.id, read.rev.id, {
+      kind: "publication",
+      id: publicationId,
+      targetFolderId: doc.folderId,
+    }),
+  );
+}
+/**
+ * DG-590: whether the actor, or a group of theirs, is named in the document's
+ * own grants, whatever the role. Everyone signed in is nobody by name.
+ */
+function namedOn(ctx, doc) {
+  const { boundaryId } = folderRole(ctx, doc.folderId);
+  return (
+    assetGrantable(ctx, doc, boundaryId) &&
+    assetGrantsOf(ctx, doc).some(
+      ({ principal: p }) =>
+        (p.type === "user" && p.objectId === ctx.actor.objectId) ||
+        (p.type === "group" && ctx.actor.groupIds.includes(p.objectId)),
+    )
+  );
+}
+/**
+ * DG-590: `form.answer`, answering a form and reading its questions, one's own
+ * answers and its totals: for whoever reads the form's publication, or is
+ * named on the form. `operation.publicationId` is service evidence, read from
+ * the stored published form in the same transaction: the publication the form
+ * went out with, or null where it went to chosen people. Without that evidence
+ * nobody passes. The table is never looked at, and passing says nothing about
+ * it. Whether the form still takes answers is no matter of rights
+ * (`form-closed`, form-answers.mjs).
+ */
+function formAnswer(ctx, resource, operation) {
+  requireFact(resource?.kind === "document", "invalid-scope");
+  const doc = document(ctx, resource.id);
+  const { publicationId } = operation;
+  requireFact(
+    doc.kind === "form" && (publicationId === null || string(publicationId)),
+    "invalid-scope",
+  );
+  requireFact(doc.visibility === "shared", "forbidden");
+  if (namedOn(ctx, doc)) return;
+  requireFact(publicationId !== null, "forbidden");
+  readsPublished(ctx, doc, publicationId);
+}
+/**
+ * DG-590: `form.answers.read`, reading everybody's answers, private ones
+ * included: for whoever reads the head of the form's table. The resource is
+ * the table, so a right on the form counts nothing. No publication opens them:
+ * private answers never enter one (RS-45 contract, section 5), so a caller
+ * that names one is refused.
+ */
+function formAnswersRead(ctx, resource, operation) {
+  requireFact(resource?.kind === "document", "invalid-scope");
+  const doc = document(ctx, resource.id);
+  requireFact(
+    doc.kind === "table" && operation.publicationId === undefined,
+    "invalid-scope",
+  );
+  documentAccess(ctx, doc, "reader");
+  ownContent(ctx, () => traverse(ctx, doc.id, doc.headRevisionId));
 }
 /** What a table is taken out of: itself, or the document that holds it. */
 const DOWNLOAD_HOLDERS = Object.freeze([
@@ -2809,6 +2909,13 @@ export function evaluatePolicy({
       ctx.partial = true;
       ctx.unavailable = unavailableParts = [];
     }
+    // DG-590: see `formText`.
+    if (operation.identityOnly !== undefined)
+      requireFact(
+        typeof operation.identityOnly === "boolean" &&
+          ["document.read", "publication.read"].includes(action),
+        "invalid-scope",
+      );
     const kind = (...kinds) =>
       requireFact(
         resource && kinds.includes(resource.kind) && string(resource.id),
@@ -3110,6 +3217,12 @@ export function evaluatePolicy({
       case "table.download.manage":
         tableDownloadManage(ctx, resource, operation);
         return;
+      case "form.answer":
+        formAnswer(ctx, resource, operation);
+        return;
+      case "form.answers.read":
+        formAnswersRead(ctx, resource, operation);
+        return;
       case "catalog.write":
         kind("document");
         requireFact(
@@ -3220,6 +3333,8 @@ export function evaluatePolicy({
         kind("publication");
         const source = publication(ctx, resource.id);
         requireFact(operation.authorId === actor.id, "forbidden");
+        // DG-590: a copy holds the text, so it needs the right to read it.
+        formText(ctx, source.target.id, operation);
         // Copies go only into the copier's own Personal area, into a folder
         // the copier currently owns there (DG-75 owner decision, batch 5).
         requireFact(
@@ -3335,6 +3450,7 @@ export function evaluatePolicy({
       case "publication.read": {
         kind("publication");
         const value = publication(ctx, resource.id);
+        formText(ctx, value.target.id, operation);
         traverse(ctx, value.doc.id, value.rev.id, {
           kind: "publication",
           id: value.pub.id,

@@ -329,6 +329,13 @@ const TABLE_PUBLISH_OPERATIONS = Object.freeze([
 const TABLE_ERASURE_OPERATIONS = Object.freeze(["eraseTableRows"]);
 // Undeleting rows by id takes them too.
 const TABLE_UNDELETE_OPERATIONS = Object.freeze(["undeleteTableRows"]);
+// DG-590: answering a form takes the rows API's credentials.
+const FORM_OPERATIONS = Object.freeze([
+  "readFormToFill",
+  "sendFormAnswer",
+  "changeFormAnswer",
+  "readFormTotals",
+]);
 // DG-615 (milestone 3): a person's own answers, read, exported and erased.
 const TABLE_ANSWER_OPERATIONS = Object.freeze([
   "listMyAnswers",
@@ -360,6 +367,7 @@ const PERSONAL_API_KEY_OPERATIONS = Object.freeze([
   ...TABLE_ERASURE_OPERATIONS,
   ...TABLE_UNDELETE_OPERATIONS,
   ...TABLE_ANSWER_OPERATIONS,
+  ...FORM_OPERATIONS,
 ]);
 
 /**
@@ -752,6 +760,7 @@ test("x-status implemented is exactly the set of routes the managed server mount
       !TABLE_ERASURE_ROUTES[route] &&
       !TABLE_UNDELETE_ROUTES[route] &&
       !TABLE_ANSWER_ROUTES[route] &&
+      !FORM_ROUTES[route] &&
       !PROJECT_ROUTES[route] &&
       !PRODUCT_ROUTES[route] &&
       !SHARED_ARRANGEMENT_ROUTES[route] &&
@@ -2746,6 +2755,60 @@ const TABLE_ANSWER_ROUTES = {
     "admin-users-answers-erase",
 };
 
+// DG-590: answering a form (asserted in its own test below).
+const FORM_ROUTES = {
+  "GET /api/v1/forms/{formId}/fill": "form-fill",
+  "POST /api/v1/forms/{formId}/answers": "form-answer-send",
+  "PUT /api/v1/forms/{formId}/answers/{answerId}": "form-answer-change",
+  "GET /api/v1/forms/{formId}/totals": "form-totals",
+};
+
+test("DG-590 form answers: mounted, decided on the form, the refusals, no tool yet", () => {
+  const sample = "0b8f6c1e-3a52-4d7e-9c41-5f2a7d9e1b30";
+  const ops = operations.filter((op) =>
+    FORM_OPERATIONS.includes(op.operationId),
+  );
+  assert.deepEqual(
+    ops.map((op) => `${op.method.toUpperCase()} ${op.path}`).sort(),
+    Object.keys(FORM_ROUTES).sort(),
+  );
+  for (const op of ops) {
+    const key = `${op.method.toUpperCase()} ${op.path}`;
+    const route = managedRoute(
+      op.path.replace(/\{[^}]+\}/g, sample),
+      op.method.toUpperCase(),
+    );
+    assert.equal(route?.name, FORM_ROUTES[key], key);
+    assert.equal(op["x-status"], "implemented", key);
+    assert.equal(op["x-work-item"], "DG-590", key);
+    assert.equal(op["x-authorization-action"], "form.answer", key);
+    assert.deepEqual(
+      op.security,
+      [{ managedSession: [] }, { personalApiKey: [] }],
+      key,
+    );
+    for (const code of [400, 401, 403, 404, 429, 500, 503])
+      assert.ok(op.responses[code], `${key}: ${code}`);
+    const refs = (op.parameters ?? []).map((p) => p.$ref).filter(Boolean);
+    if (op.method !== "get") {
+      assert.ok(op.responses[409], key);
+      for (const name of ["Csrf", "Origin"])
+        assert.ok(refs.includes(`#/components/parameters/${name}`), key);
+    }
+  }
+  assert.ok(POLICY_ACTIONS.includes("form.answer"));
+  assert.ok(actions["form.answer"]);
+  for (const code of ["form-closed", "already-answered", "invalid-answer"])
+    assert.ok(schemas.Error.properties.code.description.includes(code), code);
+  assert.deepEqual(Object.keys(schemas.FormAnswerSent.properties), ["sent"]);
+  const mcp = contract["x-managed-mcp"];
+  assert.deepEqual(
+    mcp.exclusions.planned.find(({ family }) => family === "form-answers")
+      .operations,
+    [...FORM_OPERATIONS],
+  );
+});
+
 test("DG-615 answers: mounted, decided credentials, erasure-off, admin counts only, on the table tool", () => {
   const sample = "0b8f6c1e-3a52-4d7e-9c41-5f2a7d9e1b30";
   const ops = operations.filter(
@@ -4049,6 +4112,8 @@ test("personal API keys: the contract is exactly the mounted routes, models and 
       !TABLE_ROW_OPERATIONS.includes(operationId) &&
       operationId !== "restoreTable" &&
       operationId !== "eraseMyAnswers" &&
+      // DG-590: so are sending and changing an answer.
+      !["sendFormAnswer", "changeFormAnswer"].includes(operationId) &&
       !TABLE_ERASURE_OPERATIONS.includes(operationId) &&
       // DG-585: undoing a row delete is a rows command too.
       !TABLE_UNDELETE_OPERATIONS.includes(operationId) &&
@@ -5449,6 +5514,8 @@ test("DG-136: doc is a stored document kind only; its create takes exact Markdow
     "table",
     // DG-587: the workbook, which the workbook create makes with its tables.
     "workbook",
+    // DG-590: the form, which the generic create makes (its own branch, in a folder).
+    "form",
   ];
   assert.ok(!JSON.stringify(schemas.CreateDocument).includes('"image"'));
   assert.ok(
@@ -5552,7 +5619,14 @@ test("DG-136: doc is a stored document kind only; its create takes exact Markdow
   const branches = schemas.CreateDocument.oneOf;
   // Then (DG-574) the chart made in a document, story or whiteboard; (DG-584) the table, in a
   // folder only, exact YAML at most 1,000,000 bytes, schema version 1, no dependency selections.
-  assert.equal(branches.length, 7);
+  // DG-590: and the form, shaped as the table is.
+  assert.equal(branches.length, 8);
+  const branchOf = (kind) =>
+    branches.find((branch) => branch.properties.kind.const === kind);
+  const { description: _, ...form } = branchOf("form");
+  const { description: __, ...likeTable } = structuredClone(branchOf("table"));
+  likeTable.properties.kind.const = "form";
+  assert.deepEqual(form, likeTable);
   const table = branches.find(
     (branch) => branch.properties.kind.const === "table",
   );

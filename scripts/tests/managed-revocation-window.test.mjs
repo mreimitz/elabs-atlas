@@ -599,7 +599,17 @@ test("the read-only capability list is exactly the gated write-type policy actio
   // the two download actions are none either; a table's own route answers them.
   assert.deepEqual(
     POLICY_ACTIONS.filter((name) => !capabilities.includes(name)),
-    ["folder.delete", "table.download", "table.download.manage"],
+    [
+      "folder.delete",
+      "table.download",
+      "table.download.manage",
+      // DG-590: a right to one form, which the form's own route answers; no
+      // workspace-wide capability says anything about it.
+      "form.answer",
+      // DG-590: asked by the server alone when it reads a table's private
+      // answers; nobody is offered it and no screen asks for it.
+      "form.answers.read",
+    ],
   );
   // Reads, subscriptions, public probes and the disabled hosted MCP stay out.
   const kept = POLICY_ACTIONS.filter(
@@ -1601,6 +1611,10 @@ test("every managed write transaction site is gated or a reviewed identity exemp
     // The undelete of rows by id adds `undelete` (also its dry run), gating
     // the same way through enter(tx, actor) as its first call.
     "table-history.mjs": 2,
+    // DG-590 answering a form: one write site (`write`, for send and change),
+    // gating through enter(tx, actor) as its first call, which runs
+    // c.authenticate(tx, given, { deferred: true }) before the form is read.
+    "form-services.mjs": 1,
     // DG-589 table stream: one write site (`beat`, the person's sign of life
     // in the table), gating through enter(tx, actor) as its first call,
     // which runs c.authenticate(tx, given, { deferred: true }), then the

@@ -38,7 +38,9 @@ export const PROJECT_PICK_KINDS: Readonly<
       kind !== "chart" &&
       // DG-584, DG-587: nor a table or a workbook, for the same reason.
       kind !== "table" &&
-      kind !== "workbook",
+      kind !== "workbook" &&
+      // DG-590: nor a form, which nothing offers yet.
+      kind !== "form",
   ),
 };
 

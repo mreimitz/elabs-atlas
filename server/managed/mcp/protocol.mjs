@@ -30,6 +30,7 @@ import {
   toolFailure,
   toolResult,
 } from "./errors.mjs";
+import { refuseFormKind } from "./documents.mjs";
 import { PromptParamsError, getPrompt, listPrompts } from "./prompts.mjs";
 
 /**
@@ -770,8 +771,12 @@ export function createMcpProtocol({
         throw new ToolSizeError(tool.maxBodyBytes);
       if (!plain(args))
         throw new ToolArgumentError(["arguments: must be an object"]);
-      if (!tool.validate(args))
+      if (!tool.validate(args)) {
+        // DG-590: no input schema names the kind `form`, so a write that asks
+        // for one is told in a sentence instead of the list of allowed kinds.
+        if (tool.write) refuseFormKind(args.kind);
         throw new ToolArgumentError(argumentIssues(tool, args, bodyBytes));
+      }
       // A facade writes or reads by its verb (DG-334).
       const write =
         typeof tool.writeFor === "function" ? tool.writeFor(args) : tool.write;

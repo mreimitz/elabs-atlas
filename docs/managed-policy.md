@@ -519,3 +519,23 @@ A table is a document of kind `table`; its rows are kept in a row store, not in 
 - **Assistants** act with their person's rights, and their changes are recorded as made by `mcp`.
 
 Evidence: `node scripts/test-managed-db.mjs --suite managed-table-rows-api` (the rights rules, each proven by removing its server check) and `node --test scripts/tests/managed-policy.test.mjs` (the action's rules).
+
+## Forms (DG-590)
+
+A form is a document of kind `form`: its own folder, sharing and publication, and questions that are columns of one table. Its answers are rows of that table. Answering a form never opens the table, and reading the table never depends on the form. Nothing offers the kind yet.
+
+### Rules
+
+- **`form.answer`** covers reading a form's questions, sending an answer, changing and reading one's own, and the totals. It needs a `document` of kind `form` and `operation.publicationId`, which the service reads from the stored published form in the same transaction: the publication the form went out with, or null where it went to chosen people. A missing value is `invalid-scope`, so nobody passes without that evidence.
+  - It passes whoever reads that publication while it is the form's current one, and whoever is named on the form itself, in person or through a group, whatever the role. Everyone signed in is nobody by name. A private form takes no answers.
+  - It never looks at the table, and passing says nothing about it. Whether the form still takes answers is no matter of rights: that is 409 `form-closed`.
+- **`form.answers.read`** is reading everybody's answers to a form, private ones included. Its resource is the **table**, not the form: it passes whoever reads the table's head, so no right on the form counts. Private answers never enter a publication, so `operation.publicationId` is refused `invalid-scope`, and somebody who reads only the table's publication is refused. It never shows who answered where the form hides names; until that is built (590-B2) no such form can be saved, and a stored one gives nobody its answers.
+- **A form's text** names its table and the columns behind its questions, so reading a form is not reading its text. `document.read`, in both views, `publication.read` and the copy of a publication refuse the text to everyone but the form's author, its owner and whoever may change it (Contributor and above). Everybody else who may read the form gets its title and place.
+  - A caller that answers only a title and a place says so with `operation.identityOnly: true`. It is a boolean that only server code sets, never a request or an MCP argument, and only `document.read` and `publication.read` take it (else `invalid-scope`). A caller that does not say so is refused, so a new way to read a document cannot give a form's text away.
+  - The refusal is the one for any document the person may not read, and names neither the table nor a column.
+  - A reviewer reads the text with the proposal.
+- **Creating, saving, restoring and copying a form** also needs `document.read` and `document.write` on the table it names, decided in the transaction that writes. A right on the form alone never points it at another table.
+- **Hidden names** (`hideNames: true`) are refused at every way in until 590-B2. The one exception is the restore of a whole history, which keeps what was stored; such a form can be neither published nor answered, nobody reads its answers, and its next ordinary save is refused.
+- Both actions are checked per call and are not among the session's capabilities.
+
+Evidence: `node --test scripts/tests/managed-policy.test.mjs` (the two actions and the text rule).

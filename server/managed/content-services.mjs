@@ -2190,7 +2190,9 @@ export function createContentServices(config) {
               requestId: p.requestId,
             })
           : null;
-      if (published)
+      if (published?.stayedDraft) {
+        if (savedKind === OWNED_KIND) sayStayedDraft(out, published);
+      } else if (published)
         out.etag = tags.aggregateEtag({
           tenantId: c.settings.tenantId,
           kind: "document",
@@ -2205,11 +2207,27 @@ export function createContentServices(config) {
         documentId,
         requestId: p.requestId,
         whole: p.type === "create",
+        chart: savedKind === OWNED_KIND,
       });
     return out;
   }
-  /** Publishes `documentId` after the commit if it is in Public; `whole`: `out.value` is it. */
-  function publishAfter(tx, out, { actor, documentId, requestId, whole }) {
+  /**
+   * DG-593: the answer to a chart's create, save, restore or move to the library says why the
+   * chart stayed a draft. Told of the chart itself only: what merely shows such a chart says
+   * nothing, as its saver may not be able to open that chart.
+   */
+  function sayStayedDraft(out, { stayedDraft }) {
+    out.value = { ...out.value, stayedDraft };
+  }
+  /**
+   * Publishes `documentId` after the commit if it is in Public; `whole`: `out.value` is it;
+   * `chart`: it is a chart, whose answer says when it stayed a draft (`sayStayedDraft`).
+   */
+  function publishAfter(
+    tx,
+    out,
+    { actor, documentId, requestId, whole, chart = false },
+  ) {
     if (
       typeof config.publishPublic !== "function" ||
       typeof tx.afterCommit !== "function"
@@ -2222,6 +2240,10 @@ export function createContentServices(config) {
         requestId,
       });
       if (!published) return;
+      if (published.stayedDraft) {
+        if (chart) sayStayedDraft(out, published);
+        return;
+      }
       out.etag = tags.aggregateEtag({
         tenantId: c.settings.tenantId,
         kind: "document",
@@ -2790,6 +2812,7 @@ export function createContentServices(config) {
             documentId,
             requestId,
             whole: true,
+            chart: true,
           });
         return moved;
       },

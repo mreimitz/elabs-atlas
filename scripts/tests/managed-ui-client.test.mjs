@@ -123,6 +123,27 @@ test("guards accept schema-valid bodies unchanged", () => {
   assert.throws(() =>
     guards.parseRevision({ ...r, namesWritten: 2 }, "Revision"),
   );
+  // DG-593: a chart saved in Public says why it stayed a draft. A later reason passes too.
+  for (const stayedDraft of [
+    { reason: "reads-table", message: "Saved as a draft." },
+    { reason: "some-later-reason", message: "Because." },
+  ]) {
+    const draft = { ...r, stayedDraft };
+    assert.deepEqual(valid("Revision", draft, guards.parseRevision), draft);
+    const made = { ...d, stayedDraft };
+    assert.deepEqual(valid("Document", made, guards.parseDocument), made);
+  }
+  for (const stayedDraft of [
+    null,
+    true,
+    { reason: "reads-table" },
+    { reason: "", message: "Because." },
+    { reason: "reads-table", message: "" },
+    { reason: "reads-table", message: "Because.", table: "Visits" },
+  ]) {
+    refused("Revision", { ...r, stayedDraft }, guards.parseRevision);
+    refused("Document", { ...d, stayedDraft }, guards.parseDocument);
+  }
   assert.deepEqual(
     valid("RevisionPage", page([r], "c"), guards.parseRevisionPage),
     page([r], "c"),
@@ -494,6 +515,8 @@ test("guards pin each object's exact key set to the contract", () => {
       "copiedFromPublicationId",
       // DG-557: the publication a document made from a template was copied from.
       "templatePublicationId",
+      // DG-593: why a chart created or moved to the library in Public stayed a draft.
+      "stayedDraft",
       // DG-610: the brand mode on the single read of a story, document or diagram.
       "brand",
       "createdAt",
@@ -514,6 +537,8 @@ test("guards pin each object's exact key set to the contract", () => {
       "highestRetiredIds",
       "convertedCharts",
       "namesWritten",
+      // DG-593: why a chart saved in Public stayed a draft.
+      "stayedDraft",
     ],
     DeletedDocumentItem: ["updatedAt"],
     PublishedDocumentItem: ["createdAt", "updatedAt", "tags"],

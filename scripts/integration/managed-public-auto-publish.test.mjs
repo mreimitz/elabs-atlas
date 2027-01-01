@@ -27,7 +27,18 @@ import { migrateManaged } from "../migrate-managed.mjs";
 import { FRESH_MIGRATION } from "./migration-expectations.mjs";
 import { buildManagedEngine } from "../build-managed-engine.mjs";
 import { configInput, tenantId } from "../tests/helpers/identity-harness.mjs";
+import {
+  chartReading,
+  savesTableCharts,
+} from "../tests/helpers/table-chart-saves.mjs";
 import { unsafeThenAuthenticate } from "../tests/helpers/unsafe-identity.mjs";
+import { CONTENT_RENDERER } from "../../server/managed/source-selection.mjs";
+import {
+  MCP_PATH,
+  flowAdapter,
+  mcpAdapter,
+} from "../../server/managed/routes/mcp.mjs";
+import { CHART_STARTERS } from "../../src/spec/chart-starters.mjs";
 
 /**
  * Public auto-publish on PostgreSQL (owner decision 2026-11-04: "public
@@ -42,7 +53,10 @@ import { unsafeThenAuthenticate } from "../tests/helpers/unsafe-identity.mjs";
  * Public › Products opens for Bob. What owners left unpublished in Public
  * before (a draft, a published diagram saved since) is published on Erin's
  * first Public read, once, and not on Bob's. A create in Erin's own
- * Personal area stays an unpublished draft that Bob cannot open.
+ * Personal area stays an unpublished draft that Bob cannot open. A chart
+ * that reads a table stays a draft in Public, and the answer says so over
+ * HTTP and MCP (DG-593); a save refuses such a chart today
+ * (`rows-not-loaded`), so the services here take it by `savesTableCharts`.
  */
 const connectionString = process.env.ATLAS_DB_TEST_URL;
 const container = process.env.ATLAS_DB_TEST_CONTAINER;
@@ -140,6 +154,7 @@ test("Public auto-publish on PostgreSQL: an owner's create and save in Public ar
   const now = Date.now();
   const adminGroup = randomUUID();
   const sessions = new Map();
+  const apiKeys = new Map();
   const evidence = new Map();
   async function employee(displayName, groupIds = []) {
     const subject = await store.transaction((tx) =>
@@ -174,7 +189,9 @@ test("Public auto-publish on PostgreSQL: an owner's create and save in Public ar
       sessionId: undefined,
       sessionVersion: undefined,
     });
-    return { actor, token, csrf };
+    const apiKey = `atlas_${randomBytes(48).toString("base64url")}`;
+    apiKeys.set(apiKey, actor);
+    return { actor, token, csrf, apiKey };
   }
   // Bob is an ordinary signed-in person; Erin is an administrator.
   const bob = await employee("Bob"),
@@ -195,7 +212,9 @@ test("Public auto-publish on PostgreSQL: an owner's create and save in Public ar
     groupObjectId: adminGroup,
   });
   const compatibility = {
-    contentCompatibility: createContentCompatibility({ loadEngine }),
+    contentCompatibility: savesTableCharts(
+      createContentCompatibility({ loadEngine }),
+    ),
     catalogCompatibility: createCatalogCompatibility({ loadEngine }),
   };
   const folders = createFolderServices({
@@ -208,6 +227,7 @@ test("Public auto-publish on PostgreSQL: an owner's create and save in Public ar
   });
   const logged = [];
   const publishAsked = [];
+  let publicReview = null;
   const composed = composeManagedServices({
     services: { store: null, identity: configInput, cursorKeys },
     logger: (entry) => logged.push(entry),
@@ -229,6 +249,7 @@ test("Public auto-publish on PostgreSQL: an owner's create and save in Public ar
           ...compatibility,
           loadEngine,
         });
+        publicReview = review;
         return {
           ...review,
           publishPublicHead: (args) => {
@@ -242,6 +263,17 @@ test("Public auto-publish on PostgreSQL: an owner's create and save in Public ar
   t.after(() => composed.close());
   const port = await serve(t, {
     ...composed.dependencies,
+    mcp: mcpAdapter({
+      ...composed.dependencies,
+      allowedOrigins: [ORIGIN],
+      flow: flowAdapter({ loadEngine }),
+      appOrigin: ORIGIN,
+      authenticateBearer: async (key) => {
+        const actor = apiKeys.get(key);
+        if (!actor) throw new IdentityError("authentication-required");
+        return actor;
+      },
+    }),
     identity: {
       ...composed.dependencies.identity,
       authenticateUnsafe(input) {
@@ -289,11 +321,11 @@ test("Public auto-publish on PostgreSQL: an owner's create and save in Public ar
       id,
       version: (await row(id)).version,
     });
-  const createHttp = async (who, folderId, title, yaml) => {
+  const createHttp = async (who, folderId, title, yaml, kind = "diagram") => {
     const response = await postJson(who, "/api/v1/documents", {
       folderId,
       title,
-      kind: "diagram",
+      kind,
       yaml,
       schemaVersion: "1",
       dependencySelections: [],
@@ -629,6 +661,257 @@ test("Public auto-publish on PostgreSQL: an owner's create and save in Public ar
       assert.equal((await getHttp(erin, "/api/v1/public")).status, 200);
       await composed.publicCatchUpIdle();
       assert.equal((await row(later.id)).publication_id, null);
+    },
+  );
+
+  // DG-593: a chart that reads a table. The table is a library table of Erin's own.
+  const STAYED_DRAFT = {
+    reason: "reads-table",
+    message:
+      "Saved as a draft. Saving does not publish a chart that has or reads a table yet.",
+  };
+  const CHART = CHART_STARTERS["chart-only"];
+  const { id: figures } = await store.transaction((tx) =>
+    tx.documents.createWithRevision({
+      folderId: erinPersonal,
+      ownerId: erin.actor.id,
+      title: "Figures",
+      kind: "table",
+      visibility: "shared",
+      revision: {
+        sourceBytes: Buffer.from(
+          "table: 1\ntitle: Figures\none: item\ncolumns:\n  - { key: name, label: Name, type: text }\nviews:\n  - { id: all, name: All, kind: grid }\n",
+        ),
+        actorId: erin.actor.id,
+        valid: true,
+        schemaVersion: "1",
+        rendererVersion: CONTENT_RENDERER,
+      },
+      audit: {
+        actorId: erin.actor.id,
+        action: "document.create",
+        requestId: randomUUID(),
+      },
+    }),
+  );
+  const LINKED = chartReading(figures);
+  const inAssets = (title, yaml) =>
+    createHttp(erin, pub["public-assets"], title, yaml, "chart");
+  /** Erin's save of `id`'s head, over HTTP. */
+  const savesHead = async (id, yaml) => {
+    const { head_revision_id: head, publication_id: base } = await row(id);
+    const saved = await saveAsEditor(
+      erin,
+      id,
+      { head, etag: await documentEtag(id), base },
+      yaml,
+    );
+    assert.equal(saved.status, 201, saved.body);
+    return saved.json;
+  };
+  const isPublished = async (id) => {
+    const now = await row(id);
+    assert.notEqual(now.publication_id, null);
+    assert.equal(now.published_revision_id, now.head_revision_id);
+  };
+
+  // Case 48. Red when publishHeadIn (review-services.mjs) no longer calls `refuseTables`: the
+  // chart's own check still refuses, with another code.
+  await t.test(
+    "DG-593: a library chart that reads a table is not published by its create or its save; a plain one is",
+    async () => {
+      const linked = await inAssets("Linked", LINKED);
+      assert.equal((await row(linked.id)).publication_id, null);
+      const saved = await savesHead(linked.id, `${LINKED}# Later\n`);
+      const now = await row(linked.id);
+      assert.equal(now.head_revision_id, saved.id);
+      assert.equal(now.publication_id, null);
+      assert.deepEqual(
+        logged
+          .filter(
+            (e) =>
+              e.event === "public-auto-publish-failed" &&
+              e.documentId === linked.id,
+          )
+          .map(({ code }) => code),
+        ["dependency-unpublished", "dependency-unpublished"],
+      );
+      const opened = await getHttp(
+        bob,
+        `/api/v1/documents/${linked.id}/published`,
+      );
+      assert.equal(opened.status, 404, opened.body);
+      const plain = await inAssets("Plain", CHART);
+      await isPublished(plain.id);
+    },
+  );
+
+  // Case 49. Red when publishPublic (composition.mjs) only writes its log line and answers null.
+  await t.test(
+    "DG-593: the answer over HTTP says that the chart stayed a draft, and nothing when it was published",
+    async () => {
+      const linked = await inAssets("Linked, told", LINKED);
+      assert.deepEqual(linked.stayedDraft, STAYED_DRAFT);
+      const saved = await savesHead(linked.id, `${LINKED}# Later\n`);
+      assert.deepEqual(saved.stayedDraft, STAYED_DRAFT);
+      const read = await getHttp(erin, `/api/v1/documents/${linked.id}`);
+      assert.equal(read.status, 200, read.body);
+      assert.ok(!("stayedDraft" in read.json));
+
+      const plain = await inAssets("Plain, silent", CHART);
+      assert.ok(!("stayedDraft" in plain));
+      const again = await savesHead(plain.id, `${CHART}# Later\n`);
+      assert.ok(!("stayedDraft" in again));
+      await isPublished(plain.id);
+
+      // A request repeated with its key creates nothing and answers what is stored: no field.
+      const key = { "Idempotency-Key": randomUUID() },
+        body = {
+          folderId: pub["public-assets"],
+          title: "Asked twice",
+          kind: "chart",
+          yaml: LINKED,
+          schemaVersion: "1",
+          dependencySelections: [],
+        };
+      const first = await postJson(erin, "/api/v1/documents", body, key),
+        second = await postJson(erin, "/api/v1/documents", body, key);
+      assert.equal(first.status, 201, first.body);
+      assert.deepEqual(first.json.stayedDraft, STAYED_DRAFT);
+      assert.equal(second.json.id, first.json.id, second.body);
+      assert.ok(!("stayedDraft" in second.json));
+    },
+  );
+
+  // Case 51. Red when publishHeadIn (review-services.mjs) no longer calls `refuseTables`, as in
+  // case 48. The start's own catch-up ran above, so this one is asked directly.
+  await t.test(
+    "DG-593: the catch-up publishes the plain draft and leaves the chart that reads a table",
+    async () => {
+      const before = createContentServices({
+        store,
+        tenantId,
+        clock: Date.now,
+        administratorEvidence,
+        ...compatibility,
+      });
+      const draft = async (title, yaml) =>
+        (
+          await before.create({
+            actor: erin.actor,
+            input: {
+              folderId: pub["public-assets"],
+              title,
+              kind: "chart",
+              yaml,
+              schemaVersion: "1",
+              dependencySelections: [],
+            },
+            requestId: randomUUID(),
+          })
+        ).value.id;
+      const plain = await draft("Waiting, plain", CHART),
+        linked = await draft("Waiting, linked", LINKED);
+      const run = () =>
+        publicReview.publishUnpublishedPublic({
+          actor: erin.actor,
+          requestId: randomUUID(),
+        });
+      const first = await run();
+      assert.equal(first.skipped, null);
+      await isPublished(plain);
+      const left = await row(linked);
+      assert.equal(left.publication_id, null);
+      assert.equal(
+        first.stuck.find(({ documentId }) => documentId === linked)?.error.code,
+        "dependency-unpublished",
+      );
+      const was = await row(plain);
+      const second = await run();
+      assert.equal(second.published, 0);
+      assert.deepEqual([await row(plain), await row(linked)], [was, left]);
+    },
+  );
+
+  /** One call of the MCP tool `chart` as Erin: its answer. */
+  const chartTool = async (args) => {
+    const text = JSON.stringify({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "tools/call",
+      params: { name: "chart", arguments: args },
+    });
+    const response = await call(port, MCP_PATH, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${erin.apiKey}`,
+        "Content-Type": "application/json",
+        "Content-Length": Buffer.byteLength(text),
+      },
+      body: text,
+    });
+    assert.equal(response.status, 200, response.body);
+    const { result } = response.json;
+    assert.ok(result?.content, response.body);
+    assert.notEqual(result.isError, true, response.body);
+    return JSON.parse(result.content[0].text);
+  };
+  const writesHead = async (documentId, text) =>
+    chartTool({
+      verb: "write",
+      documentId,
+      etag: await documentEtag(documentId),
+      expectedRevisionId: (await row(documentId)).head_revision_id,
+      text,
+      editLive: true,
+    });
+
+  // Case 95. Red when the chart tool's write (mcp/chart-tools.mjs, `{ yaml: _yaml, ...revision }`)
+  // answers only the revision's id.
+  await t.test(
+    "DG-593: the answer over MCP says it too, for a chart of the library and of a document",
+    async () => {
+      const made = await chartTool({
+        verb: "create",
+        folderId: pub["public-assets"],
+        title: "Linked over MCP",
+        text: LINKED,
+        editLive: true,
+      });
+      assert.deepEqual(made.document.stayedDraft, STAYED_DRAFT);
+      const { id } = made.document;
+      const written = await writesHead(id, `${LINKED}# Later\n`);
+      assert.deepEqual(written.revision.stayedDraft, STAYED_DRAFT);
+      assert.equal((await row(id)).publication_id, null);
+
+      const page = await createHttp(
+        erin,
+        pub["public-assets"],
+        "Page",
+        "# Page\n",
+        "doc",
+      );
+      const own = (
+        await chartTool({
+          verb: "create",
+          parentDocumentId: page.id,
+          title: "Page chart",
+          text: CHART,
+          editLive: true,
+        })
+      ).document.id;
+      await savesHead(page.id, `# Page\n\n::chart-asset{ref=ws/${own}}\n`);
+      await isPublished(own);
+      const before = await row(own);
+      const changed = await writesHead(own, LINKED);
+      assert.deepEqual(changed.revision.stayedDraft, STAYED_DRAFT);
+      const now = await row(own);
+      assert.equal(now.head_revision_id, changed.revision.id);
+      assert.equal(now.publication_id, before.publication_id);
+      // Plain again, it is published, and the answer says nothing.
+      const plain = await writesHead(own, `${CHART}# Later\n`);
+      assert.ok(!("stayedDraft" in plain.revision));
+      await isPublished(own);
     },
   );
 

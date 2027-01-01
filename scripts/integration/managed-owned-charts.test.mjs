@@ -39,6 +39,11 @@ import { migrateManaged } from "../migrate-managed.mjs";
 import { FRESH_MIGRATION } from "./migration-expectations.mjs";
 import { buildManagedEngine } from "../build-managed-engine.mjs";
 import { configInput, tenantId } from "../tests/helpers/identity-harness.mjs";
+import {
+  chartReading,
+  savesTableCharts,
+} from "../tests/helpers/table-chart-saves.mjs";
+import { addRows, createStore } from "../../server/managed/table-rows.mjs";
 import { unsafeThenAuthenticate } from "../tests/helpers/unsafe-identity.mjs";
 import { templateWorld } from "./template-versions-fixture.mjs";
 
@@ -64,6 +69,9 @@ import { templateWorld } from "./template-versions-fixture.mjs";
  *   purge take the charts along; on its own a chart refuses all of them.
  * - A document made from a template of Public has its own copies of the
  *   template's charts, made with it or not at all (DG-557).
+ * - DG-593: a chart that reads a table stays a draft when it is saved in Public or moved to the
+ *   library there, and the answer says so. A save refuses such a chart today
+ *   (`rows-not-loaded`), so the services here take it by `savesTableCharts`.
  * - The MCP tool `chart` makes, copies and moves such a chart under the same
  *   rules, and its refusals say what to do.
  */
@@ -238,7 +246,9 @@ test("DG-574 on PostgreSQL: charts that belong to a document", async (t) => {
     },
   };
   const compatibility = {
-    contentCompatibility: createContentCompatibility({ loadEngine }),
+    contentCompatibility: savesTableCharts(
+      createContentCompatibility({ loadEngine }),
+    ),
     catalogCompatibility: createCatalogCompatibility({ loadEngine }),
   };
   const administratorEvidence = createGroupAdministratorEvidence({
@@ -2912,6 +2922,168 @@ test("DG-574 on PostgreSQL: charts that belong to a document", async (t) => {
       await intoPublic(source);
       refusedWith(await toLibrary(carol, mine), "linked");
       refusedWith(await toLibrary(erin, await linkOf(mine)), "linked");
+    },
+  );
+
+  // DG-593: charts that read a table, in Public.
+  const STAYED_DRAFT = {
+    reason: "reads-table",
+    message:
+      "Saved as a draft. Saving does not publish a chart that has or reads a table yet.",
+  };
+  /** A table of `who`'s own in `folderId`, or under the chart `parentDocumentId`, with a row. */
+  const tableOf = async (who, folderId, title, parentDocumentId = null) => {
+    const { id } = await store.transaction((tx) =>
+      tx.documents.createWithRevision({
+        folderId,
+        ownerId: who.actor.id,
+        title,
+        kind: "table",
+        visibility: "shared",
+        ...(parentDocumentId ? { parentDocumentId, chartTable: true } : {}),
+        revision: {
+          sourceBytes: Buffer.from(
+            `table: 1\ntitle: ${title}\none: item\ncolumns:\n  - { key: name, label: Name, type: text }\nviews:\n  - { id: all, name: All, kind: grid }\n`,
+          ),
+          actorId: who.actor.id,
+          valid: true,
+          schemaVersion: "1",
+          rendererVersion: CONTENT_RENDERER,
+        },
+        audit: fixtureAudit(who),
+      }),
+    );
+    await addsRow(who, id, "Alpha");
+    return id;
+  };
+  const addsRow = async (who, documentId, name) => {
+    const { storeId } = await createStore(db, { tenantId, documentId });
+    await addRows(db, {
+      storeId,
+      guard: {
+        actorId: who.actor.id,
+        epoch: (
+          await db.query("SELECT epoch::text FROM policy_state WHERE singleton")
+        ).rows[0].epoch,
+        credential: {
+          kind: "session",
+          id: who.actor.sessionId,
+          version: who.actor.sessionVersion,
+        },
+      },
+      columns: [{ key: "name", type: "text" }],
+      rows: [{ cells: { name } }],
+      via: "browser",
+    });
+  };
+  /** The stores that hold rows taken from another table. */
+  const rowCopies = async () =>
+    (
+      await db.query(
+        "SELECT count(*)::int AS n FROM table_stores WHERE kind IN ('copy','source','numbers')",
+      )
+    ).rows[0].n;
+  const homeOf = async (who) =>
+    (
+      await folders.ensurePersonalArea({
+        actor: who.actor,
+        requestId: randomUUID(),
+      })
+    ).value.id;
+  /** A published document of Erin's in Public with a published chart of its own. */
+  const publishedPair = async (title, n) => {
+    const page = await create(erin, assets, title, "doc", `# ${title}\n`);
+    const chart = ok(await make(erin, page, `${title} chart`, n), 201).id;
+    await save(erin, page, `# ${title}\n\n${placed(chart)}\n`);
+    await isPublished(page);
+    await isPublished(chart);
+    return { page, chart };
+  };
+  /** What a reader opens: the text, the title and the publication of each. */
+  const readerSees = async (...ids) =>
+    Promise.all(
+      ids.map(async (id) => {
+        const answer = await get(zoe, `documents/${id}/published`);
+        ok(answer);
+        return [answer.body, (await row(id)).publication_id];
+      }),
+    );
+
+  // Case 46. Red when `blockingChartChecks` (chart-publish-checks.mjs) no longer answers
+  // READS_TABLE: the one line an owned chart's own table data is refused by.
+  await t.test(
+    "DG-593: a published chart changed to read a table stays a draft, whoever saves it; readers keep the old one",
+    async () => {
+      const table = await tableOf(erin, await homeOf(erin), "Erin's figures");
+      ok(await get(erin, `documents/${table}`));
+      notFound(await get(frank, `documents/${table}`));
+      for (const [who, title] of [
+        [erin, "Saved by Erin"],
+        [frank, "Saved by Frank"],
+      ]) {
+        const { page, chart } = await publishedPair(title, 101),
+          before = await readerSees(page, chart),
+          copies = await rowCopies();
+        const saved = await saveHttp(who, chart, chartReading(table));
+        assert.deepEqual(ok(saved, 201).stayedDraft, STAYED_DRAFT, title);
+        assert.equal((await row(chart)).head_revision_id, saved.json.id);
+        assert.equal(saved.headers.etag, await etagOf("document", chart));
+        assert.deepEqual(await readerSees(page, chart), before, title);
+        assert.match(before[1][0], /# State 101\b/);
+        assert.equal(await rowCopies(), copies);
+        assert.equal(refusedPublications(chart), 1);
+      }
+    },
+  );
+
+  // Case 93. Red when publishSavedOwned (review-services.mjs) returns null before its `try` for a
+  // save that left the chart's `data` as it was: the answer then says nothing.
+  await t.test(
+    "DG-593: with only its title changed it is a draft too, and a new row of its table reaches nobody",
+    async () => {
+      const table = await tableOf(bob, await homeOf(bob), "Bob's figures"),
+        { page, chart } = await publishedPair("Retitled", 102),
+        before = await readerSees(page, chart),
+        text = chartReading(table);
+      ok(await saveHttp(erin, chart, text), 201);
+      await addsRow(bob, table, "Beta");
+      const copies = await rowCopies();
+      const retitled = text.replace(/^title: .*$/m, "title: Another title");
+      assert.notEqual(retitled, text);
+      const saved = ok(await saveHttp(erin, chart, retitled), 201);
+      assert.deepEqual(saved.stayedDraft, STAYED_DRAFT);
+      assert.equal((await row(chart)).head_revision_id, saved.id);
+      assert.deepEqual(await readerSees(page, chart), before);
+      assert.equal(await rowCopies(), copies);
+    },
+  );
+
+  // Case 52. Red when publishHeadIn (review-services.mjs) no longer calls `refuseTables`: the
+  // chart that only has a table is then published.
+  await t.test(
+    "DG-593: moved to the library in Public, a chart with or reading a table stays a draft",
+    async () => {
+      const page = await create(erin, assets, "Two tables", "doc", "# Two\n"),
+        theirs = await tableOf(bob, await homeOf(bob), "Bob's other figures");
+      const has = ok(await make(erin, page, "Has a table", 103), 201).id,
+        reads = ok(await make(erin, page, "Reads a table", 104), 201).id;
+      const its = await tableOf(erin, assets, "Its figures", has);
+      // A chart in an unpublished place of its document: no publication is tried, so the
+      // answer says nothing yet.
+      const saved = ok(await saveHttp(erin, reads, chartReading(theirs)), 201);
+      assert.ok(!("stayedDraft" in saved));
+      for (const chart of [has, reads]) {
+        const moved = await toLibrary(erin, chart);
+        assert.deepEqual(ok(moved).stayedDraft, STAYED_DRAFT);
+        assert.equal(moved.json.publicationId, null);
+        assert.equal(moved.headers.etag, await etagOf("document", chart));
+        const now = await row(chart);
+        assert.equal(now.parent_document_id, null);
+        assert.equal(now.publication_id, null);
+        notFound(await get(zoe, `documents/${chart}/published`));
+        notFound(await get(zoe, `documents/${chart}`));
+      }
+      assert.equal((await row(its)).parent_document_id, has);
     },
   );
 

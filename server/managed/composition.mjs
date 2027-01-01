@@ -23,7 +23,7 @@ import {
   retypedColumns,
 } from "./table-in-public.mjs";
 import { createDeletionServices } from "./deletion-services.mjs";
-import { createReviewServices } from "./review-services.mjs";
+import { createReviewServices, stayedDraftFor } from "./review-services.mjs";
 import { createMoveServices } from "./move-services.mjs";
 import { createAdminServices } from "./admin-services.mjs";
 import {
@@ -1629,7 +1629,8 @@ function composeWith({
       // area publishes that revision once it has committed, so every
       // signed-in reader sees it. The review services are made further down;
       // a publish they refuse (or that fails) leaves the write a draft and
-      // is logged, never raised.
+      // is logged, never raised. DG-593: when a table the chart reads is why,
+      // the answer is `{ stayedDraft }`, for the save's own answer.
       let publishPublicHead = null;
       const publishPublic = async ({ actor, documentId, requestId }) => {
         if (typeof publishPublicHead !== "function") return null;
@@ -1642,26 +1643,32 @@ function composeWith({
             documentId,
             ...publishBlock(error),
           });
-          return null;
+          const stayedDraft = stayedDraftFor(error);
+          return stayedDraft && { stayedDraft };
         }
       };
       // DG-574: an owned chart's save in Public publishes its parent again in
       // the save's own transaction. A refused publication leaves the save a
-      // draft and is logged; what must fail the save is raised.
+      // draft and is logged; what must fail the save is raised. DG-593: answers
+      // `{ stayedDraft }` as `publishPublic` does.
       let publishSaved = null;
-      const publishSavedOwned = async (tx, args) =>
-        typeof publishSaved === "function"
-          ? publishSaved(tx, {
-              ...args,
-              refused: (error) =>
-                logSafely(logger ?? (() => {}), {
-                  event: "public-auto-publish-failed",
-                  requestId: args.requestId,
-                  documentId: args.documentId,
-                  ...publishBlock(error),
-                }),
-            })
-          : null;
+      const publishSavedOwned = async (tx, args) => {
+        if (typeof publishSaved !== "function") return null;
+        let stayedDraft = null;
+        const published = await publishSaved(tx, {
+          ...args,
+          refused: (error) => {
+            logSafely(logger ?? (() => {}), {
+              event: "public-auto-publish-failed",
+              requestId: args.requestId,
+              documentId: args.documentId,
+              ...publishBlock(error),
+            });
+            stayedDraft = stayedDraftFor(error);
+          },
+        });
+        return published ?? (stayedDraft && { stayedDraft });
+      };
       // DG-585: a choice rename's rows, in the table save's own transaction. The row services
       // are made further down; until then (and in a wiring without them) a save naming
       // `renameOptions` is refused before anything is written.

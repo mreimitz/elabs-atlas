@@ -1232,7 +1232,7 @@ test("DG-574 on PostgreSQL: charts that belong to a document", async (t) => {
             actor: dana.actor,
             proposalId: proposal.id,
           })
-        ).status,
+        ).value.status,
         "submitted",
       );
     },
@@ -1680,7 +1680,8 @@ test("DG-574 on PostgreSQL: charts that belong to a document", async (t) => {
   await t.test(
     "DG-557: a document's own chart is shown, and published, as it was proposed",
     async () => {
-      const plan = await create(carol, team, "Shown plan", "doc", "# Plan\n");
+      // Dana owns it; Carol writes in the folder and proposes her change.
+      const plan = await create(dana, team, "Shown plan", "doc", "# Plan\n");
       const chart = await own(carol, plan, "Plan chart");
       await save(carol, chart, chartText(201));
       await save(carol, plan, `# Plan\n\n${placed(chart)}\n`);
@@ -1689,7 +1690,7 @@ test("DG-574 on PostgreSQL: charts that belong to a document", async (t) => {
       const shown = await shownCharts(dana, proposal);
       const seen = await onlyChart(shown, "published-with-this", 201);
       assert.equal(seen.documentId, chart);
-      // Its author reads the same chart, and gets no fingerprint.
+      // Carol, its author, does not review it: she reads the same chart, and gets no fingerprint.
       const author = await shownCharts(carol, proposal);
       assert.deepEqual(author.charts, shown.charts);
       assert.equal(author.publishedChartsDigest, null);
@@ -1712,6 +1713,22 @@ test("DG-574 on PostgreSQL: charts that belong to a document", async (t) => {
         seen.revisionId,
       ]);
       assert.deepEqual(await refused(dana, proposal.id), unknown);
+    },
+  );
+
+  await t.test(
+    "DG-557: an author who owns the document reviews it too, gets the fingerprint, and approves with it",
+    async () => {
+      const plan = await create(carol, team, "Own plan", "doc", "# Plan\n");
+      const chart = await own(carol, plan, "Own plan chart");
+      await save(carol, chart, chartText(203));
+      await save(carol, plan, `# Plan\n\n${placed(chart)}\n`);
+      const proposal = await propose(carol, plan);
+      const shown = await shownCharts(carol, proposal);
+      const seen = await onlyChart(shown, "published-with-this", 203);
+      assert.deepEqual(shown, await shownCharts(dana, proposal));
+      await approveShown(proposal, carol, shown);
+      assert.equal((await row(chart)).published_revision_id, seen.revisionId);
     },
   );
 
@@ -1749,7 +1766,7 @@ test("DG-574 on PostgreSQL: charts that belong to a document", async (t) => {
             actor: dana.actor,
             proposalId: proposal.id,
           })
-        ).status,
+        ).value.status,
         "submitted",
       );
       await lose(null);
@@ -1825,6 +1842,10 @@ test("DG-574 on PostgreSQL: charts that belong to a document", async (t) => {
         const shown = await shownCharts(dana, proposal);
         const seen = await onlyChart(shown, "published-with-this", 221);
         assert.equal(seen.documentId, mine);
+        // Carol owns the copy, not the report: she reviews nothing and gets no fingerprint.
+        const author = await shownCharts(carol, proposal);
+        assert.deepEqual(author.charts, shown.charts);
+        assert.equal(author.publishedChartsDigest, null);
         await approveShown(proposal, dana, shown);
         const added = await linkOf(mine);
         assert.deepEqual(await chartsOf(report), [added]);

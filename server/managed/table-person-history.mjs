@@ -2,7 +2,12 @@ import { loadTable } from "../../src/spec/table-source.mjs";
 import { lru } from "./lru.mjs";
 import { VERSIONS_MAX } from "./table-in-public.mjs";
 import { PERSON_ID } from "./table-publishing.mjs";
-import { PERSON_KEY, fitCell, runStatement } from "./table-rows.mjs";
+import {
+  PERSON_KEY,
+  fitCell,
+  runStatement,
+  typedTexts,
+} from "./table-rows.mjs";
 import { personNames } from "./table-type-check.mjs";
 
 /**
@@ -151,6 +156,12 @@ async function hiddenRows(tx, { storeId, rowIds }) {
   return new Set(rows.map(({ id }) => id));
 }
 
+/** A logged value that is no list, as words; empty for none. */
+function wordsOf(value) {
+  if (value === null || value === undefined || Array.isArray(value)) return "";
+  return String(typeof value === "object" ? (value.v ?? "") : value).trim();
+}
+
 /** The texts of a logged list of links, or `NOT_KNOWN` when one is the linked table's. */
 function textOfLinks(list) {
   // `p`: a name Atlas took from the linked table, which not every reader may open.
@@ -164,7 +175,9 @@ function textOfLinks(list) {
 
 /**
  * The same `changes` (`[{ row_id, before, after, ... }]`) with each logged cell
- * as its column of `table` reads it now: a person as their name where the
+ * as its column of `table` reads it now: words of a column that is a link now
+ * as its entry, marked `p` unless the log shows that a person typed them (they
+ * may be a name Atlas took while the column was a link before); a person as their name where the
  * column is no Person column any more, a text shaped like an id as a text that
  * does not fit where it is one now, and `NOT_KNOWN` where it cannot be told
  * or nobody has a name for the person. `keys` are the columns asked for. Runs
@@ -210,6 +223,30 @@ export async function asColumnsNow(
     ? await hiddenRows(tx, { storeId, rowIds: [...rowIds] })
     : new Set();
 
+  // Words logged while the column was no link, by row, which the log shows were typed.
+  const typed = new Map();
+  for (const { key, type } of columns) {
+    if (type !== "link") continue;
+    const texts = sides.flatMap(({ rowId, cells }) => {
+      const text = wordsOf(cells[key]);
+      return text ? [{ rowId, text }] : [];
+    });
+    const said = await typedTexts(tx, { storeId, key, texts });
+    typed.set(
+      key,
+      new Set(
+        texts.flatMap(({ rowId, text }, i) =>
+          said[i] ? [`${rowId} ${text}`] : [],
+        ),
+      ),
+    );
+  }
+  const entry = (rowId, { key }, value) => {
+    const t = wordsOf(value);
+    if (!t) return null;
+    return [typed.get(key).has(`${rowId} ${t}`) ? { t } : { t, p: true }];
+  };
+
   const now = (rowId, column, cells) => {
     const value = cells[column.key];
     if (Array.isArray(value)) {
@@ -221,11 +258,13 @@ export async function asColumnsNow(
         ? { v: text, bad: true }
         : fitCell(column, text);
     }
-    if (!isId(value)) return value;
+    if (!isId(value))
+      return column.type === "link" ? entry(rowId, column, value) : value;
     const was = person(cells, column.key);
     if (was === null) return NOT_KNOWN;
     if (column.type === "person") return was ? value : { v: value, bad: true };
-    if (!was) return value;
+    if (!was)
+      return column.type === "link" ? entry(rowId, column, value) : value;
     const name = hidden.has(rowId) ? null : names.get(value.toLowerCase());
     if (!name) return NOT_KNOWN;
     return column.type === "link" ? [{ t: name }] : fitCell(column, name);

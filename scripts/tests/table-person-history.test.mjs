@@ -49,8 +49,11 @@ ${type ? `  - { key: who, label: Who, type: ${type} }\n` : ""}views:
   - { id: all, name: All, kind: grid }
 `;
 
-/** A database with these saved `versions` of the table, and Ana Lima. */
-function database({ versions = [], hidden = [] } = {}) {
+/**
+ * A database with these saved `versions` of the table, and Ana Lima. `unsure`:
+ * the texts its log does not show a person type.
+ */
+function database({ versions = [], hidden = [], unsure = [] } = {}) {
   const saved = versions
     .map((text) => ({ id: randomUUID(), source_bytes: Buffer.from(text) }))
     .sort((a, b) => (a.id < b.id ? -1 : 1));
@@ -74,6 +77,10 @@ function database({ versions = [], hidden = [] } = {}) {
         };
       if (text.includes("via_form"))
         return { rows: hidden.map((id) => ({ id })) };
+      if (text.includes("SELECT DISTINCT un.o"))
+        return {
+          rows: JSON.parse(values[1]).filter(({ t }) => unsure.includes(t)),
+        };
       throw new Error(`unexpected statement: ${text}`);
     },
   };
@@ -222,12 +229,39 @@ test("links logged in a column that is no link now give typed words only", async
     v: "North; South",
     bad: true,
   });
-  assert.equal((await read("link", { who: typed, ...NONE })).cell, typed);
+  const links = await read("link", { who: typed, ...NONE });
+  assert.equal(links.cell, typed);
+  assert.deepEqual(links.sent, [], "a list says itself what was typed");
   for (const taken of [
     [{ id: randomUUID(), t: "Firm", p: true }],
     [...typed, { id: randomUUID(), t: ANA, p: true }],
   ])
     assert.equal((await read("text", { who: taken, ...NONE })).cell, NOT_KNOWN);
+});
+
+test("words logged while a link was text come back marked, unless the log shows them typed", async () => {
+  const link = (who, unsure) => read("link", { who, ...NONE }, { unsure });
+  // A name Atlas may have taken from the linked table, which not every reader may open.
+  const taken = await link(" North ", ["North"]);
+  assert.deepEqual(taken.cell, [{ t: "North", p: true }]);
+  assert.equal(taken.sent.length, 1);
+  assert.deepEqual((await link("Mine", ["North"])).cell, [{ t: "Mine" }]);
+  assert.deepEqual((await link({ v: "North", bad: true }, ["North"])).cell, [
+    { t: "North", p: true },
+  ]);
+  // Words that look like an id are words too.
+  assert.deepEqual((await link(ANA, [ANA])).cell, [{ t: ANA, p: true }]);
+  const none = await link("  ", []);
+  assert.equal(none.cell, null);
+  assert.deepEqual(none.sent, []);
+  // In a column that is text now nobody is asked: the words stand there as they are.
+  const text = await read(
+    "text",
+    { who: "North", ...NONE },
+    { unsure: ["North"] },
+  );
+  assert.equal(text.cell, "North");
+  assert.deepEqual(text.sent, []);
 });
 
 test("a value nobody can tell shows empty, and a restore keeps the one that is there", () => {

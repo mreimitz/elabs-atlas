@@ -451,3 +451,174 @@ test("readPage with ids keeps only those rows (outside the formula scope), in po
       JSON.stringify(Object.keys(extra)),
     );
 });
+
+// DG-593: what the database takes as a link's name is what `linkCells` shows.
+const STORE = "11111111-1111-4111-8111-111111111111";
+const FIRMS = "22222222-2222-4222-8222-222222222222";
+/** The statements `run` sends. */
+async function sentBy(run) {
+  const sent = [];
+  await run({
+    async query(text, values) {
+      sent.push({ text, values });
+      return { rows: [] };
+    },
+  });
+  return sent;
+}
+/** The one statement that works out the names of the link `sup`. */
+async function namesOfLink(via, many = false) {
+  const sent = await sentBy((db) =>
+    tableRows.viaRows(db, {
+      storeId: STORE,
+      formulas: new Map([
+        [
+          "sup",
+          { kind: "text", many, via: { type: "name", linkKey: "sup", ...via } },
+        ],
+      ]),
+      rowIds: ["33333333-3333-4333-8333-333333333333"],
+    }),
+  );
+  assert.equal(sent.length, 1);
+  return sent[0].text;
+}
+const ID_TEXT = "[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}";
+const TAKEN = (e) => `((${e}->'p') = 'true'::jsonb) IS TRUE`;
+const KEPT = (e) =>
+  `CASE WHEN ${TAKEN(e)} AND ${e}->>'t' ~* '${ID_TEXT}' THEN NULL ELSE ${e}->>'t' END`;
+const JOINED =
+  /LEFT JOIN table_rows t ON t\.store_id=\$\d+::uuid AND t\.id=\(n->>'id'\)::uuid AND NOT t\.private_answer/g;
+
+test("a linked row whose name is empty gives the database no name, never the older one", async () => {
+  for (const many of [false, true]) {
+    const text = await namesOfLink(
+      { targetStoreId: FIRMS, column: { key: "name", type: "text" } },
+      many,
+    );
+    const cell = "t.cells->'name'";
+    const name = `CASE WHEN t.id IS NOT NULL THEN CASE WHEN jsonb_typeof(${cell})='array' THEN NULL ELSE (CASE WHEN jsonb_typeof(${cell})='object' THEN ${cell}->>'v' ELSE ${cell}#>>'{}' END) END ELSE ${KEPT("n")} END`;
+    // Empty is no value; each entry by its own rule, also where there are several.
+    assert.equal(
+      text.split(`NULLIF(${name}, '')`).length - 1 >= (many ? 2 : 1),
+      true,
+      text,
+    );
+    assert.ok(!text.includes("COALESCE((CASE"), text);
+    assert.equal(text.match(JOINED)?.length, 1, "one join, as before");
+  }
+});
+
+test("a linked row of a table without a name column gives only the words somebody typed", async () => {
+  const text = await namesOfLink({ targetStoreId: FIRMS, column: null });
+  assert.ok(
+    text.includes(
+      `NULLIF(CASE WHEN t.id IS NOT NULL THEN CASE WHEN ${TAKEN("n")} THEN NULL ELSE n->>'t' END ELSE ${KEPT("n")} END, '')`,
+    ),
+    text,
+  );
+  assert.equal(text.match(JOINED)?.length, 1);
+});
+
+test("a link into a table without rows keeps its text, without a name that holds an id", async () => {
+  const text = await namesOfLink({ targetStoreId: null, column: null });
+  assert.ok(text.includes(`NULLIF(${KEPT("n")}, '')`), text);
+  assert.ok(!text.includes("LEFT JOIN table_rows t"), text);
+});
+
+test("the names that name no row leave out a name Atlas took that holds an id", async () => {
+  const [{ text }] = await sentBy((db) =>
+    tableRows.unmatchedNames(db, { storeId: STORE, keys: ["sup"], max: 5 }),
+  );
+  assert.ok(text.startsWith(`SELECT ${KEPT("e")} AS name`), text);
+  assert.ok(text.includes(`AND ${KEPT("e")} IS NOT NULL GROUP BY 1`), text);
+});
+
+// What the page shows for the same texts: table-person-origin.test.mjs.
+test("the pattern of an id reads the same in JavaScript and PostgreSQL", () => {
+  const id = "0f8fad5b-d9cb-469f-a165-70867728950e";
+  assert.equal(tableRows.ID_PATTERN, ID_TEXT);
+  // Nothing in it that JavaScript and PostgreSQL read in two ways.
+  assert.ok(!/\\|\$|\^|\(\?[^:]/.test(tableRows.ID_PATTERN));
+  const page = new RegExp(tableRows.ID_PATTERN, "i");
+  for (const [text, holds] of [
+    [id, true],
+    [id.toUpperCase(), true],
+    [`Ana (${id})`, true],
+    [`x${id}9`, true],
+    [id.slice(1), false],
+    [id.replaceAll("-", ""), false],
+    [id.replace("f", "g"), false],
+    ["North", false],
+    ["", false],
+  ])
+    assert.equal(page.test(text), holds, text);
+});
+
+test("the log is asked which texts were typed once for all, and not for none", async () => {
+  assert.deepEqual(
+    await sentBy((db) =>
+      tableRows.typedTexts(db, { storeId: STORE, key: "who", texts: [] }),
+    ),
+    [],
+  );
+  const texts = ["Ana", "Beta"].map((text) => ({ rowId: FIRMS, text }));
+  let values;
+  const said = await tableRows.typedTexts(
+    {
+      async query(text, sent) {
+        values = sent;
+        assert.match(
+          text,
+          /JOIN table_row_changes c ON c\.store_id=\$1::uuid AND c\.row_id=l\.id/,
+        );
+        return { rows: [{ o: 1 }] };
+      },
+    },
+    { storeId: STORE, key: "who", texts },
+  );
+  assert.deepEqual(said, [true, false]);
+  assert.deepEqual(JSON.parse(values[1]), [
+    { id: FIRMS, o: 0, t: "Ana" },
+    { id: FIRMS, o: 1, t: "Beta" },
+  ]);
+});
+
+test("a word written as text counts as typed only while the log can tell, wherever a link stood", async () => {
+  const [{ text }] = await sentBy((db) =>
+    tableRows.typedTexts(db, {
+      storeId: STORE,
+      key: "who",
+      texts: [{ rowId: FIRMS, text: "Ana" }],
+    }),
+  );
+  // An older link in the row proves nothing: older texts can have been removed.
+  assert.match(
+    text,
+    /AS oldest, \(\(c\.before IS NULL AND c\.via IN \('form', 'import'\)\) OR \(lg\.whole AND NOT \(lg\.copied AND c\.before IS NULL\)\)\) AS sure FROM l/,
+  );
+  // The changes of a row are read once, never joined back.
+  assert.equal(text.match(/\bJOIN ev\b/g), null);
+  assert.equal(text.match(/FROM ev\b/g).length, 1);
+});
+
+test("words are compared without the white space JavaScript takes off", async () => {
+  const all = Array.from({ length: 0x10000 }, (_, code) =>
+    String.fromCharCode(code),
+  );
+  assert.deepEqual(
+    all.filter((one) => one.trim() === ""),
+    [...tableRows.BLANKS].sort(),
+  );
+  const [{ text }] = await sentBy((db) =>
+    tableRows.typedTexts(db, {
+      storeId: STORE,
+      key: "who",
+      texts: [{ rowId: FIRMS, text: "Ana" }],
+    }),
+  );
+  const word = `btrim(u.w, '${tableRows.BLANKS}')`;
+  assert.ok(text.includes(`lower(${word}) AS word`));
+  assert.ok(text.includes(`ty.word=lower(${word})`));
+  assert.ok(!text.includes("btrim(u.w)"), text);
+});

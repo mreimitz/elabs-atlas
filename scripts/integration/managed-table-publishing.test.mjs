@@ -4398,6 +4398,144 @@ test("DG-588 a table published to Public with its rows", async (t) => {
     },
   );
 
+  /**
+   * Firms Eva cannot open, with the row `firm` "Northwind", desks she can, and
+   * `rename` for the firm. A link names the firm by its id: a typed name
+   * counts as said by a person and always stays.
+   */
+  const firmsAndDesks = async (name) => {
+    const own = await w.restricted(`${name} firms`, erin, [
+      [author, "contributor"],
+    ]);
+    const firms = await table(
+      "Firms",
+      definition("Firms", "firm", ["key: name, label: Name, type: text"]),
+      own.id,
+    );
+    const [firm] = await add(firms, [{ name: "Northwind" }]);
+    assert.equal((await page(firms, eva)).status, 404);
+    const shared = await w.restricted(`${name} desks`, erin, [
+      [author, "contributor"],
+      [eva, "contributor"],
+    ]);
+    const desks = await table(
+      "Desks",
+      definition("Desks", "desk", ["key: name, label: Name, type: text"]),
+      shared.id,
+    );
+    return {
+      firms,
+      firm,
+      desks,
+      rename: async () =>
+        ok(await change(firms, firm, { name: "Another firm" })),
+    };
+  };
+  /** The columns `one` and `two` as `type`, in any version of the table. */
+  const firmColumns = (type) => (yaml) =>
+    yaml.replace(
+      /(label: Firm (?:one|two), )type: [^}]*?( *\})/g,
+      `$1${type}$2`,
+    );
+
+  // The text in between was never published: Eva was told nothing of it.
+  // Expected red with `return true;` as the first line of `wasOpen`
+  // (table-row-services.mjs): "Northwind" stands in the column that is text
+  // again. Erin's read says so first; Eva's, once the table is back in Public
+  // and published there with its rows, is the one that matters.
+  await t.test(
+    "a name its readers never read does not come back as text",
+    async () => {
+      const at = await firmsAndDesks("Unread");
+      const link = `type: link, table: ws/${at.firms}`;
+      const id = await table(
+        "Unread calls",
+        definition("Unread calls", "call", [
+          "key: no, label: No, type: text",
+          `key: one, label: Firm one, ${link}`,
+          `key: two, label: Firm two, ${link}`,
+        ]),
+      );
+      await add(id, [
+        { no: "C-1", one: { id: at.firm }, two: { id: at.firm } },
+      ]);
+      const shown = await publish(id, {
+        rows: "move",
+        sourceAnswers: [{ source: at.firms, answer: "leave-out" }],
+      });
+      await outOfPublic(shown, "Unread calls moved out", [
+        [author, "contributor"],
+      ]);
+      await unpublished(shown, firmColumns(TEXT));
+      assert.deepEqual(await cells(shown, erin), [
+        { no: "C-1", one: "Northwind", two: "Northwind" },
+      ]);
+      await at.rename();
+      await unpublished(shown, firmColumns(link));
+      nothingOf(["Northwind"], { linked: await page(shown, eva) });
+      // One column becomes text, the other a link to a table she can open.
+      await unpublished(shown, (yaml) =>
+        firmColumns(TEXT)(yaml).replace(
+          /(label: Firm two, )type: [^}]*?( *\})/,
+          `$1type: link, table: ws/${at.desks}$2`,
+        ),
+      );
+      assert.deepEqual(await cells(shown, erin), [{ no: "C-1" }]);
+      await unpublished(shown, firmColumns(TEXT));
+      // In a team folder a publication shows Eva no rows: back to Public.
+      await moveTo(shown, toFolder);
+      const before = await publicationOf(shown);
+      await w.save(erin, shown, await text(shown));
+      await approve(
+        ok(
+          await send(erin, "POST", "/api/v1/proposals", {
+            targetDocumentId: shown,
+            submittedDocumentId: shown,
+            submittedRevisionId: (await head(shown, erin)).headRevisionId,
+            expectedPublicationId: before,
+            summary: "Text again",
+            rows: "move",
+          }),
+          201,
+        ),
+      );
+      assert.notEqual(await publicationOf(shown), before);
+      const seen = await page(shown, eva);
+      nothingOf(["Northwind"], { seen });
+      assert.deepEqual(
+        seen.json.rows.map((row) => row.cells),
+        [{ no: "C-1" }],
+      );
+    },
+  );
+
+  // The control of the one above: here the text was published, so Eva has read
+  // the word. Expected red with `return false;` as the first line of `wasOpen`:
+  // the word is lost.
+  await t.test("a word its readers have read stays", async () => {
+    const at = await firmsAndDesks("Read");
+    const link = `type: link, table: ws/${at.firms}`;
+    const id = await table(
+      "Read calls",
+      definition("Read calls", "call", [
+        "key: no, label: No, type: text",
+        `key: one, label: Firm one, ${link}`,
+      ]),
+    );
+    await add(id, [{ no: "C-1", one: { id: at.firm } }]);
+    ok(await write(id, firmColumns(TEXT)), 201);
+    const shown = await publish(id, { rows: "move" });
+    await outOfPublic(shown, "Read calls moved out");
+    const word = [{ no: "C-1", one: "Northwind" }];
+    assert.deepEqual(await cells(shown, eva), word);
+    await at.rename();
+    await unpublished(shown, firmColumns(link));
+    nothingOf(["Northwind"], { linked: await page(shown, eva) });
+    await unpublished(shown, firmColumns(TEXT));
+    assert.deepEqual(await cells(shown, erin), word);
+    assert.deepEqual(await cells(shown, eva), word);
+  });
+
   // The control: the copy holds what was published, and what looks like an id
   // there was typed. It is green with and without `withOwnHead`; a unit test
   // (table-own-head.test.mjs) holds that a copy is never read by a later type.

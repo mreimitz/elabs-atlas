@@ -12,6 +12,7 @@ import {
   personOrigins,
 } from "../../src/spec/table-person-origin.mjs";
 import { createTableGraph } from "../../server/managed/table-links.mjs";
+import { ID_PATTERN } from "../../server/managed/table-rows.mjs";
 
 const TASKS = [
   { key: "title", type: "text" },
@@ -397,4 +398,96 @@ test("a copy takes no name of a row that is gone, except a typed one", async () 
     rows[0].cells.firm = [entry];
     assert.deepEqual((await read())[0].firm, names);
   }
+});
+
+/** Visits that link to firms, of which one row is there. */
+function visitsOf({ named = "Here" } = {}) {
+  const [there, store] = ["1", "2"].map((digit) =>
+    "11111111-1111-4111-8111-111111111111".replaceAll("1", digit),
+  );
+  const graph = createTableGraph({
+    tx: {
+      query: async (text) => ({
+        // No row has any of the typed names.
+        rows: text.includes("WITH q AS")
+          ? []
+          : [{ id: there, cells: { name: named } }],
+      }),
+    },
+    open: async (documentId) => ({
+      documentId,
+      storeId: store,
+      table: {
+        title: "Firms",
+        columns: [{ key: "name", type: "text", label: "Name" }],
+      },
+    }),
+    today: 46000,
+    limits: { tablesPerChain: 4, charactersPerCell: 1000, linksPerCell: 10 },
+    icuReady: async () => true,
+  });
+  const node = graph.top({
+    documentId: "visits",
+    storeId: store,
+    table: {
+      title: "Visits",
+      columns: [
+        {
+          key: "firm",
+          type: "link",
+          label: "Firm",
+          table: `ws/${store}`,
+          many: true,
+        },
+      ],
+    },
+  });
+  return { graph, node, there };
+}
+
+test("a cell shows a name Atlas took by the same pattern the database has", async () => {
+  const { graph, node, there } = visitsOf();
+  const id = "0f8fad5b-d9cb-469f-a165-70867728950e";
+  for (const text of [
+    id,
+    id.toUpperCase(),
+    `Ana (${id})`,
+    `x${id}9`,
+    id.slice(1),
+    id.replaceAll("-", ""),
+    id.replace("f", "g"),
+    "North",
+  ]) {
+    const holds = new RegExp(ID_PATTERN, "i").test(text);
+    const shown = async (entry) =>
+      (
+        await graph.valuesOf(
+          node,
+          ["firm"],
+          [{ id: there, cells: { firm: [entry] } }],
+        )
+      )[0].firm;
+    assert.deepEqual(
+      await shown({ t: text, p: true }),
+      holds ? undefined : [text],
+      text,
+    );
+    assert.deepEqual(await shown({ t: text }), [text]);
+  }
+});
+
+test("a name Atlas took that names no row stays its own when the cell is edited", async () => {
+  const { graph, node, there } = visitsOf();
+  const access = await graph.access(node);
+  const edited = async (firm, held) =>
+    (await graph.resolve(access, [{ id: there, cells: { firm } }], () => held))
+      .rows[0].cells.firm;
+  const held = [{ t: "North", p: true }, { t: "Mine" }];
+  // Sent back as words, beside one that is new.
+  assert.deepEqual(await edited("north; Mine; New", held), [
+    { t: "north", p: true },
+    { t: "Mine" },
+    { t: "New" },
+  ]);
+  assert.deepEqual(await edited("North", []), [{ t: "North" }]);
 });

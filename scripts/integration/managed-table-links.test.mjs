@@ -97,17 +97,17 @@ test("DG-586 links, lookups and rollups between tables", async (t) => {
       body: text,
     });
   };
-  const create = (title, yaml, who = author) =>
+  const create = (title, yaml, who = author, folderId = w.brand.id) =>
     send(who, "POST", "/api/v1/documents", {
-      folderId: w.brand.id,
+      folderId,
       title,
       kind: "table",
       yaml,
       schemaVersion: "1",
       dependencySelections: [],
     });
-  const table = async (title, yaml) => {
-    const res = await create(title, yaml);
+  const table = async (title, yaml, folderId) => {
+    const res = await create(title, yaml, author, folderId);
     assert.equal(res.status, 201, res.body);
     return res.json.id;
   };
@@ -638,6 +638,612 @@ views:`,
           )
         ).rows[0].n,
         0,
+      );
+    },
+  );
+
+  /** The name a reader sees in each row's link `key`, by `no`; null for none. */
+  const shownNames = async (id, key, who) =>
+    Object.fromEntries(
+      (await read(id, {}, who)).rows.map(({ cells }) => [
+        cells.no,
+        (cells[key] ?? [])
+          .map(({ text }) => text)
+          .filter(Boolean)
+          .join("; ") || null,
+      ]),
+    );
+  /**
+   * DG-593: a table of firms and one that links to it, whose reader Eva sees
+   * no name in some cells. C-2's firm lost its name; C-3's is gone, and C-4's
+   * names no row: both keep a name Atlas took that holds a person's id. C-5's
+   * was typed.
+   */
+  const emptiedNames = async () => {
+    const PERSON_TEXT = `By ${randomUUID()}`;
+    const firms = await table("Emptied firms", suppliersText);
+    const [delta, blank, gone] = (
+      await add(firms, [{ name: "Delta" }, { name: "Blank" }, { name: "Gone" }])
+    ).ids;
+    const calls = await table(
+      "Calls",
+      definition("Calls", "call", [
+        "key: no, label: No, type: text",
+        "key: days, label: Days, type: number",
+        `key: sup, label: Firm, type: link, table: ws/${firms}`,
+        `key: sups, label: Firms, type: link, table: ws/${firms}, many: true`,
+      ]),
+    );
+    const { ids } = await add(calls, [
+      { no: "C-1", days: 1, sup: { id: delta }, sups: [{ id: delta }] },
+      {
+        no: "C-2",
+        days: 2,
+        sup: { id: blank },
+        sups: [{ id: blank }, { id: delta }],
+      },
+      { no: "C-3", days: 4, sup: { id: gone }, sups: [{ id: gone }] },
+      { no: "C-4", days: 8, sup: "Words", sups: "Words" },
+      { no: "C-5", days: 16, sup: "Typed", sups: ["Typed", "Other"] },
+      { no: "C-6", days: 32 },
+    ]);
+    const held = (await read(firms)).rows;
+    const versionOf = (id) => held.find((row) => row.id === id).version;
+    const cleared = await change(firms, [
+      { rowId: blank, version: versionOf(blank), cells: { name: null } },
+    ]);
+    assert.equal(cleared.status, 200, cleared.body);
+    const removed = await send(author, "DELETE", path(firms), {
+      rows: [{ rowId: gone, version: versionOf(gone) }],
+    });
+    assert.equal(removed.status, 200, removed.body);
+    // As a link stored before names were kept from being ids.
+    for (const [rowId, entry] of [
+      [ids[2], { id: gone, t: PERSON_TEXT, p: true }],
+      [ids[3], { t: PERSON_TEXT, p: true }],
+    ])
+      await w.db.query(
+        "UPDATE table_rows SET cells=cells || jsonb_build_object('sup', $2::jsonb, 'sups', $2::jsonb) WHERE id=$1",
+        [rowId, JSON.stringify([entry])],
+      );
+    await grant(firms, eva);
+    await grant(calls, eva);
+    return { calls, PERSON_TEXT };
+  };
+  const SEEN = {
+    "C-1": "Delta",
+    "C-2": null,
+    "C-3": null,
+    "C-4": null,
+    "C-5": "Typed",
+    "C-6": null,
+  };
+
+  // Red without the fix: in `viaSql` (table-rows.mjs, the branch for `name`) put
+  // `const v` back to NULLIF(COALESCE(<name cell>, n->>'t'), '').
+  await t.test(
+    "rows are grouped by the linked names their reader sees, and by no other",
+    async () => {
+      const { calls, PERSON_TEXT } = await emptiedNames();
+      const seen = await shownNames(calls, "sup", eva);
+      assert.deepEqual(seen, SEEN);
+      const counted = new Map();
+      for (const name of Object.values(seen))
+        counted.set(name, (counted.get(name) ?? 0) + 1);
+      const res = await query(calls, { groupBy: "sup" }, eva);
+      assert.equal(res.status, 200, res.body);
+      assert.deepEqual(
+        new Map(
+          (res.json.groups ?? res.json.sum.groups).map((group) => [
+            group.value ?? null,
+            group.count,
+          ]),
+        ).size,
+        counted.size,
+        res.body,
+      );
+      for (const group of res.json.groups ?? res.json.sum.groups)
+        assert.equal(group.count, counted.get(group.value ?? null), res.body);
+      for (const name of ["Blank", "Gone", PERSON_TEXT])
+        assert.ok(!res.body.includes(name), res.body);
+      const sum = await query(calls, { sum: "days", groupBy: "sup" }, eva);
+      assert.equal(sum.status, 200, sum.body);
+      assert.deepEqual(
+        sum.json.sum.groups
+          .map(({ value, total }) => [value ?? "", total])
+          .sort(),
+        [
+          ["", 46],
+          ["Delta", 1],
+          ["Typed", 16],
+        ],
+      );
+      // A group kept by its size says no more.
+      const kept = await query(
+        calls,
+        { groupBy: "sup", having: [{ of: "count", op: "gte", value: 1 }] },
+        eva,
+      );
+      assert.equal(kept.status, 200, kept.body);
+      assert.ok(!/Blank|Gone|By /.test(kept.body), kept.body);
+    },
+  );
+
+  // Red without the same line of `viaSql` as the case above.
+  await t.test(
+    "a filter for a linked name its reader does not see finds what a name nobody has finds",
+    async () => {
+      const { calls, PERSON_TEXT } = await emptiedNames();
+      for (const key of ["sup", "sups"]) {
+        const seen = await shownNames(calls, key, eva);
+        const found = (op, value) =>
+          order(
+            calls,
+            {
+              filter: [value === undefined ? { key, op } : { key, op, value }],
+            },
+            eva,
+          );
+        const empty = Object.keys(seen).filter((no) => seen[no] === null);
+        assert.deepEqual(await found("empty"), empty, key);
+        assert.deepEqual(
+          await found("not-empty"),
+          Object.keys(seen).filter((no) => seen[no] !== null),
+        );
+        for (const hidden of ["Blank", "Gone", PERSON_TEXT])
+          for (const op of ["is", "contains", "is-not"]) {
+            const filter = (value) => ({
+              filter: [{ key, op, value }],
+              limit: "2",
+            });
+            const [asked, nobody] = [
+              await read(calls, filter(hidden), eva),
+              await read(calls, filter("Nobody has this"), eva),
+            ];
+            // The same rows, and a further page or none alike.
+            assert.deepEqual(
+              asked.rows.map(({ id }) => id),
+              nobody.rows.map(({ id }) => id),
+              `${key} ${op} ${hidden}`,
+            );
+            assert.equal(Boolean(asked.nextCursor), Boolean(nobody.nextCursor));
+          }
+      }
+      // Of several names each is found by its own rule.
+      const among = (value) =>
+        order(calls, { filter: [{ key: "sups", op: "is", value }] }, eva);
+      assert.deepEqual(await among("Delta"), ["C-1", "C-2"]);
+      assert.deepEqual(await among("Other"), ["C-5"]);
+    },
+  );
+
+  // Red without the same line of `viaSql`: C-2 to C-4 then stand among the names.
+  await t.test(
+    "a page sorted by a link goes on by the names its reader sees",
+    async () => {
+      const { calls, PERSON_TEXT } = await emptiedNames();
+      for (const sort of ["sup", "-sup"]) {
+        const seen = [];
+        let after;
+        for (let n = 0; n < 10; n += 1) {
+          const one = await read(
+            calls,
+            { sort, limit: "1", ...(after ? { after } : {}) },
+            eva,
+          );
+          seen.push(...one.rows.map(({ cells }) => cells.no));
+          // The cursor tells no name either.
+          for (const name of ["Blank", "Gone", PERSON_TEXT]) {
+            const cursor = String(one.nextCursor ?? "");
+            assert.ok(
+              !Buffer.from(cursor, "base64url").toString().includes(name),
+            );
+          }
+          after = one.nextCursor;
+          if (!after) break;
+        }
+        // Names first, in either direction; cells without one last, as they stand.
+        const names = seen.filter((no) => SEEN[no] !== null);
+        assert.deepEqual(
+          names,
+          sort === "sup" ? ["C-1", "C-5"] : ["C-5", "C-1"],
+        );
+        assert.deepEqual(seen.slice(0, 2), names, sort);
+        assert.equal(new Set(seen).size, 6, sort);
+      }
+    },
+  );
+
+  // Red without the fix: with `viaSql` (table-rows.mjs) as it was, each of these
+  // reads is 503, because the statement binds the linked store and never uses
+  // it: PostgreSQL cannot tell the parameter's type.
+  await t.test(
+    "a link into a table without a name its reader sees is read, and tells no name",
+    async () => {
+      const regions = await table(
+        "Closed regions",
+        definition("Closed regions", "region", [
+          "key: name, label: Name, type: text",
+        ]),
+      );
+      const [amber] = (await add(regions, [{ name: "Amber" }])).ids;
+      // Named by a formula over the closed regions: for Eva it has no name.
+      const depots = await table(
+        "Depots",
+        definition("Depots", "depot", [
+          'key: name, label: Name, type: formula, formula: "{region}"',
+          `key: region, label: Region, type: link, table: ws/${regions}`,
+        ]),
+      );
+      const [depot] = (await add(depots, [{ region: { id: amber } }])).ids;
+      // A table of checks alone has no name for anyone.
+      const sizes = await table(
+        "Sizes",
+        definition("Sizes", "size", ["key: big, label: Big, type: check"]),
+      );
+      const [size] = (await add(sizes, [{ big: true }])).ids;
+      const trips = await table(
+        "Depot trips",
+        definition(
+          "Depot trips",
+          "trip",
+          [
+            "key: no, label: No, type: text",
+            `key: depot, label: Depot, type: link, table: ws/${depots}`,
+            `key: size, label: Size, type: link, table: ws/${sizes}`,
+          ],
+          [
+            "id: right, name: Right, kind: grid, filters: [{ key: depot, op: is, value: Amber }]",
+            "id: wrong, name: Wrong, kind: grid, filters: [{ key: depot, op: is, value: Nowhere }]",
+          ],
+        ),
+      );
+      await add(trips, [
+        { no: "T-1", depot: { id: depot }, size: { id: size } },
+        { no: "T-2" },
+      ]);
+      for (const id of [depots, sizes, trips]) await grant(id, eva);
+      assert.equal((await page(regions, {}, eva)).status, 404);
+
+      assert.deepEqual(await order(trips, { view: "right" }), ["T-1"]);
+      assert.deepEqual(await order(trips, { view: "wrong" }), []);
+      const all = await page(trips, {}, eva);
+      assert.equal(all.status, 200, all.body);
+      assert.equal(all.json.rows.length, 2);
+      assert.ok(!all.body.includes("Amber"), all.body);
+      for (const view of ["right", "wrong"])
+        assert.deepEqual(await order(trips, { view }, eva), [], view);
+      for (const [key, who] of [
+        ["depot", eva],
+        ["size", eva],
+        ["size", author],
+      ]) {
+        const by = (params) => order(trips, params, who);
+        assert.deepEqual(await by({ sort: key }), ["T-1", "T-2"], key);
+        assert.deepEqual(await by({ filter: [{ key, op: "empty" }] }), [
+          "T-1",
+          "T-2",
+        ]);
+        const res = await query(trips, { groupBy: key }, who);
+        assert.equal(res.status, 200, res.body);
+        assert.ok(!res.body.includes("Amber"), res.body);
+        assert.deepEqual(
+          (res.json.groups ?? res.json.sum.groups).map(({ value, count }) => [
+            value ?? null,
+            count,
+          ]),
+          [[null, 2]],
+        );
+      }
+    },
+  );
+
+  // Red without the fix: in `applyDefinition` (table-row-services.mjs) take the
+  // `traced` line out of the link's `to`. In `asColumnsNow`
+  // (table-person-history.mjs) `entry` is what the restore at the end needs.
+  await t.test(
+    "a link that became text and the same link again keeps the names Atlas took from who cannot open its table",
+    async () => {
+      const firms = await table("Closed firms", suppliersText);
+      const [alpha, beta] = (
+        await add(firms, [{ name: "Alpha" }, { name: "Beta" }])
+      ).ids;
+      const text = (type) =>
+        definition("Trips", "trip", [
+          "key: no, label: No, type: text",
+          `key: who, label: Firm, ${type}`,
+        ]);
+      const link = `type: link, table: ws/${firms}`;
+      const trips = await table("Trips", text(link));
+      const { ids } = await add(trips, [
+        { no: "1", who: { id: alpha } },
+        { no: "2", who: { id: beta } },
+        { no: "3", who: "Typed before" },
+        { no: "4" },
+        { no: "5", who: "Alpha" },
+      ]);
+      await grant(trips, eva);
+      assert.equal((await page(firms, {}, eva)).status, 404);
+      const closed = await shownNames(trips, "who", eva);
+      assert.equal(closed["1"], null);
+      assert.equal(closed["3"], "Typed before");
+
+      await saved(trips, text("type: text"));
+      const plain = (await read(trips)).rows;
+      const typed = await change(trips, [
+        {
+          rowId: ids[3],
+          version: plain.find((row) => row.id === ids[3]).version,
+          cells: { who: "Typed between" },
+        },
+      ]);
+      assert.equal(typed.status, 200, typed.body);
+      await saved(trips, text(link));
+
+      // Who can open the firms loses nothing.
+      const open = Object.fromEntries(
+        (await read(trips)).rows.map(({ cells }) => [cells.no, cells.who]),
+      );
+      assert.deepEqual(open["1"], [{ id: alpha, text: "Alpha" }]);
+      assert.deepEqual(open["2"], [{ id: beta, text: "Beta" }]);
+      assert.deepEqual(open["4"], [{ text: "Typed between" }]);
+      // Who cannot sees what people typed, as before.
+      const raw = await page(trips, {}, eva);
+      assert.equal(raw.status, 200, raw.body);
+      assert.ok(!raw.body.includes("Beta"), raw.body);
+      assert.deepEqual(await shownNames(trips, "who", eva), {
+        ...closed,
+        4: "Typed between",
+      });
+      for (const body of [
+        { groupBy: "who" },
+        { groupBy: "who", having: [{ of: "count", op: "gte", value: 1 }] },
+      ]) {
+        const res = await query(trips, body, eva);
+        assert.equal(res.status, 403, res.body);
+        assert.ok(!/Alpha|Beta/.test(res.body), res.body);
+      }
+      const answers = [];
+      for (const value of ["Beta", "Nobody has this"]) {
+        const res = await page(
+          trips,
+          { filter: [{ key: "who", op: "is", value }] },
+          eva,
+        );
+        answers.push([res.status, res.json?.code]);
+      }
+      assert.equal(answers[0][0], 403);
+      assert.deepEqual(answers[0], answers[1]);
+
+      // The value of the time as text, put back: still no word of this person's.
+      const at = (await read(trips)).rows.find((row) => row.id === ids[1]);
+      const { rows: log } = await w.db.query(
+        "SELECT c.seq::int AS seq FROM table_row_changes c WHERE c.row_id=$1 AND c.after->'who'='\"Beta\"'::jsonb ORDER BY c.seq DESC LIMIT 1",
+        [ids[1]],
+      );
+      const back = await send(
+        author,
+        "POST",
+        `/api/v1/tables/${trips}/restore`,
+        { scope: "cell", rowId: at.id, key: "who", seq: log[0].seq },
+      );
+      assert.ok([200, 201].includes(back.status), back.body);
+      assert.equal((await shownNames(trips, "who", eva))["2"], null);
+    },
+  );
+
+  // ----- DG-593: words of a text that name no row of the table linked to -----
+
+  /** Firms Eva cannot open, and the texts of a table that links to them. */
+  const wordsWorld = async (firmNames, folderId) => {
+    const firms = await table("Closed firms", suppliersText, folderId);
+    const { ids } = await add(
+      firms,
+      firmNames.map((name) => ({ name })),
+    );
+    assert.equal((await page(firms, {}, eva)).status, 404);
+    return {
+      firms,
+      ids,
+      link: `type: link, table: ws/${firms}`,
+      text: (type) =>
+        definition("Trips", "trip", [
+          "key: no, label: No, type: text",
+          `key: who, label: Firm, ${type}`,
+        ]),
+    };
+  };
+  /** Writes `cells` into the row numbered `no`. */
+  const write = async (id, no, cells) => {
+    const row = (await read(id)).rows.find((one) => one.cells.no === no);
+    const res = await change(id, [
+      { rowId: row.id, version: row.version, cells },
+    ]);
+    assert.equal(res.status, 200, res.body);
+    return row.id;
+  };
+  /** What stands in `who` of each row, by `no`. */
+  const standing = async (id) =>
+    Object.fromEntries(
+      (await read(id)).rows.map(({ cells }) => [cells.no, cells.who]),
+    );
+
+  // Red without the fix: take `kp.id IS NOT NULL OR ` out of the old link's
+  // pieces in `convertColumnCells` (table-rows.mjs): "Beta" is lost from both
+  // tables. Eva's two nulls after the link to another table: take
+  // ` OR kp.id IS NOT NULL` out of its `taken`.
+  await t.test(
+    "a word of the text that names no firm stays when the link becomes text or another link",
+    async () => {
+      const at = await wordsWorld(["Alpha", "Beta"]);
+      const desks = await table("Closed desks", suppliersText);
+      assert.equal((await page(desks, {}, eva)).status, 404);
+      const made = async () => {
+        const id = await table("Trips", at.text(at.link));
+        await add(id, [
+          { no: "1", who: { id: at.ids[0] } },
+          { no: "2", who: { id: at.ids[1] } },
+          { no: "3" },
+          { no: "4", who: { id: at.ids[1] } },
+        ]);
+        await saved(id, at.text("type: text"));
+        await write(id, "3", { who: "Typed" });
+        await grant(id, eva);
+        return id;
+      };
+      const [plain, moved] = [await made(), await made()];
+      const firm = (await read(at.firms)).rows.find(
+        ({ cells }) => cells.name === "Beta",
+      );
+      const renamed = await change(at.firms, [
+        {
+          rowId: firm.id,
+          version: firm.version,
+          cells: { name: "Beta Limited" },
+        },
+      ]);
+      assert.equal(renamed.status, 200, renamed.body);
+      const none = { 1: null, 2: null, 3: "Typed", 4: null };
+      for (const id of [plain, moved]) {
+        await saved(id, at.text(at.link));
+        assert.deepEqual(await shownNames(id, "who", eva), none);
+      }
+      // A cell somebody changed since holds what they wrote.
+      await write(plain, "4", { who: "Written since" });
+
+      await saved(plain, at.text("type: text"));
+      assert.deepEqual(await standing(plain), {
+        1: "Alpha",
+        2: "Beta",
+        3: "Typed",
+        4: "Written since",
+      });
+
+      await saved(moved, at.text(`type: link, table: ws/${desks}`));
+      assert.deepEqual(await shownNames(moved, "who"), {
+        1: "Alpha",
+        2: "Beta",
+        3: "Typed",
+        4: "Beta",
+      });
+      const raw = await page(moved, {}, eva);
+      assert.equal(raw.status, 200, raw.body);
+      assert.ok(!/Alpha|Beta/.test(raw.body), raw.body);
+      assert.deepEqual(await shownNames(moved, "who", eva), none);
+    },
+  );
+
+  // Red without the fix: in `ev` (`typedWordsSql`, table-rows.mjs) let `sure`
+  // also be true for a change after one with a link in it, as it was before
+  // (`OR c.seq > min(c.seq) FILTER (WHERE ... 'array') OVER (PARTITION BY l.id)`):
+  // Eva reads "Bella".
+  await t.test(
+    "an older text brought back after the clean-up is not taken for a typed one",
+    async () => {
+      const at = await wordsWorld(["Bella"]);
+      const id = await table("Trips", at.text(at.link));
+      await add(id, [{ no: "1", who: { id: at.ids[0] } }]);
+      await saved(id, at.text("type: text"));
+      const row = await write(id, "1", { who: null });
+      await saved(id, at.text(at.link));
+      await write(id, "1", { who: "Zed" });
+      await saved(id, at.text("type: text"));
+      const seqOf = async (value) =>
+        (
+          await w.db.query(
+            "SELECT min(c.seq)::int AS seq FROM table_row_changes c WHERE c.row_id=$1 AND c.after->'who'=$2::jsonb",
+            [row, JSON.stringify(value)],
+          )
+        ).rows[0].seq;
+      const back = await send(author, "POST", `/api/v1/tables/${id}/restore`, {
+        scope: "cell",
+        rowId: row,
+        key: "who",
+        seq: await seqOf("Bella"),
+      });
+      assert.ok([200, 201].includes(back.status), back.body);
+      assert.deepEqual(await standing(id), { 1: "Bella" });
+      // The add, the change to text and the emptied cell go; "Zed" stays in the log.
+      const { rowCount } = await w.db.query(
+        "DELETE FROM table_row_changes c WHERE c.row_id=$1 AND c.seq<$2",
+        [row, await seqOf([{ t: "Zed" }])],
+      );
+      assert.equal(rowCount, 3);
+      await saved(id, at.text(at.link));
+      await grant(id, eva);
+      assert.deepEqual(await shownNames(id, "who"), { 1: "Bella" });
+      assert.deepEqual(await shownNames(id, "who", eva), { 1: null });
+    },
+  );
+
+  // Red without the fix: the first `standing` as above (`kp.id IS NOT NULL OR `).
+  // Ines's null: take `AND NOT (lg.copied AND c.before IS NULL)` out of `sure`.
+  await t.test(
+    "a word of a copied table stays hidden in the link, and is text again after it",
+    async () => {
+      // Ines works in the folder of the trips and, at first, in that of the firms.
+      const ines = await w.employee("Ines");
+      await w.grant(w.brand, ines, "contributor");
+      const firmsFolder = await w.restricted("Firms", w.owner, [
+        [author, "contributor"],
+        [ines, "contributor"],
+      ]);
+      const at = await wordsWorld(["Beta"], firmsFolder.id);
+      const id = await table("Trips", at.text(at.link));
+      await add(id, [{ no: "1", who: { id: at.ids[0] } }]);
+      await saved(id, at.text("type: text"));
+      const approved = await w.publish(id);
+      assert.equal(approved.status, 201, approved.body);
+      // A copy is a private draft of the person who took it, read only while
+      // they may read its source: Ines leaves the folder of the firms alone.
+      const res = await send(ines, "POST", "/api/v1/copies", {
+        sourcePublicationId: (await w.record(id)).publicationId,
+        rows: "with",
+      });
+      assert.equal(res.status, 201, res.body);
+      const copy = res.json.documentId;
+      const savedCopy = async (yaml) => {
+        const done = await saveOn(await head(copy, ines), yaml, ines);
+        assert.ok([200, 201].includes(done.status), done.body);
+      };
+      const retyped = (type) =>
+        w.db
+          .query(
+            "SELECT convert_from(r.source_bytes,'UTF8') AS yaml FROM documents d JOIN revisions r ON r.id=d.head_revision_id WHERE d.id=$1",
+            [copy],
+          )
+          .then(({ rows: [now] }) =>
+            now.yaml.replace(
+              /(label: Firm, )type: [^}]*?( *\})/,
+              `$1${type}$2`,
+            ),
+          );
+      const [firm] = (await read(at.firms)).rows;
+      const renamed = await change(at.firms, [
+        {
+          rowId: firm.id,
+          version: firm.version,
+          cells: { name: "Beta Limited" },
+        },
+      ]);
+      assert.equal(renamed.status, 200, renamed.body);
+      await savedCopy(await retyped(at.link));
+      assert.deepEqual(await shownNames(copy, "who", ines), { 1: "Beta" });
+      await w.store.transaction(
+        (tx) =>
+          tx.query(
+            "DELETE FROM folder_grants WHERE folder_id=$1 AND object_id=$2",
+            [firmsFolder.id, ines.actor.objectId],
+          ),
+        { policyMutation: true },
+      );
+      assert.equal((await page(at.firms, {}, ines)).status, 404);
+      assert.deepEqual(await shownNames(copy, "who", ines), { 1: null });
+      await w.grant(firmsFolder, ines, "contributor");
+      await savedCopy(await retyped("type: text"));
+      assert.deepEqual(
+        (await read(copy, {}, ines)).rows.map(({ cells }) => cells.who),
+        ["Beta"],
       );
     },
   );

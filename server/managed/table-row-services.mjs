@@ -23,6 +23,7 @@ import { countRowsNaming, findLinkedFrom } from "./table-linked-from.mjs";
 import {
   VERSIONS_MAX,
   columnsOfCopy,
+  definitionColumns,
   drawn,
   drawnGroups,
   filterInPublic,
@@ -1424,6 +1425,109 @@ export function createTableRowServices(config) {
   }
 
   /**
+   * DG-593: whether column `key` can have been a link before, in this table or
+   * in one it was copied from: some earlier version has it as one. The words of
+   * a column that never was are typed, and the change log is not read for it.
+   * A version that does not read as a table, or more versions than are looked
+   * at, can hide one: then the log decides.
+   */
+  async function wasLink(tx, documentId, key) {
+    const { rows } = await tx.query(
+      `WITH RECURSIVE o(id) AS (SELECT $1::uuid UNION SELECT x.id FROM o CROSS JOIN LATERAL (SELECT c.source_document_id AS id FROM copy_origins c WHERE c.document_id=o.id UNION ALL SELECT d.id FROM documents d WHERE d.published_as=o.id UNION ALL SELECT d.published_as FROM documents d WHERE d.id=o.id AND d.published_as IS NOT NULL) x)
+       SELECT r.id FROM revisions r JOIN o ON o.id=r.document_id
+        WHERE r.id IS DISTINCT FROM (SELECT h.head_revision_id FROM documents h WHERE h.id=$1::uuid)
+          AND ${NAMING} AND position(convert_to('link','UTF8') IN r.source_bytes)>0
+        ORDER BY r.created_at DESC, r.id DESC LIMIT ${VERSIONS_MAX + 1}`,
+      [documentId, [key]],
+    );
+    if (rows.length > VERSIONS_MAX) return true;
+    for (let at = 0; at < rows.length; at += 50) {
+      const { rows: read } = await tx.query(
+        "SELECT r.source_bytes AS bytes FROM revisions r WHERE r.id=ANY($1::uuid[])",
+        [rows.slice(at, at + 50).map(({ id }) => id)],
+      );
+      for (const { bytes } of read) {
+        const table = tableOf(UTF8.decode(bytes));
+        if (
+          !table ||
+          table.columns.some((one) => one.key === key && one.type === "link")
+        )
+          return true;
+      }
+    }
+    return false;
+  }
+
+  /**
+   * DG-593: whether everyone who reads the link column `key` of `documentId`
+   * read the text it was made from. Only then may a word of that text that
+   * names no row stand in the column as text again (`open` of
+   * `convertColumnCells`).
+   *
+   * Whoever edits a table reads its newest version; anyone else reads what is
+   * published (in a team folder that may be the columns alone, without rows),
+   * and nothing of a column that is another type by now. So the last text
+   * before the link, one version or several in a row, has to be published
+   * before the link was made, and with the type it had at its end. A table that
+   * never was published is read only by those who read its newest version.
+   * Someone given access since counts as having read the text.
+   *
+   * Unlike `wasLink`, whatever cannot be told is no: a version that does not
+   * read as a table or lacks the column, more versions than are looked at, a
+   * column that held no cells of its own (a formula), a table whose rows came
+   * with its publication (`writtenBy`), a draft of a table in Public, and one
+   * whose rows a fixed copy shows elsewhere.
+   */
+  async function wasOpen(tx, documentId, key) {
+    const { rows: alone } = await tx.query(
+      `SELECT d.id FROM documents d WHERE d.id=$1::uuid AND d.published_as IS NULL
+          AND NOT EXISTS (SELECT 1 FROM table_stores st JOIN table_stores cp ON cp.source_store_id=st.id WHERE st.document_id=d.id)`,
+      [documentId],
+    );
+    if (!alone.length) return false;
+    const { rows: versions } = await tx.query(
+      `SELECT v.id FROM revisions v
+        WHERE v.document_id=$1::uuid AND v.id IS DISTINCT FROM (SELECT h.head_revision_id FROM documents h WHERE h.id=$1::uuid)
+        ORDER BY v.created_at DESC, v.id DESC LIMIT ${VERSIONS_MAX}`,
+      [documentId],
+    );
+    let link = null; // the version that made the column a link
+    let last = null; // the type of the text before it
+    let published = null; // the version its readers had then
+    for (let at = 0; at < versions.length; at += 50) {
+      const some = versions.slice(at, at + 50).map(({ id }) => id);
+      const { rows: read } = await tx.query(
+        "SELECT r.id, r.source_bytes AS bytes FROM revisions r WHERE r.id=ANY($1::uuid[])",
+        [some],
+      );
+      const texts = new Map(read.map(({ id, bytes }) => [id, bytes]));
+      for (const id of some) {
+        const type = definitionColumns(texts.get(id)).find(
+          (one) => one.key === key,
+        )?.type;
+        if (type === "link" && last === null) {
+          link = id;
+          continue;
+        }
+        if (!link || !PLAIN_COLUMN_TYPES.includes(type)) return false;
+        if (last === null) {
+          last = type;
+          const { rows } = await tx.query(
+            `SELECT EXISTS (SELECT 1 FROM publications p WHERE p.document_id=$1::uuid) AS ever,
+                    (SELECT p.revision_id FROM publications p WHERE p.document_id=$1::uuid AND p.created_at < (SELECT v.created_at FROM revisions v WHERE v.id=$2::uuid) ORDER BY p.number DESC LIMIT 1) AS id`,
+            [documentId, link],
+          );
+          if (rows[0]?.ever === false) return true;
+          published = rows[0]?.id ?? null;
+          if (!published) return false;
+        }
+        if (id === published) return type === last;
+      }
+    }
+    return false;
+  }
+
+  /**
    * DG-593: `graph.namesOf(node)` as people may read it. A table named by a
    * formula over a Person column has the people's ids for names: each is the
    * person's name instead, and nothing for somebody unknown, for an answer of
@@ -1728,6 +1832,9 @@ export function createTableRowServices(config) {
               ? {
                   closed: !from,
                   names: from ? await rowNames(tx, graph, from) : null,
+                  open:
+                    writtenBy === documentId &&
+                    (await wasOpen(tx, documentId, column.key)),
                 }
               : null,
           to: isPerson(column)
@@ -1741,6 +1848,8 @@ export function createTableRowServices(config) {
                   ...(to ? { storeId: to.linkStoreId } : {}),
                   many: column.many === true,
                   names: to ? await rowNames(tx, graph, to) : null,
+                  traced:
+                    !isLink(old) && (await wasLink(tx, documentId, column.key)),
                 }
               : null,
           via: viaOf(actor),

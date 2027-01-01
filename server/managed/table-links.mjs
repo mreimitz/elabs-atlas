@@ -17,6 +17,7 @@ import {
   PLAIN_COLUMN_TYPES,
   TableRowsError,
   columnRows,
+  ID_PATTERN,
   fitCell,
   fitLink,
   formulaRows,
@@ -30,8 +31,8 @@ import {
 import { asNamed, isClosed, namedCells } from "./table-in-public.mjs";
 
 /** An id anywhere in a text, as a name made from a Person column would hold it. */
-const ID_IN_TEXT = /[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/i;
-/** The text a link's entry keeps, without a name Atlas took from a person's id. */
+const ID_IN_TEXT = new RegExp(ID_PATTERN, "i");
+/** The text a link's entry keeps, without a name Atlas took from a person's id (`keptTextSql`: the same in SQL). */
 const keptText = ({ t, p }) => (p === true && ID_IN_TEXT.test(t) ? "" : t);
 
 /**
@@ -1473,8 +1474,13 @@ export function createTableGraph({
       const name = await nameKeyOf(target);
       const known = await linkedRows(target, [...ids], name ? [name] : []);
       for (const { at, row, entries, parts } of cells) {
-        const before = new Map(
-          entriesOf(held(row.id, key)).map((entry) => [entry.id, entry]),
+        const stored = entriesOf(held(row.id, key));
+        const before = new Map(stored.map((entry) => [entry.id, entry]));
+        // DG-593: a name Atlas took that names no row now is sent back as words.
+        const taken = new Set(
+          stored
+            .filter((entry) => entry.id == null && entry.p === true)
+            .map((entry) => textKey(entry.t)),
         );
         const whole = entries.length === 1 ? entries[0].t?.trim() : null;
         const list =
@@ -1507,6 +1513,7 @@ export function createTableGraph({
                     .map(({ id, name: text }) => ({ id, text })),
                 });
             }
+            if (taken.has(textKey(entry.t))) next.p = true;
           }
           // The same row, or the same words, once in a cell.
           const same = next.id ?? textKey(next.t);

@@ -885,6 +885,24 @@ function formulaSqlOf(formulas, columns, { values, bind, scope, s }) {
   };
 }
 
+/**
+ * DG-593: an id anywhere in a text, as a name made from a Person column would
+ * hold it: the one pattern for JavaScript (`ID_IN_TEXT` in table-links.mjs,
+ * flag `i`) and PostgreSQL (`~*`).
+ */
+export const ID_PATTERN = "[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}";
+/** SQL: whether Atlas took the text of the link entry `e` from the linked table. */
+const takenSql = (e) => `((${e}->'p') = 'true'::jsonb) IS TRUE`;
+/** SQL: the text the link entry `e` keeps without its row, as `keptText` in table-links.mjs. */
+const keptTextSql = (e) =>
+  `CASE WHEN ${takenSql(e)} AND ${e}->>'t' ~* '${ID_PATTERN}' THEN NULL ELSE ${e}->>'t' END`;
+
+/** The white space JavaScript's `trim` takes off; `btrim` alone takes only spaces. */
+export const BLANKS =
+  "\t\n\v\f\r \u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff";
+/** SQL: the word `w` as words are compared, '' for a blank one. */
+const wordSql = (w) => `lower(btrim(${w}, '${BLANKS}'))`;
+
 /** The text a stored cell reads as; one that does not fit reads as it was typed. */
 const cellTextSql = (c) =>
   `(CASE WHEN jsonb_typeof(${c})='object' THEN ${c}->>'v' ELSE ${c}#>>'{}' END)`;
@@ -927,8 +945,12 @@ function whereIs(c, column, value, bind) {
  * (the smallest, with several links) and, for a source with `many`, `vs` (all
  * of them). `source.via` is one of
  *   `{ type: "name", linkKey, targetStoreId, column }`: the link cell's
- *   entries by the linked rows' current names (`column`, null when that table
- *   has none), a deleted row's or an unlinked entry's as written;
+ *   entries, each by the text `linkCells` (table-links.mjs) answers for it: the
+ *   linked row's current name and nothing else when that cell is empty; in a
+ *   table without a name column (`column` null) the words somebody typed; for a
+ *   deleted row or an unlinked entry the text as written, without a name Atlas
+ *   took that holds an id. A name not shown is no value: a filter, a group or a
+ *   sort never tells that the cell holds one (DG-593);
  *   `{ type: "lookup", linkKey, targetStoreId, column }`;
  *   `{ type: "rollup", sourceStoreId, linkKey, agg, column, where }`, `where`
  *   `{ column, value }` or null, `column` null for a plain count.
@@ -975,10 +997,14 @@ function viaSql(alias, source, { bind, scope, s, ids = null }) {
     };
   }
   if (via.type !== "name") throw invalid("via");
-  const named = target && via.column;
-  const v = `NULLIF(${named ? `COALESCE(${cellTextSql(`t.cells->${lit(via.column.key)}`)}, n->>'t')` : "n->>'t'"}, '')`;
+  // A list in the name's cell was left by another type: no name (`nameText`).
+  const nameCell = via.column ? `t.cells->${lit(via.column.key)}` : null;
+  const name = nameCell
+    ? `CASE WHEN jsonb_typeof(${nameCell})='array' THEN NULL ELSE ${cellTextSql(nameCell)} END`
+    : `CASE WHEN ${takenSql("n")} THEN NULL ELSE n->>'t' END`;
+  const v = `NULLIF(${target ? `CASE WHEN t.id IS NOT NULL THEN ${name} ELSE ${keptTextSql("n")} END` : keptTextSql("n")}, '')`;
   return {
-    cte: `${alias} AS MATERIALIZED (SELECT r.id, ${least(v)} AS v${all(v)} FROM table_rows r CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(r.cells->${link})='array' THEN r.cells->${link} ELSE '[]'::jsonb END) n${named ? ` LEFT JOIN table_rows t ON t.store_id=${target} AND t.id=(n->>'id')::uuid AND NOT t.private_answer` : ""} WHERE ${scope}${only("r.id")} GROUP BY r.id)`,
+    cte: `${alias} AS MATERIALIZED (SELECT r.id, ${least(v)} AS v${all(v)} FROM table_rows r CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(r.cells->${link})='array' THEN r.cells->${link} ELSE '[]'::jsonb END) n${target ? ` LEFT JOIN table_rows t ON t.store_id=${target} AND t.id=(n->>'id')::uuid AND NOT t.private_answer` : ""} WHERE ${scope}${only("r.id")} GROUP BY r.id)`,
     v: `(${alias}.v COLLATE "default")`,
   };
 }
@@ -1447,7 +1473,8 @@ function havingSql({ of, op, value } = {}, bind, kept, summed, match) {
  * DG-586: the names typed into each link column of `keys` that name no row
  * (stored without an id), counted in the database: `{ [key]: { count, names:
  * [{ name, count }] } }`, `count` every such name, `names` the `max` most
- * frequent; a column without one is left out.
+ * frequent; a column without one is left out. A name Atlas took that holds an
+ * id is none (`keptTextSql`).
  */
 export async function unmatchedNames(db, { storeId, keys, max }) {
   const store = uuid(storeId, "store");
@@ -1456,7 +1483,7 @@ export async function unmatchedNames(db, { storeId, keys, max }) {
     const cell = `r.cells->${lit(key(k))}`;
     const { rows } = await runStatement(
       db,
-      `SELECT e->>'t' AS name, count(*)::int AS n, (sum(count(*)) OVER ())::int AS total FROM table_rows r CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(${cell})='array' THEN ${cell} ELSE '[]'::jsonb END) e WHERE r.store_id=$1::uuid AND NOT r.private_answer AND jsonb_typeof(e)='object' AND NOT e ? 'id' AND e->>'t' IS NOT NULL GROUP BY 1 ORDER BY 2 DESC, 1 LIMIT $2`,
+      `SELECT ${keptTextSql("e")} AS name, count(*)::int AS n, (sum(count(*)) OVER ())::int AS total FROM table_rows r CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(${cell})='array' THEN ${cell} ELSE '[]'::jsonb END) e WHERE r.store_id=$1::uuid AND NOT r.private_answer AND jsonb_typeof(e)='object' AND NOT e ? 'id' AND ${keptTextSql("e")} IS NOT NULL GROUP BY 1 ORDER BY 2 DESC, 1 LIMIT $2`,
       [store, max],
     );
     if (rows.length)
@@ -3028,26 +3055,116 @@ const personId = (c) =>
   `(CASE WHEN ${holdsPerson(c)} THEN (${c}#>>'{}')::uuid END)`;
 
 /**
+ * DG-593: which words of a column's texts a person typed, by the change log:
+ * the CTEs after `l` (`id`: the rows) and `pc` (`id`, `o`, `t`, `person`: the
+ * texts asked about). `un` then holds the `id` and `o` of every text with a
+ * word that is not known to be typed: Atlas may have taken it from a linked
+ * table while the column was a link, and not every reader may open that table.
+ *
+ * A word is a part of a text between ";", compared as names are. It is typed
+ * when the log shows somebody write it: as a link's entry without `p`, or in a
+ * text that did not have it before. It is not, whatever else the log says, when
+ * the log shows it with `p`, or shows a link become text with a word nobody had
+ * typed there (the row's name then). And nobody can tell, so it is not typed
+ * either, when
+ * - no change of the row names it, or it stood in the text before the oldest
+ *   change the log still has;
+ * - the change that wrote it may have brought an older text back, whose own
+ *   change is gone: the log no longer begins with the store's first change.
+ *   After a clean-up this holds for every word written while the column was
+ *   text, except in a row a form or an import added;
+ * - it came with the copy of a table: an add in a copied table is not told
+ *   apart from one. A row a form or an import added was written by it.
+ *
+ * Reads the changes of each row through the index by row, in the one statement.
+ */
+function typedWordsSql(s, k) {
+  const list = (c) => `jsonb_typeof(${c})='array'`;
+  return [
+    `lg AS MATERIALIZED (SELECT EXISTS (SELECT 1 FROM table_row_changes z WHERE z.store_id=${s} AND z.seq=1) AS whole, EXISTS (SELECT 1 FROM table_stores st JOIN documents d ON d.id=st.document_id OR d.published_as=st.document_id JOIN copy_origins o ON o.document_id=d.id WHERE st.id=${s}) AS copied)`,
+    // `sure`: the log would show it if this change brought an older text back.
+    `ev AS MATERIALIZED (SELECT l.id, c.seq, c.before IS NULL AS added, c.before->${k} AS was, c.after->${k} AS now, (${list(`c.before->${k}`)} AND c.after IS NOT NULL AND ${list(`c.after->${k}`)} IS NOT TRUE) IS TRUE AS turned, c.seq = min(c.seq) OVER (PARTITION BY l.id) AS oldest, ((c.before IS NULL AND c.via IN ('form', 'import')) OR (lg.whole AND NOT (lg.copied AND c.before IS NULL))) AS sure FROM l JOIN table_row_changes c ON c.store_id=${s} AND c.row_id=l.id AND (c.before ? ${k} OR c.after ? ${k}) CROSS JOIN lg)`,
+    // One row a word of a change: on which side it is, in a link's entry or in a text.
+    `wd AS (SELECT ev.id, ev.seq, ${wordSql("u.w")} AS word, ev.added, ev.turned, ev.oldest, ev.sure, bool_or(y.taken) AS taken, bool_or(y.entry AND NOT y.taken) AS said, bool_or(y.entry AND NOT y.taken AND x.old) AS said_before, bool_or(NOT y.entry AND x.old) AS text_before, bool_or(NOT y.entry AND NOT x.old) AS text_after FROM ev CROSS JOIN LATERAL (VALUES (true, ev.was), (false, ev.now)) AS x(old, c) CROSS JOIN LATERAL (SELECT e->>'t' AS t, ${takenSql("e")} AS taken, true AS entry FROM jsonb_array_elements(CASE WHEN ${list("x.c")} THEN x.c ELSE '[]'::jsonb END) e UNION ALL SELECT ${cellTextSql("x.c")}, false, false WHERE ${list("x.c")} IS FALSE) y CROSS JOIN LATERAL regexp_split_to_table(y.t, ';') AS u(w) WHERE ${wordSql("u.w")} <> '' GROUP BY 1, 2, 3, 4, 5, 6, 7)`,
+    `ty AS MATERIALIZED (SELECT wd.id, wd.word FROM wd GROUP BY 1, 2 HAVING NOT bool_or(wd.taken OR (wd.turned AND wd.text_after AND NOT wd.said_before)) AND (bool_or(wd.said) OR (bool_or(wd.text_after AND NOT wd.text_before AND NOT wd.turned AND wd.sure) AND NOT bool_or((wd.oldest AND wd.text_before) OR (wd.added AND wd.text_after AND NOT wd.sure)))))`,
+    `un AS MATERIALIZED (SELECT DISTINCT pc.id, pc.o FROM pc CROSS JOIN LATERAL regexp_split_to_table(pc.t, ';') AS u(w) LEFT JOIN ty ON ty.id=pc.id AND ty.word=${wordSql("u.w")} WHERE NOT pc.person AND ${wordSql("u.w")} <> '' AND ty.id IS NULL)`,
+  ];
+}
+
+/**
+ * DG-593: for each of `texts` (`[{ rowId, text }]`), logged for column `key`
+ * while it was no link, whether the log shows that a person typed it
+ * (`typedWordsSql`). One statement for all.
+ */
+export async function typedTexts(db, { storeId, key: column, texts }) {
+  const store = uuid(storeId, "store");
+  const k = lit(key(column));
+  if (!texts.length) return [];
+  const { rows } = await runStatement(
+    db,
+    `WITH ${[
+      `pc AS MATERIALIZED (SELECT x.id, x.o, x.t, false AS person FROM jsonb_to_recordset($2::jsonb) AS x(id uuid, o bigint, t text))`,
+      `l AS MATERIALIZED (SELECT DISTINCT pc.id FROM pc)`,
+      ...typedWordsSql("$1::uuid", k),
+    ].join(",\n")}
+SELECT DISTINCT un.o::int AS o FROM un`,
+    [
+      store,
+      JSON.stringify(
+        texts.map(({ rowId, text }, o) => ({
+          id: uuid(rowId, "row"),
+          o,
+          t: text,
+        })),
+      ),
+    ],
+  );
+  const unsure = new Set(rows.map(({ o }) => o));
+  return texts.map((_, o) => !unsure.has(o));
+}
+
+/**
+ * DG-593: the words of the text each link cell was made from, as the CTE `kp`
+ * (`id`, `word`) after `l`: of every row whose last change in column `k` turned
+ * a text into this link, and that holds a name Atlas took. Words as in
+ * `typedWordsSql`, and the whole text, for a link to one row is not split.
+ */
+function keptWordsSql(s, k) {
+  const text = cellTextSql("x.was");
+  return `kp AS MATERIALIZED (SELECT DISTINCT x.id, ${wordSql("u.w")} AS word FROM (SELECT l.id, z.was, z.now FROM l CROSS JOIN LATERAL (SELECT c.before->${k} AS was, c.after->${k} AS now FROM table_row_changes c WHERE c.store_id=${s} AND c.row_id=l.id AND (c.before ? ${k} OR c.after ? ${k}) ORDER BY c.seq DESC LIMIT 1) z WHERE l.cells->${k} @> '[{"p": true}]'::jsonb) x CROSS JOIN LATERAL (SELECT p.w FROM regexp_split_to_table(${text}, ';') AS p(w) UNION ALL SELECT ${text}) AS u(w) WHERE jsonb_typeof(x.now)='array' AND jsonb_typeof(x.was) <> 'array')`;
+}
+
+/**
  * DG-586, DG-593: the cells of a column that became a link or a Person
  * column, stopped being one, or points to another table now, rewritten in one
  * guarded statement so none is lost.
  *
- * `from` is null for a plain column. For an old link it is `{ closed, names }`:
- * its entries, each by its row's current name (`names`: `{ storeId, column }`
+ * `from` is null for a plain column. For an old link it is
+ * `{ closed, names, open }`: its entries, each by its row's current name (`names`: `{ storeId, column }`
  * or, for a name worked out, `{ ids, texts, people }`), else by the text
  * someone typed. A name Atlas took from the linked table (`p`) is never
  * written from the entry itself: the row it named is gone, or this person may
  * not read it. With `closed` (the old table is not open to this person) only
- * the texts someone typed count. For an old Person column it is `{ people:
- * true }`: each person by their display name, and nothing for somebody
+ * the texts someone typed count. With `open` (everyone who reads the column
+ * read its text before it became this link) a name Atlas took that names no row
+ * stays too, still marked `p`, when the cell's last change is the one that made
+ * the text a link and the text had that word (`keptWordsSql`).
+ * For an old Person column it is `{ people: true }`: each person by their display name, and nothing for somebody
  * unknown or in an answer of a form that hides names; what else a cell held
  * stays as it was typed.
  *
+ * In a link to another table such a name is marked `p` again, for it is not
+ * this person's word: only an entry somebody typed, and whose row has that
+ * name, goes without.
+ *
  * `to` is null for a column that is neither now (the texts joined with "; ";
  * in a number, date or checkbox column such a text does not fit, as any
- * other), `{ storeId, many, names }` for a link: a text naming exactly one row
+ * other), `{ storeId, many, names, traced }` for a link: a text naming exactly one row
  * links to it, any other stays as text; with `many` a text of several names is
- * split at ";" (never a person's name). `{ people: true, back }` is a Person
+ * split at ";" (never a person's name). With `traced` (the column can have been
+ * a link before) a text not known to be typed (`typedWordsSql`) is marked `p`:
+ * a name Atlas took stays hidden from who cannot open the linked table, also
+ * after the column was text in between. `{ people: true, back }` is a Person
  * column: a text stays, marked as not fitting, also one that looks like a
  * person's id: what stands in a column of another type was typed, and the way
  * back gives the same text. With `back` a cell whose last
@@ -3080,17 +3197,21 @@ export async function convertColumnCells(
   const most = bind(limits.linksPerCell);
   const isPerson = (id) =>
     `EXISTS (SELECT 1 FROM public.subjects p JOIN s ON s.tenant_id=p.tenant_id WHERE p.id=${id})`;
+  // Only an old link whose text was open to its readers keeps such words.
+  const keeps = from?.open === true && !from.people;
   // One row a piece of text: the person, the old entries, or the text (split when it may be).
   let pieces;
   if (from?.people)
-    pieces = `SELECT l.id, 1::bigint AS o, btrim(CASE WHEN NOT ${holdsPerson(cell)} THEN ${cellTextSql(cell)} WHEN l.hidden THEN NULL ELSE u.display_name END) AS t, ${holdsPerson(cell)} AS person FROM l LEFT JOIN public.subjects u ON u.id=${personId(cell)} AND u.tenant_id=(SELECT tenant_id FROM s)`;
+    pieces = `SELECT l.id, 1::bigint AS o, btrim(CASE WHEN NOT ${holdsPerson(cell)} THEN ${cellTextSql(cell)} WHEN l.hidden THEN NULL ELSE u.display_name END) AS t, ${holdsPerson(cell)} AS person, false AS taken FROM l LEFT JOIN public.subjects u ON u.id=${personId(cell)} AND u.tenant_id=(SELECT tenant_id FROM s)`;
   else if (from)
-    pieces = `SELECT l.id, e.o, btrim(COALESCE(NULLIF(btrim(o.name), ''), CASE WHEN NOT COALESCE((e.v->>'p')::boolean, false) THEN e.v->>'t' END)) AS t, (o.person AND btrim(o.name) <> '') IS TRUE AS person FROM l CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(${cell})='array' THEN ${cell} ELSE jsonb_build_array(jsonb_build_object('t', ${cellTextSql(cell)})) END) WITH ORDINALITY AS e(v, o) LEFT JOIN od o ON o.id=(e.v->>'id')::uuid`;
+    pieces = `SELECT l.id, e.o, btrim(COALESCE(NULLIF(btrim(o.name), ''), CASE WHEN ${keeps ? "kp.id IS NOT NULL OR " : ""}NOT COALESCE((e.v->>'p')::boolean, false) THEN e.v->>'t' END)) AS t, (o.person AND btrim(o.name) <> '') IS TRUE AS person, (btrim(o.name) <> '' AND (${takenSql("e.v")} OR lower(btrim(o.name)) IS DISTINCT FROM lower(btrim(e.v->>'t')))) IS TRUE${keeps ? " OR kp.id IS NOT NULL" : ""} AS taken FROM l CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(${cell})='array' THEN ${cell} ELSE jsonb_build_array(jsonb_build_object('t', ${cellTextSql(cell)})) END) WITH ORDINALITY AS e(v, o) LEFT JOIN od o ON o.id=(e.v->>'id')::uuid${keeps ? ` LEFT JOIN kp ON kp.id=l.id AND ${takenSql("e.v")} AND NOT e.v ? 'id' AND kp.word=${wordSql("e.v->>'t'")}` : ""}`;
   else if (to?.people)
     pieces =
-      "SELECT NULL::uuid AS id, 1::bigint AS o, NULL::text AS t, false AS person WHERE false";
+      "SELECT NULL::uuid AS id, 1::bigint AS o, NULL::text AS t, false AS person, false AS taken WHERE false";
   else
-    pieces = `SELECT l.id, e.o, btrim(e.t) AS t, false AS person FROM l LEFT JOIN nm w ON w.k=lower(btrim(${cellTextSql(cell)})) CROSS JOIN LATERAL (SELECT u.t, u.o FROM regexp_split_to_table(${cellTextSql(cell)}, CASE WHEN ${to?.many ? "w.id IS NULL" : "false"} AND array_length(string_to_array(${cellTextSql(cell)}, ';'), 1) <= ${most} THEN ';' ELSE '$^' END) WITH ORDINALITY AS u(t, o)) e`;
+    pieces = `SELECT l.id, e.o, btrim(e.t) AS t, false AS person, false AS taken FROM l LEFT JOIN nm w ON w.k=lower(btrim(${cellTextSql(cell)})) CROSS JOIN LATERAL (SELECT u.t, u.o FROM regexp_split_to_table(${cellTextSql(cell)}, CASE WHEN ${to?.many ? "w.id IS NULL" : "false"} AND array_length(string_to_array(${cellTextSql(cell)}, ';'), 1) <= ${most} THEN ';' ELSE '$^' END) WITH ORDINALITY AS u(t, o)) e`;
+  // An old link's entries say themselves what was typed.
+  const traced = to?.traced === true && !(from && !from.people);
   const joined = "string_agg(pc.t, '; ' ORDER BY pc.o)";
   let made;
   if (to?.people)
@@ -3100,8 +3221,7 @@ export async function convertColumnCells(
         : `WHEN jsonb_typeof(${cell})='string' THEN jsonb_build_object('v', ${cell}, 'bad', true) ELSE ${cell} END`
     } AS cell FROM l LEFT JOIN bk ON bk.id=l.id${from ? ` LEFT JOIN (SELECT pc.id, ${joined} AS t FROM pc GROUP BY pc.id) j ON j.id=l.id` : ""}`;
   else if (to)
-    made =
-      "SELECT y.id, jsonb_agg(CASE WHEN y.row IS NULL THEN jsonb_build_object('t', y.t) ELSE jsonb_build_object('id', y.row, 't', y.t) END ORDER BY y.o) AS cell FROM (SELECT pc.id, pc.o, pc.t, nm.id AS row, row_number() OVER (PARTITION BY pc.id, COALESCE(nm.id::text, lower(pc.t)) ORDER BY pc.o) AS nth FROM pc LEFT JOIN nm ON nm.k=lower(pc.t)) y WHERE y.nth=1 GROUP BY y.id";
+    made = `SELECT y.id, jsonb_agg(CASE WHEN y.row IS NULL THEN jsonb_build_object('t', y.t) ELSE jsonb_build_object('id', y.row, 't', y.t) END || CASE WHEN y.taken THEN jsonb_build_object('p', true) ELSE '{}'::jsonb END ORDER BY y.o) AS cell FROM (SELECT z.*, bool_or(z.atlas) OVER (PARTITION BY z.id, z.same) AS taken, row_number() OVER (PARTITION BY z.id, z.same ORDER BY z.o) AS nth FROM (SELECT pc.id, pc.o, pc.t, nm.id AS row, COALESCE(nm.id::text, lower(pc.t)) AS same, ${traced ? "(pc.taken OR un.id IS NOT NULL)" : "pc.taken"} AS atlas FROM pc LEFT JOIN nm ON nm.k=lower(pc.t)${traced ? " LEFT JOIN un ON un.id=pc.id AND un.o=pc.o" : ""}) z) y WHERE y.nth=1 GROUP BY y.id`;
   else
     made = `SELECT pc.id, to_jsonb(${joined}) AS cell FROM pc GROUP BY pc.id`;
   // The person each cell lost in its last change, when that change was a conversion.
@@ -3116,8 +3236,10 @@ export async function convertColumnCells(
     `l AS (SELECT r.id, r.cells, r.position, r.private_answer AS private, (r.via_form IS NOT NULL AND r.created_by=r.via_form) AS hidden FROM table_rows r WHERE r.store_id=${G.s}${to?.back ? "" : ` AND r.cells ? ${k}`} AND EXISTS (SELECT 1 FROM s) ORDER BY r.id FOR UPDATE OF r)`,
     `od AS MATERIALIZED (${namesSql(from && !from.closed ? from.names : null, bind)})`,
     `nm AS MATERIALIZED (SELECT lower(btrim(x.name)) AS k, (array_agg(x.id))[1] AS id FROM (${namesSql(to?.names ?? null, bind)}) x WHERE btrim(x.name) <> '' GROUP BY 1 HAVING count(*)=1)`,
+    ...(keeps ? [keptWordsSql(G.s, k)] : []),
     `pa AS (${pieces})`,
-    `pc AS MATERIALIZED (SELECT pa.id, pa.o, pa.t, pa.person FROM pa WHERE pa.t <> '')`,
+    `pc AS MATERIALIZED (SELECT pa.id, pa.o, pa.t, pa.person, pa.taken FROM pa WHERE pa.t <> '')`,
+    ...(traced ? typedWordsSql(G.s, k) : []),
     ...(to?.people ? [`bk AS MATERIALIZED (${lost})`] : []),
     `mk AS MATERIALIZED (${made})`,
     // Every link the column holds afterwards: an entry that stays keeps its index row.

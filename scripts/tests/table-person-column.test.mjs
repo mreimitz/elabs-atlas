@@ -21,6 +21,8 @@ import { convertColumnCells } from "../../server/managed/table-rows.mjs";
 const TENANT = "11111111-1111-4111-8111-111111111111";
 const PERSON = "type: person";
 const TEXT = "type: text";
+/** A version whose bytes are no UTF-8 text. */
+const BROKEN = "\u00ff\u00fe";
 const visits = (who, label = "Who") => `table: 1
 title: Visits
 one: visit
@@ -39,6 +41,9 @@ ${who ? `  - { key: who, label: ${label}, ${who} }\n` : ""}views:
  * as it is `now`, `cells` the stored cells of its rows. `who` applies it.
  * `fixed`: it has no rows of its own and shows a fixed copy, which was sent
  * with the text `taken` and `published` with that one (the same by default).
+ * `publications`: `{ of, at }`, the older text by its index, and when: an older
+ * text with index `i` was saved at `-i`. `elsewhere`: a fixed copy of its rows is
+ * shown by another table.
  */
 function world({
   after,
@@ -50,6 +55,8 @@ function world({
   filled = false,
   linked = null,
   fixed = null,
+  publications = [],
+  elsewhere = false,
   who = "dana",
 }) {
   const f = fixture();
@@ -159,7 +166,7 @@ function world({
   }));
   const texts = earlier.map((yaml) => ({
     id: randomUUID(),
-    bytes: Buffer.from(yaml),
+    bytes: Buffer.from(yaml, yaml === BROKEN ? "latin1" : "utf8"),
   }));
   if (fixed) {
     // Only a published table is asked for a copy.
@@ -252,6 +259,42 @@ function world({
         return { rows: texts.filter((one) => values[0].includes(one.id)) };
       if (text.startsWith("SELECT k FROM unnest"))
         return { rows: filled ? values[1].map((k) => ({ k })) : [] };
+      // Whether the column was a link before: the versions that name both, then their texts.
+      if (text.startsWith("WITH RECURSIVE o(id)"))
+        return {
+          rows: texts
+            .filter(({ bytes }) =>
+              ["link", ...values[1]].every((word) => bytes.includes(word)),
+            )
+            .map(({ id }) => ({ id })),
+        };
+      if (text.startsWith("SELECT r.source_bytes AS bytes"))
+        return { rows: texts.filter((one) => values[0].includes(one.id)) };
+      // Whether the text before a link was open to everyone who reads the table.
+      if (text.startsWith("SELECT d.id FROM documents d WHERE d.id=$1::uuid"))
+        return {
+          rows: inPublic === null && !elsewhere ? [{ id: values[0] }] : [],
+        };
+      if (text.startsWith("SELECT v.id FROM revisions v"))
+        return {
+          rows: texts
+            .slice(0, Number(text.match(/LIMIT (\d+)$/)[1]))
+            .map(({ id }) => ({ id })),
+        };
+      if (text.startsWith("SELECT EXISTS (SELECT 1 FROM publications p")) {
+        const made = -texts.findIndex(({ id }) => id === values[1]);
+        const last = publications
+          .filter(({ at }) => at < made)
+          .sort((a, b) => b.at - a.at)[0];
+        return {
+          rows: [
+            {
+              ever: publications.length > 0,
+              id: last ? texts[last.of].id : null,
+            },
+          ],
+        };
+      }
       if (text.startsWith("SELECT EXISTS"))
         return {
           rows: [{ yes: earlier.some((yaml) => yaml.includes("person")) }],
@@ -553,6 +596,232 @@ test("a text that looks like an id stays a text in a Person column", async () =>
     made,
     /CASE WHEN bk\.id IS NOT NULL THEN bk\.cell WHEN jsonb_typeof\(l\.cells->'who'\)='string' THEN jsonb_build_object\('v', l\.cells->'who', 'bad', true\) ELSE l\.cells->'who' END/,
   );
+});
+
+/** The words of a text are looked for in the log: a name Atlas took is marked again. */
+const tracesWords = ({ text }) => text.includes("ty AS MATERIALIZED");
+
+test("a text that becomes a link again is traced in the log, and only when it can have been one", async () => {
+  // No table of the double is open to dana; an approval goes on without it.
+  const again = visits(`type: link, table: ws/${randomUUID()}`);
+  const before = visits(`type: link, table: ws/${randomUUID()}`);
+  const other = visits(TEXT).replace(
+    "label: No, type: text",
+    "label: link, type: text",
+  );
+  const traced = async (from, earlier) => {
+    const w = world({ after: again, earlier });
+    await w.apply(from, { approval: true });
+    assert.equal(w.conversions.length, 1);
+    return tracesWords(w.conversions[0]);
+  };
+  assert.equal(await traced(visits(TEXT), [visits(TEXT), before]), true);
+  // A person's name takes no mark, and a text beside it in the column does.
+  assert.equal(await traced(visits(PERSON), [visits(PERSON), before]), true);
+  // It never was a link; the word stands elsewhere in the text.
+  assert.equal(await traced(visits(TEXT), [visits(TEXT), other]), false);
+  // A version nobody can read, or more than are looked at: the log decides.
+  assert.equal(await traced(visits(TEXT), ["who: link"]), true);
+  assert.equal(
+    await traced(visits(TEXT), Array(VERSIONS_MAX + 1).fill(other)),
+    true,
+  );
+  // A link's own entries say what was typed.
+  assert.equal(await traced(before, [before]), false);
+});
+
+test("whether a column was a link is asked of every table it was copied from", async () => {
+  const w = world({
+    after: visits(`type: link, table: ws/${randomUUID()}`),
+    earlier: [visits(TEXT)],
+  });
+  await w.apply(visits(TEXT), { approval: true });
+  const asked = w.sent.find((text) => text.startsWith("WITH RECURSIVE o(id)"));
+  assert.match(asked, /copy_origins c WHERE c\.document_id=o\.id/);
+  assert.match(asked, /d\.published_as=o\.id/);
+});
+
+test("a name Atlas took stays marked in the link the words become", async () => {
+  const names = { ids: [randomUUID()], texts: ["North"], people: [false] };
+  const to = { storeId: randomUUID(), many: false, names };
+  const made = ({ text }) =>
+    text.slice(text.indexOf("mk AS"), text.indexOf("fl AS"));
+  const marks =
+    "CASE WHEN y.taken THEN jsonb_build_object('p', true) ELSE '{}'::jsonb END";
+  // Text again: what the log does not show somebody type.
+  const back = await statementOf({ to: { ...to, traced: true } });
+  assert.ok(made(back).includes(marks));
+  assert.ok(made(back).includes("(pc.taken OR un.id IS NOT NULL) AS atlas"));
+  assert.ok(
+    made(back).includes("LEFT JOIN un ON un.id=pc.id AND un.o=pc.o"),
+    "by the piece of text",
+  );
+  // A link to another table: the row's name, unless somebody typed these words.
+  const from = { closed: false, names };
+  const over = await statementOf({ from, to: { ...to, traced: true } });
+  assert.equal(tracesWords(over), false);
+  assert.ok(made(over).includes(marks));
+  assert.match(
+    over.text,
+    /\(btrim\(o\.name\) <> '' AND \(\(\(e\.v->'p'\) = 'true'::jsonb\) IS TRUE OR lower\(btrim\(o\.name\)\) IS DISTINCT FROM lower\(btrim\(e\.v->>'t'\)\)\)\) IS TRUE AS taken/,
+  );
+  // Never traced: the log is not read.
+  assert.equal(tracesWords(await statementOf({ to })), false);
+});
+
+/** Whether a change of the link `who` (`earlier`: its older texts) keeps the words that name no row. */
+async function keepsWords({ to = TEXT, earlier, writtenBy, ...more }) {
+  const w = world({ after: visits(to), earlier, ...more });
+  await w.apply(earlier[0], {
+    approval: true,
+    ...(writtenBy ? { writtenBy } : {}),
+  });
+  assert.equal(w.conversions.length, 1);
+  return w.conversions[0].text.includes("kp AS MATERIALIZED");
+}
+
+test("a word that names no row stays only where everyone who reads the column read its text", async () => {
+  const FIRMS = `type: link, table: ws/${randomUUID()}`;
+  const DESKS = `type: link, table: ws/${randomUUID()}`;
+  const [L, D, T] = [visits(FIRMS), visits(DESKS), visits(TEXT)];
+  for (const [says, kept, given] of [
+    ["never published", true, { earlier: [L, T] }],
+    [
+      "to another table",
+      true,
+      { to: `type: link, table: ws/${randomUUID()}`, earlier: [L, T] },
+    ],
+    ["two links in a row", true, { earlier: [D, L, L, T] }],
+    [
+      "the text was published",
+      true,
+      { earlier: [L, T, L], publications: [{ of: 1, at: -0.5 }] },
+    ],
+    [
+      "an older version of the same text was published",
+      true,
+      { earlier: [L, T, T, L], publications: [{ of: 2, at: -1.5 }] },
+    ],
+    [
+      "only the link before the text was published",
+      false,
+      { earlier: [L, T, L], publications: [{ of: 2, at: -1.5 }] },
+    ],
+    [
+      "a text was published, but not the last one",
+      false,
+      {
+        earlier: [L, T, L, T],
+        publications: [
+          { of: 3, at: -2.5 },
+          { of: 2, at: -1.5 },
+        ],
+      },
+    ],
+    [
+      "an older text was published, and nothing since",
+      false,
+      { earlier: [L, T, L, T], publications: [{ of: 3, at: -2.5 }] },
+    ],
+    [
+      "the text was published only once it was a link",
+      false,
+      { earlier: [L, T], publications: [{ of: 1, at: 0.5 }] },
+    ],
+    [
+      "the published version had it as a number",
+      false,
+      {
+        earlier: [L, T, visits("type: number")],
+        publications: [{ of: 2, at: -1.5 }],
+      },
+    ],
+    [
+      "the published version lacked it",
+      false,
+      { earlier: [L, T, visits(null)], publications: [{ of: 2, at: -1.5 }] },
+    ],
+    [
+      "it was a formula before",
+      false,
+      { earlier: [L, visits('type: formula, formula: "{no}"'), T] },
+    ],
+    ["it was new as a link", false, { earlier: [L, visits(null), T] }],
+    ["it always was a link", false, { earlier: [L, L] }],
+    ["a version is unreadable", false, { earlier: [L, "no: table", T] }],
+    ["its bytes are no text", false, { earlier: [L, BROKEN, T] }],
+    ["a fixed copy is elsewhere", false, { earlier: [L, T], elsewhere: true }],
+    [
+      "more versions than are looked at",
+      false,
+      { earlier: [...Array(VERSIONS_MAX).fill(L), T] },
+    ],
+    [
+      "one version fewer",
+      true,
+      { earlier: [...Array(VERSIONS_MAX - 1).fill(L), T] },
+    ],
+    [
+      "its rows came with this publication",
+      false,
+      { earlier: [L, T], writtenBy: randomUUID() },
+    ],
+  ])
+    assert.equal(await keepsWords(given), kept, says);
+});
+
+test("only a column that leaves a link is asked whether its text was open", async () => {
+  const LINK = `type: link, table: ws/${randomUUID()}`;
+  const asked = async (after, before) => {
+    const w = world({ after: visits(after), earlier: [visits(before)] });
+    await w.apply(visits(before), { approval: true });
+    return w.sent.filter((text) =>
+      text.startsWith("SELECT d.id FROM documents d WHERE d.id="),
+    ).length;
+  };
+  assert.equal(await asked(TEXT, LINK), 1);
+  assert.equal(await asked(LINK, TEXT), 0);
+  assert.equal(await asked(TEXT, PERSON), 0);
+});
+
+test("a word of the text a link was made from stays, marked as Atlas's", async () => {
+  const names = { ids: [randomUUID()], texts: ["North"], people: [false] };
+  const to = { storeId: randomUUID(), many: false, names };
+  const from = { closed: false, names, open: true };
+  const taken = "((e.v->'p') = 'true'::jsonb) IS TRUE";
+  for (const change of [{ from }, { from, to }]) {
+    const { text } = await statementOf(change);
+    const kept = text.slice(text.indexOf("kp AS"), text.indexOf("pa AS"));
+    // The cell's last change, and only when it made a text a link.
+    assert.ok(
+      kept.includes(
+        "(c.before ? 'who' OR c.after ? 'who') ORDER BY c.seq DESC LIMIT 1",
+      ),
+      text,
+    );
+    assert.ok(
+      kept.includes(
+        "WHERE jsonb_typeof(x.now)='array' AND jsonb_typeof(x.was) <> 'array'",
+      ),
+    );
+    const pieces = text.slice(text.indexOf("pa AS"), text.indexOf("pc AS"));
+    assert.ok(pieces.includes("CASE WHEN kp.id IS NOT NULL OR NOT COALESCE("));
+    assert.ok(pieces.includes("IS TRUE OR kp.id IS NOT NULL AS taken"));
+    // An entry that names a row goes by the row, as before.
+    assert.ok(
+      pieces.includes(
+        `LEFT JOIN kp ON kp.id=l.id AND ${taken} AND NOT e.v ? 'id' AND kp.word=lower(btrim(e.v->>'t', '`,
+      ),
+    );
+  }
+  // Never for a text its readers may not have read, nor for people.
+  for (const change of [
+    { from: { ...from, open: false } },
+    { from: { closed: false, names } },
+    { from: { people: true, open: true } },
+    { to },
+  ])
+    assert.ok(!(await statementOf(change)).text.includes("kp"));
 });
 
 /** What one save writes for the rows of `linked`, whose link `who` it turns into text. */

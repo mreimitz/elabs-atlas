@@ -10,6 +10,7 @@ import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { CHART_STARTERS } from "../../src/spec/chart-starters.mjs";
+import { chartClient } from "./helpers/chart-rows-answers.mjs";
 import { installDom } from "./helpers/story-studio-dom.mjs";
 import { ssrTestServer } from "./helpers/vite-server.mjs";
 import { ROWS_NOT_LOADED, TABLE_CHART } from "./helpers/table-chart.mjs";
@@ -43,6 +44,8 @@ const { largestLayout, stepColumns } = await load(
   "src/managed/figures/chart-step-figure.tsx",
 );
 const { printChart } = await load("src/story-player/print/print-chart.tsx");
+const { configureManaged } = await load("src/managed/store.ts");
+const { CHART_ROWS_LABELS } = await load("src/managed/charts/chart-rows.ts");
 
 const STEPPED = CHART_STARTERS["chart-only"];
 const STILL = STEPPED.replace(/^steps:\n[\s\S]*$/m, "");
@@ -158,17 +161,33 @@ test("the fallback and the description say the chart and its steps in words", as
   assert.equal(authored.staticFallback().text, "In short.");
 });
 
-test("a scene of a chart that reads a table is one beat that says its rows are not loaded", async () => {
+test("a scene of a chart that reads a table loads its rows on the stage, which says what stands in the way", async () => {
+  const client = chartClient({ status: "unavailable" });
+  configureManaged({ client });
   await mounted(TABLE_CHART, async (adapter, box) => {
     assert.equal(adapter.beats.count(), 1);
-    assert.equal(
-      box.querySelector('[data-slot="chart-rows-not-loaded"]').textContent,
-      ROWS_NOT_LOADED,
-    );
+    const deadline = Date.now() + 30_000;
+    while (
+      !box.textContent.includes(CHART_ROWS_LABELS.unavailable) &&
+      Date.now() < deadline
+    )
+      await act(() => new Promise((done) => setTimeout(done, 20)));
+    assert.ok(box.textContent.includes(CHART_ROWS_LABELS.unavailable));
+    assert.equal(client.calls.length, 1);
     assert.equal(box.querySelector('[data-part="chart-sheet"]'), null);
-    assert.ok(adapter.accessibleDescription().includes(ROWS_NOT_LOADED));
+    assert.ok(!box.textContent.includes(ROWS_NOT_LOADED));
+    assert.ok(adapter.accessibleDescription().includes("Deliveries recovered"));
+    assert.ok(adapter.staticFallback().text.includes("Deliveries recovered"));
     assert.ok(adapter.staticFallback().text.includes(ROWS_NOT_LOADED));
   });
+});
+
+test("a scene of a table chart that is only loaded, as for print, says its rows are not loaded", async () => {
+  const adapter = adapterOf(TABLE_CHART);
+  await adapter.load(new AbortController().signal);
+  assert.ok(adapter.staticFallback().text.includes(ROWS_NOT_LOADED));
+  assert.ok(!adapter.accessibleDescription().includes(ROWS_NOT_LOADED));
+  adapter.dispose();
 });
 
 test("a text that holds no chart fails to load; a scene that may not be shown is the placeholder", async () => {

@@ -103,6 +103,8 @@ import {
   type SearchPageWithComments,
   type SearchReferencePage,
   parsePublicationSnapshot,
+  parseChartRows,
+  type ChartRowsResponse,
   parseReview,
   parseProposalMerge,
   type ProposalMerge,
@@ -372,6 +374,8 @@ export class ManagedApiError extends Error {
     } | null = null,
     /** DG-592: the parts of a file the server misses, else none. */
     readonly missingParts: readonly number[] = [],
+    /** DG-593: why a chart is `too-large-to-draw` (`rows` or `time`), else null. */
+    readonly reason: string | null = null,
   ) {
     super(message);
     this.name = "ManagedApiError";
@@ -2106,6 +2110,15 @@ export interface ManagedClient {
     shown: { publicationId: string } | { revisionId: string },
     signal?: AbortSignal,
   ): Promise<DocumentChangedSinceVisit>;
+  /**
+   * DG-593: `GET /api/v1/charts/{id}/rows` (`readChartRows`): the rows one saved version of a
+   * chart is drawn from, as this person may read them now.
+   */
+  readChartRows(
+    documentId: string,
+    shown: { publicationId: string } | { revisionId: string },
+    signal?: AbortSignal,
+  ): Promise<ChartRowsResponse>;
   /** DG-145: the image objects `GET /publications/{id}/snapshot` links, with their publication addresses. */
   publicationImages(
     publicationId: string,
@@ -2608,6 +2621,7 @@ function refusal(
     body?.column ?? null,
     body?.import ?? null,
     body?.missingParts ?? [],
+    body?.reason ?? null,
   );
   // DG-278: a session that ended goes to the sign-in screen, once per page (`session-end.ts`).
   noteAuthRefusal(error.status, error.code);
@@ -4552,6 +4566,16 @@ export function createManagedClient(
             : { revisionId: shown.revisionId },
         )}`,
         parseDocumentChangedSinceVisit,
+        signal,
+      ),
+    readChartRows: async (documentId, shown, signal) =>
+      get(
+        `${V1}/charts/${id(documentId)}/rows${query(
+          "publicationId" in shown
+            ? { publicationId: id(shown.publicationId) }
+            : { revisionId: id(shown.revisionId) },
+        )}`,
+        parseChartRows,
         signal,
       ),
     publicationImages: async (publicationId, signal) =>

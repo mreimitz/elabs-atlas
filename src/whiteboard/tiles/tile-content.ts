@@ -21,6 +21,7 @@ import {
 import { thumbnailPath } from "../../history/story-thumbnails";
 import { storyScene } from "../../home/asset-cover-model";
 import type { ManagedClient } from "../../managed/client";
+import type { Chart } from "../../spec/chart-source.mjs";
 import {
   snapshotCatalog,
   snapshotComponentFiles,
@@ -49,6 +50,8 @@ export type TileClient = Pick<
   | "documentReferences"
   | "publicationReferences"
   | "getPublishedDocument"
+  | "readChartRows"
+  | "getPublicationSnapshot"
 >;
 
 /** The drawing code (`tile-draw.tsx`), loaded on the first diagram or chart. */
@@ -61,10 +64,10 @@ export interface TileDrawing {
   ): Promise<Blob | null>;
   /**
    * The chart as a picture; null for a text that holds none; a `note` for one whose rows are
-   * not loaded (DG-593), said on the tile.
+   * not loaded (DG-593), said on the tile. A chart that reads a table comes with its rows.
    */
   chart(
-    text: string,
+    source: string | Chart,
     theme: TileTheme,
     signal: AbortSignal,
     /** The width of its place for one unit of its height. */
@@ -204,10 +207,40 @@ async function contentOf(
     }
     case "chart": {
       const yaml = await text();
-      const { chart } = await drawing();
-      return drawn((by) =>
-        chart(yaml, by.theme, by.signal, shapeAspect(by.shape)),
+      const draw = async (what: string | Chart) => {
+        const { chart } = await drawing();
+        return drawn((by) =>
+          chart(what, by.theme, by.signal, shapeAspect(by.shape)),
+        );
+      };
+      // DG-593: a chart that reads a table names `data.table`; only such a text loads the reader
+      // of rows.
+      if (!yaml.includes("table")) return draw(yaml);
+      const rows = await import("../../managed/charts/chart-rows");
+      if (!rows.readsTable(yaml)) return draw(yaml);
+      const shown = await tools.request(() =>
+        rows.loadShownChart(
+          {
+            documentId: source.asset,
+            revisionId: source.revisionId,
+            publicationId: source.publicationId,
+            text: yaml,
+          },
+          { signal, client },
+        ),
       );
+      if (shown.status !== "chart")
+        return {
+          body: { kind: "excerpt", text: rows.chartRowsWords(shown) },
+          live: true,
+          retryable: rows.canRetry(shown),
+        };
+      const note = rows.tileNote(shown);
+      return {
+        ...(await draw(shown.chart)),
+        live: true,
+        ...(note ? { note } : {}),
+      };
     }
     case "image": {
       const images = await tools.request(() =>

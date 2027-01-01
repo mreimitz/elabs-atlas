@@ -247,8 +247,8 @@ definition, `rows` the table's rows as the rows API answers them (`{ cells }`), 
 ordered by the view: the function applies no filter and does not sort. `people` (names by ID),
 `linkedColumns` and `closedLinks` are the fields of the same answer; the other arguments are below. The rows API answers in pages: only the
 first page has `linkedColumns`, and `people` covers the rows of its own page. A caller that reads several
-pages keeps the `linkedColumns` of the first and merges `people` of all of them. It gives `{ rows, worked, diagnostics, gaps, state }`; `rows`
-and `worked` are `null` when a diagnostic is an error; `resolveChart` answers `{ chart, diagnostics, gaps, state }`, its warnings with those of the
+pages keeps the `linkedColumns` of the first and merges `people` of all of them. It gives `{ rows, worked, diagnostics, gaps, omittedColumns, state }`; `rows`
+and `worked` are `null` when a diagnostic is an error; `resolveChart` answers `{ chart, diagnostics, gaps, omittedColumns, state }`, its warnings with those of the
 chart, errors first.
 
 **Formulas first, then the rows left out.** The chart's formulas are worked out over every row handed in, and only
@@ -272,6 +272,10 @@ Of several reasons the lowest in this table counts.
 
 `gaps` lists `{ column, reason, count }`: what the chart leaves empty or out, for the page to say. It is
 never silent. A row left out counts once, for the first reason that applies.
+
+`omittedColumns` lists the keys of the columns left out whole, closed or `derived` (below). Their cells are no gap, so a
+place that shows no warning says from this list that the drawing is not whole. A column named only in `leavesForReaders`
+is drawn and is not in it.
 
 | `reason`     | What happened                                                                                                                                                                                                                       |
 | ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -316,7 +320,7 @@ never silent. A row left out counts once, for the first reason that applies.
   - `none`: every value as it is, also one that looks like an ID.
   - `person`: a value that is a whole ID becomes the name in `people`. Without a name the whole cell is not usable. Any other
     text stays; nothing is looked for inside a longer text.
-  - `derived`, and everything else: the whole column is left out, of whatever type, with one warning, or the chart is refused (below). Its filled cells count as not usable.
+  - `derived`, and everything else: the whole column is left out, of whatever type, with one warning, or the chart is refused (below). In the rules below its filled cells count as not usable; they are no gap, and the column is named in `omittedColumns`.
 
   For a link column the same holds for the names of its linked rows. A `person` column, and a `lookup` that `linkedColumns`
   describes as `person`, never show an ID, whatever is said here.

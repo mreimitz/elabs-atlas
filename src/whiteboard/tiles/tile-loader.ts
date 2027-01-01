@@ -31,6 +31,8 @@
  *   replaced the one asked for. If the source still answers with that version, the preview failed.
  * - **Updates swap.** A new version loads beside the one shown and replaces it when it is whole.
  *   When it fails, the one shown stays and the next refresh tries again.
+ * - **Live contents are read again** (DG-593: a chart with the rows of a table) after every read
+ *   of the source. A picture whose rows cannot be read again stays and says it may be old.
  * - Nothing is kept outside this object: `reset` aborts every load and revokes every URL.
  */
 import type { DocumentKind } from "../../managed/guards";
@@ -42,6 +44,9 @@ import {
   type TileSource,
   type TileView,
 } from "./tile-model";
+
+/** DG-593: the words of `CHART_ROWS_LABELS.old`, kept here: the chart code loads with a chart. */
+const CHART_ROWS_OLD = "These rows may be old: they could not be read again.";
 
 /** Requests in flight at once, all tiles of the board together. */
 export const TILE_REQUESTS = 6;
@@ -78,6 +83,12 @@ export interface TileContent {
   readonly partial?: boolean;
   /** Draws the same content in another theme, without a request. */
   readonly redraw?: (tools: ContentTools) => Promise<TileBody>;
+  /** DG-593: it holds something that changes without a new version: read it again. */
+  readonly live?: boolean;
+  /** Words for a read that may work next time: a picture already shown stays instead. */
+  readonly retryable?: boolean;
+  /** A line shown on the content. */
+  readonly note?: string;
 }
 
 /** The placed part does not exist in its source any more. */
@@ -157,6 +168,10 @@ interface Held {
   theme: TileTheme;
   redraw: TileContent["redraw"];
   redrawing: boolean;
+  live: boolean;
+  note: string | null;
+  /** Its rows could not be read again. */
+  old: boolean;
 }
 
 interface Part {
@@ -292,6 +307,8 @@ export function createTileLoader<S extends SourceRead>(
   /** Whether the version `held` stands for could not be read. */
   const unread = (held: Held | null) =>
     held !== null && (held.status === "error" || held.refused);
+  /** Whether a read of the source is a reason to load `held`'s version once more. */
+  const stale = (held: Held | null) => unread(held) || Boolean(held?.live);
   const versionOf = (source: S) =>
     `${source.revisionId} ${source.publicationId ?? ""}`;
 
@@ -360,6 +377,11 @@ export function createTileLoader<S extends SourceRead>(
       status: held.status === "ready" ? "ready" : "partial",
       body: held.body,
       ...full,
+      ...(held.old
+        ? { note: CHART_ROWS_OLD }
+        : held.note
+          ? { note: held.note }
+          : {}),
     };
   }
 
@@ -488,7 +510,7 @@ export function createTileLoader<S extends SourceRead>(
     drop(entry, slot.next);
     slot.next = null;
     const again =
-      slot.again && slot.shown?.version === wanted && unread(slot.shown);
+      slot.again && slot.shown?.version === wanted && stale(slot.shown);
     slot.again = false;
     if (!again && (slot.shown?.version === wanted || slot.failed === wanted))
       return;
@@ -506,6 +528,9 @@ export function createTileLoader<S extends SourceRead>(
       theme,
       redraw: undefined,
       redrawing: false,
+      live: false,
+      note: null,
+      old: false,
     };
     // Beside a preview already shown, or a failure tried again, the new one waits until it is whole.
     const first = !slot.shown?.body && !again;
@@ -539,6 +564,18 @@ export function createTileLoader<S extends SourceRead>(
       if (signal.aborted) return;
       // A scene made after the approval is not gone: it has no approved version.
       const content = answer === GONE && approved ? noVersion : answer;
+      if (
+        content !== GONE &&
+        content.retryable &&
+        slot.next === held &&
+        slot.shown?.body?.kind === "picture"
+      ) {
+        slot.next = null;
+        slot.shown.old = true;
+        drop(entry, held);
+        changed(entry);
+        return;
+      }
       if (content === GONE) held.status = "gone";
       else {
         held.body = content.body;
@@ -546,6 +583,8 @@ export function createTileLoader<S extends SourceRead>(
         held.title = content.title ?? null;
         held.status = content.partial ? "partial" : "ready";
         held.redraw = content.redraw;
+        held.live = Boolean(content.live);
+        held.note = content.note ?? null;
       }
       if (slot.next === held) {
         const old = slot.shown;
@@ -677,7 +716,7 @@ export function createTileLoader<S extends SourceRead>(
           if (!state.recheck)
             for (const part of entry.parts.values()) {
               part.failed = null;
-              part.again = unread(part.shown);
+              part.again = stale(part.shown);
             }
           if (!same) changed(entry);
           ensure(entry);

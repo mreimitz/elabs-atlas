@@ -213,26 +213,49 @@ const ChartStepFigure = lazy(() =>
   })),
 );
 
+const TableChartStep = lazy(() =>
+  import("./figures/chart-step-figure").then((module) => ({
+    default: module.TableChartStep,
+  })),
+);
+
+interface PartChart {
+  readonly chart: Chart | null;
+  /** DG-593: the text of a chart that reads a table, which loads its rows where it is drawn. */
+  readonly table: string | null;
+  readonly status: "loading" | "ready" | "failed";
+}
+
+const NO_PART_CHART: PartChart = {
+  chart: null,
+  table: null,
+  status: "loading",
+};
+
 /** The chart `part` holds, read once `wanted`; null until then and when it cannot be read. */
 function usePartChart(part: FigurePart, wanted: boolean) {
   const { documentId, revisionId, publicationId } = part;
-  const [read, setRead] = useState<{
-    chart: Chart | null;
-    status: "loading" | "ready" | "failed";
-  }>({ chart: null, status: "loading" });
+  const [read, setRead] = useState<PartChart>(NO_PART_CHART);
   useEffect(() => {
     if (!wanted) return;
     const abort = new AbortController();
-    setRead({ chart: null, status: "loading" });
+    setRead(NO_PART_CHART);
     void Promise.all([
       readPart({ documentId, revisionId, publicationId }, abort.signal),
       import("./figures/chart-step-figure"),
     ])
-      .then(([content, figure]) => figure.prepareChart(content.text ?? ""))
-      .catch(() => null)
-      .then((chart) => {
+      .then(async ([content, figure]) => {
+        const text = content.text ?? "";
+        if (figure.tableChartOutline(text)) return { chart: null, table: text };
+        return { chart: await figure.prepareChart(text), table: null };
+      })
+      .catch(() => ({ chart: null, table: null }))
+      .then((found) => {
         if (!abort.signal.aborted)
-          setRead({ chart, status: chart ? "ready" : "failed" });
+          setRead({
+            ...found,
+            status: found.chart || found.table ? "ready" : "failed",
+          });
       });
     return () => abort.abort();
   }, [documentId, revisionId, publicationId, wanted]);
@@ -245,7 +268,7 @@ function usePartChart(part: FigurePart, wanted: boolean) {
  */
 export function ChartCardPicture({ part }: { part: FigurePart }) {
   const { ref, visible } = usePreviewVisible();
-  const { chart, status } = usePartChart(part, useSeen(visible));
+  const { chart, table, status } = usePartChart(part, useSeen(visible));
   return (
     <div
       ref={ref}
@@ -257,12 +280,25 @@ export function ChartCardPicture({ part }: { part: FigurePart }) {
             ? "sketch"
             : "loading"
       }
-      className={chart ? "absolute inset-0 bg-card p-2" : "absolute inset-0"}
+      className={
+        status === "ready" ? "absolute inset-0 bg-card p-2" : "absolute inset-0"
+      }
     >
       {chart ? (
         <div inert aria-hidden="true" className="size-full">
           <Suspense fallback={null}>
             <ChartStepFigure chart={chart} step={null} />
+          </Suspense>
+        </div>
+      ) : table !== null ? (
+        <div inert aria-hidden="true" className="flex size-full flex-col">
+          <Suspense fallback={null}>
+            <TableChartStep
+              target={{ ...part, text: table }}
+              step={null}
+              interactive={false}
+              gapLine={false}
+            />
           </Suspense>
         </div>
       ) : null}

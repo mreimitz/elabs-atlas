@@ -329,6 +329,20 @@ test("a diagram, a chart, an image and a scene's picture stand on the board itse
   }
 });
 
+test("DG-593: a tile's note stands under its picture, which keeps the rest of the box", () => {
+  const view = named("chart", { kind: "picture", picture: PICTURE });
+  const image = (html) => html.match(/<image data-tile-preview=""[^>]*>/)[0];
+  const noted = face({ ...view, note: "Published version" });
+  assert.match(image(noted), / x="0" y="0" width="480" height="296"/);
+  assert.match(image(noted), /preserveAspectRatio="xMidYMid meet"/);
+  // It stands below the picture, bare on the board like what is placed there.
+  assert.match(noted, /data-tile-note=""><text x="8" y="312"/);
+  assert.equal(noted.match(/<rect/g).length, 1);
+  const plain = face(view);
+  assert.match(image(plain), / x="0" y="0" width="480" height="320"/);
+  assert.doesNotMatch(plain, /data-tile-note/);
+});
+
 test("DG-536: a cropped image draws its window over the whole box, and nothing outside it", () => {
   const html = face(named("image", { kind: "picture", picture: PICTURE }), {
     own: true,

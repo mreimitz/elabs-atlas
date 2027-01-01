@@ -19,7 +19,15 @@ import {
   SHEET_WIDTHS,
 } from "../../chart/chart-sheet-model.mjs";
 import { StepText } from "../../chart/chart-walkthrough";
-import { isCardChart, type Chart } from "../../spec/chart-source.mjs";
+import { cardPlaceholdersIn } from "../../spec/chart-card-schema.mjs";
+import { placeholdersIn } from "../../spec/chart-schema.mjs";
+import {
+  isCardChart,
+  loadChartDefinition,
+  type Chart,
+} from "../../spec/chart-source.mjs";
+import type { ChartRowsTarget } from "../charts/chart-rows";
+import { TableChart } from "../charts/chart-rows-view";
 import { chartOf, preloadChart } from "./chart-figure-sheet";
 
 export { unloadedNote } from "./chart-figure-sheet";
@@ -37,6 +45,66 @@ export function chartInWords(chart: Chart): string {
     ? chartCardSheetModel(chart)
     : chartSheetModel(chart);
   return model.description?.text || model.name;
+}
+
+/**
+ * DG-593: what a chart that reads a table says before its rows are loaded (its steps, and its
+ * description, headline or title, from the text alone); null for every other text.
+ */
+export function tableChartOutline(text: string): {
+  readonly steps: readonly { readonly title?: string | null }[];
+  readonly words: string | undefined;
+} | null {
+  const chart = loadChartDefinition(text).chart;
+  if (!chart?.rowsFrom) return null;
+  const placeholders = isCardChart(chart) ? cardPlaceholdersIn : placeholdersIn;
+  return {
+    steps: chart.steps,
+    // A placeholder is filled from the rows, which are not there yet.
+    words: [
+      chart.text.description?.text,
+      chart.text.headline?.text,
+      chart.title,
+    ].find((text) => text && !placeholders(text).length),
+  };
+}
+
+/**
+ * DG-593: `ChartStepFigure` for a chart that loads its rows first; `step` counts from 0, null
+ * is the whole chart. `interactive` false leaves the button to read again out.
+ */
+export function TableChartStep({
+  target,
+  step,
+  interactive,
+  gapLine,
+}: {
+  readonly target: ChartRowsTarget;
+  readonly step: number | null;
+  readonly interactive?: boolean;
+  readonly gapLine?: boolean;
+}) {
+  return (
+    <TableChart
+      target={target}
+      interactive={interactive}
+      gapLine={gapLine}
+      className="size-full min-h-0"
+    >
+      {(chart) => (
+        <div className="min-h-0 flex-1">
+          <ChartStepFigure
+            chart={chart}
+            step={
+              step !== null && chart.steps.length
+                ? Math.min(step, chart.steps.length - 1)
+                : null
+            }
+          />
+        </div>
+      )}
+    </TableChart>
+  );
 }
 
 /** The chart's layouts, the widest first. */

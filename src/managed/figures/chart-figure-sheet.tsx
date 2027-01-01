@@ -13,7 +13,14 @@ import {
 } from "../../chart/chart-sheet";
 import { ChartWalkthrough } from "../../chart/chart-walkthrough";
 import { rowsNote } from "../../chart/chart-unloaded";
-import { isCardChart, loadChart, readChart } from "../../spec/chart-source.mjs";
+import {
+  isCardChart,
+  loadChart,
+  readChart,
+  type Chart,
+} from "../../spec/chart-source.mjs";
+import { readsTable, type ChartVersion } from "../charts/chart-rows";
+import { TableChart } from "../charts/chart-rows-view";
 
 export type LoadedChart = ReturnType<typeof loadChart>;
 
@@ -37,7 +44,11 @@ export function unloadedNote(text: string): string | null {
  */
 export function preloadChart(text: string): Promise<unknown> {
   const chart = chartOf(text);
-  if (!chart) return Promise.resolve();
+  return chart ? preloadDrawing(chart) : Promise.resolve();
+}
+
+/** `preloadChart` for a chart already resolved (DG-593: with the rows of its table). */
+export function preloadDrawing(chart: Chart): Promise<unknown> {
   return isCardChart(chart) ? loadChartCardSheet() : loadChartSheetPlot();
 }
 
@@ -47,6 +58,7 @@ export default function ChartFigureSheet({
   invalid,
   hideHeading = false,
   walkthrough = false,
+  target,
 }: {
   readonly text: string;
   readonly paper: boolean;
@@ -59,9 +71,31 @@ export default function ChartFigureSheet({
    * table are missing.
    */
   readonly invalid: (note: string | null) => ReactNode;
+  /**
+   * DG-593: the saved version `text` is. With it a chart that reads a table loads its rows;
+   * without it (a print view) such a chart says its rows are not loaded.
+   */
+  readonly target?: ChartVersion;
 }) {
   const chart = useMemo(() => chartOf(text), [text]);
-  if (!chart) return <>{invalid(unloadedNote(text))}</>;
+  const table = useMemo(
+    () => target !== undefined && readsTable(text),
+    [target, text],
+  );
   const Drawing = walkthrough ? ChartWalkthrough : ChartSheet;
-  return <Drawing chart={chart} paper={paper} hideHeading={hideHeading} />;
+  const draw = (drawn: Chart) => (
+    <Drawing chart={drawn} paper={paper} hideHeading={hideHeading} />
+  );
+  if (table && target)
+    return (
+      <TableChart
+        target={{ ...target, text }}
+        words={invalid}
+        interactive={!paper}
+      >
+        {draw}
+      </TableChart>
+    );
+  if (!chart) return <>{invalid(unloadedNote(text))}</>;
+  return draw(chart);
 }

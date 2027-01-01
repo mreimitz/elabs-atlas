@@ -73,6 +73,8 @@ export declare function chartRowsFromTable(
   state: ChartRowsState;
   diagnostics: ChartDiagnostic[];
   gaps: ColumnGaps[];
+  /** Keys of the columns left out whole: closed, or derived from people's names. */
+  omittedColumns: string[];
 };
 
 export declare function resolveChart(
@@ -85,6 +87,7 @@ export declare function resolveChart(
   state?: ChartRowsState;
   diagnostics: ChartDiagnostic[];
   gaps: ColumnGaps[];
+  omittedColumns: string[];
 };
 
 export type TableForm =

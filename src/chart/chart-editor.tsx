@@ -144,6 +144,11 @@ interface ChartEditorText {
   source: string;
   /** The chart's new text, after every edit that leaves a valid chart. */
   onChange: (text: string) => void;
+  /**
+   * DG-593: the Data view of a chart that reads a table, whose rows the caller loads; `draft` is
+   * the text as written. Absent, the view says the rows are not loaded.
+   */
+  tableData?: (draft: string) => ReactNode;
 }
 
 /** The editor on its own, with its own bar. */
@@ -1099,10 +1104,16 @@ export function ChartEditor(props: ChartEditorProps) {
         {view === "data" ? (
           <div className="flex min-h-0 flex-1 flex-col-reverse gap-4 overflow-auto bg-muted p-3 sm:p-6 lg:flex-row">
             <div className="min-w-0 flex-1">
-              {notice}
-              {chart && !broken ? (
-                <ChartDataView chart={chart} apply={apply} />
-              ) : null}
+              {waiting && props.tableData ? (
+                props.tableData(state.text)
+              ) : (
+                <>
+                  {notice}
+                  {chart && !broken ? (
+                    <ChartDataView chart={chart} apply={apply} />
+                  ) : null}
+                </>
+              )}
             </div>
             {chart ? (
               <aside

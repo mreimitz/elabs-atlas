@@ -216,6 +216,9 @@ export interface TileFaceProps {
   readonly crop?: Rect;
 }
 
+/** The strip of a tile's note, under its picture. */
+const NOTE_H = 24;
+
 /** What a tile of `w` by `h` board units shows, from its own origin. */
 export const TileFace = memo(function TileFace({
   view,
@@ -297,7 +300,14 @@ export const TileFace = memo(function TileFace({
     <>
       <Surface w={w} h={h} />
       {body.kind === "picture" ? (
-        <Picture picture={body.picture} w={w} h={h} fade={fade} crop={crop} />
+        <Picture
+          picture={body.picture}
+          w={w}
+          // A note stands under the picture, never over its source line.
+          h={"note" in view && view.note ? h - NOTE_H : h}
+          fade={fade}
+          crop={crop}
+        />
       ) : (
         <svg width={w} height={h} className={fade ? "wb-tile-in" : undefined}>
           {body.kind === "excerpt" ? (
@@ -319,6 +329,19 @@ export const TileFace = memo(function TileFace({
           )}
         </svg>
       )}
+      {"note" in view && view.note ? (
+        // DG-593: "Published version", or that the rows may be old. Its own box clips it.
+        <svg width={w} height={h} data-tile-note="">
+          <text
+            x={8}
+            y={h - 8}
+            fontSize={12}
+            style={{ fill: "var(--muted-foreground)" }}
+          >
+            {view.note}
+          </text>
+        </svg>
+      ) : null}
     </>
   );
 });

@@ -557,6 +557,8 @@ export interface ErrorBody {
   import?: { importId: string; folderId: string };
   /** DG-592: the parts of a file the server still misses, with the 409 of finish. */
   missingParts?: number[];
+  /** DG-593 `too-large-to-draw`: `rows` or `time`. */
+  reason?: string;
 }
 
 /** Thrown when a body does not match the contract; carries the failing location only. */
@@ -2344,6 +2346,8 @@ export function parseErrorBody(value: unknown): ErrorBody | null {
         "column",
         "import",
         "missingParts",
+        "reason",
+        "max",
       ],
     );
     const named = (name: "key" | "table" | "column") =>
@@ -2358,6 +2362,10 @@ export function parseErrorBody(value: unknown): ErrorBody | null {
       ...named("key"),
       ...named("table"),
       ...named("column"),
+      // DG-593: with `too-large-to-draw` only; `max` is read by nobody here.
+      ...("reason" in v
+        ? { reason: string(v.reason, "Error.reason", { max: 64 }) }
+        : {}),
       error: string(v.error, "Error.error", { min: 1 }),
       code: string(v.code, "Error.code", { min: 1 }),
       requestId: string(v.requestId, "Error.requestId", { min: 1 }),
@@ -5833,6 +5841,133 @@ export function parsePublishedDocument(
   if (out.snapshot.root.revisionId !== out.publication.revisionId)
     fail(`${where}.snapshot.root.revisionId`);
   return out;
+}
+
+/** DG-593: `GET /charts/{id}/rows` (`readChartRows`), the `ChartRows` schema. */
+export type ChartRowsResponse =
+  | ({
+      status: "rows";
+      table: {
+        columns: { key: string; label: string; type: string }[];
+        views: { id: string; name: string }[];
+      };
+      rows: { cells: Record<string, unknown> }[];
+      people: Record<string, string>;
+      linkedColumns: Record<string, { type: string }>;
+      personOrigins: Record<string, "none" | "person" | "derived">;
+    } & Record<
+      "hiddenColumns" | "closedLinks" | "leftOut" | "leavesForReaders",
+      string[]
+    >)
+  | { status: "published"; documentId: string; publicationId: string }
+  | { status: "unavailable" };
+
+const ORIGINS = ["none", "person", "derived"] as const;
+
+export function parseChartRows(
+  value: unknown,
+  where = "ChartRows",
+): ChartRowsResponse {
+  const status = (value as { status?: unknown } | null)?.status;
+  if (status === "unavailable") {
+    shape(value, where, ["status"]);
+    return { status };
+  }
+  if (status === "published") {
+    const v = shape(value, where, ["status", "documentId", "publicationId"]);
+    return {
+      status,
+      documentId: string(v.documentId, `${where}.documentId`, { min: 1 }),
+      publicationId: string(v.publicationId, `${where}.publicationId`, {
+        min: 1,
+      }),
+    };
+  }
+  if (status !== "rows") fail(`${where}.status`);
+  const v = shape(
+    value,
+    where,
+    [
+      "status",
+      "table",
+      "rows",
+      "people",
+      "linkedColumns",
+      "personOrigins",
+      "hiddenColumns",
+      "closedLinks",
+      "leftOut",
+      "leavesForReaders",
+    ],
+    ["rowsVersion"],
+  );
+  const table = shape(v.table, `${where}.table`, ["columns", "views"]);
+  const map = <T>(
+    input: unknown,
+    at: string,
+    item: (value: unknown, at: string) => T,
+  ): Record<string, T> => {
+    if (input === null || typeof input !== "object" || Array.isArray(input))
+      fail(at);
+    return Object.fromEntries(
+      Object.entries(input as Obj).map(([key, entry]) => [
+        key,
+        item(entry, `${at}.${key}`),
+      ]),
+    );
+  };
+  const keys = (name: keyof typeof v & string) =>
+    array(v[name], `${where}.${name}`, 1000, (item, at) => string(item, at));
+  return {
+    status,
+    table: {
+      columns: array(
+        table.columns,
+        `${where}.table.columns`,
+        1000,
+        (item, at) => {
+          const c = shape(item, at, ["key", "label", "type"]);
+          return {
+            key: string(c.key, `${at}.key`),
+            label: string(c.label, `${at}.label`),
+            type: string(c.type, `${at}.type`),
+          };
+        },
+      ),
+      views: array(table.views, `${where}.table.views`, 1000, (item, at) => {
+        const view = shape(item, at, ["id", "name"]);
+        return {
+          id: string(view.id, `${at}.id`),
+          name: string(view.name, `${at}.name`),
+        };
+      }),
+    },
+    rows: array(v.rows, `${where}.rows`, 5000, (item, at) => {
+      const row = shape(item, at, ["cells"]);
+      return { cells: map(row.cells, `${at}.cells`, (cell) => cell) };
+    }),
+    people: map(v.people, `${where}.people`, (name, at) => string(name, at)),
+    linkedColumns: map(
+      v.linkedColumns,
+      `${where}.linkedColumns`,
+      (item, at) => {
+        const linked = shape(item, at, ["type"]);
+        return { type: string(linked.type, `${at}.type`) };
+      },
+    ),
+    personOrigins: map(
+      v.personOrigins,
+      `${where}.personOrigins`,
+      (item, at) => {
+        if (!ORIGINS.includes(item as (typeof ORIGINS)[number])) fail(at);
+        return item as (typeof ORIGINS)[number];
+      },
+    ),
+    hiddenColumns: keys("hiddenColumns"),
+    closedLinks: keys("closedLinks"),
+    leftOut: keys("leftOut"),
+    leavesForReaders: keys("leavesForReaders"),
+  };
 }
 
 /** `PublicationSnapshot` (`getPublicationSnapshot`): one publication's pinned render snapshot. */

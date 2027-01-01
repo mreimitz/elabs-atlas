@@ -438,6 +438,29 @@ export const RUNTIME_ALLOWLIST = Object.freeze([
   "src/spec/table-templates.mjs",
   "src/spec/table-workbook.mjs",
   "src/spec/table-json-schema.mjs",
+  // DG-592: the workbook reader (imports itself only) and the plan of an Excel or CSV import
+  // server/managed/table-import-plan.mjs works out in its worker thread (the reader, the table
+  // format and the formula language above only).
+  "src/spec/xlsx/ranges.mjs",
+  "src/spec/xlsx/formula-text.mjs",
+  "src/spec/xlsx/zip.mjs",
+  "src/spec/xlsx/xml.mjs",
+  "src/spec/xlsx/formats.mjs",
+  "src/spec/xlsx/styles.mjs",
+  "src/spec/xlsx/limits.mjs",
+  "src/spec/xlsx/package.mjs",
+  "src/spec/xlsx/drawings.mjs",
+  "src/spec/xlsx/sheet.mjs",
+  "src/spec/xlsx/read-workbook.mjs",
+  "src/spec/table-import/rules.mjs",
+  "src/spec/table-import/columns.mjs",
+  "src/spec/table-import/regions.mjs",
+  "src/spec/table-import/index.mjs",
+  "src/spec/table-import/csv.mjs",
+  "src/spec/table-import/excel-formula.mjs",
+  "src/spec/table-import/excel-expression.mjs",
+  "src/spec/table-import/formulas.mjs",
+  "src/spec/table-import/compare.mjs",
   // DG-562: the chart editor's pure edits server/managed/chart-operations.mjs applies for the MCP
   // chart facade's verb write (SHARED_SPEC_RUNTIME; they import each other, the chart modules
   // above and yaml only). Of src/chart/, only these and the DG-561 checks below ship.
@@ -1432,6 +1455,29 @@ export const SHARED_SPEC_RUNTIME = Object.freeze([
   "src/spec/table-templates.mjs",
   "src/spec/table-workbook.mjs",
   "src/spec/table-json-schema.mjs",
+  // DG-592: the workbook reader (imports itself only) and the plan of an Excel or CSV import
+  // server/managed/table-import-plan.mjs works out in its worker thread (the reader, the table
+  // format and the formula language above only).
+  "src/spec/xlsx/ranges.mjs",
+  "src/spec/xlsx/formula-text.mjs",
+  "src/spec/xlsx/zip.mjs",
+  "src/spec/xlsx/xml.mjs",
+  "src/spec/xlsx/formats.mjs",
+  "src/spec/xlsx/styles.mjs",
+  "src/spec/xlsx/limits.mjs",
+  "src/spec/xlsx/package.mjs",
+  "src/spec/xlsx/drawings.mjs",
+  "src/spec/xlsx/sheet.mjs",
+  "src/spec/xlsx/read-workbook.mjs",
+  "src/spec/table-import/rules.mjs",
+  "src/spec/table-import/columns.mjs",
+  "src/spec/table-import/regions.mjs",
+  "src/spec/table-import/index.mjs",
+  "src/spec/table-import/csv.mjs",
+  "src/spec/table-import/excel-formula.mjs",
+  "src/spec/table-import/excel-expression.mjs",
+  "src/spec/table-import/formulas.mjs",
+  "src/spec/table-import/compare.mjs",
   // DG-562: the chart editor's pure edits the MCP chart facade's operations apply, and the
   // resolved values they read (each other, the chart modules above and yaml only).
   "src/spec/chart-language.mjs",

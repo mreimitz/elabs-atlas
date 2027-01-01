@@ -32,7 +32,7 @@ Most tables people bring to Atlas live in Excel today. Today's file import turns
 - [ ] The Create window asks "A workbook or a document" for Excel; the document path is today's file import
 - [ ] MCP `table_import` `plan` (returns the plan and the comparison) and `commit`
 
-- [ ] Assistant parity (owner rule 2026-12-18: an agent can do over MCP everything a person can do in the UI): every row of "Assistant parity" works over MCP, documented in `docs/managed-mcp.md`, with the contract version raised; the served skill is updated as that section says; a fresh assistant session with only MCP and the served skill imports the budget sample, reads the three differences of the comparison, leaves one table out and creates the workbook, recorded in the item's log
+- [ ] Assistant parity (owner rule 2026-12-18: an agent can do over MCP everything a person can do in the UI): every row of "Assistant parity" works over MCP, documented in `docs/managed-mcp.md`, with the contract version raised; the served skill is updated as that section says; a fresh assistant session with only MCP and the served skill imports the budget sample, reads the differences of the comparison and their causes, leaves one table out and creates the workbook, recorded in the item's log
 ## Scope
 
 In: the above. Out: importing the same file again into an existing workbook (decision 40: after version one), Google Sheets and Numbers files.
@@ -53,7 +53,7 @@ Skill: Adds Excel import to `references/tables.md`.
 
 ## Acceptance (pass/fail)
 
-- The fixture `budget-2027.xlsx` (built from `planning/Research/RS-45-user-tables/outputs/prototype/src/imports.jsx` `BUDGET` as a real file, checked in under `scripts/tests/fixtures/`) gives exactly the plan of the prototype: six sheets, four tables, three connections, the translations of `FORMULAS`, and the comparison 10 of 16 calculated cells (and 7 of 8 day rates) with each difference and its cause: “Brightlne” in Orders B7, which is not in Suppliers, moves three calculated cells and one day rate; “tbc” in Orders D8, which is not a number, moves three calculated cells.
+- The fixture `budget-2027.xlsx` (built from `planning/Research/RS-45-user-tables/outputs/prototype/src/imports.jsx` `BUDGET` as a real file, checked in under `scripts/tests/fixtures/`) gives exactly the plan of the prototype: six sheets, four tables, two connections from formulas, the translations of `FORMULAS`, and the comparison 10 of 16 calculated cells (and 7 of 8 day rates) with each difference and its cause: “Brightlne” in Orders B7, which is not in Suppliers, moves three calculated cells and one day rate; “tbc” in Orders D8, which is not a number, moves three calculated cells. The third connection of the prototype, Rate history to Suppliers, has no formula in the file, so the window offers it as a suggestion.
 - `planning/Research/RS-45-user-tables/outputs/prototype/checks/imp.mjs` (3 steps) against the hosted build.
 - A file with a macro imports without running it; a file over the limit is refused before reading; a ZIP bomb is refused.
 - A 1,000,000-row CSV imports in under 5 minutes with progress; Stop leaves nothing behind.

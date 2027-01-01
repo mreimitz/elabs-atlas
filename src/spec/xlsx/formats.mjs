@@ -66,12 +66,41 @@ export function serialText(serial, kind, date1904 = false) {
   return kind === "month" ? month : `${month}-${pad(date.getUTCDate())}`;
 }
 
+// A formatter is made once: `toLocaleString` with options makes a new one for every cell.
+const PLAIN = new Intl.NumberFormat("en-US", {
+  useGrouping: false,
+  maximumSignificantDigits: 15,
+});
+
 /** A number in digits: never with an exponent, which no column of numbers takes. */
-export const plainNumber = (value) =>
-  value.toLocaleString("en-US", {
-    useGrouping: false,
-    maximumSignificantDigits: 15,
-  });
+export function plainNumber(value) {
+  // Up to 15 digits nothing is rounded, so the number's own words are the same.
+  const text = String(value);
+  const own =
+    text.length <= 15 || (text.length === 16 && text.includes("."))
+      ? /^-?\d+(\.\d+)?$/.test(text) && !Object.is(value, -0)
+      : false;
+  return own ? text : PLAIN.format(value);
+}
+
+/** The formatters of the formats met; a file may name many, so only some are kept. */
+const FORMATTERS = new Map();
+const FORMATTERS_MAX = 500;
+function formatter(grouping, whole, least, most) {
+  const key = `${grouping}|${whole}|${least}|${most}`;
+  let found = FORMATTERS.get(key);
+  if (!found) {
+    if (FORMATTERS.size >= FORMATTERS_MAX) FORMATTERS.clear();
+    found = new Intl.NumberFormat("en-US", {
+      useGrouping: grouping,
+      minimumIntegerDigits: whole,
+      minimumFractionDigits: least,
+      maximumFractionDigits: most,
+    });
+    FORMATTERS.set(key, found);
+  }
+  return found;
+}
 
 // ---------------------------------------------------------------- DG-592: the whole format
 
@@ -318,15 +347,12 @@ export function showNumber(value, format) {
   const [whole, fraction = ""] = found.digits.replace(/,+$/, "").split(".");
   const most = Math.min(fraction.replace(/,/g, "").length, 20);
   const least = Math.min((fraction.match(/0/g) ?? []).length, most);
-  const digits = Math.abs(amount).toLocaleString("en-US", {
-    useGrouping: /[0#?],[0#?]/.test(whole),
-    minimumIntegerDigits: Math.max(
-      1,
-      Math.min((whole.match(/0/g) ?? []).length, 21),
-    ),
-    minimumFractionDigits: least,
-    maximumFractionDigits: most,
-  });
+  const digits = formatter(
+    /[0#?],[0#?]/.test(whole),
+    Math.max(1, Math.min((whole.match(/0/g) ?? []).length, 21)),
+    least,
+    most,
+  ).format(Math.abs(amount));
   const sign = amount < 0 && /[1-9]/.test(digits) ? "-" : "";
   // Without a "0" before the point, a zero there is not written (`??`, `#.00`).
   const written = whole.includes("0")

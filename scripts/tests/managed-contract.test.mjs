@@ -264,6 +264,14 @@ test("managed OpenAPI references, operation IDs and path identities are complete
           "^(?:base|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$",
         );
         assert.equal(parameter.schema.maxLength, 36);
+      } else if (
+        op.operationId === "sendTableImportPart" &&
+        parameter.name === "number"
+      ) {
+        // DG-592: the parts of a file are counted from 1.
+        assert.equal(parameter.schema.type, "integer");
+        assert.equal(parameter.schema.minimum, 1);
+        assert.ok(parameter.schema.maximum > 0);
       } else if (op.path.startsWith("/api/v1/design-transfers/")) {
         // DG-551: a link's token and a file's content hash, both fixed in form.
         assert.match(
@@ -735,6 +743,7 @@ test("x-status implemented is exactly the set of routes the managed server mount
       !TABLE_PUBLISH_ROUTES[route] &&
       !WORKBOOK_ROUTES[route] &&
       !TABLE_DOWNLOAD_ROUTES[route] &&
+      !TABLE_IMPORT_ROUTES[route] &&
       !TABLE_ERASURE_ROUTES[route] &&
       !TABLE_UNDELETE_ROUTES[route] &&
       !TABLE_ANSWER_ROUTES[route] &&
@@ -2691,6 +2700,19 @@ const TABLE_DOWNLOAD_ROUTES = {
     "document-download-setting-set",
 };
 
+// DG-592: an Excel or CSV file sent in parts, and the plan worked out from it.
+const TABLE_IMPORT_ROUTES = {
+  "POST /api/v1/folders/{folderId}/table-imports": "table-import-start",
+  "GET /api/v1/folders/{folderId}/table-imports/{importId}":
+    "table-import-read",
+  "DELETE /api/v1/folders/{folderId}/table-imports/{importId}":
+    "table-import-stop",
+  "PUT /api/v1/folders/{folderId}/table-imports/{importId}/parts/{number}":
+    "table-import-part",
+  "POST /api/v1/folders/{folderId}/table-imports/{importId}/finish":
+    "table-import-finish",
+};
+
 // DG-615: erasing rows for good (asserted in its own test below).
 const TABLE_ERASURE_ROUTES = {
   "POST /api/v1/tables/{tableId}/rows/erase": "table-rows-erase",
@@ -2905,6 +2927,51 @@ test("DG-591 downloads: mounted, session only, the download actions, If-Match on
   ])
     assert.equal(action(id), "table.download", id);
   assert.equal(action("setDownloadSetting"), "table.download.manage");
+});
+
+test("DG-592 table imports: mounted, session only, document.create, a key on the start alone", () => {
+  const sample = "0b8f6c1e-3a52-4d7e-9c41-5f2a7d9e1b30";
+  const ops = operations.filter(
+    (op) => TABLE_IMPORT_ROUTES[`${op.method.toUpperCase()} ${op.path}`],
+  );
+  assert.equal(ops.length, Object.keys(TABLE_IMPORT_ROUTES).length);
+  for (const op of ops) {
+    const key = `${op.method.toUpperCase()} ${op.path}`;
+    assert.equal(
+      managedRoute(
+        op.path.replace("{number}", "1").replace(/\{[^}]+\}/g, sample),
+        op.method.toUpperCase(),
+      )?.name,
+      TABLE_IMPORT_ROUTES[key],
+      key,
+    );
+    assert.equal(op["x-status"], "implemented", key);
+    assert.equal(op["x-work-item"], "DG-592", key);
+    assert.equal(op["x-authorization-action"], "document.create", key);
+    assert.deepEqual(op.security, [{ managedSession: [] }], key);
+    const refs = op.parameters.map((p) => p.$ref?.split("/").at(-1));
+    assert.equal(
+      refs.includes("IdempotencyKey"),
+      op.operationId === "startTableImport",
+      key,
+    );
+    assert.equal(refs.includes("Csrf"), op.method !== "get", key);
+    assert.equal(refs.includes("IfMatch"), false, key);
+  }
+  // Who reads the contract learns what the plan must never be taken for.
+  const { TableImportPlan: plan, Error: error } = contract.components.schemas;
+  const [comparison] = plan.properties.comparison.anyOf;
+  assert.match(
+    comparison.properties.causes.properties.items.items.properties.id
+      .description,
+    /no lasting identity/,
+  );
+  assert.match(
+    plan.properties.suggestions.description,
+    /Never among connections/,
+  );
+  assert.deepEqual(error.properties.import.required, ["importId", "folderId"]);
+  assert.equal(error.properties.missingParts.type, "array");
 });
 
 test("DG-585 table people: mounted, session or one API key, table.rows.write, at most 20 of exactly three keys", () => {

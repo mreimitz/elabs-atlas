@@ -951,6 +951,19 @@ test("every managed write transaction site is gated or a reviewed identity exemp
         exempted.push("request answer pruning");
         continue;
       }
+      // DG-592: the deletion of expired Excel and CSV imports, before a
+      // start, after a stop and daily. No person or session; it deletes rows of
+      // table_imports whose time is over with their parts, and the parts of
+      // failed ones, reads nothing else and answers only how many. Matched by its exact body.
+      if (
+        file === "table-import-services.mjs" &&
+        /^\s*\(tx\)\s*=>\s*tx\.tableImports\.removeGone\(\{ now, parts, except, onFound \}\),?\s*$/.test(
+          args,
+        )
+      ) {
+        exempted.push("expired table imports");
+        continue;
+      }
       // DG-594: the daily pruning of a table's changes. No person or
       // session; it calls only the database function prune_table_row_changes
       // (migration 160, SECURITY DEFINER), which refuses fewer than 90 kept
@@ -1398,6 +1411,12 @@ test("every managed write transaction site is gated or a reviewed identity exemp
     "request-answer-prune.mjs": 1,
     // DG-594: the daily pruning of a table's changes (reviewed exemption above).
     "table-changes-prune.mjs": 1,
+    // DG-592: start, one part, finish, an interrupted import read, stop, and
+    // what the worker's process writes as the person who asked (how far it
+    // is, its outcome, and the end of a stopped one's lease); each
+    // authenticates with c.authenticate(tx, actor) first. And the deletion of
+    // expired imports (reviewed exemption).
+    "table-import-services.mjs": 9,
     // DG-339: the release announcement at start (reviewed exemption above).
     "release-announcement.mjs": 1,
     // DG-403: the database job ledger's day record (reviewed exemption above).
@@ -1616,7 +1635,7 @@ test("every managed write transaction site is gated or a reviewed identity exemp
   // daily pruning of a table's changes. DG-400 S1 one more: the SCIM
   // provisioning token's lookup and last-use record, which no session reaches.
   // DG-400 S2 one more: the SCIM client's deactivation and reactivation.
-  assert.equal(exempted.length, 65);
+  assert.equal(exempted.length, 66);
 });
 
 test("evidence time is taken before the first directory request", async () => {

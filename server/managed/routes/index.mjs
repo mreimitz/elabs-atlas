@@ -32,6 +32,7 @@ import { viewRoutes } from "./views.mjs";
 import { templateImportRoutes } from "./template-imports.mjs";
 import { markdownImportRoutes } from "./markdown-imports.mjs";
 import { fileImportRoutes } from "./file-imports.mjs";
+import { tableImportRoutes } from "./table-imports.mjs";
 import { mcpSkillRoutes } from "./mcp-skills.mjs";
 import { storyContractRoutes } from "./story-contracts.mjs";
 import { storyManifestRoutes } from "./story-manifest.mjs";
@@ -145,6 +146,8 @@ const coreRoutes = defineRoutes([
  * 503 until the composition provides `dependencies.skills`.
  * `fileImportRoutes` (DG-388) say whether this deployment imports files and import a PDF or
  * Office file as a private draft; 503 until the composition provides `dependencies.fileImports`.
+ * `tableImportRoutes` (DG-592) take an Excel or CSV file in parts and answer the plan worked out
+ * from it; 503 until the composition provides `dependencies.tableImports`.
  * `storyContractRoutes` (DG-222-D) serve the compiler contract of a published brand
  * template; 503 until the composition provides `dependencies.presentationContracts`.
  * `storyManifestRoutes` (DG-288) resolve a story into the session manifest for the caller;
@@ -233,6 +236,7 @@ export const managedRouteFragments = Object.freeze([
   templateImportRoutes,
   markdownImportRoutes,
   fileImportRoutes,
+  tableImportRoutes,
   mcpSkillRoutes,
   storyContractRoutes,
   storyManifestRoutes,

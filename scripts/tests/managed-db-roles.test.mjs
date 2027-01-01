@@ -309,6 +309,9 @@ const LOCK_SITES = {
   // The claim, and the run-token check before a renewal, folder record,
   // completion or release.
   "repositories/starter-content.mjs": ["starter_content", "starter_content"],
+  // DG-592: the person's import before a part, its finish or its stop; and
+  // the expired or failed one a clean-up step deletes from, skipped when somebody holds it.
+  "repositories/table-imports.mjs": ["table_imports", "table_imports"],
   // DG-543: a whiteboard merge row, before a stage records its progress.
   "repositories/whiteboard-merges.mjs": ["whiteboard_merges"],
 };
@@ -1104,6 +1107,18 @@ test("comparable privilege strings, as the PostgreSQL suite reads them", () => {
     "brand_settings.updated_by": "UPDATE",
     "brand_settings.version": "UPDATE",
     "feedback_settings.repository": "UPDATE",
+    // DG-592: how far an import is, its plan or its error, and its end.
+    "table_imports.error": "UPDATE",
+    "table_imports.expires_at": "UPDATE",
+    "table_imports.finished_at": "UPDATE",
+    "table_imports.idempotency_key": "UPDATE",
+    "table_imports.lease_until": "UPDATE",
+    "table_imports.plan": "UPDATE",
+    "table_imports.received_bytes": "UPDATE",
+    "table_imports.rows_compared": "UPDATE",
+    "table_imports.rows_read": "UPDATE",
+    "table_imports.stage": "UPDATE",
+    "table_imports.state": "UPDATE",
     "feedback_settings.sealed_token": "UPDATE",
     "feedback_settings.token_hint": "UPDATE",
     "feedback_settings.updated_at": "UPDATE",

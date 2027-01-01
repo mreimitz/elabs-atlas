@@ -805,6 +805,14 @@ export const TABLE_COVERAGE = Object.freeze({
     backup: "excluded",
     reason: "the progress of a file import; the imported document is carried",
   },
+  table_imports: {
+    backup: "excluded",
+    reason: "an Excel or CSV file on its way in, half an hour long",
+  },
+  table_import_parts: {
+    backup: "excluded",
+    reason: "the parts of such a file; its person still has it",
+  },
   exports: {
     backup: "excluded",
     reason: "downloads a person made; they export again",

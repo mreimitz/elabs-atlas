@@ -452,6 +452,10 @@ export const PURGE_SOFT_COLUMNS = Object.freeze({
   // DG-615: the receipts of erased rows outlive their table.
   "table_erasures.store_id": { use: "ignore" },
   "table_erasure_runs.store_id": { use: "ignore" },
+  // DG-592: where the tables of an unfinished import are to go. The import
+  // lives half an hour, and every step of it looks the folder up first; a
+  // folder is never kept for it.
+  "table_imports.folder_id": { use: "ignore" },
   "event_outbox.resource_id": { use: "ignore" },
   "asset_objects.object_key": { use: "ignore" },
 });

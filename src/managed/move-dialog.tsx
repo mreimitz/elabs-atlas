@@ -68,7 +68,7 @@ import {
 export const MOVE_LABELS = {
   title: (name: string) => `Move “${name}”`,
   description:
-    "Choose where it goes. Atlas checks the move first and shows who would gain access.",
+    "Choose where it goes. Atlas checks the move first and tells you if anyone may get more access.",
   // The destination groups are named like the sidebar's areas.
   personal: AREA_LABELS.personal,
   shared: AREA_LABELS.shared,
@@ -82,15 +82,16 @@ export const MOVE_LABELS = {
   moving: "Moving…",
   cancel: "Cancel",
   moved: "Moved",
-  stays: "Who can see it does not change.",
-  broadensTitle: "More people will get access",
+  stays:
+    "Atlas found nobody who gets more access from this move. People who have access only through the current place may lose it.",
+  broadensTitle: "This move may give more access",
   broadens:
-    "People who can see the destination folder will be able to see this, including its published diagrams. New reviewers may also see earlier proposals for its diagrams.",
-  confirm: "I understand that more people will get access.",
-  draftsTitle: "More people will be able to read your drafts",
+    "After this move, at least one person or group may be able to see or do more than today. The new folder can be the reason, or sharing set on an item itself. This can include published diagrams, and new reviewers may also see earlier proposals for diagrams.",
+  confirm: "I understand that this move may give more access.",
+  draftsTitle: "More people may be able to read your drafts",
   drafts:
-    "People in the new place can read your unpublished drafts there, not only what you published.",
-  confirmDrafts: "I understand that these people can read my drafts.",
+    "After this move, more people may be able to read your unpublished drafts, not only what you published.",
+  confirmDrafts: "I understand that more people may be able to read my drafts.",
   blockedTitle: "This move is not possible",
   blocked:
     "It would show unpublished history to people who cannot see it today. Publish or remove those drafts first, or choose another folder.",

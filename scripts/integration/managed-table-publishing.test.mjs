@@ -1547,6 +1547,63 @@ test("DG-588 a table published to Public with its rows", async (t) => {
     },
   );
 
+  // Values of a published fixed copy count as today's only while it is the one
+  // published now. Without the comparison with `whilePublished` in `stillOpen`
+  // (table-publishing.mjs) both approvals answer 201 instead of 422, and Eva
+  // reads the 1450 of a version that is not published any more.
+  await t.test(
+    "a request whose source was published again while it waited is sent again",
+    async () => {
+      const {
+        draft,
+        shown: source,
+        row,
+      } = await theirs("Published while waiting", "copy");
+      const { lines, orders, regions } = await through(source);
+      const waiting = [];
+      for (const id of [orders, regions])
+        waiting.push([id, ok(await submit(id, answered(lines, "show")), 201)]);
+      // Which publications the approval asks about again stays on the server.
+      for (const [, proposal] of waiting) {
+        const review = await send(
+          erin,
+          "GET",
+          `/api/v1/proposals/${proposal.id}/table`,
+        );
+        ok(review);
+        assert.ok(!review.body.includes("whilePublished"), review.body);
+        assert.ok(!review.body.includes(source), review.body);
+      }
+
+      ok(await change(draft, row, { rate: 1999 }, w.owner));
+      await approve(ok(await submit(draft, { rows: "copy" }, w.owner), 201));
+      for (const [id, proposal] of waiting) {
+        const res = await w.approve(erin, proposal);
+        refused(res, "source-left-public", [
+          "published again or left Public since",
+          "has to be sent again",
+        ]);
+        for (const word of ["Published while waiting", source, "1450", "1999"])
+          assert.ok(!res.body.includes(word), res.body);
+        const at = await send(erin, "GET", `/api/v1/proposals/${proposal.id}`);
+        assert.equal(ok(at).status, "submitted");
+        assert.equal(await publishedAs(id), null);
+        // Sent again it shows what is published by now.
+        ok(
+          await send(
+            author,
+            "POST",
+            `/api/v1/proposals/${proposal.id}/decision`,
+            { decision: "withdraw", comment: "" },
+            { "If-Match": at.headers.etag },
+          ),
+        );
+      }
+      const shown = await publish(orders, answered(lines, "show"));
+      assert.equal((await cells(shown, eva))[0].rate, 1999);
+    },
+  );
+
   await t.test("a table deep in Public stays open to everyone", async () => {
     const below = async (parentId, name) => {
       const who = {
@@ -2729,13 +2786,8 @@ test("DG-588 a table published to Public with its rows", async (t) => {
   //     the older copy), and their row stays in the new copy: the last count is 1, not 0;
   //   with `ORDER BY id` in `hold`, the copy is locked before its table (55P03 in the third case).
   await w.grant(w.brand, erin, "contributor");
-  const copyOutside = async () => {
-    const suppliers = await table("Suppliers", suppliersText());
-    const [north] = await add(suppliers, [
-      { name: "North", phone: "555-1001", rate: 1450, level: "Gold" },
-      { name: "South", phone: "555-1002", rate: 1100, level: "Silver" },
-    ]);
-    const shown = await publish(suppliers, { rows: "copy" });
+  /** An administrator moves a document out of Public into a team folder. */
+  const moveOut = async (shown) => {
     const { etag } = await head(shown, erin);
     const at = `/api/v1/documents/${shown}`;
     const { id, destinationFolderId, destinationEtag, broadensAccess } = ok(
@@ -2756,13 +2808,26 @@ test("DG-588 a table published to Public with its rows", async (t) => {
       { "If-Match": etag },
     );
     assert.ok([200, 204].includes(moved.status), moved.body);
+  };
+  /** Moved out, then saved by its owner and published again there. */
+  const takeOut = async (shown) => {
+    await moveOut(shown);
     await w.save(
       author,
       shown,
-      (await text(shown)).replace("label: Phone", "label: Telephone"),
+      (await text(shown)).replace("label: Phone", "label: Phone again"),
     );
     const again = await w.approve(w.owner, await w.propose(author, shown));
     assert.equal(again.status, 201, again.body);
+  };
+  const copyOutside = async () => {
+    const suppliers = await table("Suppliers", suppliersText());
+    const [north] = await add(suppliers, [
+      { name: "North", phone: "555-1001", rate: 1450, level: "Gold" },
+      { name: "South", phone: "555-1002", rate: 1100, level: "Silver" },
+    ]);
+    const shown = await publish(suppliers, { rows: "copy" });
+    await takeOut(shown);
     const {
       rows: [{ id: taken, source_store_id: original }],
     } = await w.db.query(
@@ -2840,6 +2905,95 @@ test("DG-588 a table published to Public with its rows", async (t) => {
     }
     return null;
   };
+
+  // Published again without a new copy, a table keeps its copy and gets other
+  // columns. With that copy compared instead of the publication the columns were
+  // read with (`publishedValues` in table-publishing.mjs) the request is accepted
+  // with 201 instead of 422, and its approval would show 2900, not 4350.
+  await t.test(
+    "a formula changed in Public while a request reads it is not taken as today's",
+    async (s) => {
+      const withTwice = (yaml) =>
+        yaml.replace(
+          "views:",
+          '  - { key: twice, label: Twice, type: formula, formula: "{rate} * 2" }\nviews:',
+        );
+      const draft = await table(
+        "Changed meanwhile",
+        withTwice(suppliersText("Changed meanwhile")),
+        w.brand.id,
+        w.owner,
+      );
+      await add(draft, [{ name: "North", rate: 1450 }], w.owner);
+      await approve(ok(await submit(draft, { rows: "copy" }, w.owner), 201));
+      const source = await publishedAs(draft);
+      const lines = await table(
+        "Read lines",
+        definition("Read lines", "line", [
+          "key: name, label: Name, type: text",
+          `key: sup, label: Supplier, type: link, table: ws/${source}`,
+          "key: twice, label: Twice, type: lookup, via: sup, column: twice",
+        ]),
+      );
+      await add(lines, [{ name: "Line one", sup: "North" }]);
+      const orders = await table(
+        "Read orders",
+        definition("Read orders", "order", [
+          "key: no, label: Order, type: text",
+          `key: line, label: Line, type: link, table: ws/${lines}`,
+          "key: twice, label: Twice, type: lookup, via: line, column: twice",
+        ]),
+      );
+      await add(orders, [{ no: "A1", line: "Line one" }]);
+      assert.deepEqual(await asks(orders), [[lines, true]]);
+      const now = async () =>
+        (
+          await w.db.query(
+            `SELECT d.publication_id AS publication,
+                    p.revision_id=d.head_revision_id AS current,
+                    ARRAY(SELECT s.id FROM table_stores s WHERE s.shown_in=d.id AND s.kind='copy') AS copies
+               FROM documents d JOIN publications p ON p.id=d.publication_id WHERE d.id=$1`,
+            [source],
+          )
+        ).rows[0];
+      const before = await now();
+
+      // The request stops where it counts the rows in use: it has read the
+      // columns of the table by then, and not yet which publication that has.
+      const gate = await holding(
+        s,
+        "LOCK TABLE table_links IN ACCESS EXCLUSIVE MODE",
+      );
+      const sending = submit(orders, answered(lines, "show"));
+      sending.catch(() => {});
+      let waits = null,
+        changed;
+      try {
+        waits = await waiterOf(gate.pid);
+        // Under the two seconds a lock is waited for.
+        if (waits !== null)
+          changed = await write(
+            source,
+            (yaml) => yaml.replace("{rate} * 2", "{rate} * 3"),
+            erin,
+          );
+      } finally {
+        await gate.end();
+        await Promise.allSettled([sending]);
+      }
+      assert.notEqual(waits, null, "the request waits between the two");
+      assert.equal(changed.status, 201, changed.body);
+      const after = await now();
+      assert.notEqual(after.publication, before.publication);
+      assert.equal(after.current, true);
+      assert.deepEqual(after.copies, before.copies);
+      refused(await sending, "answer-not-offered");
+
+      // Sent again it shows what is published by now.
+      const shown = await publish(orders, answered(lines, "show"));
+      assert.equal((await cells(shown, eva))[0].twice, 4350);
+    },
+  );
 
   for (const [what, method, path] of [
     ["deleted", "DELETE", ""],
@@ -2926,4 +3080,947 @@ test("DG-588 a table published to Public with its rows", async (t) => {
       assert.equal(refusal, null, "and holds none of its copies yet");
     },
   );
+
+  // DG-593: the copy outside Public goes to Public again itself. Whatever a copy was read from, it
+  // is named after the table whose rows it holds: a delete there looks no further than that name.
+  // Reverts, in takeTable, submitted and waysOf of server/managed/table-publishing.mjs:
+  //   1. `from: store` for `from: original` in the `copy` store: "a row deleted in the table" and
+  //      "three copies deep" fail, the row stays in the later copies;
+  //   2. `from: store` for `from: original` in the `numbers` store: "added-up numbers" fails;
+  //   3. `free` without its `isCopy` answer: "has no table to move" and "a workbook with" fail,
+  //      the request is accepted and its table would show no rows at all.
+  /** `[{ kind, shown, source, ids }]` of the copies shown in `ids`, their row ids sorted. */
+  const copiesIn = async (ids) =>
+    (
+      await w.db.query(
+        `SELECT s.kind, s.shown_in AS shown, s.source_store_id AS source,
+                ARRAY(SELECT r.id::text FROM table_rows r WHERE r.store_id=s.id ORDER BY 1) AS ids
+           FROM table_stores s WHERE s.shown_in=ANY($1) AND s.kind<>'table'
+          ORDER BY array_position($1::uuid[], s.shown_in), s.kind`,
+        [ids],
+      )
+    ).rows;
+  const ownStore = async (id) =>
+    (await w.db.query("SELECT id FROM table_stores WHERE document_id=$1", [id]))
+      .rows[0].id;
+  const removeRow = async (id, rowId) => {
+    const { version } = (await read(id)).rows.find((row) => row.id === rowId);
+    return ok(
+      await send(author, "DELETE", rowsPath(id), {
+        rows: [{ rowId, version }],
+      }),
+    );
+  };
+
+  await t.test(
+    "a row deleted in the table leaves a copy made from its copy",
+    async () => {
+      const { suppliers, north, shown, original } = await copyOutside();
+      const next = await publish(shown, { rows: "copy" });
+      assert.notEqual(next, shown);
+      assert.equal((await cells(next, eva)).length, 2);
+      assert.deepEqual(
+        (await copiesIn([shown, next])).map(({ source }) => source),
+        [original, original],
+      );
+      await removeRow(suppliers, north);
+      for (const { ids } of await copiesIn([shown, next])) {
+        assert.equal(ids.length, 1);
+        assert.ok(!ids.includes(north));
+      }
+      const res = await page(next, eva);
+      assert.deepEqual(
+        ok(res).rows.map((row) => row.cells.name),
+        ["South"],
+      );
+      assert.ok(!said(res.body).includes("555-1001"), res.body);
+    },
+  );
+
+  // The erase alone passes without the fix too: it always went from copy to copy.
+  await t.test(
+    "three copies deep, a deleted and an erased row are in none",
+    async () => {
+      const { suppliers, north, shown, original } = await copyOutside();
+      const second = await publish(shown);
+      await takeOut(second);
+      const third = await publish(second);
+      const all = [shown, second, third];
+      assert.equal(new Set(all).size, 3);
+      assert.deepEqual(
+        (await copiesIn(all)).map(({ source, ids }) => [source, ids.length]),
+        all.map(() => [original, 2]),
+      );
+      await removeRow(suppliers, north);
+      const [{ id: south }] = (await read(suppliers)).rows;
+      assert.deepEqual(
+        (await copiesIn(all)).map(({ ids }) => ids),
+        all.map(() => [south]),
+      );
+      ok(
+        await send(author, "POST", `${rowsPath(suppliers)}/erase`, {
+          rows: [{ rowId: south }],
+        }),
+      );
+      assert.deepEqual(
+        (await copiesIn(all)).map(({ ids }) => ids),
+        all.map(() => []),
+      );
+    },
+  );
+
+  await t.test(
+    "added-up numbers beside such a copy are named after the table too",
+    async () => {
+      const suppliers = await table("Sums", suppliersText("Sums"));
+      const [north] = await add(suppliers, [{ name: "North" }]);
+      const orders = await table(
+        "Sums orders",
+        definition("Sums orders", "order", [
+          "key: no, label: Order, type: text",
+          "key: days, label: Days, type: number",
+          `key: sup, label: Supplier, type: link, table: ws/${suppliers}`,
+        ]),
+      );
+      await add(orders, [{ no: "A1", days: 2, sup: "North" }]);
+      await w.save(
+        author,
+        suppliers,
+        suppliersText("Sums").replace(
+          "views:",
+          `  - { key: total, label: Total, type: rollup, table: ws/${orders}, link: sup, column: days, agg: sum }\nviews:`,
+        ),
+      );
+      const answers = { sourceAnswers: [{ source: orders, answer: "show" }] };
+      const shown = await publish(suppliers, { rows: "copy", ...answers });
+      await takeOut(shown);
+      const next = await publish(shown, answers);
+      assert.equal((await cells(next, eva))[0].total, 2);
+      const original = await ownStore(suppliers);
+      assert.deepEqual(
+        (await copiesIn([next])).map(({ kind, source }) => [kind, source]),
+        [
+          ["copy", original],
+          ["numbers", original],
+        ],
+      );
+      await removeRow(suppliers, north);
+      for (const { ids } of await copiesIn([shown, next]))
+        assert.deepEqual(ids, []);
+    },
+  );
+
+  await t.test(
+    "a table that only shows a copy has no table to move",
+    async () => {
+      const { shown } = await copyOutside();
+      const { way, ways } = await planOf(shown);
+      assert.deepEqual([way, ways], ["copy", ["copy"]]);
+      const held = () =>
+        Promise.all([
+          copiesIn([shown]),
+          w.db
+            .query(
+              "SELECT id FROM proposals WHERE submitted_document_id=$1 ORDER BY id",
+              [shown],
+            )
+            .then(({ rows }) => rows),
+        ]);
+      const before = await held();
+      refused(await submit(shown, { rows: "move" }), "way-fixed", [
+        "is itself a fixed copy",
+      ]);
+      assert.deepEqual(await held(), before);
+      assert.equal(await publishedAs(shown), null);
+    },
+  );
+
+  await t.test(
+    "a workbook with such a table and a new one offers only a copy",
+    async () => {
+      const book = await workbook("Mixed", { suppliers: suppliersText() });
+      await add(book.suppliers, [{ name: "North" }]);
+      const shown = await publish(book.id, { rows: "copy" });
+      await moveOut(shown);
+      ok(
+        await send(author, "POST", `/api/v1/documents/${shown}/tables`, {
+          tables: [{ key: "notes", yaml: suppliersText("Notes") }],
+          rows: "empty",
+        }),
+        201,
+      );
+      const { tables, way, ways } = await planOf(shown);
+      assert.deepEqual([tables, way, ways], [2, "copy", ["copy"]]);
+    },
+  );
+
+  // What the first copy does not hold, the next one cannot show. Reverts, in `copyTable`: take every
+  // key of `r.cells` (first case); drop `AND NOT r.private_answer` (second case).
+  await t.test(
+    "a column the first copy left out stays empty in the next one",
+    async () => {
+      const whole = suppliersText("Narrow");
+      const id = await table("Narrow", whole);
+      await add(id, [{ name: "North", rate: 1450 }]);
+      const column = "  - { key: rate, label: Day rate, type: number }\n";
+      assert.ok(whole.includes(column));
+      await w.save(author, id, whole.replace(column, ""));
+      const shown = await publish(id, { rows: "copy" });
+      await takeOut(shown);
+      // The owner of the copy asks for the column again.
+      await w.save(author, shown, whole);
+      const res = await page(await publish(shown), eva);
+      assert.deepEqual(
+        ok(res).rows.map((row) => row.cells),
+        [{ name: "North" }],
+      );
+      assert.ok(!said(res.body).includes("1450"), res.body);
+    },
+  );
+
+  await t.test(
+    "a private answer is in neither the copy nor the copy of it",
+    async () => {
+      const id = await table("Asked", suppliersText("Asked"));
+      const [mine] = await add(id, [{ name: "Private" }, { name: "Open" }]);
+      await w.db.query(
+        "UPDATE table_rows SET private_answer=true WHERE id=$1",
+        [mine],
+      );
+      const shown = await publish(id, { rows: "copy" });
+      await takeOut(shown);
+      const next = await publish(shown);
+      assert.deepEqual(await cells(next, eva), [{ name: "Open" }]);
+      for (const { ids } of await copiesIn([shown, next]))
+        assert.ok(!ids.includes(mine));
+    },
+  );
+
+  // What the copy shows of other tables, and from which day. Reverts, in server/managed:
+  //   1. `missing = false` in `questions` (table-publishing.mjs): "left out of the first copy",
+  //      "never asked about" and "works something else out" fail, `show` is offered and taken;
+  //   2. `return null` at the top of `heldBy` (table-publishing.mjs): "shows what it holds" and
+  //      "the first copy's day" fail, nothing the copy holds is offered;
+  //      with 1. as well, "shows what it holds" shows the rate of today, 9;
+  //   3. no `...valuesOfDay([one.target])` in takeTable: "the first copy's day" and "another row"
+  //      fail for the looked-up columns; no `...valuesOfDay(from)`: the first fails for the total;
+  //      "read from a copy of a copy" fails for either, as it has one of each;
+  //   4. no `...size[0].shown_columns` in `exposed`: "another row" fails, the day is today's;
+  //   5. `shown?.asOf ?? null` in `valuesFrom` (table-published.mjs): "made before it kept a day";
+  //   6. no `shown: behind?.asOf ...` in takeTable, or `null` for `s.shown_columns` in the second
+  //      half of `BEHIND` (table-published.mjs): "the first copy's day", "says the day its rows are
+  //      from" and "read from a copy of a copy" fail, each shows the day the second copy was taken;
+  //   7. `shown: valuesOfDay([behind])` there, without its condition: every first copy is refused
+  //      by the database, as `{}` is no day.
+  const DAY = "2020-01-02T03:04:05.000Z";
+  /** As if the copies shown in `shown` were taken on that day, by code that knew no other date. */
+  const backdate = async (shown) =>
+    assert.notEqual(
+      (
+        await w.db.query(
+          "UPDATE table_stores SET created_at=$2 WHERE shown_in=$1 AND kind<>'table'",
+          [shown, DAY],
+        )
+      ).rowCount,
+      0,
+    );
+  const answersOf = async (id) =>
+    Object.fromEntries(
+      (await planOf(id)).sources.map(({ documentId, answers }) => [
+        documentId,
+        answers,
+      ]),
+    );
+  /** `source` can only be left out of the next copy of `shown`, whatever is sent. */
+  const onlyLeftOut = async (shown, source, others = []) => {
+    assert.deepEqual((await answersOf(shown))[source], ["leave-out"]);
+    const before = await copiesIn([shown]);
+    for (const answer of ["show", "publish"])
+      refused(
+        await submit(shown, {
+          sourceAnswers: [...others, { source, answer }],
+        }),
+        "answer-not-offered",
+        [source, "which this fixed copy does not hold"],
+      );
+    assert.deepEqual(await copiesIn([shown]), before);
+    assert.equal(await publishedAs(shown), null);
+    return publish(shown, {
+      sourceAnswers: [...others, { source, answer: "leave-out" }],
+    });
+  };
+  /** `world`, its orders also adding up the hours of a third private table. */
+  const summed = async () => {
+    const made = await world();
+    const hours = await table(
+      "Hours",
+      definition("Hours", "entry", [
+        "key: what, label: What, type: text",
+        "key: n, label: Hours, type: number",
+        `key: ord, label: Order, type: link, table: ws/${made.orders}`,
+      ]),
+    );
+    const [entry] = await add(hours, [
+      { what: "One", n: 4, ord: "A1" },
+      { what: "Two", n: 3, ord: "A1" },
+    ]);
+    await w.save(
+      author,
+      made.orders,
+      (await text(made.orders)).replace(
+        "views:",
+        `  - { key: total, label: Total, type: rollup, table: ws/${hours}, link: ord, column: n, agg: sum }\nviews:`,
+      ),
+    );
+    const show = [made.suppliers, hours].map((source) => ({
+      source,
+      answer: "show",
+    }));
+    return { ...made, hours, entry, show };
+  };
+
+  await t.test(
+    "a table left out of the first copy is only left out of the next one",
+    async () => {
+      const { suppliers, orders } = await world();
+      const shown = await publish(orders, {
+        rows: "copy",
+        sourceAnswers: [{ source: suppliers, answer: "leave-out" }],
+      });
+      await takeOut(shown);
+      const { body } = await page(await onlyLeftOut(shown, suppliers), eva);
+      for (const word of ["North", "555-", "1450"])
+        assert.ok(!said(body).includes(word), `${word}: ${body}`);
+    },
+  );
+
+  await t.test(
+    "a table the first copy was never asked about is only left out",
+    async () => {
+      const { suppliers, orders } = await world();
+      // In Public itself at the time, so there was nothing to ask.
+      await publish(suppliers, { rows: "move" });
+      assert.deepEqual(await answersOf(orders), {});
+      const shown = await publish(orders, { rows: "copy" });
+      const { inPublic } = await planOf(suppliers);
+      const gone = await send(
+        author,
+        "DELETE",
+        `/api/v1/documents/${inPublic.documentId}`,
+        undefined,
+        { "If-Match": inPublic.etag },
+      );
+      assert.equal(gone.status, 204, gone.body);
+      await takeOut(shown);
+      const { body } = await page(await onlyLeftOut(shown, suppliers), eva);
+      for (const word of ["555-", "1450"])
+        assert.ok(!said(body).includes(word), `${word}: ${body}`);
+    },
+  );
+
+  await t.test(
+    "a copy of a copy shows what it holds, not today's values",
+    async () => {
+      const { suppliers, north, orders, hours, entry, show } = await summed();
+      const shown = await publish(orders, {
+        rows: "copy",
+        sourceAnswers: show,
+      });
+      ok(await change(suppliers, north, { phone: "555-7000", rate: 9 }));
+      ok(await change(hours, entry, { n: 90 }));
+      await takeOut(shown);
+      assert.deepEqual(await answersOf(shown), {
+        [suppliers]: ["show", "leave-out"],
+        [hours]: ["show", "leave-out"],
+      });
+      const res = await page(
+        await publish(shown, { sourceAnswers: show }),
+        eva,
+      );
+      const [{ cells: first }] = ok(res).rows;
+      assert.equal(first.sup[0].text, "North");
+      assert.deepEqual(
+        [first.phone, first.rate, first.level, first.cost, first.total],
+        ["555-1001", 1450, "Gold", 2900, 7],
+      );
+      assert.ok(!said(res.body).includes("555-7000"), res.body);
+    },
+  );
+
+  await t.test(
+    "a total that works something else out is not in the copy",
+    async () => {
+      const { suppliers, orders, hours, show } = await summed();
+      const shown = await publish(orders, {
+        rows: "copy",
+        sourceAnswers: show,
+      });
+      await takeOut(shown);
+      await w.save(
+        author,
+        shown,
+        (await text(shown)).replace("agg: sum", "agg: largest"),
+      );
+      const next = await onlyLeftOut(shown, hours, [
+        { source: suppliers, answer: "show" },
+      ]);
+      const [first] = await cells(next, eva);
+      assert.deepEqual([first.rate, first.total], [1450, undefined]);
+    },
+  );
+
+  await t.test(
+    "three copies, and what they show of other tables, keep the first copy's day",
+    async () => {
+      const { orders, show } = await summed();
+      const days = async (id) => {
+        const { copiedAt, linkedColumns } = await read(id, eva);
+        return [
+          copiedAt,
+          ...["phone", "total"].map((key) => linkedColumns[key].asOf),
+        ];
+      };
+      const first = await publish(orders, {
+        rows: "copy",
+        sourceAnswers: show,
+      });
+      await backdate(first);
+      assert.deepEqual(await days(first), [DAY, DAY, DAY]);
+      await takeOut(first);
+      const second = await publish(first, { sourceAnswers: show });
+      assert.deepEqual(await days(second), [DAY, DAY, DAY]);
+      await takeOut(second);
+      const third = await publish(second, { sourceAnswers: show });
+      assert.deepEqual(await days(third), [DAY, DAY, DAY]);
+      // The day each copy itself was taken stays what it was.
+      const { rows } = await w.db.query(
+        "SELECT DISTINCT kind FROM table_stores WHERE shown_in=ANY($1) AND created_at > $2::timestamptz + interval '1 year' ORDER BY 1",
+        [[second, third], DAY],
+      );
+      assert.deepEqual(
+        rows.map(({ kind }) => kind),
+        ["copy", "numbers", "source"],
+      );
+    },
+  );
+
+  await t.test(
+    "the day stays when Public shows another row and another choice",
+    async () => {
+      const suppliers = await table("Dated", suppliersText("Dated"));
+      await add(suppliers, [
+        { name: "North", phone: "555-1001", level: "Gold" },
+        { name: "South", phone: "555-1002", level: "Blocked" },
+      ]);
+      const copy = await publish(suppliers, { rows: "copy" });
+      await backdate(copy);
+      await takeOut(copy);
+      const orders = await table("Dated orders", ordersText(copy));
+      const [order] = await add(orders, [{ no: "A1", days: 2, sup: "North" }]);
+      const shown = await publish(orders, {
+        rows: "move",
+        sourceAnswers: [{ source: copy, answer: "show" }],
+      });
+      const held = async () =>
+        (
+          await w.db.query(
+            "SELECT row_count::int AS n, shown_columns->>'asOf' AS day, shown_columns::text LIKE '%Blocked%' AS blocked FROM table_stores WHERE shown_in=$1 AND kind='source'",
+            [shown],
+          )
+        ).rows;
+      assert.deepEqual(await held(), [{ n: 1, day: DAY, blocked: false }]);
+      const { version } = (await read(orders)).rows[0];
+      ok(
+        await send(author, "PATCH", rowsPath(orders), {
+          rows: [{ rowId: order, version, cells: { sup: "South" } }],
+          confirm: true,
+        }),
+      );
+      assert.deepEqual(await held(), [{ n: 2, day: DAY, blocked: true }]);
+      const { rows, linkedColumns } = await read(shown, eva);
+      assert.equal(rows[0].cells.level, "Blocked");
+      assert.equal(linkedColumns.level.asOf, DAY);
+    },
+  );
+
+  await t.test(
+    "a copy made before it kept a day shows when it was taken",
+    async () => {
+      const { suppliers, orders } = await world();
+      const shown = await publish(orders, {
+        rows: "copy",
+        sourceAnswers: [{ source: suppliers, answer: "show" }],
+      });
+      await backdate(shown);
+      const { rows } = await w.db.query(
+        "SELECT shown_columns ? 'asOf' AS dated FROM table_stores WHERE shown_in=$1 AND kind='source'",
+        [shown],
+      );
+      assert.deepEqual(rows, [{ dated: false }]);
+      const { copiedAt, linkedColumns } = await read(shown, eva);
+      assert.deepEqual([copiedAt, linkedColumns.phone.asOf], [DAY, DAY]);
+    },
+  );
+
+  const keptOn = async (shown) =>
+    (
+      await w.db.query(
+        "SELECT kind, shown_columns AS kept FROM table_stores WHERE shown_in=$1 AND kind<>'table' ORDER BY kind",
+        [shown],
+      )
+    ).rows;
+
+  await t.test("a copy of a copy says the day its rows are from", async () => {
+    const { shown } = await copyOutside();
+    await backdate(shown);
+    // Taken from the table itself: its own day counts, and nothing else is kept.
+    assert.deepEqual(await keptOn(shown), [{ kind: "copy", kept: null }]);
+    assert.equal((await read(shown)).copiedAt, DAY);
+    const next = await publish(shown);
+    assert.equal((await read(next, eva)).copiedAt, DAY);
+    assert.deepEqual(await keptOn(next), [
+      { kind: "copy", kept: { asOf: DAY } },
+    ]);
+  });
+
+  await t.test(
+    "what is read from a copy of a copy has the first copy's day",
+    async () => {
+      const projects = await table(
+        "Projects",
+        definition("Projects", "project", [
+          "key: no, label: Project, type: text",
+        ]),
+      );
+      await add(projects, [{ no: "A1" }]);
+      const hours = await table(
+        "Hours",
+        definition("Hours", "entry", [
+          "key: what, label: What, type: text",
+          "key: phone, label: Phone, type: text",
+          "key: n, label: Hours, type: number",
+          `key: ord, label: Project, type: link, table: ws/${projects}`,
+        ]),
+      );
+      await add(hours, [
+        { what: "One", phone: "555-1001", n: 4, ord: "A1" },
+        { what: "Two", phone: "555-1002", n: 3, ord: "A1" },
+      ]);
+      const sourceAnswers = [{ source: projects, answer: "show" }];
+      const first = await publish(hours, { rows: "copy", sourceAnswers });
+      await backdate(first);
+      await takeOut(first);
+      const second = await publish(first, { sourceAnswers });
+      await takeOut(second);
+      // One table looks a value up in that copy, one adds its numbers up.
+      const visits = await table(
+        "Visits",
+        definition("Visits", "visit", [
+          "key: no, label: Visit, type: text",
+          `key: entry, label: Entry, type: link, table: ws/${second}`,
+          "key: phone, label: Phone, type: lookup, via: entry, column: phone",
+        ]),
+      );
+      await add(visits, [{ no: "V1", entry: "One" }]);
+      await w.save(
+        author,
+        projects,
+        (await text(projects)).replace(
+          "views:",
+          `  - { key: total, label: Total, type: rollup, table: ws/${second}, link: ord, column: n, agg: sum }\nviews:`,
+        ),
+      );
+      for (const [id, kind, key, value] of [
+        [visits, "source", "phone", "555-1001"],
+        [projects, "numbers", "total", 7],
+      ]) {
+        const shown = await publish(id, {
+          rows: "move",
+          sourceAnswers: [{ source: second, answer: "show" }],
+        });
+        const { rows, linkedColumns } = await read(shown, eva);
+        assert.equal(rows[0].cells[key], value, kind);
+        assert.equal(linkedColumns[key].asOf, DAY, kind);
+        assert.equal(
+          (await keptOn(shown)).find((one) => one.kind === kind).kept.asOf,
+          DAY,
+        );
+      }
+    },
+  );
+
+  // A table shown in another one that is itself only a fixed copy. Reverts, in table-publishing.mjs:
+  //   1. no `|| [...found.tables].some(...)` in `missing` (`questions`): "behind a fixed copy" and
+  //      "a total of what" fail, `show` is offered and would bring today's 1450 and 2900 to Public;
+  //      `!missing` for `!(missing && held)`: "a live table in between" fails, `publish` is gone;
+  //      `() => true` in that `some`: it fails once the published suppliers are linked, `show` is
+  //      gone; `openToAll` for `publishedNow` at `behind` (`questions`): it fails at the second
+  //      `closed()`, the draft counts; no `...behind` in `whileOpen`: it fails as the request
+  //      is approved after the suppliers left Public;
+  //   2. `tables.add(node.documentId)` at the top of `strays`: "its own formula" fails, `show` is
+  //      not offered;
+  //   3. no `...valuesOfDay(read)` in `questions`: "its own formula" fails at the plan's day and at
+  //      the words; no `...day` in `requested`: it fails at the reviewer's day;
+  //   4. `own?.row_count ?? 0` for `rowsIn(tx, target.storeId)` in `questions`: it fails at 0 rows;
+  //   5. no `offerOneDay([asking.asked])` in `plan`: "totals of different days" fails at the plan;
+  //      no `offerOneDay(taking.map(...))` in `submitted`: it fails as the request is accepted;
+  //   6. no `days` in the `entry` of `takeTable`, or `null` for `entry.days` in `requested`: "the
+  //      reviewer still reads the day" fails, as the copies that had it are gone.
+  /** `{ id, answers }` of a new table whose one column shows `column` of `copy`. */
+  const visiting = async (copy, entry, column) => {
+    const id = await table(
+      "Visits",
+      definition("Visits", "visit", [
+        "key: no, label: Visit, type: text",
+        `key: entry, label: Entry, type: link, table: ws/${copy}`,
+        `key: shown, label: Shown, type: lookup, via: entry, column: ${column}`,
+      ]),
+    );
+    await add(id, [{ no: "V1", entry }]);
+    return id;
+  };
+  /** Orders, in a team folder as a fixed copy that left its suppliers out. */
+  const orphanedCopy = async () => {
+    const { suppliers, orders } = await world();
+    const copy = await publish(orders, {
+      rows: "copy",
+      sourceAnswers: [{ source: suppliers, answer: "leave-out" }],
+    });
+    await takeOut(copy);
+    return { suppliers, copy };
+  };
+  const notShown = async (id, copy) => {
+    assert.deepEqual(await answersOf(id), { [copy]: ["leave-out"] });
+    for (const answer of ["show", "publish"])
+      refused(
+        await submit(id, { sourceAnswers: [{ source: copy, answer }] }),
+        "answer-not-offered",
+        [copy, "which a fixed copy behind Orders does not hold in full"],
+      );
+    assert.deepEqual(await copiesIn([id]), []);
+    return publish(id, {
+      rows: "move",
+      sourceAnswers: [{ source: copy, answer: "leave-out" }],
+    });
+  };
+
+  await t.test(
+    "what is worked out behind a fixed copy from a table it left out is not shown",
+    async () => {
+      const { copy } = await orphanedCopy();
+      for (const [column, today] of [
+        ["rate", "1450"],
+        ["cost", "2900"],
+      ]) {
+        const visits = await visiting(copy, "A1", column);
+        // Its author may read the suppliers, and so sees today's value.
+        assert.equal((await cells(visits))[0].shown, Number(today));
+        const shown = await notShown(visits, copy);
+        const { body } = await page(shown, eva);
+        assert.ok(!said(body).includes(today), body);
+        const { rows } = await w.db.query(
+          "SELECT r.cells::text AS cells FROM table_rows r JOIN table_stores s ON s.id=r.store_id WHERE s.shown_in=$1",
+          [shown],
+        );
+        assert.ok(!rows.some(({ cells: kept }) => kept.includes(today)));
+      }
+    },
+  );
+
+  await t.test("a total of what that copy left out is not shown", async () => {
+    const { suppliers, copy } = await orphanedCopy();
+    await w.save(
+      author,
+      suppliers,
+      (await text(suppliers)).replace(
+        "views:",
+        `  - { key: total, label: Total, type: rollup, table: ws/${copy}, link: sup, column: cost, agg: sum }\nviews:`,
+      ),
+    );
+    assert.equal(
+      (await cells(suppliers)).find(({ name }) => name === "North").total,
+      2900,
+    );
+    const shown = await notShown(suppliers, copy);
+    const { body } = await page(shown, eva);
+    assert.ok(!said(body).includes("2900"), body);
+    assert.deepEqual(
+      (await copiesIn([shown])).filter(({ kind }) => kind === "numbers"),
+      [],
+    );
+  });
+
+  await t.test(
+    "its own formula is shown from the copy's cells, with the copy's day and counts",
+    async () => {
+      const items = await table(
+        "Items",
+        definition("Items", "item", [
+          "key: name, label: Name, type: text",
+          "key: phone, label: Phone, type: text",
+          "key: n, label: N, type: number",
+          'key: twice, label: Twice, type: formula, formula: "{n} * 2"',
+        ]),
+      );
+      const [one] = await add(items, [
+        { name: "One", n: 4 },
+        { name: "Two", n: 5 },
+      ]);
+      const copy = await publish(items, { rows: "copy" });
+      await backdate(copy);
+      ok(await change(items, one, { n: 50 }));
+      await add(items, [{ name: "Three", n: 6 }]);
+      await takeOut(copy);
+      const visits = await visiting(copy, "One", "twice");
+      const [source] = (await planOf(visits)).sources;
+      assert.deepEqual(
+        [source.asOf, source.usedRows, source.rowCount, source.answers],
+        // The copy is its author's own shared table now, so it can also be sent again itself.
+        [DAY, 1, 2, ["show", "leave-out", "publish"]],
+      );
+      refused(await submit(visits), "answer-missing", [
+        `show them as in the fixed copy of ${DAY.slice(0, 10)}`,
+      ]);
+      const proposal = ok(
+        await submit(visits, {
+          rows: "move",
+          sourceAnswers: [{ source: copy, answer: "show" }],
+        }),
+        201,
+      );
+      const reviewed = ok(
+        await send(author, "GET", `/api/v1/proposals/${proposal.id}/table`),
+      ).table.sources;
+      assert.deepEqual(
+        reviewed.map(({ documentId, asOf, rowCount }) => [
+          documentId,
+          asOf,
+          rowCount,
+        ]),
+        [[copy, DAY, 1]],
+      );
+      await approve(proposal);
+      const shown = await publishedAs(visits);
+      assert.deepEqual(
+        (await keptOn(shown)).map(({ kind, kept }) => [kind, kept.asOf]),
+        [["source", DAY]],
+      );
+      assert.equal((await cells(shown, eva))[0].shown, 8);
+    },
+  );
+
+  await t.test(
+    "through a live table in between, only the published table itself can be behind a copy",
+    async () => {
+      const tripsOn = async (copy, column = "rate") => {
+        const visits = await visiting(copy, "A1", column);
+        const trips = await table(
+          "Trips",
+          definition("Trips", "trip", [
+            "key: no, label: Trip, type: text",
+            `key: visit, label: Visit, type: link, table: ws/${visits}`,
+            "key: fee, label: Fee, type: lookup, via: visit, column: shown",
+          ]),
+        );
+        await add(trips, [{ no: "T1", visit: "V1" }]);
+        return {
+          trips,
+          visits,
+          show: { sourceAnswers: [{ source: visits, answer: "show" }] },
+        };
+      };
+      const { suppliers, copy } = await orphanedCopy();
+      const { trips, visits, show } = await tripsOn(copy);
+      const closed = async () => {
+        assert.deepEqual(await answersOf(trips), {
+          [visits]: ["leave-out", "publish"],
+        });
+        refused(await submit(trips, show), "answer-not-offered", [
+          "which a fixed copy behind Visits does not hold in full",
+        ]);
+      };
+      await closed();
+      // The copy links to their draft, which may hold what nobody published.
+      await publish(suppliers, { rows: "move" });
+      await closed();
+
+      // Linked to the published table itself, which nobody is asked about.
+      const draft = await table("Suppliers", suppliersText());
+      await add(draft, [{ name: "North", rate: 1450 }]);
+      const source = await publish(draft, { rows: "move" });
+      const orders = await table("Orders", ordersText(source));
+      await add(orders, [{ no: "A1", days: 2, sup: "North" }]);
+      const open = await publish(orders, { rows: "copy" });
+      await takeOut(open);
+      const first = await tripsOn(open);
+      assert.deepEqual(await answersOf(first.trips), {
+        [first.visits]: ["show", "leave-out", "publish"],
+      });
+      const shown = await publish(first.trips, { rows: "move", ...first.show });
+      assert.equal((await cells(shown, eva))[0].fee, 1450);
+
+      // What the copy does hold is of its day, beside the live names of the visits.
+      // It is not in Public, so it is no version published now: without that
+      // question in `publishedValues` `show` is offered here.
+      await backdate(open);
+      const mixed = await tripsOn(open, "days");
+      assert.deepEqual(await answersOf(mixed.trips), {
+        [mixed.visits]: ["leave-out", "publish"],
+      });
+      refused(await submit(mixed.trips, mixed.show), "answer-not-offered", [
+        `those values are of different days (Visit as of today and Fee as of ${DAY.slice(0, 10)}), so they cannot be shown as a whole`,
+      ]);
+      assert.deepEqual(await copiesIn([mixed.trips]), []);
+
+      // It left Public while a request waited: nothing of it goes there.
+      const second = await tripsOn(open);
+      const proposal = ok(
+        await submit(second.trips, { rows: "move", ...second.show }),
+        201,
+      );
+      await moveOut(source);
+      refused(await w.approve(erin, proposal), "source-left-public", [
+        "has to be sent again",
+      ]);
+      assert.equal(await publishedAs(second.trips), null);
+      assert.deepEqual(await answersOf(second.trips), {
+        [second.visits]: ["leave-out", "publish"],
+      });
+    },
+  );
+
+  await t.test("totals of different days are not shown together", async () => {
+    const projects = await table(
+      "Projects",
+      definition("Projects", "project", [
+        "key: no, label: Project, type: text",
+      ]),
+    );
+    await add(projects, [{ no: "A1" }]);
+    const entries = async (title) => {
+      const id = await table(
+        title,
+        definition(title, "entry", [
+          "key: what, label: What, type: text",
+          "key: n, label: Hours, type: number",
+          `key: ord, label: Project, type: link, table: ws/${projects}`,
+        ]),
+      );
+      await add(id, [{ what: "One", n: 4, ord: "A1" }]);
+      return id;
+    };
+    const live = await entries("Hours");
+    const copy = await publish(await entries("Plans"), {
+      rows: "copy",
+      sourceAnswers: [{ source: projects, answer: "show" }],
+    });
+    await backdate(copy);
+    await takeOut(copy);
+    const sum = (key, id) =>
+      `  - { key: ${key}, label: ${key}, type: rollup, table: ws/${id}, link: ord, column: n, agg: sum }\n`;
+    await w.save(
+      author,
+      projects,
+      (await text(projects)).replace(
+        "views:",
+        `${sum("worked", live)}${sum("planned", copy)}views:`,
+      ),
+    );
+    assert.deepEqual(await answersOf(projects), {
+      [live]: ["leave-out", "publish"],
+      [copy]: ["leave-out", "publish"],
+    });
+    const answer = (name) =>
+      [live, copy].map((source) => ({ source, answer: name }));
+    refused(
+      await submit(projects, { sourceAnswers: answer("show") }),
+      "answer-not-offered",
+      [
+        "its totals are of different days (",
+        "so they cannot be shown together",
+      ],
+    );
+    assert.deepEqual(await copiesIn([projects]), []);
+    const shown = await publish(projects, {
+      rows: "move",
+      sourceAnswers: answer("leave-out"),
+    });
+    assert.deepEqual(await keptOn(shown), []);
+  });
+
+  await t.test(
+    "the reviewer still reads the day when the request was taken back",
+    async () => {
+      const items = await table("Dated items", suppliersText("Dated items"));
+      await add(items, [{ name: "North", phone: "555-1001" }]);
+      const copy = await publish(items, { rows: "copy" });
+      await backdate(copy);
+      await takeOut(copy);
+      const visits = await visiting(copy, "North", "phone");
+      const proposal = ok(
+        await submit(visits, {
+          rows: "move",
+          sourceAnswers: [{ source: copy, answer: "show" }],
+        }),
+        201,
+      );
+      const days = async () =>
+        ok(
+          await send(author, "GET", `/api/v1/proposals/${proposal.id}/table`),
+        ).table.sources.map(({ documentId, asOf }) => [documentId, asOf]);
+      assert.deepEqual(await days(), [[copy, DAY]]);
+      const { etag } = (
+        await send(author, "GET", `/api/v1/proposals/${proposal.id}`)
+      ).headers;
+      ok(
+        await send(
+          author,
+          "POST",
+          `/api/v1/proposals/${proposal.id}/decision`,
+          { decision: "withdraw", comment: "" },
+          { "If-Match": etag },
+        ),
+      );
+      assert.deepEqual(await copiesIn([visits]), []);
+      assert.deepEqual(await days(), [[copy, DAY]]);
+    },
+  );
+
+  // Reverts, in the table-copy-day migration: `=` for `IS NOT DISTINCT FROM` lets `{}` in;
+  // without `shown_columns - 'asOf' = '{}'::jsonb` another key beside the day gets in; without
+  // the line of `jsonb_typeof(shown_columns->'asOf')` a day that is no text does; without
+  // `AND shown_columns IS NOT NULL` in the last branch the other two kinds lose theirs.
+  await t.test("the database keeps nothing but a day on a copy", async () => {
+    const { orders, show } = await summed();
+    const shown = await publish(orders, { rows: "copy", sourceAnswers: show });
+    const set = (kind, value) =>
+      w.db.query(
+        "UPDATE table_stores SET shown_columns=$3::jsonb WHERE shown_in=$1 AND kind=$2",
+        [shown, kind, value],
+      );
+    for (const [kind, value, constraint = "table_stores_owner_check"] of [
+      ["copy", "{}"],
+      ["copy", '{"title":"x"}'],
+      ["copy", `{"asOf":"${DAY}","title":"x"}`],
+      ["copy", '{"asOf":5}'],
+      ["copy", '{"asOf":null}'],
+      ["copy", '{"asOf":{}}'],
+      // No object at all: two checks refuse it, whichever speaks first.
+      ["copy", "null", null],
+      ["copy", "[]", null],
+      ["copy", `"${DAY}"`, null],
+      ["source", null],
+      ["numbers", null],
+    ])
+      await assert.rejects(
+        set(kind, value),
+        (error) =>
+          error.code === "23514" &&
+          (constraint === null || error.constraint === constraint),
+        `${kind}: ${value}`,
+      );
+    assert.equal((await set("copy", `{"asOf":"${DAY}"}`)).rowCount, 1);
+    assert.equal((await read(shown, eva)).copiedAt, DAY);
+    assert.equal((await set("copy", null)).rowCount, 1);
+  });
 });

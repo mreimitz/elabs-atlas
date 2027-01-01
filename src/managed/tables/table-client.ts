@@ -991,12 +991,16 @@ export interface PublishSource {
   readonly columns: readonly string[];
   readonly usedRows: number;
   readonly rowCount: number | null;
+  /** DG-593: the day of the fixed copy its values are read from; absent when they are today's. */
+  readonly asOf?: string;
   readonly sourceColumns: readonly string[];
   readonly shownColumns: readonly string[];
   readonly answers: readonly SourceAnswer[];
   readonly before: SourceAnswer | null;
   /** What showing it would leave empty; none for most tables. */
   readonly notes: readonly ColumnNote[];
+  /** DG-593: why values of different days cannot be shown, and the ways out; null otherwise. */
+  readonly notShown: string | null;
 }
 
 export interface PublishPlan {
@@ -1038,6 +1042,8 @@ export interface ProposalTable {
     readonly title: string | null;
     readonly answer: SourceAnswer;
     readonly rowCount: number | null;
+    /** DG-593: the day of the older fixed copy its values are from; absent when they were fixed at sending. */
+    readonly asOf?: string;
     readonly columns: readonly string[];
     /** What its copy leaves empty, as it was when the request was sent. */
     readonly notes: readonly ColumnNote[];
@@ -1075,6 +1081,14 @@ const asNotes = (value: unknown): readonly ColumnNote[] =>
           },
         ];
   });
+
+/** `asOf` of a source, when it has one. A day that cannot be read must never pass for today. */
+function fixedOn(source: Record<string, unknown>, code: string) {
+  if (source.asOf == null) return {};
+  const asOf = asText(source.asOf);
+  if (Number.isNaN(Date.parse(asOf))) throw new Error(code);
+  return { asOf };
+}
 
 function asInPublic(value: unknown): TableInPublic | null {
   const at = record(value);
@@ -1134,11 +1148,13 @@ export async function fetchPublishPlan(
         columns: texts(listOf(source.columns)),
         usedRows: Number(source.usedRows) || 0,
         rowCount: typeof source.rowCount === "number" ? source.rowCount : null,
+        ...fixedOn(source, "invalid-publish-plan"),
         sourceColumns: texts(listOf(source.sourceColumns)),
         shownColumns: texts(listOf(source.shownColumns)),
         answers: listOf(source.answers).flatMap((one) => asAnswer(one) ?? []),
         before: asAnswer(source.before),
         notes: asNotes(source.notes),
+        notShown: asText(source.notShown) || null,
       };
     }),
   };
@@ -1174,6 +1190,7 @@ export async function fetchProposalTable(
         title: asText(source.title) || null,
         answer: given,
         rowCount: typeof source.rowCount === "number" ? source.rowCount : null,
+        ...fixedOn(source, "invalid-proposal-table"),
         columns: texts(listOf(source.columns)),
         notes: asNotes(source.notes),
       };

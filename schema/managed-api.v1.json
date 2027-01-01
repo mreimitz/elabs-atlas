@@ -39460,9 +39460,18 @@
           "usedRows": {
             "type": "integer",
             "minimum": 0,
-            "description": "How many of its rows are in use here."
+            "description": "How many of its rows are in use here; when it is itself read from a fixed copy, only those the copy holds."
           },
-          "rowCount": { "type": ["integer", "null"], "minimum": 0 },
+          "rowCount": {
+            "type": ["integer", "null"],
+            "minimum": 0,
+            "description": "How many rows it has; when it is itself read from a fixed copy, how many the copy holds, null when that holds only numbers of it."
+          },
+          "asOf": {
+            "type": "string",
+            "format": "date-time",
+            "description": "The day of the fixed copy the values come from, also when this table only reads them from that copy. Absent when they are of today, as are those a live table reads from the version published in Public now, and when answers does not offer show without notShown; only a source that is itself read from a fixed copy then still has it, as the day of its counts. Values of different days are never shown together: then answers does not offer show. Show this day beside the answer show."
+          },
           "sourceColumns": {
             "type": "array",
             "maxItems": 200,
@@ -39485,7 +39494,11 @@
             "enum": ["show", "leave-out", "publish", null],
             "description": "The answer of the current publication."
           },
-          "notes": { "$ref": "#/components/schemas/TableColumnNotes" }
+          "notes": { "$ref": "#/components/schemas/TableColumnNotes" },
+          "notShown": {
+            "type": "string",
+            "description": "Why answers does not offer show although the caller may show this table: its values are of different days. Names the columns, the days and what can be done instead. Absent otherwise."
+          }
         }
       },
       "TableColumnNotes": {
@@ -39558,6 +39571,11 @@
                           "type": ["integer", "null"],
                           "minimum": 0,
                           "description": "How many of its rows are shown; null unless the answer is show."
+                        },
+                        "asOf": {
+                          "type": "string",
+                          "format": "date-time",
+                          "description": "The day of the older fixed copy the shown values are from, stored with the answers when the request was sent; approval, withdrawal and a later version do not change it. Absent when they were fixed at sending, and when nothing is shown."
                         },
                         "columns": {
                           "type": "array",

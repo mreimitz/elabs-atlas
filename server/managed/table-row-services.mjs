@@ -450,7 +450,10 @@ export function createTableRowServices(config) {
     return icu;
   }
 
-  /** What a graph needs of a table's rows (`nodeOf` in table-links.mjs). */
+  /**
+   * What a graph needs of a table's rows (`nodeOf` in table-links.mjs). `d` is
+   * the one `readable` chose the columns by, so its publication is theirs.
+   */
   async function nodeRows(tx, d, live = false) {
     const store = await storeOf(tx, d);
     const shown =
@@ -463,6 +466,7 @@ export function createTableRowServices(config) {
         : null;
     return {
       storeId: store?.id ?? null,
+      publicationId: d.publicationId ?? null,
       ...(store?.kind === "copy"
         ? { linkStoreId: store.sourceId, copied: true, asOf: store.asOf }
         : {}),
@@ -500,9 +504,18 @@ export function createTableRowServices(config) {
    * (table-links.mjs), for this transaction and person: `{ graph, node,
    * access }`. Every other table is opened as `readable` opens this one, so
    * its `document.read` is decided before any of its rows is read. `live`
-   * reads it as its author works on it, never as a publication shows it.
+   * reads it as its author works on it, never as a publication shows it;
+   * with `held` (DG-593) what its fixed copy holds of other tables.
    */
-  async function graphOf(tx, actor, state, { d, table }, storeId, live) {
+  async function graphOf(
+    tx,
+    actor,
+    state,
+    { d, table },
+    storeId,
+    live = false,
+    held = null,
+  ) {
     const graph = createTableGraph({
       tx,
       today: formulaToday(state.now),
@@ -512,6 +525,7 @@ export function createTableRowServices(config) {
     });
     const node = graph.top({
       ...(await nodeRows(tx, d, live === true)),
+      ...(held ? { shown: held } : {}),
       documentId: d.id,
       table,
       storeId,
@@ -1536,8 +1550,8 @@ export function createTableRowServices(config) {
     limits,
     definitionOf,
     storeOf,
-    liveGraph: (tx, actor, state, given, storeId) =>
-      graphOf(tx, actor, state, given, storeId, true),
+    liveGraph: (tx, actor, state, given, storeId, held = null) =>
+      graphOf(tx, actor, state, given, storeId, true, held),
   });
 
   return Object.freeze({

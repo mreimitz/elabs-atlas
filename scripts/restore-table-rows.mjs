@@ -1,6 +1,7 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import { isDeepStrictEqual } from "node:util";
 import pg from "pg";
 import {
   readErasureReceipts,
@@ -542,7 +543,7 @@ async function restoreStore(tx, o, { tenantId, hasSource, copyWithoutSource }) {
   const existing = doc.rowCount
     ? (
         await tx.query(
-          "SELECT id, tenant_id, document_id, kind, shown_in, source_store_id, source_document_id, source_view, row_count::text, change_seq::text FROM public.table_stores WHERE document_id = $1::uuid OR id = $2::uuid OR (shown_in = $3::uuid AND proposal_id = $4::uuid AND source_document_id = $5::uuid AND source_view IS NOT DISTINCT FROM $6::text) ORDER BY id FOR UPDATE",
+          "SELECT id, tenant_id, document_id, kind, shown_in, source_store_id, source_document_id, source_view, shown_columns, row_count::text, change_seq::text FROM public.table_stores WHERE document_id = $1::uuid OR id = $2::uuid OR (shown_in = $3::uuid AND proposal_id = $4::uuid AND source_document_id = $5::uuid AND source_view IS NOT DISTINCT FROM $6::text) ORDER BY id FOR UPDATE",
           [
             o.documentId,
             o.id,
@@ -568,6 +569,11 @@ async function restoreStore(tx, o, { tenantId, hasSource, copyWithoutSource }) {
       (s.source_store_id ?? null) !== o.sourceStoreId ||
       s.source_document_id !== o.sourceDocumentId ||
       s.source_view !== o.sourceView ||
+      // What it shows and of which day: nothing here would write it again.
+      !isDeepStrictEqual(
+        s.shown_columns ?? null,
+        o.shownColumns === null ? null : JSON.parse(o.shownColumns),
+      ) ||
       s.tenant_id !== tenantId
     )
       reason = "store-differs";
@@ -640,12 +646,35 @@ const dumpInvalid = () =>
   );
 const COPY_KINDS = ["copy", "source", "numbers"];
 /**
+ * Whether `text` may stand in the `shown_columns` of a copy: an object whose
+ * day, if it has one, is a time as the server writes it, for days are compared
+ * as text. `alone`: exactly the day, as table_stores_owner_check wants it on a
+ * `copy`.
+ */
+function shownWell(text, alone) {
+  if (typeof text !== "string") return false;
+  try {
+    const value = JSON.parse(text);
+    if (!value || typeof value !== "object" || Array.isArray(value))
+      return false;
+    if (alone && Object.keys(value).join() !== "asOf") return false;
+    return (
+      !Object.hasOwn(value, "asOf") ||
+      // An invalid date throws here.
+      new Date(value.asOf).toISOString() === value.asOf
+    );
+  } catch {
+    return false;
+  }
+}
+/**
  * A store line's values, checked before any of them reaches a statement, with
  * `owner`: the document it comes back for. A line of a version 1 dump has no
  * `kind`: it is a table's own rows. A `sourceDocumentId`, which dumps
  * have from version 3 on, may stand only on a published document's fixed
  * copy, and a `sourceView` only beside it. The version itself is not checked
- * here: an older dump has neither.
+ * here: an older dump has neither. A `copy` read from an older copy carries
+ * that one's day as its `shownColumns`, and nothing else ever stands there.
  */
 function storeLine(line) {
   const o = {
@@ -669,9 +698,9 @@ function storeLine(line) {
       : !COPY_KINDS.includes(o.kind) ||
         !copied.every(id) ||
         (o.kind === "copy"
-          ? o.shownColumns !== null ||
+          ? (o.shownColumns !== null && !shownWell(o.shownColumns, true)) ||
             (o.documentId !== null && o.documentId !== o.shownIn)
-          : typeof o.shownColumns !== "string" || o.documentId !== null)
+          : !shownWell(o.shownColumns, false) || o.documentId !== null)
   )
     throw dumpInvalid();
   if (

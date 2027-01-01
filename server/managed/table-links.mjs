@@ -217,8 +217,10 @@ export function createTableGraph({ tx, open, today, limits, icuReady }) {
    *
    * DG-588: `linkStoreId` is the store links to its rows name (a copy keeps
    * the row ids of the store it was taken from), `copied` whether its rows
-   * are such a copy, `asOf` when it was taken, `aliases` the other documents
-   * that are this table (its draft, or its place in Public), and `shown`
+   * are such a copy, `asOf` when it was taken, `publicationId` the publication
+   * the document had when `table` was read (null where nobody says),
+   * `aliases` the other documents that are this table (its draft, or its
+   * place in Public), and `shown`
    * what its publication shows of tables its readers may not open:
    * `{ sources: Map<documentId, { table, storeId, linkStoreId, title, asOf }>,
    * numbers: { storeId, types: { [key]: type }, asOf }|null,
@@ -234,6 +236,7 @@ export function createTableGraph({ tx, open, today, limits, icuReady }) {
     linkStoreId = storeId,
     copied = false,
     asOf = null,
+    publicationId = null,
     aliases = [],
     shown = null,
     leaves = null,
@@ -248,6 +251,7 @@ export function createTableGraph({ tx, open, today, limits, icuReady }) {
       linkStoreId,
       copied,
       asOf,
+      publicationId,
       aliases,
       shown,
       leaves,

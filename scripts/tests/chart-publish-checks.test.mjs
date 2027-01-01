@@ -15,6 +15,12 @@ import {
   chartPublishRefusal,
   revisionText,
 } from "../../server/managed/chart-publish-checks.mjs";
+import { checkChart } from "../../src/chart/chart-checks.mjs";
+import { readChart } from "../../src/spec/chart-source.mjs";
+import {
+  CHART_FORM_STARTERS,
+  CHART_STARTERS,
+} from "../../src/spec/chart-starters.mjs";
 import { basePalette } from "../../server/managed/chart-palette.mjs";
 import { writeError } from "../../server/managed/routes/domain.mjs";
 import { publicError } from "../../server/managed/routes/transport.mjs";
@@ -106,6 +112,106 @@ test("a chart without a blocking check, and text that is no chart, are not refus
     ],
   });
   assert.equal(chartPublishRefusal(bars, "Bars"), null);
+});
+
+const TABLE = { ref: "ws/3f0c2a52-6f0e-4b52-9b0d-2f3a7c1e9d10" };
+/** The sample chart, reading a table instead of its own rows. */
+function readingTable(edit = () => {}) {
+  const value = JSON.parse(positivePie);
+  const { columns } = value.data;
+  value.data = { table: { ...TABLE, columns } };
+  edit(value);
+  return JSON.stringify(value);
+}
+
+test("a chart that reads a table is refused, whatever else its text holds", () => {
+  const texts = {
+    valid: readingTable(),
+    "an unknown key": readingTable((v) => (v.unknown = 1)),
+    "no form": readingTable((v) => delete v.form),
+    "its own rows as well": readingTable((v) => (v.data.rows = [])),
+    "a table that is no reference": readingTable((v) => (v.data.table = 7)),
+    "an empty table": "data:\n  table:\n",
+    "a key given twice": "title: A\ntitle: B\ndata: { table: { ref: x } }\n",
+    "data given twice": "data: { table: { ref: x } }\ndata: { rows: [] }\n",
+    "an anchor and an alias": "other: &a { table: { ref: x } }\ndata: *a\n",
+    "an escaped key": '"d\\x61ta": { "t\\x61ble": { ref: x } }\n',
+    "text after it that cannot be read": "data: { table: { ref: x } }\nx: [\n",
+    "over the size limit": `${readingTable()}\n#${" ".repeat(2_000_000)}`,
+  };
+  for (const [name, text] of Object.entries(texts)) {
+    const refusal = chartPublishRefusal(text, "Sales by region");
+    assert.equal(refusal?.code, "chart-checks-refused", name);
+    assert.deepEqual(
+      refusal.checks,
+      [
+        {
+          id: "reads-table",
+          message:
+            "This chart reads its rows from a table and cannot be published yet.",
+          route: { view: "data" },
+        },
+      ],
+      name,
+    );
+    assert.ok(!JSON.stringify(refusal).includes("3f0c2a52"), name);
+  }
+});
+
+test("a chart with its own rows gets the answer it always got", () => {
+  // The settings of the form `table` are no data.
+  const settings = JSON.stringify({ ...JSON.parse(positivePie), table: {} });
+  const named = positivePie.replaceAll("Alpha", "data.table");
+  for (const text of [
+    positivePie,
+    settings,
+    named,
+    "data: table\n",
+    "table: 1",
+  ])
+    assert.equal(chartPublishRefusal(text, "Fine"), null, text);
+  // Every chart of the starters: what the checks say of it, and nothing else.
+  const starters = { ...CHART_STARTERS, ...CHART_FORM_STARTERS };
+  for (const [name, text] of Object.entries({ ...starters, negativePie })) {
+    const { chart } = readChart(text);
+    assert.ok(chart, name);
+    assert.deepEqual(
+      blockingChartChecks(text),
+      checkChart(chart).results.filter((r) => r.severity === "blocking"),
+      name,
+    );
+  }
+});
+
+test("the refusal of a chart that reads a table reaches HTTP and MCP as the others do", () => {
+  const refusal = chartPublishRefusal(readingTable(), "Sales by region");
+  const mapped = publicError(writeError(refusal));
+  assert.equal(mapped.status, 422);
+  assert.equal(
+    mapped.message,
+    "This chart cannot be published. “Sales by region”: This chart reads its rows from a table and cannot be published yet.",
+  );
+  const ajv = new Ajv2020({ strict: false, allErrors: true });
+  ajv.addSchema(contract, "managed-api");
+  const check = ajv.getSchema("managed-api#/components/schemas/Error");
+  assert.deepEqual(
+    mapped.problems.map(({ code, route }) => ({ code, route })),
+    [{ code: "reads-table", route: { view: "data" } }],
+  );
+  const body = {
+    error: mapped.message,
+    code: mapped.code,
+    requestId: "00000000-0000-4000-8000-000000000000",
+    problems: mapped.problems,
+  };
+  assert.equal(check(body), true, JSON.stringify(check.errors));
+  const result = toolError(refusal, { mapError: writeError, requestId: "r1" });
+  const answer = JSON.parse(result.content[0].text);
+  assert.equal(result.isError, true);
+  assert.deepEqual(
+    answer.checks.map(({ id, severity }) => ({ id, severity })),
+    [{ id: "reads-table", severity: "blocking" }],
+  );
 });
 
 test("a stored revision's bytes are read as the chart text", () => {

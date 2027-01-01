@@ -117,6 +117,9 @@ there is no folder setting that lets one through (DG-561, a product call of the 
 2026-12-19). The rule applies only when a version is published, so a draft still saves, Export and
 preview still draw it, and a version published before stays as it is.
 
+A chart whose text reads a table is not published yet either, whatever else it holds: the same 422, with
+the code `reads-table`.
+
 The refusal is 422 `validation-failed`. Its sentence names the chart and each check's fix ("This
 chart cannot be published. “Sales by region”: A pie cannot show the negative value of -5: …"), and each
 problem carries the check's `id` as `code` and its `route`, so a reviewer opens the fix. The server

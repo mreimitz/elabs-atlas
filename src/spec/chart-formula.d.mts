@@ -31,6 +31,8 @@ export declare function filledRows(
 export declare function formulaReads(
   formula: string,
 ): { key: string; number: boolean }[];
+/** Whether a result of the formula can change when another row goes (a total, the row before). */
+export declare function readsAcrossRows(formula: string): boolean;
 export declare function storedRows(
   columns: readonly Pick<ChartColumn, "formula">[],
   rows: ChartCell[][],

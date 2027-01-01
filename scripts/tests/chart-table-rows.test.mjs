@@ -6,6 +6,7 @@
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import test from "node:test";
+import { chartDataCsv, chartDataTable } from "../../src/chart/chart-frame.mjs";
 import { createTableGraph } from "../../server/managed/table-links.mjs";
 import { prepareCells } from "../../server/managed/table-rows.mjs";
 import { computeCardValues } from "../../src/spec/chart-card-values.mjs";
@@ -14,8 +15,13 @@ import { linksOfChart } from "../../src/spec/chart-links.mjs";
 import {
   CHART_FORMS,
   CHART_LIMITS,
+  CHART_PLACEHOLDERS,
   CHART_ROWS_DIAGNOSTIC_CODES,
+  EMPHASIS_RULES,
   FIGURE_VALUES,
+  PANEL_PLACEHOLDERS,
+  SERIES_FIGURE_VALUES,
+  TREE_RULES,
   chartForm,
 } from "../../src/spec/chart-schema.mjs";
 import { sharesChart } from "../../src/spec/chart-shares.mjs";
@@ -35,6 +41,7 @@ import {
   CHART_STARTERS,
 } from "../../src/spec/chart-starters.mjs";
 import {
+  MISSING_IS_A_GAP,
   chartRowsFromTable,
   resolveChart,
   tableFormOf,
@@ -58,6 +65,12 @@ import {
   panelChartValues,
   windowChart,
 } from "../../src/spec/chart-values.mjs";
+import {
+  CHART_FORMULA_FUNCTIONS,
+  readsAcrossRows,
+} from "../../src/spec/chart-formula.mjs";
+import { evaluateColumn, parse } from "../../src/spec/formula/index.mjs";
+import { personOrigins } from "../../src/spec/table-person-origin.mjs";
 import { TABLE_LIMITS } from "../../src/spec/table-schema.mjs";
 import { validateTable } from "../../src/spec/table-source.mjs";
 
@@ -263,13 +276,19 @@ const TYPES = [
   "formula",
 ];
 
-/** The one column `value` of a table read as `type` beside a number that always fits. */
-function read(from, type, cells, more = {}) {
+/** What the definitions of a table say of the column `value`: no person's ID can be in it. */
+const PLAIN = { personOrigins: { value: "none" } };
+
+/**
+ * The one column `value` of a table read as `type` beside a number that always fits. It is the x of
+ * a line; with the form `histogram`, which draws no x, the chart can do without it.
+ */
+function read(from, type, cells, { form = "line", ...more } = {}) {
   const { chart } = loadChartDefinition(
     text({
       chart: 1,
       title: "One column",
-      form: "line",
+      form,
       data: {
         table: {
           ref: REF,
@@ -332,6 +351,7 @@ test("every table column type is read as each chart type or refused", () => {
   for (const from of TYPES)
     for (const [index, type] of ["number", "date", "text"].entries()) {
       const result = read(from, type, [cell[from]], {
+        ...PLAIN,
         people: { [PERSON]: "Ada" },
         linkedColumns: { value: { type: "text", many: true } },
       });
@@ -367,16 +387,20 @@ test("an empty cell stays empty and a cell that does not fit is a counted gap", 
   assert.deepEqual(numbers.values, [1, null, null]);
   assert.deepEqual(numbers.gaps, notUsable(2));
   // A linked row without a name, one of several, makes the whole cell a gap.
-  const links = read("link", "text", [
-    [{ id: "1", text: "Berlin" }, { id: "2" }],
-    [{ id: "1", text: "Berlin" }],
-  ]);
+  const links = read(
+    "link",
+    "text",
+    [[{ id: "1", text: "Berlin" }, { id: "2" }], [{ id: "1", text: "Berlin" }]],
+    PLAIN,
+  );
   assert.deepEqual(links.values, ["", "Berlin"]);
   assert.deepEqual(links.gaps, notUsable(1));
   const people = read("person", "text", [PERSON], { people: {} });
   assert.deepEqual(people.values, [""]);
   assert.deepEqual(people.gaps, notUsable(1));
-  const unknown = read("lookup", "text", [[PERSON]]);
+  const unknown = read("lookup", "text", [[PERSON]], {
+    personOrigins: { value: "person" },
+  });
   assert.deepEqual(unknown.values, [""], "an ID is never written out");
   const long = "a".repeat(CHART_LIMITS.cell + 1);
   const texts = read("text", "text", [long, long.slice(1)]);
@@ -386,7 +410,8 @@ test("an empty cell stays empty and a cell that does not fit is a counted gap", 
 
 /**
  * The cells of a table as the server's own code answers them (`answered`), from cells as the store
- * keeps them, and the link columns it names as closed (`access`): when that shape changes, the tests that read it here fail. Only the database is
+ * keeps them, the link columns it names as closed (`access`), and what of a person's ID each column
+ * can show (`origins`): when that shape changes, the tests that read it here fail. Only the database is
  * stood in for: `found` are the rows of the linked table, `open` whether it may be opened, `shown`
  * and `leaves` what a publication of the table leaves out, for its readers and for its draft.
  */
@@ -451,7 +476,15 @@ async function answeredByServer(stored, { open = true, ...published } = {}) {
   for (const key of keys) await graph.sourceOf(node, key);
   const { closedLinks, leftOut } = await graph.access(node);
   const rows = await graph.answered({ node, keys }, asRows(stored));
-  return { rows, closedLinks, leftOut };
+  const originOf = personOrigins((ref) =>
+    ref === REF
+      ? { columns: [{ key: "name", type: "text", label: "Name" }] }
+      : { columns },
+  );
+  const origins = Object.fromEntries(
+    keys.map((key) => [key, originOf("orders", key)]),
+  );
+  return { rows, closedLinks, leftOut, origins };
 }
 
 test("the names of linked rows are read as the server answers them", async () => {
@@ -473,7 +506,8 @@ test("the names of linked rows are read as the server answers them", async () =>
     [{ id: gone, text: "Rome", deleted: true }],
     [{ text: "Typed" }],
   ]);
-  const result = read("link", "text", cells);
+  const named = { personOrigins: { value: open.origins.value } };
+  const result = read("link", "text", cells, named);
   assert.deepEqual(result.values, [
     "Berlin",
     "Rome",
@@ -484,26 +518,35 @@ test("the names of linked rows are read as the server answers them", async () =>
   assert.deepEqual(result.gaps, [
     { column: "value", reason: "not-usable", count: 1 },
   ]);
-  // Into a table that may not be opened the names taken from it are missing without a mark, so what
-  // is left is not drawn as if it were all.
+  // Into a table that may not be opened the names taken from it are missing without a mark, so the
+  // whole column is left out: what is left is not drawn as if it were all.
   const closed = await answeredByServer(stored, { open: false });
   assert.deepEqual(closed.closedLinks, ["value"]);
   assert.equal(closed.rows[0].value, undefined);
   for (const rows of [closed.rows, []]) {
-    const refused = read(
+    const without = read(
       "link",
       "text",
       rows.map((row) => row.value),
-      { closedLinks: closed.closedLinks },
+      { ...named, form: "histogram", closedLinks: closed.closedLinks },
     );
-    assert.equal(refused.rows, null);
-    assert.deepEqual(codes(refused.diagnostics), [
-      ["column-not-readable", "error", "data.table.columns[0].key"],
+    assert.deepEqual(
+      without.values,
+      rows.map(() => ""),
+    );
+    assert.deepEqual(codes(without.diagnostics), [
+      ["column-not-readable", "warning", "data.table.columns[0].key"],
     ]);
+    assert.deepEqual(
+      without.gaps,
+      rows.length === 0
+        ? []
+        : [{ column: "value", reason: "not-usable", count: rows.length }],
+    );
   }
   // Another column of the table that is closed takes nothing from this chart.
   assert.deepEqual(
-    read("link", "text", cells, { closedLinks: ["other"] }),
+    read("link", "text", cells, { ...named, closedLinks: ["other"] }),
     result,
   );
 });
@@ -517,11 +560,11 @@ test("a column the publication leaves out is refused, never drawn as empty", asy
   });
   assert.deepEqual(reader.leftOut, ["value"]);
   assert.equal(Object.hasOwn(reader.rows[0], "value"), false);
-  // A draft keeps the cells and names the column all the same.
+  // A draft keeps the cells and names the column all the same: its author sees the values.
   const draft = await answeredByServer(stored, { leaves: out });
   assert.deepEqual(draft.leftOut, ["value"]);
   assert.deepEqual(draft.rows[0].value, [{ id, text: "Berlin" }]);
-  for (const { rows, leftOut } of [reader, draft, { ...reader, rows: [] }]) {
+  for (const { rows, leftOut } of [reader, { ...reader, rows: [] }]) {
     const refused = read(
       "link",
       "text",
@@ -534,18 +577,2005 @@ test("a column the publication leaves out is refused, never drawn as empty", asy
     ]);
   }
   assert.deepEqual(
-    read("link", "text", [draft.rows[0].value], { leftOut: ["other"] }).values,
+    read("link", "text", [draft.rows[0].value], {
+      ...PLAIN,
+      leftOut: ["other"],
+    }).values,
     ["Berlin"],
   );
+  const drawn = read("link", "text", [draft.rows[0].value], {
+    ...PLAIN,
+    leavesForReaders: draft.leftOut,
+  });
+  assert.deepEqual(drawn.values, ["Berlin"]);
+  assert.deepEqual(drawn.gaps, []);
+  assert.deepEqual(codes(drawn.diagnostics), [
+    ["column-not-readable", "warning", "data.table.columns[0].key"],
+  ]);
+  assert.equal(
+    drawn.diagnostics[0].message,
+    "Readers of the published version will not get value.",
+  );
+  // What is left out for everyone is refused, whatever else is said of the column.
+  const both = read("link", "text", [null], {
+    leftOut: ["value"],
+    leavesForReaders: ["value"],
+    hidden: ["value"],
+  });
+  assert.equal(both.rows, null);
+});
+
+/** A chart of region, orders and a computed column, in the table's rows `cells`. */
+function regions(cells, more, edit = () => {}) {
+  const columns = [
+    { key: "month", type: "text" },
+    { key: "region", type: "lookup" },
+    { key: "orders", type: "formula" },
+  ];
+  return resolveChart(
+    text(
+      source((v) => {
+        v.data.table.columns[1].label = "Region";
+        edit(v);
+      }),
+    ),
+    {
+      table: { columns, views: [] },
+      rows: asRows(
+        cells.map(([region, orders]) => ({ month: "2026-01", region, orders })),
+      ),
+      personOrigins: { region: "none", orders: "none" },
+      ...more,
+    },
+  );
+}
+
+test("a column closed to this person is left out whole: its mark is no value", () => {
+  const mark = { error: "hidden-source" };
+  const at = "data.table.columns[1].key";
+  // By the mark in one cell, by name, and by name where every cell looks empty.
+  const cases = {
+    mark: [
+      [["North"], 1],
+      [mark, 2],
+      [null, 3],
+    ],
+    "mark in a list": [
+      [["North", mark], 1],
+      [["South"], 2],
+      [null, 3],
+    ],
+    hidden: [
+      [["North"], 1],
+      [["South"], 2],
+      [null, 3],
+    ],
+    empty: [
+      [null, 1],
+      [null, 2],
+      [null, 3],
+    ],
+  };
+  for (const [name, cells] of Object.entries(cases)) {
+    const more = name.startsWith("mark") ? {} : { hidden: ["region"] };
+    const answer = regions(cells, more);
+    // The region tells the lines apart: one sentence, and no chart.
+    assert.equal(answer.chart, null, name);
+    assert.deepEqual(answer.gaps, [], name);
+    assert.deepEqual(
+      codes(answer.diagnostics),
+      [["column-not-readable", "error", at]],
+      name,
+    );
+    assert.equal(
+      answer.diagnostics[0].message,
+      "The values of Region are closed to you, so Region is left out of the chart. Without it the chart cannot tell its marks apart.",
+    );
+    // A chart that only carries the column is drawn without it.
+    const beside = regions(cells, more, (v) => delete v.encoding.series);
+    assert.deepEqual(
+      beside.chart?.data.rows.map((row) => row.slice(1, 3)),
+      [
+        ["", 1],
+        ["", 2],
+        ["", 3],
+      ],
+      name,
+    );
+    assert.deepEqual(
+      codes(beside.diagnostics),
+      [["column-not-readable", "warning", at]],
+      name,
+    );
+    assert.equal(
+      beside.diagnostics[0].message,
+      "The values of Region are closed to you, so Region is left out of the chart.",
+    );
+    assert.deepEqual(beside.gaps, [
+      { column: "region", reason: "not-usable", count: 3 },
+    ]);
+    for (const word of ["North", "South", "hidden-source"])
+      assert.ok(!text([answer, beside]).includes(word), name);
+  }
+  // The only number column: one sentence, no "none fits" on top of it, and no chart without a value.
+  const two = [
+    [["North"], mark],
+    [["North"], 7],
+  ];
+  const numbers = regions(two, {}, (v) => v.data.table.columns.pop());
+  assert.equal(numbers.chart, null);
+  assert.deepEqual(codes(numbers.diagnostics), [
+    ["column-not-readable", "error", "data.table.columns[2].key"],
+  ]);
+  // With a column worked out from it there would be a 0 for each of them.
+  const twice = regions(two);
+  assert.equal(twice.chart, null);
+  assert.deepEqual(codes(twice.diagnostics), [
+    ["column-not-readable", "error", "data.table.columns[2].key"],
+  ]);
+  // A closed column no chart column reads takes nothing away.
+  assert.deepEqual(
+    regions([[["North"], 1]], { hidden: ["other"] }).diagnostics,
+    [],
+  );
+});
+
+test("a column worked out from people's names is left out, of any type", () => {
+  const derived = {
+    form: "histogram",
+    personOrigins: { value: "derived" },
+  };
+  const cells = [PERSON, "Ada team", 4, true, "2026-01-01", null];
+  for (const [from, type] of [
+    ["formula", "text"],
+    ["formula", "number"],
+    ["rollup", "number"],
+    ["lookup", "text"],
+  ]) {
+    const name = `${from} as ${type}`;
+    const result = read(from, type, cells, { ...derived, people: {} });
+    const nothing = type === "text" ? "" : null;
+    assert.deepEqual(result.values, Array(6).fill(nothing), name);
+    // An empty cell is no gap. No second warning says that no cell fits.
+    assert.deepEqual(result.gaps, [
+      { column: "value", reason: "not-usable", count: 5 },
+    ]);
+    assert.deepEqual(codes(result.diagnostics), [
+      ["column-not-readable", "warning", "data.table.columns[0].key"],
+    ]);
+    assert.equal(
+      result.diagnostics[0].message,
+      "value is worked out from people's names and is left out of the chart.",
+    );
+  }
+  // The name of a linked row too, and what nobody can tell.
+  const links = [[{ id: "1", text: "Ada team" }]];
+  assert.deepEqual(read("link", "text", links, derived).values, [""]);
+  const odd = {
+    form: "histogram",
+    personOrigins: { value: "something new" },
+  };
+  assert.deepEqual(read("formula", "text", ["A"], odd).values, [""]);
+  // As a date every row would go, so there is no chart, and the sentence stays one.
+  const dates = read("formula", "date", ["2026-01-01"], derived);
+  assert.equal(dates.rows, null);
+  assert.deepEqual(codes(dates.diagnostics), [
+    ["column-not-readable", "error", "data.table.columns[0].key"],
+  ]);
+  assert.match(dates.diagnostics[0].message, /cannot tell its marks apart\.$/);
+  // Nothing in it: as any column of empty dates.
+  const empty = read("formula", "date", [null], derived);
+  assert.deepEqual(empty.rows, []);
+  assert.equal(empty.diagnostics[0].severity, "warning");
+});
+
+test("a column from elsewhere whose origin nobody named is left out: an ID never comes out", () => {
+  const cells = {
+    formula: PERSON,
+    rollup: [PERSON],
+    lookup: [PERSON],
+    link: [{ id: "1", text: PERSON }],
+  };
+  for (const [from, cell] of Object.entries(cells))
+    for (const origins of [{}, { personOrigins: { other: "none" } }]) {
+      const aside = read(from, "text", [cell], {
+        form: "histogram",
+        ...origins,
+      });
+      assert.deepEqual(aside.values, [""], from);
+      assert.deepEqual(aside.codes, [
+        "column-not-readable data.table.columns[0].key",
+      ]);
+      const across = read(from, "text", [cell], origins);
+      assert.equal(across.rows, null, from);
+      assert.ok(!text([aside, across]).includes(PERSON), from);
+      // Named, the same cell is there.
+      assert.deepEqual(read(from, "text", [cell], PLAIN).values, [PERSON]);
+    }
+  // A column that holds its own values needs no origin.
+  for (const [from, cell, value] of [
+    ["text", "Open", "Open"],
+    ["number", 4, "4"],
+    ["date", "2026-03-01", "2026-03-01"],
+    ["check", true, "Yes"],
+    ["choice", "Open", "Open"],
+  ]) {
+    const plain = read(from, "text", [cell]);
+    assert.deepEqual([plain.values, plain.diagnostics], [[value], []], from);
+  }
+});
+
+/** How the sentence on a column left out whole ends when the chart is refused. */
+const UNTOLD = "Without it the chart cannot tell its marks apart.";
+const WRONG = "Without it the chart would show a wrong picture.";
+
+/** The forms that show a missing value as a gap or as nothing. A new form is refused until judged. */
+const GAPS = [
+  "line",
+  "calendar",
+  "histogram",
+  "box",
+  "strip",
+  "heat-grid",
+  "tree",
+  "filled-map",
+  "key-figure",
+  "table-with-small-charts",
+];
+
+/**
+ * The keys of a chart that name a column, and whether the chart can do without it: `[name, source,
+ * column, refused]`; `refused` is `WRONG` where the sentence ends so. `c` is a text and `d` a number beside x, series and y.
+ */
+const KEY_CASES = () => {
+  const cases = [];
+  const base = (form, edit = () => {}) => {
+    const value = {
+      chart: 1,
+      title: form,
+      form,
+      data: {
+        columns: [
+          { key: "x", type: "text" },
+          { key: "s", type: "text" },
+          { key: "y", type: "number" },
+          { key: "z", type: "number" },
+          { key: "c", type: "text" },
+          { key: "d", type: "number" },
+        ],
+        rows: [
+          ["A", "P", 1, 2, "one", 3],
+          ["B", "Q", 2, 4, "two", 4],
+        ],
+      },
+      encoding: { x: "x", y: "y" },
+      parts: [{ id: "chart", kind: "chart" }],
+    };
+    edit(value);
+    return value;
+  };
+  const add = (name, value, column, refused) =>
+    cases.push([name, value, column, refused]);
+  const design = (form, value, column, refused) =>
+    add(
+      `${form} design ${Object.keys(value)}`,
+      base(form, (v) => (v.design = value)),
+      column,
+      refused,
+    );
+  const fits = (value) => loadChart(text(value)).chart !== null;
+  const ready = perForm();
+  for (const { id, draws, buildable, card } of CHART_FORMS) {
+    if (!buildable || card || isTreeForm(id)) continue;
+    const spread = ["histogram", "box", "strip"].includes(draws);
+    // A form this small table does not suit brings its own.
+    const one = fits(base(id)) ? base(id) : ready.get(id);
+    add(`${id} x`, one, one.encoding.x, !spread);
+    const values = [one.encoding.y].flat();
+    add(
+      `${id} y`,
+      one,
+      values[0],
+      // The only value column: without it no form has a value left.
+      draws === "scale" ||
+        ((values.length === 1 || !GAPS.includes(id)) && WRONG),
+    );
+    const split = [
+      base(id, (v) => (v.encoding.series = "s")),
+      ready.get(id),
+    ].find((value) => value.encoding.series && fits(value));
+    if (split) add(`${id} series`, split, split.encoding.series, true);
+  }
+  add("a column nothing uses", base("line"), "c", false);
+  add(
+    "a part with a form that draws x",
+    base("histogram", (v) =>
+      v.parts.push({ id: "two", kind: "chart", form: "line" }),
+    ),
+    "x",
+    true,
+  );
+  add(
+    "x worked out",
+    base("line", (v) => {
+      v.data.columns.push({ key: "w", type: "number", formula: "{d} * 2" });
+      v.encoding.x = "w";
+    }),
+    "d",
+    true,
+  );
+  add(
+    "panels",
+    base("line", (v) => (v.panels = { by: "c" })),
+    "c",
+    true,
+  );
+  add(
+    "panels of a step",
+    base("line", (v) => {
+      v.encoding.series = "s";
+      v.steps = [{ id: "one", state: { panels: { by: "c" } } }];
+    }),
+    "c",
+    true,
+  );
+  add(
+    "the end of a segment",
+    base("scale", (v) => (v.encoding.y = ["y", "z"])),
+    "z",
+    true,
+  );
+  design("bars", { colorBy: { key: "c" } }, "c", true);
+  design("bars", { groupBy: "c" }, "c", true);
+  design("bars", { comparison: { key: "d" } }, "d", false);
+  design("two-point-rows", { groupBy: "c" }, "c", true);
+  design("waterfall", { groupBy: "c" }, "c", true);
+  design("line", { colorBy: { key: "c" } }, "c", false);
+  design("scatter", { colorBy: { key: "d" } }, "d", true);
+  design("scatter", { shapeBy: { key: "c" } }, "c", true);
+  design("scatter", { size: { key: "d" } }, "d", false);
+  design("scatter", { labels: { points: { key: "c" } } }, "c", false);
+  design("scale", { tone: { key: "c" } }, "c", true);
+  design("scale", { stripes: { key: "c" } }, "c", true);
+  const tree = (edit) =>
+    base("tree", (v) => {
+      v.tree = { parent: "s" };
+      v.data.rows[0][1] = "";
+      v.data.rows[1][1] = "A";
+      edit?.(v);
+    });
+  const unit = (v) => (v.tree.unit = "c");
+  add("tree item", tree(), "x", true);
+  add("tree parent", tree(), "s", true);
+  add("tree value", tree(), "y", false);
+  add("tree unit, no other", tree(unit), "c", false);
+  add(
+    "tree unit beside another",
+    tree((v) => {
+      unit(v);
+      v.data.columns[2].unit = "EUR";
+    }),
+    "c",
+    true,
+  );
+  return cases;
+};
+
+test("a chart is refused without a column that names, groups or places its marks", () => {
+  const cases = KEY_CASES();
+  assert.ok(cases.length > 60, `${cases.length} cases`);
+  for (const [name, value, column, refused] of cases) {
+    const { chart, diagnostics } = loadChart(text(value));
+    assert.ok(chart, `${name}: ${text(diagnostics)}`);
+    const at = value.data.columns.findIndex(({ key }) => key === column);
+    for (const more of [
+      { hidden: [column] },
+      { personOrigins: { [column]: "derived" } },
+    ]) {
+      const after = moved(chart, (rows) => rows, more);
+      const found = after.diagnostics.filter(
+        ({ code }) => code === "column-not-readable",
+      );
+      assert.deepEqual(
+        codes(found),
+        [
+          [
+            "column-not-readable",
+            refused ? "error" : "warning",
+            `data.table.columns[${at}].key`,
+          ],
+        ],
+        name,
+      );
+      assert.equal(after.chart === null, Boolean(refused), name);
+      const { message } = found[0];
+      assert.equal(message.endsWith(UNTOLD), refused === true, name);
+      assert.equal(message.endsWith(WRONG), refused === WRONG, name);
+    }
+    // An empty column takes nothing away. (Without any parent a tree has two top items.)
+    if (name === "tree parent") continue;
+    const empty = moved(
+      chart,
+      (rows) => rows.map((row) => ({ ...row, [column]: undefined })),
+      { personOrigins: { [column]: "derived" } },
+    );
+    assert.ok(empty.chart, `${name}: ${text(empty.diagnostics)}`);
+  }
+});
+
+/** A chart with the value columns `a`, `b`, `c` and `d`, and one worked out from `d`. */
+const values = (form, y, edit = () => {}) => {
+  const value = {
+    chart: 1,
+    title: form,
+    form,
+    data: {
+      columns: [
+        { key: "x", type: "text" },
+        { key: "s", type: "text" },
+        ...["a", "b", "c", "d"].map((key) => ({ key, type: "number" })),
+        { key: "w", type: "number", formula: "{d} * 2" },
+      ],
+      rows: [
+        ["A", "P", 2, 4, 1, 3],
+        ["B", "Q", 3, 5, 2, 4],
+      ],
+    },
+    encoding: { x: "x", y },
+    parts: [{ id: "chart", kind: "chart" }],
+  };
+  edit(value);
+  return value;
+};
+/** What a chart says without one column: `[chart, its diagnostics for that column]`. */
+const lacking = (value, column, more = { hidden: [column] }, edit) => {
+  const { chart, diagnostics } = loadChart(text(value));
+  assert.ok(chart, `${value.form}: ${text(diagnostics)}`);
+  const after = moved(chart, edit, more);
+  return [
+    after.chart,
+    after.diagnostics.filter(({ code }) => code === "column-not-readable"),
+  ];
+};
+const part = (form) => (value) =>
+  value.parts.push({ id: "two", kind: "chart", form });
+
+test("a chart is refused without one of the values its form reads together", () => {
+  const dated = (value) => {
+    value.data.columns[0].type = "date";
+    value.data.rows[0][0] = "2026-01-01";
+    value.data.rows[1][0] = "2026-01-02";
+  };
+  const cases = [
+    ["stacked-area", ["a", "b"], "b"],
+    ["stacked-bars", ["a", "b"], "a"],
+    ["stacked-bars", ["a", "b", "c"], "c"],
+    ["stream", ["a", "b"], "b"],
+    ["treemap", ["a", "b"], "b"],
+    ["rank-over-time", ["a", "b"], "b"],
+    ["candlestick", ["a", "b", "c", "d"], "c", dated],
+    ["two-point-rows", ["a", "b"], "a"],
+    ["two-point-rows", ["a", "b", "c"], "b"],
+    // Also beside a part that draws the values side by side.
+    ["stacked-bars", ["a", "b"], "b", part("line")],
+    // Through a computed column.
+    ["stacked-bars", ["a", "w"], "d"],
+  ];
+  for (const [form, y, column, edit] of cases)
+    for (const more of [
+      { hidden: [column] },
+      { personOrigins: { [column]: "derived" } },
+    ]) {
+      const name = `${form} ${y} without ${column}`;
+      const [chart, found] = lacking(values(form, y, edit), column, more);
+      assert.equal(chart, null, name);
+      assert.equal(found.length, 1, name);
+      assert.equal(found[0].severity, "error", name);
+      assert.ok(found[0].message.endsWith(WRONG), name);
+    }
+  // No chart part draws one of these forms in a chart of another form: the chart's form decides.
+  for (const form of new Set(cases.map(([id]) => id)))
+    assert.equal(
+      loadChart(text(values("line", ["a", "b"], part(form)))).chart,
+      null,
+      form,
+    );
+});
+
+/** A chart whose margin is worked out from `rev` and `cost`; `m2` reads it, `idle` is drawn nowhere. */
+const margin = (edit = () => {}, form = "line") => {
+  const value = {
+    chart: 1,
+    title: "Margin",
+    form,
+    data: {
+      columns: [
+        { key: "x", type: "text" },
+        { key: "rev", type: "number" },
+        { key: "cost", type: "number" },
+        {
+          key: "m",
+          type: "number",
+          formula: "({rev} - {cost}) / {rev} * 100",
+        },
+        { key: "m2", type: "number", formula: "{m} * 2" },
+      ],
+      rows: [
+        ["A", 120, 90],
+        ["B", 100, 50],
+      ],
+    },
+    encoding: { x: "x", y: "rev" },
+    parts: [{ id: "chart", kind: "chart" }],
+  };
+  edit(value);
+  return value;
+};
+
+test("a chart is refused when a formula it draws reads a column left out whole", () => {
+  const drawn = moved(
+    loadChart(text(margin((v) => (v.encoding.y = "m")))).chart,
+  );
+  assert.deepEqual(
+    drawn.chart.data.rows.map((row) => row[3]),
+    [25, 50],
+  );
+  const cases = [
+    ["y", (v) => (v.encoding.y = "m")],
+    ["y through another formula", (v) => (v.encoding.y = "m2")],
+    ["one of several y", (v) => (v.encoding.y = ["rev", "m"])],
+    [
+      "a target",
+      (v) => (v.marks = [{ id: "goal", kind: "target", column: "m" }]),
+    ],
+    [
+      "a column of a table",
+      (v) => {
+        v.parts.push({
+          id: "t",
+          kind: "chart",
+          form: "table-with-small-charts",
+        });
+        v.table = { columns: [{ kind: "number", key: "m" }] };
+      },
+    ],
+    [
+      "the size of points",
+      (v) => (v.design = { size: { key: "m" } }),
+      "scatter",
+    ],
+    ["a comparison", (v) => (v.design = { comparison: { key: "m" } }), "bars"],
+  ];
+  for (const [name, edit, form] of cases)
+    for (const more of [
+      { hidden: ["cost"] },
+      { personOrigins: { cost: "derived" } },
+    ]) {
+      const [chart, found] = lacking(margin(edit, form), "cost", more);
+      assert.equal(chart, null, name);
+      assert.equal(found.length, 1, name);
+      assert.equal(found[0].severity, "error", name);
+      assert.ok(found[0].message.endsWith(WRONG), name);
+    }
+});
+
+test("a formula the chart draws nowhere costs it too: the download and the table show it", () => {
+  const { chart: whole } = loadChart(text(margin()));
+  assert.match(chartDataCsv(whole), /A,120,90,25,50/);
+  for (const more of [
+    { hidden: ["cost"] },
+    { personOrigins: { cost: "derived" } },
+  ]) {
+    const [chart, found] = lacking(margin(), "cost", more);
+    assert.equal(chart, null);
+    assert.deepEqual(codes(found), [
+      ["column-not-readable", "error", "data.table.columns[2].key"],
+    ]);
+    assert.ok(found[0].message.endsWith(WRONG), found[0].message);
+  }
+  // Without the formula the closed column is only missing.
+  const [drawn] = lacking(
+    margin((v) => v.data.columns.splice(3)),
+    "cost",
+  );
+  assert.ok(drawn);
+});
+
+/** Four rows with their costs; `drop` the cost of row B. What is drawn of `formula`, by row. */
+const costs = (formula, cost, edit, form) => {
+  const value = margin((v) => {
+    v.data.columns[3].formula = formula;
+    v.data.rows = [
+      ["A", 120, 90],
+      ["B", 100, 50],
+      ["C", 80, 40],
+      ["D", 60, 30],
+    ];
+    v.encoding.y = "m";
+    edit?.(v);
+  }, form);
+  const { chart, diagnostics } = loadChart(text(value));
+  assert.ok(chart, text(diagnostics));
+  const after = moved(chart, (rows) =>
+    rows.map((row) => (row.x === "B" ? { ...row, ...cost } : row)),
+  );
+  return {
+    ...after,
+    drawn:
+      after.chart &&
+      Object.fromEntries(
+        after.chart.data.rows.map((row) => [
+          row[0],
+          row[3] === null ? null : Math.round(row[3] * 100) / 100,
+        ]),
+      ),
+  };
+};
+const MARGIN = "({rev} - {cost}) / {rev} * 100";
+const BAD_COST = { cost: { v: "n/a", bad: true } };
+const WRONG_CELL =
+  "The table column `cost` has a cell that cannot be used. Without it the chart would show a wrong picture.";
+
+test("a row with a cell a formula cannot use is left out and counted, never drawn as 0", () => {
+  assert.deepEqual(costs(MARGIN, {}).drawn, { A: 25, B: 50, C: 50, D: 50 });
+  const counted = [{ column: "cost", reason: "not-usable", count: 1 }];
+  for (const [name, edit] of [
+    ["directly", undefined],
+    ["through another formula", (v) => (v.encoding.y = "m2")],
+  ]) {
+    const after = costs(MARGIN, BAD_COST, edit);
+    assert.deepEqual(after.drawn, { A: 25, C: 50, D: 50 }, name);
+    assert.deepEqual([after.diagnostics, after.gaps], [[], counted], name);
+  }
+  // Two cells of one row: it goes once.
+  const both = costs(MARGIN, { ...BAD_COST, rev: UNUSABLE["an error"] });
+  assert.deepEqual(both.drawn, { A: 25, C: 50, D: 50 });
+  assert.deepEqual(both.gaps, [
+    { column: "rev", reason: "not-usable", count: 1 },
+  ]);
+  // Also where the formula is drawn nowhere: the download and the table would show its 0.
+  const idle = costs(MARGIN, BAD_COST, (v) => (v.encoding.y = "rev"));
+  assert.deepEqual(idle.drawn, { A: 25, C: 50, D: 50 });
+  assert.deepEqual(idle.gaps, counted);
+  // Really empty: 0, as in a chart with its own rows.
+  const empty = costs(MARGIN, { cost: undefined });
+  assert.deepEqual(empty.drawn, { A: 25, B: 100, C: 50, D: 50 });
+  assert.deepEqual(empty.gaps, []);
+  const own = margin((v) => {
+    v.encoding.y = "m";
+    v.data.rows = [["B", 100, null]];
+  });
+  assert.equal(loadChart(text(own)).chart.data.rows[0][3], 100);
+});
+
+test("a chart is refused for such a cell when a formula reads other rows", () => {
+  const cases = [
+    ["PREVIOUS({cost})", { A: null, B: 90, C: 50, D: 40 }],
+    ["RUNNING({cost})", { A: 90, B: 140, C: 180, D: 210 }],
+    [
+      "{cost} / SUM(ALLROWS({cost})) * 100",
+      { A: 42.86, B: 23.81, C: 19.05, D: 14.29 },
+    ],
+    ["{cost} - FIRSTVALUE({cost})", { A: 0, B: -40, C: -50, D: -60 }],
+  ];
+  const error = [["bad-cell", "error", "data.table.columns[2].key"]];
+  const refused = (after, name) => {
+    assert.equal(after.chart, null, name);
+    assert.deepEqual(codes(after.diagnostics), error, name);
+    assert.equal(after.diagnostics[0].message, WRONG_CELL, name);
+  };
+  for (const [formula, all] of cases) {
+    assert.deepEqual(costs(formula, {}).drawn, all, formula);
+    refused(costs(formula, BAD_COST), formula);
+    assert.ok(costs(formula, { cost: undefined }).chart, formula);
+  }
+  // The formula across the rows reads another column, or is read by the one drawn.
+  const beside = (v) => {
+    v.data.columns[4].formula = "RUNNING({rev})";
+    v.encoding.y = ["m", "m2"];
+  };
+  refused(costs(MARGIN, BAD_COST, beside), "beside");
+  const through = (v) => {
+    v.data.columns[4].formula = "{m} + 1";
+    v.encoding.y = "m2";
+  };
+  refused(costs("RUNNING({cost})", BAD_COST, through), "through");
+  // Also one that is drawn nowhere.
+  const idle = costs(MARGIN, BAD_COST, (v) => {
+    v.data.columns[4].formula = "RUNNING({rev})";
+  });
+  refused(idle, "idle");
+  // One error for the column, however many cells.
+  const { chart } = loadChart(
+    text(
+      margin((v) => {
+        v.data.columns[3].formula = "RUNNING({cost})";
+        v.encoding.y = "m";
+      }),
+    ),
+  );
+  refused(
+    moved(chart, (rows) => rows.map((row) => ({ ...row, ...BAD_COST }))),
+    "every cell",
+  );
+});
+
+test("the functions that read other rows are the ones the formula language says", () => {
+  const keys = (node) =>
+    node && typeof node === "object"
+      ? [
+          ...(node.type === "ref" ? [node.key] : []),
+          ...Object.values(node).flatMap(keys),
+        ]
+      : [];
+  const across = [];
+  for (const { name, example } of CHART_FORMULA_FUNCTIONS) {
+    const { ast } = parse(example);
+    assert.ok(ast, name);
+    const names = [...new Set(keys(ast))];
+    // The last row beside another one, and alone: another result means it read the other row.
+    const numbers = [3, 5];
+    const differs = [
+      () => numbers,
+      () => [null, 5],
+      () => ["Done", "North"],
+      (at) => (at === 0 ? ["Done", "Done"] : numbers),
+      (at) => (at === 0 ? ["North", "North"] : numbers),
+      (at) => (at === 0 ? numbers : ["North", "North"]),
+    ].some((sample) => {
+      const last = (count) =>
+        evaluateColumn(
+          ast,
+          Object.fromEntries(
+            names.map((key, at) => [key, sample(at).slice(-count)]),
+          ),
+          count,
+          { kind: "chart" },
+        )[count - 1];
+      return text(last(2)) !== text(last(1));
+    });
+    assert.equal(readsAcrossRows(example), differs, `${name}: ${example}`);
+    if (differs) across.push(name);
+  }
+  for (const name of ["ALLROWS", "RUNNING", "PREVIOUS", "FIRSTVALUE"])
+    assert.ok(across.includes(name), name);
+  // A formula of the old language counts as what it is shown as.
+  assert.ok(readsAcrossRows("revenue / total(revenue) * 100"));
+  assert.ok(!readsAcrossRows("revenue * 2"));
+});
+
+test("a tree and a cell its formula cannot use: a driver tree is refused, a plain one loses the branch", () => {
+  const tree = (form, formula = "IF(ISBLANK({rev}), {rev}, {rev} - {cost})") =>
+    margin((v) => {
+      v.data.columns[3].formula = formula;
+      v.data.columns.push(
+        { key: "under", type: "text" },
+        { key: "op", type: "text" },
+      );
+      v.data.rows = [
+        ["Top", null, null, "", ""],
+        ["Left", 10, 4, "Top", "+"],
+        ["Below", 1, 1, "Left", "+"],
+        ["Right", 10, 2, "Top", "+"],
+      ];
+      v.encoding.y = "m";
+      v.tree =
+        form === "tree"
+          ? { parent: "under" }
+          : { parent: "under", operator: "op" };
+    }, form);
+  const set = (value, item, cost) => {
+    const { chart, diagnostics } = loadChart(text(value));
+    assert.ok(chart, text(diagnostics));
+    return moved(chart, (rows) =>
+      rows.map((row) => (row.x === item ? { ...row, cost } : row)),
+    );
+  };
+  const driver = tree("driver-tree");
+  for (const [item, at] of [
+    ["Below", 2],
+    ["Right", 3],
+  ]) {
+    const after = set(driver, item, BAD_COST.cost);
+    assert.equal(after.chart, null, item);
+    assert.deepEqual(codes(after.diagnostics), [
+      ["bad-tree", "error", `data.rows[${at}]`],
+    ]);
+    assert.ok(
+      after.diagnostics[0].message.startsWith(
+        `The value of “${item}” cannot be read from the table column \`cost\`.`,
+      ),
+    );
+    assert.ok(set(driver, item, undefined).chart, item);
+  }
+  const plain = set(tree("tree"), "Left", BAD_COST.cost);
+  assert.deepEqual(plain.diagnostics, []);
+  assert.deepEqual(
+    plain.chart.data.rows.map((row) => row[0]),
+    ["Top", "Right"],
+  );
+  assert.deepEqual(plain.gaps, [
+    { column: "cost", reason: "not-usable", count: 1 },
+    { column: "under", reason: "no-parent", count: 1 },
+  ]);
+});
+
+const nulls = (how) => (value) => (value.design = { nulls: how });
+/** A table of small charts with one column of `kind: line` over `over`. */
+const trend = (over, more) => (value) =>
+  (value.table = { columns: [{ kind: "line", values: over, ...more }] });
+/** Charts that show a missing value of the named column as a number, or count without it. */
+const MISDRAWN = [
+  ["stacked-bars", ["a"], "a"],
+  ["treemap", ["a"], "a"],
+  // One value column, cut up by a series.
+  ["stacked-area", ["a"], "a", (value) => (value.encoding.series = "s")],
+  ["line", ["a", "b"], "b", nulls("zero")],
+  ["area", ["a", "b"], "b", nulls("zero")],
+  ["stream", ["a", "b"], "b", nulls("zero")],
+  // The box a reader gets by pointing at the place of the missing value says 0.
+  ["area", ["a", "b"], "b"],
+  ["bars", ["a", "b"], "b"],
+  ["grouped-bars", ["a", "b"], "b"],
+  ["line", ["a", "b"], "b", part("bars")],
+  ["radar", ["a", "b"], "b"],
+  ["pie", ["a"], "a"],
+  ["pie", ["a", "b"], "b"],
+  ["donut", ["a"], "a"],
+  ["funnel", ["a"], "a"],
+  ["waterfall", ["a"], "a"],
+  ["unit-chart", ["a"], "a"],
+  [
+    "two-point-rows",
+    ["a", "b"],
+    "b",
+    (value) => (value.design = { variant: "dots" }),
+  ],
+  // Neither of the two ends.
+  ["two-point-rows", ["a", "b", "c"], "c"],
+  // A small line writes its first and its last value, also of a column that is not on y.
+  ["table-with-small-charts", ["a", "b"], "b", trend(["a", "b"])],
+  ["table-with-small-charts", ["a"], "c", trend(["a", "b", "c"])],
+  [
+    "line",
+    ["a"],
+    "c",
+    (value) => (
+      part("table-with-small-charts")(value),
+      trend(["a", "b", "c"])(value)
+    ),
+  ],
+];
+
+test("a chart is refused without a value its form would show as a number", () => {
+  for (const [form, y, column, edit] of MISDRAWN) {
+    const name = `${form} ${y} without ${column}`;
+    const [chart, found] = lacking(values(form, y, edit), column);
+    assert.ok(chart === null, name);
+    assert.equal(found.length, 1, name);
+    assert.equal(found[0].severity, "error", name);
+    assert.ok(found[0].message.endsWith(WRONG), name);
+  }
+});
+
+test("one cell that cannot be used costs such a chart too, an empty one never does", () => {
+  const cell = (column, value) => (rows) =>
+    rows.map((row, at) => (at ? { ...row, [column]: value } : row));
+  for (const [form, y, column, edit] of MISDRAWN) {
+    const name = `${form} ${y}, one cell of ${column}`;
+    const { chart } = loadChart(text(values(form, y, edit)));
+    const at = chart.data.columns.findIndex(({ key }) => key === column);
+    for (const value of Object.values(UNUSABLE)) {
+      const after = moved(chart, cell(column, value));
+      assert.ok(after.chart === null, name);
+      assert.deepEqual(
+        after.diagnostics.map((item) => [item.code, item.path, item.message]),
+        [
+          [
+            "bad-cell",
+            `data.table.columns[${at}].key`,
+            WRONG_CELL.replace("cost", column),
+          ],
+        ],
+        name,
+      );
+    }
+    // An empty cell is the author's own: the chart is the one with that cell empty in its rows.
+    const empty = moved(chart, cell(column, undefined));
+    const own = values(form, y, edit);
+    own.data.rows[1][at] = null;
+    assert.deepEqual([empty.diagnostics, empty.gaps], [[], []], name);
+    assert.deepEqual(
+      empty.chart.data.rows,
+      loadChart(text(own)).chart.data.rows,
+      name,
+    );
+  }
+  // A row that is left out for another reason takes its cell with it.
+  const dated = (value) => {
+    value.data.columns[0].type = "date";
+    value.data.rows[0][0] = "2026-01-01";
+    value.data.rows[1][0] = "2026-01-02";
+  };
+  const { chart } = loadChart(text(values("stacked-area", ["a", "b"], dated)));
+  const gone = moved(chart, (rows) =>
+    rows.map((row, at) =>
+      at ? { ...row, x: UNUSABLE["an error"], b: UNUSABLE["an error"] } : row,
+    ),
+  );
+  assert.equal(gone.chart.data.rows.length, 1);
+  assert.deepEqual(gone.diagnostics, []);
+});
+
+test("every form is refused without a value until it is known to leave a gap", () => {
+  assert.deepEqual([...MISSING_IS_A_GAP].sort(), [...GAPS].sort());
+  const ready = perForm();
+  const drawn = [];
+  const single = [];
+  for (const { id, buildable, card } of CHART_FORMS) {
+    if (!buildable) {
+      assert.ok(!GAPS.includes(id), id);
+      continue;
+    }
+    // Cards and the driver tree have rules of their own.
+    if (card || id === "driver-tree") continue;
+    const value = structuredClone(ready.get(id));
+    // Only the picture is judged here: nothing said, no rule, no order, and a table of plain numbers.
+    for (const key of ["text", "emphasis", "panels", "steps", "table"])
+      delete value[key];
+    value.parts = [{ id: "chart", kind: "chart" }];
+    // Beside its own value columns an open one, put first: two forms draw only the first. So the
+    // form has a value left, and what is judged is what it makes of the missing ones. A link names
+    // its end in `series`, which allows one value column.
+    const y = [value.encoding.y].flat();
+    if (["flow", "network"].includes(id)) single.push(id);
+    else {
+      value.data.columns.push({ key: "open", type: "number" });
+      value.data.rows = value.data.rows.map((row) => [...row, 5]);
+      value.encoding.y = ["open", ...y];
+      delete value.encoding.series;
+    }
+    const { chart, diagnostics } = loadChart(text(value));
+    assert.ok(chart, `${id}: ${text(diagnostics)}`);
+    const after = moved(chart, (rows) => rows, { hidden: y });
+    if (after.chart) drawn.push(id);
+    else
+      assert.ok(
+        after.diagnostics.some(({ code }) => code === "column-not-readable"),
+        id,
+      );
+  }
+  assert.deepEqual(drawn.sort(), [...GAPS].sort());
+  assert.ok(single.every((id) => !GAPS.includes(id)));
+});
+
+test("a chart with no value left is refused: its scale would be made up", () => {
+  const ready = perForm();
+  const plain = (id, more = []) => {
+    const value = structuredClone(ready.get(id));
+    for (const key of ["text", "emphasis", "panels", "steps", "table"])
+      delete value[key];
+    value.parts = [{ id: "chart", kind: "chart" }];
+    const own = [value.encoding.y].flat()[0];
+    value.data.columns.push({ key: "more", type: "number" });
+    value.data.rows = value.data.rows.map((row) => [...row, 5]);
+    value.encoding.y = [own, ...more];
+    if (more.length > 0) delete value.encoding.series;
+    const { chart, diagnostics } = loadChart(text(value));
+    assert.ok(chart, `${id}: ${text(diagnostics)}`);
+    const at = chart.data.columns.findIndex(({ key }) => key === own);
+    return { chart, own, at, path: `data.table.columns[${at}].key` };
+  };
+  const all = (key, cell) => (rows) =>
+    rows.map((row, at) => ({ ...row, [key]: cell(row[key], at) }));
+  const errors = ({ chart, diagnostics }) => {
+    assert.ok(chart === null);
+    return diagnostics
+      .filter(({ severity }) => severity === "error")
+      .map(({ code, path, message }) => [code, path, message.endsWith(WRONG)]);
+  };
+  const bad = UNUSABLE["an error"];
+  for (const id of GAPS.filter((form) => form !== "tree")) {
+    const { chart, own, at, path } = plain(id);
+    for (const more of [
+      { hidden: [own] },
+      { personOrigins: { [own]: "derived" } },
+    ])
+      assert.deepEqual(
+        errors(moved(chart, (rows) => rows, more)),
+        [["column-not-readable", path, true]],
+        id,
+      );
+    assert.deepEqual(
+      errors(
+        moved(
+          chart,
+          all(own, () => bad),
+        ),
+      ),
+      [["bad-cell", path, true]],
+      id,
+    );
+    // Empty cells beside one that cannot be used are no values either.
+    assert.deepEqual(
+      errors(
+        moved(
+          chart,
+          all(own, (_, row) => (row ? undefined : bad)),
+        ),
+      ),
+      [["bad-cell", path, true]],
+      id,
+    );
+    const one = moved(
+      chart,
+      all(own, (value, row) => (row ? bad : value)),
+    );
+    assert.ok(one.chart, `${id}: one value left`);
+    assert.equal(one.chart.data.rows[1][at], null);
+    const empty = moved(
+      chart,
+      all(own, () => undefined),
+    );
+    assert.ok(empty.chart, `${id}: really empty`);
+    assert.deepEqual([empty.diagnostics, empty.gaps], [[], []], id);
+    // No rows at all is not judged here.
+    assert.ok(moved(chart, () => [], { hidden: [own] }).chart, id);
+  }
+  // A plain tree has a rule of its own: items without a value.
+  const tree = plain("tree");
+  assert.ok(moved(tree.chart, (rows) => rows, { hidden: [tree.own] }).chart);
+  // These two draw the first value column alone: a second one is no value of the picture.
+  for (const id of ["filled-map", "calendar"]) {
+    const { chart, own, path } = plain(id, ["more"]);
+    assert.deepEqual(
+      errors(moved(chart, (rows) => rows, { hidden: [own] })),
+      [["column-not-readable", path, true]],
+      id,
+    );
+    assert.ok(moved(chart, (rows) => rows, { hidden: ["more"] }).chart, id);
+  }
+  // A part that draws one series has colours of its own, from that series alone.
+  for (const id of ["filled-map", "calendar"]) {
+    const narrowed = (series, edit) => {
+      const value = chartSource(plain(id, ["more"]).chart);
+      value.parts.push({ id: "p2", kind: "chart", series });
+      edit?.(value);
+      const { chart, diagnostics } = loadChart(text(value));
+      assert.ok(chart, `${id}: ${text(diagnostics)}`);
+      const key = edit ? chart.encoding.y[0] : series;
+      const at = chart.data.columns.findIndex((column) => column.key === key);
+      return { chart, key, path: `data.table.columns[${at}].key` };
+    };
+    // One of several value columns.
+    const column = narrowed("more");
+    for (const more of [
+      { hidden: ["more"] },
+      { personOrigins: { more: "derived" } },
+    ])
+      assert.deepEqual(
+        errors(moved(column.chart, (rows) => rows, more)),
+        [["column-not-readable", column.path, true]],
+        id,
+      );
+    assert.deepEqual(
+      errors(
+        moved(
+          column.chart,
+          all("more", () => bad),
+        ),
+      ),
+      [["bad-cell", column.path, true]],
+      id,
+    );
+    for (const cell of [(value, row) => (row ? bad : value), () => undefined])
+      assert.ok(moved(column.chart, all("more", cell)).chart, id);
+    // The rows of one name in a series column: B has the second row alone.
+    const rowsOf = narrowed("B", (value) => {
+      value.encoding.y = value.encoding.y[0];
+      value.encoding.series = "g";
+      value.data.columns.push({ key: "g", type: "text" });
+      value.data.rows = value.data.rows.map((row, at) => [
+        ...row,
+        at === 1 || at === 2 ? "B" : "A",
+      ]);
+    });
+    const ofB = (second, third) =>
+      moved(
+        rowsOf.chart,
+        all(rowsOf.key, (value, row) =>
+          row === 1 ? second(value) : row === 2 ? third(value) : value,
+        ),
+      );
+    const same = (value) => value;
+    const gone = () => undefined;
+    const broken = () => bad;
+    for (const third of [broken, gone])
+      assert.deepEqual(
+        errors(ofB(broken, third)),
+        [["bad-cell", rowsOf.path, true]],
+        id,
+      );
+    assert.ok(ofB(broken, same).chart, `${id}: one value of B left`);
+    assert.ok(ofB(gone, gone).chart, `${id}: B really empty`);
+    // B has no row left, and a cell of A that cannot be used is none of B's.
+    assert.ok(
+      moved(rowsOf.chart, (rows) => rows.filter((row) => row.g === "A")).chart,
+      `${id}: no row of B`,
+    );
+    const other = moved(
+      rowsOf.chart,
+      all(rowsOf.key, (value, row) =>
+        row === 0 ? bad : row === 1 || row === 2 ? undefined : value,
+      ),
+    );
+    assert.ok(other.chart, `${id}: a cell of A`);
+    // Drawn as lines the same part has no colours to make up.
+    const line = narrowed("more", (value) => {
+      value.parts[1].form = "line";
+    });
+    assert.ok(
+      moved(line.chart, (rows) => rows, { hidden: ["more"] }).chart,
+      id,
+    );
+  }
+  // Of a series column a calendar draws the first series alone; a map draws them all.
+  const grouped = (id) => {
+    const value = chartSource(plain(id, ["more"]).chart);
+    value.encoding.y = value.encoding.y[0];
+    value.encoding.series = "g";
+    value.data.columns.push({ key: "g", type: "text" });
+    value.data.rows = value.data.rows
+      .slice(0, 3)
+      .map((row, at) => [...row, at === 2 ? "B" : "A"]);
+    const { chart, diagnostics } = loadChart(text(value));
+    assert.ok(chart, `${id}: ${text(diagnostics)}`);
+    return chart;
+  };
+  const days = grouped("calendar");
+  const [dayValue] = days.encoding.y;
+  const dayAt = days.data.columns.findIndex(({ key }) => key === dayValue);
+  const dayPath = `data.table.columns[${dayAt}].key`;
+  const badIn = (...at) =>
+    all(dayValue, (value, row) => (at.includes(row) ? bad : value));
+  assert.deepEqual(errors(moved(days, badIn(0, 1))), [
+    ["bad-cell", dayPath, true],
+  ]);
+  assert.ok(moved(days, badIn(0)).chart, "one value of A left");
+  assert.ok(moved(days, badIn(2)).chart, "B is not drawn");
+  const regions = grouped("filled-map");
+  const ofA = all(regions.encoding.y[0], (value, row) =>
+    row < 2 ? bad : value,
+  );
+  assert.ok(moved(regions, ofA).chart, "the map draws B");
+  // The first series is really empty: it is still the first one.
+  const emptyA = all(dayValue, (value, row) => (row < 2 ? undefined : bad));
+  assert.ok(moved(days, emptyA).chart, "A really empty");
+  // Without the day of its first row A comes second: B is drawn and judged.
+  const bFirst = (x) => (rows) =>
+    badIn(1)([rows[0], rows[2], rows[1]]).map((row, at) =>
+      at === 0 ? { ...row, [days.encoding.x]: x ?? row[days.encoding.x] } : row,
+    );
+  assert.ok(moved(days, bFirst(null)).chart, "A first");
+  assert.deepEqual(errors(moved(days, bFirst(bad))), [
+    ["bad-cell", dayPath, true],
+  ]);
+  // One error for each column: one closed, one with nothing usable.
+  const two = loadChart(text(values("line", ["a", "b"]))).chart;
+  assert.deepEqual(
+    errors(
+      moved(
+        two,
+        all("b", () => bad),
+        { hidden: ["a"] },
+      ),
+    ),
+    [
+      ["column-not-readable", "data.table.columns[2].key", true],
+      ["bad-cell", "data.table.columns[3].key", true],
+    ],
+  );
+  // A row that leaves takes its cell with it: the one that stays is really empty.
+  const dated = loadChart(
+    text(
+      values("line", ["a"], (v) => {
+        v.data.columns[0].type = "date";
+        v.data.rows[0][0] = "2026-01-01";
+        v.data.rows[1][0] = "2026-01-02";
+      }),
+    ),
+  ).chart;
+  const stays = moved(dated, (rows) =>
+    rows.map((row, at) =>
+      at ? { ...row, a: undefined } : { ...row, x: bad, a: bad },
+    ),
+  );
+  assert.equal(stays.chart.data.rows.length, 1);
+  const left = moved(
+    dated,
+    (rows) =>
+      rows.map((row, at) =>
+        at ? { ...row, a: undefined } : { ...row, x: bad },
+      ),
+    { personOrigins: { a: "derived" } },
+  );
+  assert.equal(left.chart.data.rows.length, 1);
+  // A worked-out column that holds a value keeps the chart.
+  const worked = loadChart(text(values("line", ["a", "w"]))).chart;
+  assert.ok(moved(worked, (rows) => rows, { hidden: ["a"] }).chart);
+});
+
+test("a chart is drawn without a value that stands alone", () => {
+  const cases = [
+    ["line", ["a", "b"], "b"],
+    ["line", ["a", "b"], "b", nulls("gap")],
+    ["line", ["a", "b"], "b", nulls("connect")],
+    ["heat-grid", ["a", "b"], "b"],
+    ["key-figure", ["a", "b"], "b"],
+    ["strip", ["a", "b"], "b"],
+    ["table-with-small-charts", ["a", "b"], "b"],
+    // The table has no small line over it, or loses only the grey line behind it.
+    ["table-with-small-charts", ["a", "b"], "c", trend(["a", "b"])],
+    [
+      "table-with-small-charts",
+      ["a", "b"],
+      "c",
+      trend(["a", "b"], { compare: ["a", "c"] }),
+    ],
+    // A column the stack does not use.
+    ["stacked-bars", ["a", "b"], "c"],
+  ];
+  for (const [form, y, column, edit] of cases) {
+    const name = `${form} ${y} without ${column}`;
+    const [chart, found] = lacking(values(form, y, edit), column);
+    assert.ok(chart, name);
+    assert.deepEqual(
+      found.map(({ severity }) => severity),
+      ["warning"],
+      name,
+    );
+    assert.ok(!found[0].message.includes("Without it"), name);
+  }
+});
+
+/** `a`, `b` and `c` are values of two rows each, `c` the largest; `w` is worked out from `d`. */
+const several = (form, edit) =>
+  values(form, ["a", "b", "c"], (value) => {
+    value.data.rows = [
+      ["A", "P", 10, 20, 40, 3],
+      ["B", "Q", 11, 25, 70, 4],
+    ];
+    value.marks = [
+      { id: "line", kind: "reference-line", value: 30, label: "Goal" },
+    ];
+    edit?.(value);
+  });
+const says = (name) => (v) => (v.text = { headline: { text: `{${name}}` } });
+const figure = (name, series) => (v) =>
+  v.parts.push({
+    id: "f",
+    kind: "figure",
+    value: name,
+    ...(series ? { series } : {}),
+  });
+const ruled = (rule) => (v) => (v.emphasis = { mode: "rule", rule });
+/** What is left of `several` without one column: `WRONG`, or the chart. */
+const leftBy = (value, column) => {
+  const [chart, found] = lacking(value, column);
+  assert.equal(found.length, 1, column);
+  if (chart) return chart;
+  assert.ok(found[0].message.endsWith(WRONG), found[0].message);
+  return WRONG;
+};
+
+test("a chart is refused without a value column when it says anything worked out from its values", () => {
+  for (const [name, edit] of [
+    ["the largest part", says("contributor.name")],
+    ["its share", says("contributor.share")],
+    ["the average", says("average.last")],
+    ["the highest", says("highest.name")],
+    ["the lowest", says("lowest.value")],
+    ["the gain", says("gain.name")],
+    ["how many are below", says("below.count")],
+    ["a figure", figure("contributor")],
+    ["a figure of how many are below", figure("below-count")],
+    ["a rule", ruled("highest-last")],
+    ["a rule for one point", ruled("largest")],
+    [
+      "the order of the panels",
+      (v) => (v.panels = { order: "highest-last-first" }),
+    ],
+    [
+      "the title of a panel drawn by a column",
+      (v) => (v.panels = { by: "s", title: "{highest.name}" }),
+    ],
+    [
+      "a rule of a step",
+      (v) =>
+        (v.steps = [
+          {
+            id: "one",
+            state: { emphasis: { mode: "rule", rule: "highest-last" } },
+          },
+        ]),
+    ],
+    [
+      "a text of the sheet",
+      (v) => v.parts.push({ id: "t", kind: "text", text: "{average.last}" }),
+    ],
+    [
+      "the description",
+      (v) => (v.text = { description: { text: "{gap.text}" } }),
+    ],
+    // Rounded to the decimals of the values.
+    ["the value of the line", says("reference.value")],
+    ["the latest of the first", says("latest.value")],
+    ["a figure of the first", figure("latest")],
+    [
+      "panels that name their own value",
+      (v) => (v.panels = { title: "{panel.name} {latest.value}" }),
+    ],
+    [
+      "the order of the panels of a step",
+      (v) =>
+        (v.steps = [
+          { id: "one", state: { panels: { order: "lowest-last-first" } } },
+        ]),
+    ],
+    [
+      "the title of the panels of a step",
+      (v) =>
+        (v.steps = [
+          { id: "one", state: { panels: { title: "{latest.value}" } } },
+        ]),
+    ],
+  ])
+    for (const column of ["a", "b", "c"])
+      assert.equal(
+        leftBy(several("line", edit), column),
+        WRONG,
+        `${name} without ${column}`,
+      );
+  // A single value column: nothing is below the line because nothing is there.
+  assert.equal(
+    leftBy(
+      several("line", (v) => {
+        v.encoding.y = "a";
+        says("below.count")(v);
+      }),
+      "a",
+    ),
+    WRONG,
+  );
+});
+
+test("a chart that says nothing worked out is drawn without a value column", () => {
+  for (const [name, edit, column] of [
+    ["nothing said", undefined, "c"],
+    ["the number of series", says("series.count"), "c"],
+    ["the name of the line", says("reference.label"), "c"],
+    ["a pick", (v) => (v.emphasis = { mode: "pick", pick: "a" }), "c"],
+    ["the pick", (v) => (v.emphasis = { mode: "pick", pick: "c" }), "c"],
+    ["panels in the order of the data", (v) => (v.panels = {}), "c"],
+    [
+      "panels that name their own",
+      (v) => (v.panels = { title: "Region {panel.name}" }),
+      "c",
+    ],
+    [
+      "a text that is switched off",
+      (v) =>
+        (v.text = { headline: { text: "{contributor.name}", show: false } }),
+      "c",
+    ],
+  ])
+    assert.notEqual(leftBy(several("line", edit), column), WRONG, name);
+});
+
+test("only a figure that names another, open value column stays when one is closed", () => {
+  const of = ["latest", "change", "peak", "total", "low"];
+  for (const name of FIGURE_VALUES) {
+    const one = SERIES_FIGURE_VALUES.includes(name);
+    // The closed values have more decimals than the others: the number stays, its zeros may not.
+    const value = several("line", (v) => {
+      v.data.rows[1][4] = 70.25;
+      figure(name, one ? "a" : undefined)(v);
+    });
+    const before = loadChart(text(value)).chart;
+    const after = leftBy(value, "c");
+    if (!of.includes(name)) {
+      assert.equal(after, WRONG, name);
+      continue;
+    }
+    assert.notEqual(after, WRONG, name);
+    const [was, is] = [before, after].map((chart) =>
+      chartFigure(chart, name, { series: "a" }),
+    );
+    assert.ok(Number(is.value) > 0, `${name}: ${is.value}`);
+    assert.equal(Number(is.value), Number(was.value), name);
+    assert.equal(is.label.replace(/\.00/g, ""), was.label.replace(/\.00/g, ""));
+    // Of the closed one, of the first, and beside a second closed one it names.
+    assert.equal(leftBy(several("line", figure(name, "c")), "c"), WRONG, name);
+    assert.equal(leftBy(several("line", figure(name)), "c"), WRONG, name);
+    const [both] = lacking(several("line", figure(name, "a")), "c", {
+      hidden: ["a", "c"],
+    });
+    assert.equal(both, null, name);
+  }
+  // Why not the distance to the line: without the decimals of the other column it is rounded.
+  const gap = (last) => {
+    const { chart } = loadChart(
+      text(
+        several("line", (v) => {
+          v.marks[0].value = 30.25;
+          v.data.rows[1][4] = last;
+        }),
+      ),
+    );
+    return chartFigure(chart, "gap", { series: "a" }).value;
+  };
+  assert.notEqual(gap(70.25), gap(70));
+});
+
+test("every placeholder is refused without a value column, but the plain ones", () => {
+  const drawn = (names, edit) =>
+    names.filter((name) => leftBy(several("line", edit(name)), "c") !== WRONG);
+  const plain = ["series.count", "reference.label"];
+  // The names of a driver tree, whose own rule refuses it first, count as worked out here too.
+  assert.deepEqual(drawn(CHART_PLACEHOLDERS, says), plain);
+  assert.deepEqual(
+    drawn(PANEL_PLACEHOLDERS, (name) => (v) => {
+      v.panels = { title: `{${name}}` };
+    }),
+    [...plain, "panel.name"],
+  );
+});
+
+test("what a chart says is refused whatever its rows hold", () => {
+  const rows = (...cells) => cells.map(([x, s, ...rest]) => [x, s, ...rest, 1]);
+  const first = (v) => (v.encoding.y = ["c", "a", "b"]);
+  const late = rows(
+    ["P", "A", null, null, 10],
+    ["Q", "A", null, null, 40],
+    ["R", "A", 5, 6, 70],
+  );
+  const early = rows(
+    ["P", "A", 5, 6, 10],
+    ["Q", "A", null, null, 40],
+    ["R", "A", null, null, 70],
+  );
+  for (const [name, data, edit] of [
+    ["a gain, the others only in the last row", late, says("gain.name")],
+    ["its value", late, says("gain.value")],
+    ["a gain, the others only in the first row", early, says("gain.name")],
+    ["a rule, the others only in the last row", late, ruled("largest-change")],
+    [
+      "a panel title, the others only in the panel's first row",
+      [...early, ["S", "B", 1, 2, 3, 1], ["T", "B", 1, 2, 3, 1]],
+      (v) => (v.panels = { by: "s", title: "{gain.name}" }),
+    ],
+    [
+      "where the largest is, the others only in the last row",
+      rows(
+        ["P", "A", null, null, 90],
+        ["Q", "A", null, null, 40],
+        ["R", "A", 5, 6, 7],
+      ),
+      says("largest.at"),
+    ],
+    [
+      "where the largest is, the first and the last of one name",
+      rows(["P", "A", 1, 1, 1], ["Q", "A", 9, 2, 3], ["P", "A", 1, 1, 70]),
+      says("largest.at"),
+    ],
+    [
+      "the latest of the first, which ends earlier",
+      rows(["P", "A", 1, 1, 5], ["Q", "A", 2, 2, null]),
+      (v) => (first(v), says("latest.at")(v)),
+    ],
+    [
+      "since when the first changed, which starts later",
+      rows(["P", "A", 1, 1, null], ["Q", "A", 2, 2, 5], ["R", "A", 2, 2, 9]),
+      (v) => (first(v), says("change.from")(v)),
+    ],
+  ])
+    assert.equal(
+      leftBy(
+        several("line", (v) => {
+          v.data.rows = data;
+          edit(v);
+        }),
+        "c",
+      ),
+      WRONG,
+      name,
+    );
+  // An order of two panels, with one small closed value among many others.
+  for (const count of [3, 8, 12, 20]) {
+    const open = Array.from({ length: count }, (_, at) => `k${at}`);
+    const value = values("line", [...open, "a"], (v) => {
+      v.data.columns = [
+        { key: "x", type: "text" },
+        { key: "s", type: "text" },
+        ...[...open, "a"].map((key) => ({ key, type: "number" })),
+      ];
+      v.data.rows = [
+        ["Q1", "P1", ...open.map(() => 100), 1],
+        ["Q1", "P2", ...open.map(() => 1), 1_000_000],
+      ];
+      v.panels = { by: "s", order: "highest-last-first" };
+    });
+    assert.equal(leftBy(value, "a"), WRONG, `${count} open columns`);
+  }
+});
+
+test("one cell of several value columns that cannot be used is a counted gap in a line", () => {
+  const bad = (rows) =>
+    rows.map((row, at) => (at ? { ...row, c: UNUSABLE["an error"] } : row));
+  const gaps = [{ column: "c", reason: "not-usable", count: 1 }];
+  for (const [form, edit] of [
+    ["line", (v) => (v.marks = [])],
+    ["line", says("contributor.name")],
+    ["line", says("average.last")],
+    ["line", ruled("highest-last")],
+    ["line", (v) => (v.panels = { order: "highest-last-first" })],
+  ]) {
+    const { chart } = loadChart(text(several(form, edit)));
+    const after = moved(chart, bad);
+    assert.ok(after.chart, form);
+    assert.equal(after.chart.data.rows[1][4], null);
+    assert.deepEqual([after.diagnostics, after.gaps], [[], gaps]);
+  }
+});
+
+test("without one column, whatever a chart still says it says as before", () => {
+  // Every way to read the chart outside its picture, and the column a value of the data stands in.
+  const told = (chart) => {
+    const { columns } = chart.data;
+    const said = new Map();
+    const lines = chartDataCsv(chart)
+      .split("\r\n")
+      .map((line) => line.split(","));
+    const table = chartDataTable(chart).rows;
+    for (const [at, { key }] of columns.entries()) {
+      said.set(`csv ${key}`, text(lines.map((line) => line[at])));
+      said.set(`table ${key}`, text(table.map((row) => row[at])));
+    }
+    const values = computeChartValues(chart);
+    for (const item of [chart.text.headline, ...chart.parts])
+      if (item?.text) {
+        const { text: words, unresolved } = fillChartText(item.text, values);
+        said.set(item.text, unresolved.length > 0 ? null : words);
+      }
+    for (const { kind, value, series } of chart.parts)
+      if (kind === "figure") {
+        const shown = chartFigure(chart, value, { values, series });
+        said.set(
+          `figure ${value} ${series}`,
+          shown.value === null ? null : text([shown.value, shown.label]),
+        );
+      }
+    if (chart.emphasis.mode === "rule")
+      said.set(
+        "emphasis",
+        values.emphasis.keys.length > 0 ? text(values.emphasis.keys) : null,
+      );
+    return said;
+  };
+  const edits = [
+    ["plain", undefined],
+    ...CHART_PLACEHOLDERS.map((name) => [name, says(name)]),
+    ...FIGURE_VALUES.flatMap((name) =>
+      (SERIES_FIGURE_VALUES.includes(name)
+        ? [undefined, "a", "c"]
+        : [undefined]
+      ).map((series) => [`figure ${name} ${series}`, figure(name, series)]),
+    ),
+    ...EMPHASIS_RULES.filter((rule) => !TREE_RULES.includes(rule)).map(
+      (rule) => [`rule ${rule}`, ruled(rule)],
+    ),
+  ];
+  const forms = CHART_FORMS.filter(
+    ({ id, buildable, card }) => buildable && !card && !isTreeForm(id),
+  ).map(({ id }) => id);
+  const wide = ["line", "grouped-bars", "stacked-bars", "heat-grid"];
+  const count = { drawn: 0, refused: 0 };
+  const seen = new Set();
+  for (const form of forms)
+    for (const [name, edit] of wide.includes(form) ? edits : edits.slice(0, 1))
+      for (const lines of [true, false]) {
+        const value = several(form, (v) => {
+          if (!lines) v.marks = [];
+          edit?.(v);
+        });
+        const { chart: whole } = loadChart(text(value));
+        if (!whole) continue;
+        seen.add(form);
+        const before = told(whole);
+        for (const column of ["x", "s", "a", "b", "c", "d"]) {
+          const at = `${form}, ${name}, without ${column}`;
+          const [chart] = lacking(value, column);
+          count[chart ? "drawn" : "refused"] += 1;
+          if (!chart) continue;
+          for (const [what, said] of told(chart)) {
+            if (what === `csv ${column}` || what === `table ${column}`)
+              continue;
+            if (said !== null)
+              assert.equal(said, before.get(what), `${at}: ${what}`);
+          }
+        }
+      }
+  assert.ok(seen.size > 15, `${seen.size} forms`);
+  for (const form of wide) assert.ok(seen.has(form), form);
+  assert.ok(count.drawn > 300 && count.refused > 300, text(count));
+});
+
+test("a driver tree without a column only another formula reads is refused with one sentence", () => {
+  const tree = (edit) => {
+    const value = {
+      chart: 1,
+      title: "Tree",
+      form: "driver-tree",
+      data: {
+        columns: [
+          { key: "item", type: "text" },
+          { key: "under", type: "text" },
+          { key: "now", type: "number" },
+          { key: "cost", type: "number" },
+          { key: "m", type: "number", formula: "{now} - {cost}" },
+        ],
+        rows: [
+          ["Top", "", null, null],
+          ["Left", "Top", 1, 1],
+          ["Right", "Top", 2, 1],
+        ],
+      },
+      encoding: { x: "item", y: "now" },
+      tree: { parent: "under" },
+      parts: [{ id: "chart", kind: "chart" }],
+    };
+    edit(value);
+    return value;
+  };
+  for (const [name, edit] of [
+    ["a target", (v) => (v.marks = [{ id: "g", kind: "target", column: "m" }])],
+    ["design", (v) => (v.design = { comparison: { key: "m" } })],
+    ["nothing", () => {}],
+  ])
+    for (const more of [
+      { hidden: ["cost"] },
+      { personOrigins: { cost: "derived" } },
+    ]) {
+      const { chart, diagnostics } = loadChart(text(tree(edit)));
+      assert.ok(chart, `${name}: ${text(diagnostics)}`);
+      const after = moved(chart, undefined, more);
+      assert.equal(after.chart, null, name);
+      assert.deepEqual(
+        codes(after.diagnostics),
+        [["column-not-readable", "error", "data.table.columns[3].key"]],
+        name,
+      );
+      assert.ok(after.diagnostics[0].message.endsWith(WRONG), name);
+    }
+});
+
+test("what is wrong with thousands of rows is said once for each column and reason", () => {
+  const keys = Array.from({ length: 20 }, (_, at) => `c${at}`);
+  const tree = (y, operator) => {
+    const value = {
+      chart: 1,
+      title: "Tree",
+      form: "driver-tree",
+      data: {
+        columns: [
+          { key: "item", type: "text" },
+          { key: "under", type: "text" },
+          { key: "op", type: "text" },
+          ...keys.map((key) => ({ key, type: "number" })),
+          {
+            key: "m",
+            type: "number",
+            formula: keys.map((key) => `{${key}}`).join(" + "),
+          },
+        ],
+        rows: [
+          ["Top", "", "", ...keys.map(() => 1)],
+          ["A", "Top", "+", ...keys.map(() => 1)],
+        ],
+      },
+      encoding: { x: "item", y },
+      tree: { parent: "under", ...(operator ? { operator: "op" } : {}) },
+      parts: [{ id: "chart", kind: "chart" }],
+    };
+    if (y !== "m") value.data.columns.pop();
+    const { chart, diagnostics } = loadChart(text(value));
+    assert.ok(chart, text(diagnostics));
+    return chart;
+  };
+  const bad = UNUSABLE["an error"];
+  const all = (edit) => () =>
+    Array.from({ length: CHART_LIMITS.rows }, (_, at) => ({
+      item: at ? `I${at}` : "Top",
+      ...(at ? { under: "Top" } : {}),
+      ...edit(at),
+    }));
+  const cells = (value) => Object.fromEntries(keys.map((key) => [key, value]));
+  const bounded = (after, most, pattern) => {
+    assert.equal(after.chart, null);
+    assert.equal(after.diagnostics.length, most);
+    assert.ok(text(after.diagnostics).length < 500 * most);
+    for (const { message } of after.diagnostics) assert.match(message, pattern);
+  };
+  // Under a formula: one for each column.
+  bounded(
+    moved(
+      tree("m"),
+      all(() => cells(bad)),
+    ),
+    20,
+    /^The value of “Top” and 4,999 more rows cannot be read from the table column `c\d+`/,
+  );
+  // An item with items below it, two items a branch.
+  bounded(
+    moved(
+      tree("c0"),
+      all((at) => ({
+        under: at > 2500 ? `I${at - 2500}` : at ? "Top" : undefined,
+        c0: bad,
+      })),
+    ),
+    1,
+    /^The value of “Top” and 2,499 more rows cannot be read from the table column `c0`/,
+  );
+  // An operator, a parent, a name.
+  bounded(
+    moved(
+      tree("c0", true),
+      all((at) => ({ c0: 1, op: at ? bad : undefined })),
+    ),
+    1,
+    /^The operator of “I1” and 4,998 more rows cannot be read/,
+  );
+  bounded(
+    moved(
+      tree("c0"),
+      all((at) => ({ c0: 1, under: at ? bad : undefined })),
+    ),
+    1,
+    /gives no usable parent for “I1” and 4,998 more rows\./,
+  );
+  bounded(
+    moved(
+      tree("c0"),
+      all((at) => ({ c0: 1, item: at ? `I${Math.ceil(at / 2)}` : "Top" })),
+    ),
+    1,
+    /^The item “I1” is named twice .* The same is true of 2,498 more names\./,
+  );
+  // An inline chart a table cannot hold.
+  const inline = loadChart(CHART_STARTERS["chart-only"]).chart;
+  const row = inline.data.rows[0].map((cell) =>
+    typeof cell === "number" ? -0 : cell,
+  );
+  const { diagnostics } = tableFormOf(
+    { ...inline, data: { ...inline.data, rows: Array(5000).fill(row) } },
+    { ref: REF },
+  );
+  assert.ok(diagnostics.length > 0 && diagnostics.length <= row.length);
+  assert.ok(
+    diagnostics[0].message.endsWith("The same is true of 4,999 more rows."),
+  );
+});
+
+test("the largest chart is drawn with every value column but one closed, thirty steps and panels", () => {
+  const keys = Array.from({ length: 48 }, (_, at) => `c${at}`);
+  const large = (title) => ({
+    chart: 1,
+    title: "Large",
+    form: "line",
+    data: {
+      columns: [
+        { key: "x", type: "text" },
+        ...keys.map((key) => ({ key, type: "number" })),
+      ],
+      rows: [["r", ...keys.map(() => 1)]],
+    },
+    encoding: { x: "x", y: keys },
+    text: { headline: { text: "{series.count}" } },
+    steps: Array.from({ length: CHART_LIMITS.steps ?? 30 }, (_, at) => ({
+      id: `s${at}`,
+      state: {
+        emphasis: { mode: "pick", pick: keys[at] },
+        panels: { title },
+      },
+    })),
+    parts: [{ id: "chart", kind: "chart" }],
+  });
+  const rows = Array.from({ length: CHART_LIMITS.rows }, (_, at) => ({
+    x: `r${at}`,
+    ...Object.fromEntries(keys.map((key, n) => [key, at + n])),
+  }));
+  const without = (title) => {
+    const { chart, diagnostics } = loadChart(text(large(title)));
+    assert.ok(chart, text(diagnostics));
+    return moved(chart, () => rows, { hidden: keys.slice(1) });
+  };
+  assert.ok(without("{panel.name}").chart);
+  // With a value in the titles, each closed column is refused.
+  const { chart, diagnostics } = without("{latest.value}");
+  // Not `equal`: printing a chart of this size takes a while.
+  assert.ok(chart === null);
+  assert.equal(diagnostics.length, keys.length - 1);
+  for (const { message } of diagnostics) assert.ok(message.endsWith(WRONG));
+});
+
+test("a share is refused where the first and the last row give none", () => {
+  for (const [name, rows] of [
+    [
+      "the ends are zero",
+      [
+        ["A", "P", 0, 0, 0, 1],
+        ["B", "P", 50, 30, 120, 1],
+        ["C", "P", 0, 0, 0, 1],
+      ],
+    ],
+    [
+      "the first is negative",
+      [
+        ["A", "P", -5, 1, 1, 1],
+        ["B", "P", 50, 30, 120, 1],
+        ["C", "P", 1, 1, 1, 1],
+      ],
+    ],
+  ])
+    for (const [where, edit] of [
+      ["text", says("contributor.share")],
+      [
+        "panel title",
+        (v) => (v.panels = { by: "s", title: "{contributor.share}" }),
+      ],
+    ])
+      assert.equal(
+        leftBy(
+          several("line", (value) => {
+            value.data.rows = rows;
+            edit(value);
+          }),
+          "c",
+        ),
+        WRONG,
+        `${name}, ${where}`,
+      );
+});
+
+/** A line chart of `count` value columns, 5,000 rows and as many panels, without the columns `hidden`. */
+const manyPanels = (count, hidden, panels) => {
+  const keys = Array.from({ length: count }, (_, at) => `c${at}`);
+  const { chart, diagnostics } = loadChart(
+    text({
+      chart: 1,
+      title: "Panels",
+      form: "line",
+      data: {
+        columns: [
+          { key: "x", type: "text" },
+          { key: "p", type: "text" },
+          ...keys.map((key) => ({ key, type: "number" })),
+        ],
+        rows: [["r", "p", ...keys.map(() => 1)]],
+      },
+      encoding: { x: "x", y: keys },
+      panels: { by: "p", ...panels },
+      parts: [{ id: "chart", kind: "chart" }],
+    }),
+  );
+  assert.ok(chart, text(diagnostics));
+  const rows = Array.from({ length: CHART_LIMITS.rows }, (_, at) => ({
+    x: `r${at}`,
+    p: `p${at}`,
+    ...Object.fromEntries(keys.map((key, n) => [key, at + n])),
+  }));
+  return moved(chart, () => rows, { hidden: hidden ?? keys });
+};
+
+test("a chart with a panel for each of 5,000 rows and 47 value columns is answered", () => {
+  assert.ok(manyPanels(47, ["c0"]).chart);
+  const ordered = manyPanels(47, ["c0"], { order: "highest-last-first" });
+  // Not `equal`: a failure would print the whole chart, for minutes.
+  assert.ok(ordered.chart === null);
+  assert.ok(ordered.diagnostics[0].message.endsWith(WRONG));
+});
+
+test("5,000 panels with a value in their title are refused without one or all value columns", () => {
+  const title = "{panel.name} {latest.at}";
+  for (const hidden of [["c9"], undefined]) {
+    const { chart, diagnostics } = manyPanels(10, hidden, { title });
+    assert.ok(chart === null);
+    assert.equal(diagnostics.length, hidden?.length ?? 10);
+    for (const item of diagnostics) {
+      assert.equal(item.code, "column-not-readable");
+      assert.ok(item.message.endsWith(WRONG), item.message);
+    }
+  }
+});
+
+test("a column that names the marks and is a value too is refused once, for the names", () => {
+  const stack = values("stacked-bars", ["a", "w"], (value) => {
+    value.data.columns.push({ key: "n", type: "number", formula: "{d} + 1" });
+    value.encoding.x = "n";
+  });
+  const [chart, found] = lacking(stack, "d");
+  assert.equal(chart, null);
+  assert.equal(found.length, 1);
+  assert.ok(found[0].message.endsWith(UNTOLD), found[0].message);
+});
+
+test("a closed column counts as closed where its cells look empty and carry no mark", () => {
+  const bare = (column) => (rows) =>
+    rows.map(({ [column]: _gone, ...row }) => row);
+  const stack = values("stacked-bars", ["a", "b"]);
+  for (const [column, ending] of [
+    ["x", UNTOLD],
+    ["b", WRONG],
+  ]) {
+    for (const more of [{ closedLinks: [column] }, { hidden: [column] }]) {
+      const [chart, found] = lacking(stack, column, more, bare(column));
+      assert.equal(chart, null, column);
+      assert.ok(found[0].message.endsWith(ending), column);
+      // Only a table without rows has nothing to hide.
+      const [, none] = lacking(stack, column, more, () => []);
+      assert.deepEqual(
+        none.map(({ severity }) => severity),
+        ["warning"],
+      );
+    }
+    // Worked out from names and empty for everyone: nothing is missing.
+    const derived = { personOrigins: { [column]: "derived" } };
+    const [drawn] = lacking(stack, column, derived, bare(column));
+    assert.ok(drawn, column);
+  }
+  // A link column, as the rows API answers it: no mark, no cell.
+  const link = read("link", "text", [undefined, undefined], {
+    ...PLAIN,
+    closedLinks: ["value"],
+  });
+  assert.equal(link.rows, null);
+  assert.ok(link.diagnostics[0].message.endsWith(UNTOLD));
+});
+
+test("a card is refused without the names of its rows, and drawn without a value", () => {
+  let labels = 0;
+  let values = 0;
+  for (const [name, body] of Object.entries(CHART_CARD_STARTERS)) {
+    const { chart } = loadChart(body);
+    const names = new Set(chart.measures.map((item) => item.labels));
+    for (const [at, { key, type, formula }] of chart.data.columns.entries()) {
+      if (formula || type === "date") continue;
+      const after = moved(chart, (rows) => rows, { hidden: [key] });
+      const path = `data.table.columns[${at}].key`;
+      const found = after.diagnostics.filter((item) => item.path === path);
+      const want = names.has(key) ? "error" : "warning";
+      assert.deepEqual(
+        codes(found),
+        [["column-not-readable", want, path]],
+        `${name} ${key}`,
+      );
+      assert.equal(after.chart === null, names.has(key), `${name} ${key}`);
+      if (names.has(key)) labels += 1;
+      else values += 1;
+    }
+  }
+  assert.ok(labels > 0 && values > 0, `${labels} names, ${values} values`);
 });
 
 test("a link as it is stored is a gap: its name never comes out", () => {
   const secret = { id: "1", t: "Secret", p: true };
-  const result = read("link", "text", [
-    [secret],
-    [{ t: "Secret" }],
-    [{ id: "2", text: "Berlin" }, secret],
-  ]);
+  const result = read(
+    "link",
+    "text",
+    [[secret], [{ t: "Secret" }], [{ id: "2", text: "Berlin" }, secret]],
+    PLAIN,
+  );
   assert.deepEqual(result.values, ["", "", ""]);
   assert.deepEqual(result.gaps, [
     { column: "value", reason: "not-usable", count: 3 },
@@ -555,21 +2585,24 @@ test("a link as it is stored is a gap: its name never comes out", () => {
 
 test("values alone never take the chart away: a gap each, and one warning when none fits", () => {
   const at = "data.table.columns[0].type";
-  const numbers = { linkedColumns: { value: { type: "number", many: true } } };
+  const numbers = {
+    ...PLAIN,
+    linkedColumns: { value: { type: "number", many: true } },
+  };
   const gaps = (count) => [{ column: "value", reason: "not-usable", count }];
   const one = read("lookup", "number", [[4], [1, 2], [true], []], numbers);
   assert.deepEqual(one.values, [4, null, null, null]);
   assert.deepEqual(one.gaps, gaps(2));
   assert.deepEqual(one.diagnostics, []);
 
-  const none = read("formula", "number", ["n/a", null, "n/a"]);
+  const none = read("formula", "number", ["n/a", null, "n/a"], PLAIN);
   assert.deepEqual(none.values, [null, null, null]);
   assert.deepEqual(none.gaps, gaps(2));
   assert.deepEqual(codes(none.diagnostics), [
     ["bad-column-type", "warning", at],
   ]);
   assert.match(none.diagnostics[0].message, /holds no number in any row/);
-  assert.deepEqual(read("formula", "number", [null]).diagnostics, []);
+  assert.deepEqual(read("formula", "number", [null], PLAIN).diagnostics, []);
 
   const lists = read("lookup", "number", [[1, 2], [3, 4], []], numbers);
   assert.deepEqual(lists.values, [null, null, null]);
@@ -583,7 +2616,7 @@ test("values alone never take the chart away: a gap each, and one warning when n
   // Read as a date the rows are left out, and counted as such.
   for (const from of ["formula", "rollup", "lookup"])
     for (const cell of [true, "n/a", ["n/a"], 4.5]) {
-      const dates = read(from, "date", [cell, null]);
+      const dates = read(from, "date", [cell, null], PLAIN);
       const name = `${from}: ${text(cell)}`;
       assert.deepEqual(dates.rows, [], name);
       assert.deepEqual(
@@ -597,7 +2630,10 @@ test("values alone never take the chart away: a gap each, and one warning when n
         name,
       );
       assert.match(dates.diagnostics[0].message, /holds no date in any row/);
-      assert.deepEqual(read(from, "date", [cell, "2026"]).diagnostics, []);
+      assert.deepEqual(
+        read(from, "date", [cell, "2026"], PLAIN).diagnostics,
+        [],
+      );
     }
   // A plain column may hold anything: the rows left out say enough.
   assert.deepEqual(read("text", "date", ["n/a"]).diagnostics, []);
@@ -606,7 +2642,10 @@ test("values alone never take the chart away: a gap each, and one warning when n
 
 test("a lookup is refused by the type it shows, whatever its rows hold", () => {
   const as = (linked, type, cells) =>
-    read("lookup", type, cells, { linkedColumns: { value: { type: linked } } });
+    read("lookup", type, cells, {
+      ...PLAIN,
+      linkedColumns: { value: { type: linked } },
+    });
   for (const cells of [[], [["x"]], [[4]]]) {
     const refused = as("text", "number", cells);
     assert.equal(refused.rows, null);
@@ -618,12 +2657,13 @@ test("a lookup is refused by the type it shows, whatever its rows hold", () => {
   assert.deepEqual(as("number", "number", [[4]]).values, [4]);
   assert.deepEqual(as("date", "date", [["2026-03-01"]]).values, ["2026-03-01"]);
   // Not described: by its values.
-  assert.deepEqual(read("lookup", "number", [[4]]).values, [4]);
+  assert.deepEqual(read("lookup", "number", [[4]], PLAIN).values, [4]);
 });
 
-test("a chart keeps its place when the only row that fits is deleted", () => {
+test("a chart keeps its place when the only row that fits is deleted and an empty one stays", () => {
   const value = source((v) => {
     v.emphasis = { mode: "pick", pick: "Nowhere" };
+    v.data.table.columns.pop();
   });
   const table = {
     columns: [
@@ -638,13 +2678,27 @@ test("a chart keeps its place when the only row that fits is deleted", () => {
     { month: "2026-02", region: "North", orders: "n/a" },
   ]);
   const emphasis = ["unknown-reference", "warning", "emphasis.pick"];
-  const before = resolveChart(text(value), { table, rows });
+  const before = resolveChart(text(value), {
+    table,
+    rows,
+    personOrigins: { orders: "none" },
+  });
   assert.deepEqual(codes(before.diagnostics), [emphasis]);
-  const after = resolveChart(text(value), { table, rows: rows.slice(1) });
-  assert.deepEqual(after.chart.data.rows, [["2026-02", "North", null, 0]]);
-  assert.deepEqual(codes(after.diagnostics), [
+  const after = (orders) =>
+    resolveChart(text(value), {
+      table,
+      rows: asRows([{ month: "2026-02", region: "North", orders }]),
+      personOrigins: { orders: "none" },
+    });
+  const empty = after(undefined);
+  assert.deepEqual(empty.chart.data.rows, [["2026-02", "North", null]]);
+  assert.deepEqual(codes(empty.diagnostics), [emphasis]);
+  // With no value left but a cell that cannot be used there is no scale to draw it on.
+  const none = after("n/a");
+  assert.equal(none.chart, null);
+  assert.deepEqual(codes(none.diagnostics), [
+    ["bad-cell", "error", "data.table.columns[2].key"],
     ["bad-column-type", "warning", "data.table.columns[2].type"],
-    emphasis,
   ]);
   // An error of the rows as a whole comes before the warning, and there is no chart.
   const tops = resolveChart(
@@ -670,6 +2724,7 @@ test("a chart keeps its place when the only row that fits is deleted", () => {
         { month: "One", orders: "n/a" },
         { month: "Two", orders: "n/a" },
       ]),
+      personOrigins: { orders: "none" },
     },
   );
   assert.equal(tops.chart, null);
@@ -682,68 +2737,84 @@ test("a chart keeps its place when the only row that fits is deleted", () => {
   );
 });
 
-test("the ID of a person is never written out by a worked-out column", async () => {
+test("a whole ID becomes a name where the column can show a person, and nowhere else", async () => {
   const other = PERSON.replace("0b9b", "ffff");
   const people = { [PERSON]: "Ada" };
-  const cells = [PERSON, other, `Owner ${other}`, "Open"];
-  for (const from of ["formula", "rollup"]) {
-    const result = read(from, "text", cells, { people });
-    assert.deepEqual(result.values, ["Ada", "", "", "Open"], from);
-    assert.deepEqual(result.gaps, [
-      { column: "value", reason: "not-usable", count: 2 },
-    ]);
+  const person = { people, personOrigins: { value: "person" } };
+  const cells = [PERSON, other, PERSON.toUpperCase(), `Owner ${other}`, "Open"];
+  const gaps = (count) => [{ column: "value", reason: "not-usable", count }];
+  for (const from of ["formula", "rollup", "lookup"]) {
+    const result = read(from, "text", cells, person);
+    // A whole ID without a name is a gap. Other text stays as it is.
+    assert.deepEqual(
+      result.values,
+      ["Ada", "", "Ada", `Owner ${other}`, "Open"],
+      from,
+    );
+    assert.deepEqual(result.gaps, gaps(1));
+    assert.deepEqual(result.diagnostics, []);
   }
-  assert.deepEqual(
-    read("formula", "text", [[PERSON, "Open"]], { people }).values,
-    ["Ada; Open"],
-  );
+  assert.deepEqual(read("formula", "text", [[PERSON, "Open"]], person).values, [
+    "Ada; Open",
+  ]);
+  // One of several without a name: the cell would read as a complete list.
+  const list = read("rollup", "text", [[PERSON, other]], person);
+  assert.deepEqual(list.values, [""]);
+  assert.deepEqual(list.gaps, gaps(1));
   // The name of a linked row may be such a formula.
   const links = read(
     "link",
     "text",
-    [PERSON, other, `Owner ${other}`].map((name) => [{ id: "1", text: name }]),
-    { people },
+    [PERSON, other, "Open"].map((name) => [{ id: "1", text: name }]),
+    person,
   );
-  assert.deepEqual(links.values, ["Ada", "", ""]);
-  assert.deepEqual(links.gaps, [
-    { column: "value", reason: "not-usable", count: 2 },
+  assert.deepEqual(links.values, ["Ada", "", "Open"]);
+  assert.deepEqual(links.gaps, gaps(1));
+  // "none": the value as it is, also when it looks like an ID. A text column need not say it.
+  for (const [none, types] of [
+    [{ people }, ["text"]],
+    [{ people, ...PLAIN }, ["text", "formula", "rollup", "lookup"]],
+  ])
+    for (const from of types) {
+      const result = read(from, "text", cells, none);
+      assert.deepEqual(result.values, cells, from);
+      assert.deepEqual(result.gaps, []);
+    }
+  // A person column, and a lookup of persons, never show an ID, whatever was said.
+  for (const [from, more] of [
+    ["person", {}],
+    ["lookup", { ...PLAIN, linkedColumns: { value: { type: "person" } } }],
+  ]) {
+    const result = read(from, "text", [PERSON, other], { people, ...more });
+    assert.deepEqual(result.values, ["Ada", ""], from);
+  }
+  // The server answers such a formula with the ID, and its definition says what it can show.
+  const { rows, origins } = await answeredByServer([
+    { owner: PERSON, second: other },
   ]);
-  assert.deepEqual(
-    read("link", "text", [[{ id: "1", text: `Owner ${PERSON}` }]], { people })
-      .values,
-    ["Owner Ada"],
-  );
-  // A text column says what its author typed.
-  assert.deepEqual(read("text", "text", [PERSON, other], { people }).values, [
-    PERSON,
-    other,
-  ]);
-  // The server answers such a formula with the ID.
-  const [row] = (await answeredByServer([{ owner: PERSON }])).rows;
+  const [row] = rows;
   assert.equal(row.who, PERSON);
-  assert.deepEqual(read("formula", "text", [row.who], { people }).values, [
-    "Ada",
-  ]);
-  // And with the ID inside a longer text, one or several, in either case.
-  const [pair] = (await answeredByServer([{ owner: PERSON, second: other }]))
-    .rows;
-  assert.equal(pair.team, `${PERSON} team`);
-  assert.equal(pair.both, `${PERSON} and ${other}`);
-  assert.equal(pair.loud, `${PERSON.toUpperCase()} TEAM`);
-  const texts = [pair.team, pair.both, pair.loud];
-  // A name is taken as it is, whatever signs it holds.
-  const all = { [PERSON]: "Ada", [other]: "$& Bo" };
-  assert.deepEqual(read("formula", "text", texts, { people: all }).values, [
-    "Ada team",
-    "Ada and $& Bo",
-    "Ada TEAM",
-  ]);
-  const one = read("formula", "text", texts, { people });
-  assert.deepEqual(one.values, ["Ada team", "", "Ada TEAM"]);
-  assert.deepEqual(one.gaps, [
-    { column: "value", reason: "not-usable", count: 1 },
-  ]);
-  assert.deepEqual(read("text", "text", texts, { people }).values, texts);
+  assert.equal(row.team, `${PERSON} team`);
+  assert.equal(row.both, `${PERSON} and ${other}`);
+  assert.equal(row.loud, `${PERSON.toUpperCase()} TEAM`);
+  assert.deepEqual(origins, {
+    value: "none",
+    who: "person",
+    team: "derived",
+    both: "derived",
+    loud: "derived",
+  });
+  const shown = (key) =>
+    read("formula", "text", [row[key]], {
+      form: "histogram",
+      people,
+      personOrigins: { value: origins[key] },
+    });
+  assert.deepEqual(shown("who").values, ["Ada"]);
+  for (const key of ["team", "both", "loud"]) {
+    assert.deepEqual(shown(key).values, [""], key);
+    assert.ok(!text(shown(key)).toLowerCase().includes(PERSON), key);
+  }
 });
 
 test("a tree loses the rows without a parent first, then the names given twice", () => {
@@ -879,7 +2950,7 @@ test("a filled map leaves out a row without a place", () => {
   assert.deepEqual(result.gaps, [{ column: key, reason: "no-name", count: 1 }]);
 });
 
-test("what still refuses: a column, a view, a closed table, too many rows", () => {
+test("what still refuses: a column, a view, a column left out for everyone, too many rows", () => {
   const table = {
     columns: [
       { key: "month", type: "text" },
@@ -905,15 +2976,28 @@ test("what still refuses: a column, a view, a closed table, too many rows", () =
     chart,
     table: whole,
     rows: asRows([row, { ...row, region: { error: "hidden-source" } }]),
+    personOrigins: { region: "none" },
   });
+  assert.equal(closed.rows, null);
   assert.deepEqual(codes(closed.diagnostics), [
     ["column-not-readable", "error", "data.table.columns[1].key"],
   ]);
+  const removed = chartRowsFromTable({
+    chart,
+    table: whole,
+    rows: asRows([row]),
+    leftOut: ["region"],
+  });
+  assert.deepEqual(codes(removed.diagnostics), [
+    ["column-not-readable", "error", "data.table.columns[1].key"],
+  ]);
+  assert.equal(removed.rows, null);
   const many = (n) =>
     chartRowsFromTable({
       chart,
       table: whole,
       rows: asRows(Array(n).fill(row)),
+      personOrigins: { region: "none" },
     });
   assert.equal(many(CHART_LIMITS.rows).rows.length, CHART_LIMITS.rows);
   assert.equal(many(CHART_LIMITS.rows + 1).rows, null);
@@ -949,7 +3033,7 @@ const STARTERS = [
 ];
 
 /** An inline chart moved to a table and read back through what the row store keeps. */
-function moved(chart, edit = (rows) => rows) {
+function moved(chart, edit = (rows) => rows, more = {}) {
   const form = tableFormOf(chart, { ref: REF });
   assert.deepEqual(form.diagnostics, []);
   assert.deepEqual(validateTable(form.table), []);
@@ -969,6 +3053,7 @@ function moved(chart, edit = (rows) => rows) {
     ...resolveChart(written, {
       table: form.table,
       rows: asRows(edit(rows)),
+      ...more,
     }),
   };
 }
@@ -1750,6 +3835,57 @@ const driver = (item, under, op, before, now) => ({
   op,
   before,
   now,
+});
+
+test("a driver tree without one of its columns is refused with one sentence, never summed up", () => {
+  const { chart } = loadChart(text(perForm().get("driver-tree")));
+  const all = [
+    driver("Profit"),
+    driver("Revenue", "Profit", "+", 10, 10),
+    driver("Cost", "Profit", "-", 4, 5),
+  ];
+  const keys = ["item", "under", "op", "before", "now"];
+  const ways = {
+    "are closed to you": (key) => ({ hidden: [key] }),
+    "is worked out from people's names": (key) => ({
+      personOrigins: { [key]: "derived" },
+    }),
+  };
+  for (const [words, more] of Object.entries(ways))
+    for (const [at, key] of keys.entries()) {
+      const after = moved(chart, () => all, more(key));
+      assert.equal(after.chart, null, key);
+      assert.deepEqual(
+        codes(after.diagnostics),
+        [["bad-tree", "error", `data.table.columns[${at}].key`]],
+        `${key} ${words}`,
+      );
+      const [{ message }] = after.diagnostics;
+      assert.ok(message.includes(words), message);
+      assert.match(message, /a driver tree would show a wrong total\.$/);
+    }
+  // A column with nothing in it costs no total: the tree stays, with the warning.
+  const empty = all.map((row) => ({ ...row, before: undefined }));
+  const kept = moved(chart, () => empty, {
+    personOrigins: { before: "derived" },
+  });
+  assert.ok(kept.chart);
+  assert.deepEqual(codes(kept.diagnostics), [
+    ["column-not-readable", "warning", "data.table.columns[3].key"],
+  ]);
+  // A tree that works nothing out is never refused for it.
+  const plain = perForm().get("driver-tree");
+  plain.form = "tree";
+  delete plain.emphasis;
+  delete plain.tree.operator;
+  plain.encoding.y = "now";
+  const { chart: names } = loadChart(text(plain));
+  assert.ok(names);
+  const tree = moved(names, () => all, { hidden: ["now"] });
+  assert.equal(tree.chart.data.rows.length, 3);
+  assert.deepEqual(codes(tree.diagnostics), [
+    ["column-not-readable", "warning", "data.table.columns[4].key"],
+  ]);
 });
 
 test("a driver tree with one name twice is refused: no item moves under its namesake", () => {

@@ -1732,6 +1732,89 @@ test("DG-593: an approval that would publish a part without its table publishes 
     assert.ok(rows[0].text.includes(`ws/${shown}`), rows[0].text);
   };
 
+  /** What readers get of `id`: its publication and the text of it. */
+  const inPublic = async (id) =>
+    (
+      await db.query(
+        "SELECT p.id, p.revision_id, convert_from(r.source_bytes,'UTF8') AS text FROM documents d JOIN publications p ON p.id=d.publication_id JOIN revisions r ON r.id=p.revision_id WHERE d.id=$1",
+        [id],
+      )
+    ).rows[0];
+
+  /*
+   * Two paths to Public that never ask `holdingTables`: the approval of a chart's own request, and
+   * the publication a save of an own chart makes. Both start from a chart that is published with
+   * its own rows and then reads a table. What closes them is the check of every publication
+   * (chart-publish-checks.mjs).
+   *
+   * Fail-without-fix: take the line `if (readsTable(text)) return [READS_TABLE];` out of
+   * `blockingChartChecks`. The first case then answers 201, the second publishes.
+   */
+  await t.test("the approval of a chart's own request", async () => {
+    const chart = await x.create(owner, here, "Alone", "chart", chartText);
+    await goes(await x.propose(owner, chart));
+    const before = await inPublic(chart);
+    assert.equal(before.text, chartText);
+
+    await writeChart(owner, chart, chartReading(numbers));
+    const proposal = await x.propose(owner, chart);
+    const counts = await written();
+    const answer = await x.approve(owner, proposal);
+    assert.equal(answer.status, 422, answer.body);
+    assert.equal(answer.json.code, "validation-failed");
+    assert.deepEqual(
+      answer.json.problems.map(({ code }) => code),
+      ["reads-table"],
+    );
+    assert.ok(!answer.body.includes(numbers), answer.body);
+    assert.deepEqual(await inPublic(chart), before);
+    assert.deepEqual(await written(), counts);
+  });
+
+  await t.test("the publication a save of an own chart makes", async () => {
+    const { top, chart } = await withChart(owner, here, "Saved");
+    await goes(await x.propose(owner, top));
+    const first = await inPublic(chart);
+    assert.equal(first.text, chartText);
+    // What a save calls once the version is written; no save can write a table yet.
+    const publishes = async () => {
+      const refused = [];
+      const answer = await store.transaction((tx) =>
+        x.review.publishSavedOwned(tx, {
+          actor: owner.actor,
+          documentId: chart,
+          requestId: randomUUID(),
+          refused: (error) => refused.push(error),
+        }),
+      );
+      return { answer, refused };
+    };
+    // The path is open: new rows of its own are published at once, with the document.
+    const again = chartText.replace(/^title: .*$/m, "title: Saved again");
+    assert.notEqual(again, chartText);
+    await writeChart(owner, chart, again);
+    const open = await publishes();
+    assert.deepEqual(open.refused, []);
+    assert.ok(open.answer);
+    const before = [await inPublic(top), await inPublic(chart)];
+    assert.equal(before[1].text, again);
+    assert.notEqual(before[1].id, first.id);
+
+    await writeChart(owner, chart, chartReading(numbers));
+    const draft = (await row(chart)).head_revision_id;
+    const counts = await written();
+    const { answer, refused } = await publishes();
+    assert.equal(answer, null);
+    assert.deepEqual(
+      refused.map(({ code, checks }) => [code, checks?.map(({ id }) => id)]),
+      [["chart-checks-refused", ["reads-table"]]],
+    );
+    assert.deepEqual([await inPublic(top), await inPublic(chart)], before);
+    assert.deepEqual(await written(), counts);
+    // The save itself stays, as a draft.
+    assert.equal((await row(chart)).head_revision_id, draft);
+  });
+
   await t.test("a part's first Public copy", async () => {
     const plain = await withChart(author, mine.id, "First plain");
     const before = await including(author, mine.id, "First before", plain.top);

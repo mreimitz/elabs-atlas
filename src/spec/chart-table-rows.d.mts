@@ -8,6 +8,9 @@ import type {
 } from "./chart-source.mjs";
 import type { TableSource } from "./table-source.mjs";
 
+/** The IDs of the chart forms that show a missing value as a gap or as nothing. */
+export const MISSING_IS_A_GAP: readonly string[];
+
 /** The rows of a table and what is needed to read them, as the rows API answers them. */
 export interface TableRowsAnswer {
   /** The definition of the table (a valid one). */
@@ -16,17 +19,36 @@ export interface TableRowsAnswer {
   rows: readonly { readonly cells: Readonly<Record<string, unknown>> }[];
   /** Names by person ID, of every page of rows; one without a name is left out. */
   people?: Readonly<Record<string, string>>;
+  /**
+   * What of a person's ID each column can show, by column key (`personOrigins` of
+   * table-person-origin.mjs). "derived" leaves the whole column out, as `hidden` does. A formula,
+   * rollup, lookup or link that is not named counts as "derived", every other type as "none".
+   */
+  personOrigins?: Readonly<Record<string, "none" | "person" | "derived">>;
   /** What each lookup shows; the rows API sends it with the first page only. */
   linkedColumns?: Readonly<Record<string, { readonly type: string }>>;
-  /** Link columns into a table this person cannot open. */
+  /**
+   * Columns closed for this person: left out whole, with a warning. The chart is refused when the
+   * column names, groups or places its marks, is read as a date, is one of several values the form
+   * reads together, is a value the form would show a false number for (`MISSING_IS_A_GAP` names the
+   * forms that leave a gap), leaves the chart, or a part with its own colours, no value at all, is
+   * any value of a chart that says something worked out from its values (in a text, figure, rule or
+   * panel order), or is read by the formula of a computed column, also of one the chart does not
+   * draw.
+   */
+  hidden?: readonly string[];
+  /** Link columns into a table this person cannot open: the same. */
   closedLinks?: readonly string[];
-  /** Columns the publication leaves out for everyone. */
+  /** Columns taken out of `rows` for everyone: a chart that reads one is refused. */
   leftOut?: readonly string[];
+  /** Columns still in `rows` that readers of the published version will not get: a warning. */
+  leavesForReaders?: readonly string[];
 }
 
 /**
  * What the chart leaves empty or out because of one column. `not-usable`: cells that hold something
- * the chart cannot use, left empty. Every other reason: whole rows left out; a row counts once.
+ * the chart cannot use, left empty, or their row left out where a formula reads them.
+ * Every other reason: whole rows left out; a row counts once.
  */
 export interface ColumnGaps {
   column: string;

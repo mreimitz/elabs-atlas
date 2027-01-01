@@ -5,23 +5,36 @@
  * handed in. The contract: docs/chart-format.md, "A chart that reads a table". The module of the
  * form `table` is another one, chart-table.mjs.
  *
- * - `chartRowsFromTable({ chart, table, rows, people?, linkedColumns?, closedLinks?, leftOut? })`
- *   `{ rows, diagnostics, gaps }`
- * - `resolveChart(text, { table, rows, people?, linkedColumns?, closedLinks?, leftOut? })`
- *   `{ chart, diagnostics, gaps }`
+ * - `chartRowsFromTable({ chart, table, rows, people?, personOrigins?, linkedColumns?, hidden?,
+ *   closedLinks?, leftOut?, leavesForReaders? })` `{ rows, diagnostics, gaps }`
+ * - `resolveChart(text, { table, rows, ...the same })` `{ chart, diagnostics, gaps }`
  * - `tableFormOf(chart, { ref, view?, title?, one?, viewName? })`
  *   `{ chart, table, rows, diagnostics }`
  */
-import { formulaReads, isComputed, storedRows } from "./chart-formula.mjs";
+import {
+  computeRows,
+  formulaReads,
+  isComputed,
+  readsAcrossRows,
+  storedRows,
+} from "./chart-formula.mjs";
 import { MAP_FORM } from "./chart-map.mjs";
-import { CHART_LIMITS, TABLE_REF_PATTERN } from "./chart-schema.mjs";
+import {
+  CHART_LIMITS,
+  TABLE_REF_PATTERN,
+  chartForm,
+  drawsPanels,
+  placeholdersIn,
+} from "./chart-schema.mjs";
 import { dateText, loadChart, loadChartDefinition } from "./chart-source.mjs";
+import { TABLE_FORM } from "./chart-table.mjs";
 import { TREE_FORM, isTreeForm } from "./chart-tree.mjs";
+import { chartSeries } from "./chart-values.mjs";
 import { TABLE_LIMITS } from "./table-schema.mjs";
 import { validateTable } from "./table-source.mjs";
 
-/** An ID, also in the middle of a text: `{owner} & " team"` gives one. */
-const IDS = /[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/gi;
+/** A value that is an ID and nothing else. */
+const WHOLE_ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const HIDDEN_SOURCE = "hidden-source";
 const JOINED = "; ";
 
@@ -41,6 +54,53 @@ const READABLE = Object.freeze({
 
 /** The table columns whose type does not say what their cells hold. */
 const WORKED_OUT = Object.freeze(["lookup", "rollup", "formula"]);
+/** The types whose cells come from elsewhere: only an origin says what of a person they can show. */
+const FROM_ELSEWHERE = Object.freeze([...WORKED_OUT, "link"]);
+
+/** The drawings that never read `x`: they show the spread of the values. */
+const WITHOUT_X = Object.freeze(["histogram", "box", "strip"]);
+/** The forms that read all their value columns together. */
+const TOGETHER = [
+  "stacked-area",
+  "stacked-bars",
+  "stream",
+  "treemap",
+  "rank-over-time",
+  "candlestick",
+];
+/**
+ * The forms that show a value that is missing as a gap or as nothing, in the picture and in the box
+ * a reader gets by pointing at it. Every other form may make the number 0 of it, or a wrong share,
+ * sum or place, and so does a form added later until it is judged and named here. Form by form:
+ * docs/chart-format.md, "A value that is missing".
+ */
+export const MISSING_IS_A_GAP = Object.freeze([
+  "line",
+  "calendar",
+  "histogram",
+  "box",
+  "strip",
+  "heat-grid",
+  "tree",
+  "filled-map",
+  "key-figure",
+  TABLE_FORM,
+]);
+/** The form that draws one series alone, the first of a series column (`libraryInput`). */
+const CALENDAR_FORM = "calendar";
+/**
+ * Forms that draw one value column alone, the first of several: a value in another one shows only in
+ * a chart part that names it as its `series`, with colours of its own.
+ */
+const FIRST_VALUE_ONLY = Object.freeze([CALENDAR_FORM, MAP_FORM]);
+/** The options of `design` that name a column which colours, shapes or groups marks, by drawing. */
+const DESIGN_PLACES = Object.freeze([
+  [["bar", "scatter"], (design) => design.colorBy?.key],
+  [["bar", "dumbbell", "waterfall"], (design) => design.groupBy],
+  [["scatter"], (design) => design.shapeBy?.key],
+  [["scale"], (design) => design.tone?.key],
+  [["scale"], (design) => design.stripes?.key],
+]);
 
 const isRecord = (value) =>
   value !== null && typeof value === "object" && !Array.isArray(value);
@@ -50,6 +110,10 @@ const own = (record, key) =>
   isRecord(record) && Object.hasOwn(record, key) ? record[key] : undefined;
 const count = (n) => n.toLocaleString("en-US");
 
+/** The most diagnostics one answer holds, as chart-source.mjs caps its own. */
+const MAX_DIAGNOSTICS = 200;
+const capped = (diagnostics) => diagnostics.slice(0, MAX_DIAGNOSTICS);
+
 const problem = (code, path, message, extra) => ({
   code,
   severity: "error",
@@ -58,42 +122,64 @@ const problem = (code, path, message, extra) => ({
   ...extra,
 });
 
+/**
+ * What is wrong with single rows, told once for each `reason` (a column and what is wrong there):
+ * a table has up to 5,000 rows. `note` takes the path of the row and its sentence, a function of how
+ * many more rows have the same; the first row noted is the one named. `tell` hands all to `add`.
+ */
+function perReason(add) {
+  const found = new Map();
+  return {
+    note(reason, code, path, sentence) {
+      const known = found.get(reason);
+      if (known) known.more += 1;
+      else found.set(reason, { code, path, sentence, more: 0 });
+    },
+    tell() {
+      for (const { code, path, sentence, more } of found.values())
+        add(code, path, sentence(more));
+    },
+  };
+}
+const alsoRows = (more) =>
+  more === 0 ? "" : ` and ${count(more)} more ${more === 1 ? "row" : "rows"}`;
+const cellWord = (more) => (more === 0 ? "the cell" : "the cells");
+
 // ── A table's rows as chart rows ───────────────────────────────────────────
 
 const EMPTY = Object.freeze({ is: "empty" });
 const GAP = Object.freeze({ is: "gap" });
 const HIDDEN = Object.freeze({ is: "hidden" });
 
-/** What a cell holds: `{ values }` (plain values), or EMPTY, GAP or HIDDEN. */
-function contentOf(cell, column, { people, linked }) {
+const isHidden = (cell) => isRecord(cell) && cell.error === HIDDEN_SOURCE;
+
+/**
+ * What a cell holds: `{ values }` (plain values), or EMPTY, GAP or HIDDEN. `origin` is what of a
+ * person's ID the column can show (table-person-origin.mjs): only where it says "person" is a whole
+ * ID taken for a person; nothing is ever looked for inside a longer text.
+ */
+function contentOf(cell, column, { people, linked, origin }) {
   if (isEmpty(cell)) return EMPTY;
-  if (isRecord(cell)) return cell.error === HIDDEN_SOURCE ? HIDDEN : GAP;
+  if (isHidden(cell)) return HIDDEN;
+  if (isRecord(cell)) return GAP;
   const entries = (Array.isArray(cell) ? cell : [cell]).filter(
     (entry) => !isEmpty(entry),
   );
   if (entries.length === 0) return EMPTY;
-  const kind = column.type === "lookup" ? linked?.type : column.type;
-  // Worked out by a formula, or by a lookup nobody described: a value may be a person's ID.
-  const mayBePerson =
-    ["formula", "rollup"].includes(kind) ||
-    (column.type === "lookup" && !linked);
-  // Every ID in the text becomes its name. One without a name is never written out, nor is the rest.
-  const named = (value) => {
-    if (typeof value !== "string") return value;
-    let nameless = false;
-    const text = value.replace(IDS, (id) => {
-      const name = own(people, id) ?? own(people, id.toLowerCase());
-      if (isEmpty(name)) nameless = true;
-      return name;
-    });
-    return nameless ? null : text;
-  };
+  if (entries.some(isHidden)) return HIDDEN;
+  if (origin === "derived") return GAP;
+  const nameOf = (id) =>
+    own(people, id) ?? own(people, String(id).toLowerCase());
+  const named = (value) =>
+    origin === "person" && typeof value === "string" && WHOLE_ID.test(value)
+      ? nameOf(value)
+      : value;
+  const isPerson = (linked ?? column).type === "person";
   const values = entries.map((entry) => {
     // A link as answered. Its stored form (`t`) may hold a name this reader may not see: a gap.
     if (isRecord(entry))
       return typeof entry.text === "string" ? named(entry.text) : null;
-    if (kind === "person") return own(people, entry);
-    return mayBePerson ? named(entry) : entry;
+    return isPerson ? nameOf(entry) : named(entry);
   });
   const usable = values.filter((value) => !isEmpty(value));
   // One name of several missing would read as a complete list: the whole cell is the gap.
@@ -187,21 +273,246 @@ function unplacedRows(rows, { x, parent, lost, firstWins }) {
   return left;
 }
 
-/** The table columns the periods of a chart use, directly or through its computed columns. */
-function columnsBehind(chart) {
+/** The table columns behind some columns of a chart: itself, or what its formula reads. */
+function columnsBehind(chart, keys) {
+  return readBehind(chart, keys).behind;
+}
+
+/** The same, and the formulas met on the way. */
+function readBehind(chart, keys) {
   const byKey = new Map(chart.data.columns.map((item) => [item.key, item]));
   const behind = new Set();
+  const formulas = [];
   const seen = new Set();
-  for (const next = [...chart.encoding.y]; next.length > 0;) {
+  for (const next = [...keys]; next.length > 0;) {
     const key = next.pop();
     if (seen.has(key)) continue;
     seen.add(key);
     const column = byKey.get(key);
-    if (isComputed(column))
+    if (isComputed(column)) {
+      formulas.push(column.formula);
       next.push(...formulaReads(column.formula).map((read) => read.key));
-    else behind.add(key);
+    } else behind.add(key);
   }
-  return behind;
+  return { behind, formulas };
+}
+
+/**
+ * The table columns that name, group or place the marks of a chart: without one of them the picture
+ * would mislead. A value or a label that is missing only leaves a gap. The list, key by key:
+ * docs/chart-format.md, "A column left out whole".
+ */
+function placingColumns(chart) {
+  const { encoding, tree } = chart;
+  // A chart part may have a form of its own.
+  const forms = [chart.form, ...chart.parts.map((part) => part.form)].filter(
+    Boolean,
+  );
+  const draws = forms.map((form) => chartForm(form)?.draws);
+  const keys = [];
+  // A card has no encoding: it names its rows by the labels of a measure.
+  if (chartForm(chart.form)?.card)
+    keys.push(...(chart.measures ?? []).map((measure) => measure.labels));
+  else {
+    if (draws.some((draw) => !WITHOUT_X.includes(draw))) keys.push(encoding.x);
+    keys.push(encoding.series);
+    // The two ends of a segment.
+    if (draws.includes("scale")) keys.push(...encoding.y.slice(0, 2));
+  }
+  if (forms.some(drawsPanels))
+    keys.push(
+      chart.panels?.by,
+      ...chart.steps.map((step) => step.state?.panels?.by),
+    );
+  if (isTreeForm(chart.form)) {
+    keys.push(tree.parent, tree.operator);
+    // An item without a unit of its own takes that of the value column: a wrong one, if it has one.
+    const value = chart.data.columns.find(({ key }) => key === encoding.y[0]);
+    if (value?.unit) keys.push(tree.unit);
+  }
+  for (const [drawings, keyOf] of DESIGN_PLACES)
+    if (chart.design && drawings.some((draw) => draws.includes(draw)))
+      keys.push(keyOf(chart.design));
+  // `design` is passed through unchecked: it may name no column at all.
+  const known = new Set(chart.data.columns.map(({ key }) => key));
+  return columnsBehind(
+    chart,
+    keys.filter((key) => known.has(key)),
+  );
+}
+
+/**
+ * The table columns whose values the drawing reads together: with one of them gone the others would
+ * say something else. A stack, a stream and a treemap make one whole of them, a ranking gives each
+ * its place among the others, a candle has four prices and a pair of points two ends. Nothing
+ * when one value column is drawn: without it there is only a gap. The form of the chart decides: a
+ * chart part can have none of these forms as its own.
+ */
+function togetherColumns(chart) {
+  const { form, encoding, design } = chart;
+  // A card's measures each stand alone. Beside a series column the format takes one value column.
+  if (chartForm(form)?.card || encoding.y.length < 2) return new Set();
+  if (TOGETHER.includes(form)) return columnsBehind(chart, encoding.y);
+  // The first two are the ends; drawn as dots every value stands alone.
+  if (form === "two-point-rows" && design?.variant !== "dots")
+    return columnsBehind(chart, encoding.y.slice(0, 2));
+  return new Set();
+}
+
+/**
+ * The formulas of the computed columns, and the table columns they read (`behind`). A formula
+ * counts an empty cell as 0, so where a cell is missing it makes a false number, not a gap. Every
+ * computed column counts, also one the picture does not use: the data download and the reader's
+ * table (src/chart/chart-frame.mjs) write all of them.
+ */
+const formulasOf = (chart) =>
+  readBehind(
+    chart,
+    chart.data.columns.filter(isComputed).map((column) => column.key),
+  );
+
+/**
+ * The placeholders that say nothing worked out from the values: how many series the chart names, the
+ * label of its line, the name of a panel. Every other one counts as worked out, also one added
+ * later. `reference.value` too: the line is rounded to the decimals the values have.
+ */
+const PLAIN_PLACEHOLDERS = Object.freeze([
+  "series.count",
+  "reference.label",
+  "panel.name",
+]);
+
+/**
+ * The figures whose number comes from the one series they name (`seriesFigure`, chart-values.mjs).
+ * Not `gap`: it is rounded to the decimals of all values, and the line may have more.
+ */
+const FIGURES_OF_ONE = Object.freeze([
+  "latest",
+  "change",
+  "peak",
+  "total",
+  "low",
+]);
+
+/**
+ * Whether the chart or one of its steps says anything worked out from its values: in a text, a key
+ * figure, an emphasis by rule, a panel title or the order of the panels. Without one of its value
+ * columns that may be false ("the highest", a share), so the chart is refused. Read from the
+ * definition alone: a true sentence is refused too, a false one never drawn. Only a figure about a
+ * series that is `open` stays true. A card has rules of its own.
+ */
+function saysWorkedOut(chart, open) {
+  const { encoding, form, parts, steps, text } = chart;
+  if (chartForm(form)?.card) return false;
+  const states = [chart, ...steps.map((step) => step.state)];
+  const texts = [
+    ...[...Object.values(text), ...parts]
+      .filter((item) => item.show !== false)
+      .map((item) => item.text),
+    ...states.map((state) => state.panels?.title),
+  ];
+  const stays = ({ value, series }) =>
+    FIGURES_OF_ONE.includes(value) &&
+    encoding.series === null &&
+    encoding.y.includes(series) &&
+    open(series);
+  return (
+    texts
+      .flatMap(placeholdersIn)
+      .some((name) => !PLAIN_PLACEHOLDERS.includes(name)) ||
+    parts.some((part) => part.kind === "figure" && !stays(part)) ||
+    states.some(
+      ({ emphasis, panels }) =>
+        emphasis?.mode === "rule" || (panels?.order ?? "data") !== "data",
+    )
+  );
+}
+
+/**
+ * The value columns the chart would show a false number for where a value is missing: every one on
+ * `y` when the chart or one of its chart parts has a form that is not known to leave a gap, or
+ * `design.nulls` draws gaps as zero; and the values of a small line in a table, which writes its
+ * first and last value. Not its `compare`, which only loses the grey line. Cards and the driver tree
+ * have rules of their own.
+ */
+function misdrawnColumns(chart) {
+  const { design, encoding, form, parts, table } = chart;
+  if (chartForm(form)?.card || form === TREE_FORM) return new Set();
+  const forms = [form, ...parts.map((part) => part.form)].filter(Boolean);
+  const gaps =
+    design?.nulls !== "zero" &&
+    forms.every((id) => MISSING_IS_A_GAP.includes(id));
+  const lines = forms.includes(TABLE_FORM)
+    ? (table?.columns ?? []).filter((column) => column.kind === "line")
+    : [];
+  return new Set([
+    ...(gaps ? [] : encoding.y),
+    ...lines.flatMap((column) => column.values),
+  ]);
+}
+
+/**
+ * What a chart draws on a scale of its own, each `{ keys, series }`: the value columns it takes the
+ * scale from, and the one series its rows are narrowed to (null: every row). The chart itself, and
+ * every chart part of a calendar or map that draws one series, which has its own colours. A part
+ * with a form of its own is drawn as something else: none can be given these two
+ * (`PART_CHART_FORMS`). Cards and trees have rules of their own.
+ */
+function scalesOf({ encoding, form, parts }) {
+  if (chartForm(form)?.card || isTreeForm(form)) return [];
+  if (!FIRST_VALUE_ONLY.includes(form))
+    return [{ keys: encoding.y, series: null }];
+  const first = encoding.y.slice(0, 1);
+  return [
+    { keys: first, series: null },
+    ...parts
+      .filter((part) => part.kind === "chart" && part.series && !part.form)
+      .map(({ series }) =>
+        encoding.series === null
+          ? { keys: [series], series: null }
+          : { keys: first, series },
+      ),
+  ];
+}
+
+/**
+ * The value columns a scale would be made up for, colours or an axis from 0 to 1: nothing drawn on
+ * it holds a number, and a cell of the column there is missing, not empty. `kept` are the rows that
+ * stay, by their number: one cell per column without a formula. `missingIn(key)` holds the rows
+ * without a usable cell in a column. Of a series column a calendar draws the first series alone: the
+ * first of `chartSeries`, as the drawing takes it, with the rows in the order they stay in.
+ */
+function scalelessColumns(chart, kept, missingIn) {
+  const scales = scalesOf(chart);
+  const keys = scales.flatMap((scale) => scale.keys);
+  const rowsAt = [...kept.keys()];
+  // Most charts miss nothing, and then no formula is worked out here.
+  if (!keys.some((key) => missingIn(key).some((row) => kept.has(row))))
+    return [];
+  const { columns } = chart.data;
+  const place = (key) => columns.findIndex((column) => column.key === key);
+  const { rows } = computeRows(columns, [...kept.values()]);
+  const by = place(chart.encoding.series);
+  return scales.flatMap((scale) => {
+    let drawn = new Map(
+      rows
+        .map((row, at) => [rowsAt[at], row])
+        .filter(
+          ([, row]) =>
+            scale.series === null || String(row[by]) === scale.series,
+        ),
+    );
+    if (chart.form === CALENDAR_FORM && by >= 0) {
+      const first = chartSeries(chart, [...drawn.values()])[0]?.key;
+      drawn = new Map([...drawn].filter(([, row]) => row[by] === first));
+    }
+    const places = scale.keys.map(place);
+    for (const row of drawn.values())
+      if (places.some((at) => typeof row[at] === "number")) return [];
+    return scale.keys.filter((key) =>
+      missingIn(key).some((row) => drawn.has(row)),
+    );
+  });
 }
 
 /**
@@ -209,9 +520,14 @@ function columnsBehind(chart) {
  * move, a number the rows still hold. Every row is judged; `left` are those left out, and why.
  * An item under a name no row has is the exception and stays left out: whoever deletes an item takes
  * what is below it along, and the chart has to survive that. Only where an item's name cannot be read
- * may that item be the one missing.
+ * may that item be the one missing. `inFormulas` are the columns a formula reads, without those left
+ * out whole: such a column is one refusal, not one wrong cell for every row.
  */
-function refuseWrongTotals(add, { chart, made, reads, unusable, left }) {
+function refuseWrongTotals(
+  add,
+  { chart, made, reads, unusable, left, inFormulas },
+) {
+  const { note, tell } = perReason(add);
   const { parent, operator } = chart.tree;
   const itemKey = chart.encoding.x;
   // A key on `y` that is a computed column of the chart is read from no table column.
@@ -225,7 +541,7 @@ function refuseWrongTotals(add, { chart, made, reads, unusable, left }) {
   const kept = all.filter((row) => !left.has(row));
 
   // The rows with something a period uses, and the names with such a row somewhere below.
-  const used = [...columnsBehind(chart)].map(cellsOf);
+  const used = [...columnsBehind(chart, chart.encoding.y)].map(cellsOf);
   const holds = new Set(
     all.filter((row) =>
       used.some(
@@ -280,10 +596,12 @@ function refuseWrongTotals(add, { chart, made, reads, unusable, left }) {
     if (name(row) === "" || !(undated || lost.has(row)) || !weighs(row))
       continue;
     const key = undated ? left.get(row).column : parent;
-    add(
+    note(
+      `no place ${key}`,
       "bad-tree",
       reads[place(key)].at,
-      `The table column \`${key}\` gives no usable ${undated ? "date" : "parent"} for “${name(row)}”. Left out with what is below it, the tree would show a wrong total: correct the cell.`,
+      (more) =>
+        `The table column \`${key}\` gives no usable ${undated ? "date" : "parent"} for “${name(row)}”${alsoRows(more)}. Left out with what is below ${more === 0 ? "it" : "them"}, the tree would show a wrong total: correct ${cellWord(more)}.`,
     );
   }
 
@@ -300,8 +618,18 @@ function refuseWrongTotals(add, { chart, made, reads, unusable, left }) {
   const stays = new Map();
   for (const row of kept) stays.set(name(row), (stays.get(name(row)) ?? 0) + 1);
   const times = new Map();
+  const counted = [...inFormulas].map(cellsOf);
   for (const [at, row] of kept.entries()) {
     const path = `data.rows[${at}]`;
+    for (const { key, gaps } of counted)
+      if (gaps.has(row))
+        note(
+          `counted ${key}`,
+          "bad-tree",
+          path,
+          (more) =>
+            `The value of “${name(row)}”${alsoRows(more)} cannot be read from the table column \`${key}\`. A formula of the chart counts it as 0, so the chart would show a wrong number: correct ${cellWord(more)}.`,
+        );
     times.set(name(row), (times.get(name(row)) ?? 0) + 1);
     const only = stays.get(name(row)) === 1;
     if (
@@ -309,26 +637,31 @@ function refuseWrongTotals(add, { chart, made, reads, unusable, left }) {
         ? carried.get(name(row)) > 1 && named.has(name(row))
         : times.get(name(row)) === 2
     )
-      add(
+      note(
+        "named twice",
         "bad-tree",
         path,
-        `The item “${name(row)}” is named twice in the table column \`${itemKey}\`, so nobody can say which of the two an item below belongs to. Give every item its own name.`,
+        (more) =>
+          `The item “${name(row)}” is named twice in the table column \`${itemKey}\`, so nobody can say which of the two an item below belongs to. ${more === 0 ? "" : `The same is true of ${count(more)} more ${more === 1 ? "name" : "names"}. `}Give every item its own name.`,
       );
     if (signs.has(row))
-      add(
+      note(
+        "operator",
         "bad-tree",
         path,
-        `The operator of “${name(row)}” cannot be read from the table column \`${operator}\`; it has to give +, −, × or ÷ (or -, *, /), or nothing.`,
+        (more) =>
+          `The operator of “${name(row)}”${alsoRows(more)} cannot be read from the table column \`${operator}\`; it has to give +, −, × or ÷ (or -, *, /), or nothing.`,
       );
     if (!withItems.has(name(row))) continue;
     for (const { key, gaps } of values)
-      if (gaps.has(row))
-        add(
-          "bad-tree",
-          path,
-          `The value of “${name(row)}” cannot be read from the table column \`${key}\`. It has items below it, and what they make may be another number: correct the cell, or empty it to have it worked out from them.`,
+      if (gaps.has(row) && !inFormulas.has(key))
+        note(`worked out ${key}`, "bad-tree", path, (more) =>
+          more === 0
+            ? `The value of “${name(row)}” cannot be read from the table column \`${key}\`. It has items below it, and what they make may be another number: correct the cell, or empty it to have it worked out from them.`
+            : `The value of “${name(row)}”${alsoRows(more)} cannot be read from the table column \`${key}\`. They have items below them, and what those make may be another number: correct the cells, or empty them to have them worked out.`,
         );
   }
+  tell();
 }
 
 /**
@@ -336,19 +669,47 @@ function refuseWrongTotals(add, { chart, made, reads, unusable, left }) {
  * formula, in column order. `chart` is loaded (`loadChartDefinition`), `rows` are the table's as
  * the rows API answers them (`{ cells }`), already kept and ordered by the view: nothing is
  * filtered or sorted here. `rows` of the answer is null when a diagnostic is an error: the types say
- * no, or nothing true can be drawn. Values alone are a warning at most, except in a driver tree: it is
- * refused when a total would leave out, or move, a number its rows still hold. `gaps` counts, per
- * column and reason, the cells left empty (`not-usable`) and the rows left out (every other reason;
- * a row counts once).
+ * no, or nothing true can be drawn. Values alone are a warning at most, with four exceptions: a driver
+ * tree is refused when a total would leave out, or move, a number its rows still hold; a chart is
+ * when a formula reads a cell that is not usable and one of them reads other rows too; a chart is
+ * when such a cell is a value its form would show a false number for (`misdrawnColumns`), or when
+ * such cells leave it, or a part with its own colours, no value at all (`scalelessColumns`); and
+ * every chart when a column that names,
+ * groups or places its marks, a value read together with others, one a formula reads, one its form
+ * would show a false number for, the last that held a value, or any value of a chart that says
+ * something worked out is left out whole.
+ * What is wrong with many rows is one diagnostic for each column and reason, and an answer holds
+ * 200 at most.
+ * `gaps` counts, per column and reason, the cells not used (`not-usable`; left empty, or their row
+ * left out where a formula reads them) and the rows left out (every other reason; a row counts
+ * once).
+ *
+ * A column can be missing in three ways, each handed in by itself:
+ * - `leftOut`: taken out of the rows for everyone. A chart that reads it is refused.
+ * - `leavesForReaders`: still in these rows, but readers of the published version will not get it.
+ *   The chart is drawn, with a warning.
+ * - closed for this person: named in `hidden` or `closedLinks`, or a cell holds the mark of a hidden
+ *   source. The whole column is left out, with a warning; the chart is refused when the column
+ *   names, groups or places its marks, is read as a date, is one of several values the form reads
+ *   together (a stack, a ranking), is a value the form would show a false number for, is any value
+ *   of a chart that says something worked out from its values (in a text, figure, rule or panel
+ *   order), or is read by a formula, and has a filled or closed cell.
+ * `personOrigins` says per column what of a person's ID it can show; "derived" leaves the whole
+ * column out in the same way. A formula, rollup, lookup or link it does not name counts as
+ * "derived": a caller that forgets one loses a column and never prints an ID. Every other type
+ * counts as "none".
  */
 export function chartRowsFromTable({
   chart,
   table,
   rows,
   people = {},
+  personOrigins = {},
   linkedColumns = {},
+  hidden = [],
   closedLinks = [],
   leftOut = [],
+  leavesForReaders = [],
 }) {
   if (!chart?.rowsFrom)
     throw new TypeError("This chart does not read a table.");
@@ -357,15 +718,11 @@ export function chartRowsFromTable({
   const add = (...args) => errors.push(problem(...args));
   const answer = (made, gaps = []) => ({
     rows: errors.length > 0 ? null : made,
-    diagnostics: [...errors, ...warnings],
+    diagnostics: capped([...errors, ...warnings]),
     gaps,
   });
-  const refuseClosed = (key, at) =>
-    add(
-      "column-not-readable",
-      `${at}.key`,
-      `The table column \`${key}\` takes its values from a table that cannot be opened here.`,
-    );
+  const warn = (code, path, message) =>
+    warnings.push(problem(code, path, message, { severity: "warning" }));
   const { view } = chart.rowsFrom;
   if (view !== null && !table.views?.some((item) => item.id === view))
     add(
@@ -399,8 +756,6 @@ export function chartRowsFromTable({
         `${at}.type`,
         `The table column \`${column.key}\` shows values of type ${linked.type} and cannot be read as ${column.type}.`,
       );
-    // The names taken from the closed table are missing without a mark: the rest reads as all.
-    else if (closedLinks.includes(column.key)) refuseClosed(column.key, at);
     // Its cells are taken out of every row: the chart would be drawn as if they were empty.
     else if (leftOut.includes(column.key))
       add(
@@ -408,7 +763,21 @@ export function chartRowsFromTable({
         `${at}.key`,
         `The table column \`${column.key}\` is left out of the published table, because it takes its values from another table.`,
       );
-    else reads.push({ column, from, linked, at });
+    else {
+      const origin =
+        own(personOrigins, column.key) ??
+        (FROM_ELSEWHERE.includes(from.type) ? "derived" : "none");
+      reads.push({
+        column,
+        from,
+        linked,
+        at,
+        // What is not known cannot be told.
+        origin: ["none", "person"].includes(origin) ? origin : "derived",
+        // Names taken from a closed table are missing without a mark: the rest would read as all.
+        closed: hidden.includes(column.key) || closedLinks.includes(column.key),
+      });
+    }
   }
   if (rows.length > CHART_LIMITS.rows)
     add(
@@ -421,20 +790,33 @@ export function chartRowsFromTable({
 
   const made = rows.map(() => []);
   const unusable = reads.map(() => []);
-  for (const [index, { column, from, linked, at }] of reads.entries()) {
-    const context = { people, linked };
+  // The columns left out whole, and the sentence for each.
+  const outs = new Map();
+  for (const [index, read] of reads.entries()) {
+    const { column, from, linked, at, origin } = read;
+    const { key, label } = column;
+    const contents = rows.map((item) =>
+      contentOf(own(item.cells, key), from, { people, linked, origin }),
+    );
+    // One mark is enough: what the other cells hold may be a part of what is closed.
+    const closed = read.closed || contents.includes(HIDDEN);
+    if (closed)
+      outs.set(
+        key,
+        `The values of ${label} are closed to you, so ${label} is left out of the chart.`,
+      );
+    else if (origin === "derived")
+      outs.set(
+        key,
+        `${label} is worked out from people's names and is left out of the chart.`,
+      );
     const workedOut = WORKED_OUT.includes(from.type);
     let misfits = 0;
     let lists = 0;
     let fits = 0;
-    for (const [row, item] of rows.entries()) {
-      const content = contentOf(own(item.cells, column.key), from, context);
-      if (content === HIDDEN) {
-        refuseClosed(column.key, at);
-        break;
-      }
+    for (const [row, content] of contents.entries()) {
       const { value, gap, misfit, several } = readCell(
-        content,
+        closed ? GAP : content,
         column.type,
         workedOut,
       );
@@ -444,20 +826,33 @@ export function chartRowsFromTable({
       if (gap) unusable[index].push(row);
       made[row].push(value ?? (column.type === "text" ? "" : null));
     }
+    if (outs.has(key)) warn("column-not-readable", `${at}.key`, outs.get(key));
+    else if (leavesForReaders.includes(key))
+      warn(
+        "column-not-readable",
+        `${at}.key`,
+        `Readers of the published version will not get ${label}.`,
+      );
     // One odd cell is a gap; a column with nothing but them is worth a word, never the chart.
     if (misfits > 0 && fits === 0)
-      warnings.push(
-        problem(
-          "bad-column-type",
-          `${at}.type`,
-          lists > 0
-            ? `The table column \`${column.key}\` holds several values in one cell and a single ${column.type} in no row; those cells are not used.`
-            : `The table column \`${column.key}\` holds no ${column.type} in any row; its cells are not used.`,
-          { severity: "warning" },
-        ),
+      warn(
+        "bad-column-type",
+        `${at}.type`,
+        lists > 0
+          ? `The table column \`${key}\` holds several values in one cell and a single ${column.type} in no row; those cells are not used.`
+          : `The table column \`${key}\` holds no ${column.type} in any row; its cells are not used.`,
       );
   }
-  if (errors.length > 0) return answer(null);
+
+  // One sentence for a column left out whole the chart cannot do without, instead of its warning.
+  const refuse = ({ column, at }, code, ending) => {
+    const path = `${at}.key`;
+    warnings.splice(
+      warnings.findIndex((item) => item.path === path),
+      1,
+    );
+    add(code, path, `${outs.get(column.key)} ${ending}`);
+  };
 
   // The rows left out, each with the first reason met, counted per column.
   const left = new Map();
@@ -473,6 +868,13 @@ export function chartRowsFromTable({
   if (chart.form === MAP_FORM && reads[x]?.column.type === "text")
     for (const [row, cells] of made.entries())
       if (trimmed(cells[x]) === "") leave(row, chart.encoding.x, "no-name");
+  const { behind: inFormulas, formulas } = formulasOf(chart);
+  const acrossRows = formulas.some(readsAcrossRows);
+  // A formula would count the cell as 0. A driver tree has its own rule: no total may lose a row.
+  if (chart.form !== TREE_FORM && !acrossRows)
+    for (const [index, { column }] of reads.entries())
+      if (inFormulas.has(column.key) && !outs.has(column.key))
+        for (const row of unusable[index]) leave(row, column.key, "not-usable");
   if (isTreeForm(chart.form)) {
     const { parent } = chart.tree;
     const staying = [...made.keys()].filter((row) => !left.has(row));
@@ -494,27 +896,106 @@ export function chartRowsFromTable({
         reason === "no-parent" ? parent : chart.encoding.x,
         reason,
       );
-    if (chart.form === TREE_FORM)
-      refuseWrongTotals(add, { chart, made, reads, unusable, left });
+    if (chart.form === TREE_FORM) {
+      const used = columnsBehind(chart, chart.encoding.y);
+      const placing = [chart.encoding.x, parent, chart.tree.operator];
+      const missing = reads.filter(
+        ({ column }, index) =>
+          outs.has(column.key) &&
+          unusable[index].length > 0 &&
+          (used.has(column.key) ||
+            placing.includes(column.key) ||
+            column.type === "date"),
+      );
+      // Without the numbers themselves there are no totals to judge.
+      const noValues = missing.some(({ column }) => used.has(column.key));
+      const wrong = [];
+      if (!noValues)
+        refuseWrongTotals((...args) => wrong.push(args), {
+          chart,
+          made,
+          reads,
+          unusable,
+          left,
+          inFormulas: new Set([...inFormulas].filter((key) => !outs.has(key))),
+        });
+      if (missing.length === 0) wrong.forEach((args) => add(...args));
+      // One sentence for the column left out, instead of one for every row it costs.
+      else if (noValues || wrong.length > 0)
+        for (const read of missing)
+          refuse(
+            read,
+            "bad-tree",
+            "Without it a driver tree would show a wrong total.",
+          );
+    }
+  }
+  if (errors.length > 0) return answer(null);
+  const needed = placingColumns(chart);
+  const together = togetherColumns(chart);
+  const worked = new Set(
+    saysWorkedOut(chart, (key) => !outs.has(key)) ? chart.encoding.y : [],
+  );
+  const misdrawn = misdrawnColumns(chart);
+  const staying = (row) => !left.has(row);
+  const kept = new Map([...made.entries()].filter(([row]) => staying(row)));
+  const missingIn = (key) => unusable[place(key)] ?? [];
+  for (const key of scalelessColumns(chart, kept, missingIn)) misdrawn.add(key);
+  for (const [index, read] of reads.entries()) {
+    const { key, type } = read.column;
+    // An empty column takes nothing away; every cell of a closed one counts, also one that looks
+    // empty. Without its dates a chart has no row left.
+    if (unusable[index].length === 0) continue;
+    if (!outs.has(key)) {
+      // Without the row, what the formulas read from the other rows would be wrong too. Where the
+      // row stays, the form would show a number for the cell, or has no value left to show.
+      if (
+        (acrossRows && inFormulas.has(key)) ||
+        (misdrawn.has(key) && unusable[index].some(staying))
+      )
+        add(
+          "bad-cell",
+          `${read.at}.key`,
+          `The table column \`${key}\` has a cell that cannot be used. Without it the chart would show a wrong picture.`,
+        );
+      continue;
+    }
+    if (needed.has(key) || type === "date")
+      refuse(
+        read,
+        "column-not-readable",
+        "Without it the chart cannot tell its marks apart.",
+      );
+    else if (
+      [together, inFormulas, worked, misdrawn].some((keys) => keys.has(key))
+    )
+      refuse(
+        read,
+        "column-not-readable",
+        "Without it the chart would show a wrong picture.",
+      );
   }
   if (errors.length > 0) return answer(null);
   const inOrder = [...left].sort(([a], [b]) => a - b).map(([, item]) => item);
   const gaps = [];
   for (const [index, { column }] of reads.entries()) {
-    const cells = unusable[index].filter((row) => !left.has(row)).length;
+    // A row left out for this cell counts here too.
+    const cells = unusable[index].filter((row) => {
+      const gone = left.get(row);
+      return (
+        !gone || (gone.reason === "not-usable" && gone.column === column.key)
+      );
+    }).length;
     if (cells > 0)
       gaps.push({ column: column.key, reason: "not-usable", count: cells });
     const reasons = new Map();
     for (const item of inOrder)
-      if (item.column === column.key)
+      if (item.column === column.key && item.reason !== "not-usable")
         reasons.set(item.reason, (reasons.get(item.reason) ?? 0) + 1);
     for (const [reason, count] of reasons)
       gaps.push({ column: column.key, reason, count });
   }
-  return answer(
-    made.filter((_, row) => !left.has(row)),
-    gaps,
-  );
+  return answer([...kept.values()], gaps);
 }
 
 /**
@@ -534,11 +1015,11 @@ export function resolveChart(text, { maxBytes, ...source } = {}) {
   const isError = (item) => item.severity === "error";
   return {
     ...loaded,
-    diagnostics: [
+    diagnostics: capped([
       ...loaded.diagnostics.filter(isError),
       ...diagnostics,
       ...loaded.diagnostics.filter((item) => !isError(item)),
-    ],
+    ]),
     gaps,
   };
 }
@@ -618,6 +1099,16 @@ export function tableFormOf(
         "`ref` names one table as `ws/<table id>`.",
       ),
     );
+  const { note, tell } = perReason((code, path, message) =>
+    diagnostics.push(problem(code, path, message)),
+  );
+  // One reason for each column, with how many more rows have it.
+  const refuseRow = (reason, path, message) =>
+    note(reason, "table-not-possible", path, (more) =>
+      more === 0
+        ? message
+        : `${message} The same is true of ${count(more)} more ${more === 1 ? "row" : "rows"}.`,
+    );
   const stored = chart.data.columns.filter((column) => !isComputed(column));
   const cells = storedRows(chart.data.columns, chart.data.rows);
   if (stored.length === 0)
@@ -630,7 +1121,8 @@ export function tableFormOf(
   if (chart.form === MAP_FORM && stored[place]?.type === "text")
     for (const [at, row] of cells.entries())
       if (row[place].trim() === "")
-        refuse(
+        refuseRow(
+          "no place",
           `data.rows[${at}][${place}]`,
           "This row names no place, and a map that reads a table leaves such a row out. Name the place or remove the row.",
         );
@@ -653,22 +1145,28 @@ export function tableFormOf(
       if (isEmpty(value)) continue;
       const path = `data.rows[${at}][${index}]`;
       if (Object.is(value, -0))
-        refuse(path, "A table would store this -0 as 0.");
+        refuseRow(`-0 ${index}`, path, "A table would store this -0 as 0.");
       else if (
         typeof value === "string" &&
         (value.includes("\u0000") || /\p{Surrogate}/u.test(value))
       )
-        refuse(path, "This text holds a character a table cannot store.");
+        refuseRow(
+          `character ${index}`,
+          path,
+          "This text holds a character a table cannot store.",
+        );
       out[stored[index].key] = value;
     }
     const bytes = rowBytes(out);
     if (bytes > TABLE_LIMITS.rowBytes)
-      refuse(
+      refuseRow(
+        "bytes",
         `data.rows[${at}]`,
         `This row takes ${count(bytes)} bytes in a table; the limit is ${count(TABLE_LIMITS.rowBytes)}.`,
       );
     return out;
   });
+  tell();
   const table = {
     table: 1,
     title: title ?? chart.title,
@@ -681,7 +1179,12 @@ export function tableFormOf(
     for (const { path, message } of validateTable(table))
       refuse("data", `The table would be refused at \`${path}\`: ${message}`);
   if (diagnostics.length > 0)
-    return { chart: null, table: null, rows: null, diagnostics };
+    return {
+      chart: null,
+      table: null,
+      rows: null,
+      diagnostics: capped(diagnostics),
+    };
   return {
     chart: { ...chart, rowsFrom: { ref, view } },
     table,

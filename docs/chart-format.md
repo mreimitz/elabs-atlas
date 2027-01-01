@@ -141,7 +141,12 @@ read its rows from there. `data` holds either `table`, or `columns` and `rows`; 
 
 **What exists today.** The format, its checks and the pure functions below. Nothing stores or draws
 such a chart yet: reading its text without the table's rows gives no chart and the problem
-`rows-not-loaded`, so a save is refused and no place draws it as an empty chart.
+`rows-not-loaded`, so a save is refused and no place draws it as an empty chart. A version whose text
+names a table is never published, whatever else the text holds (`reads-table`, answered like a blocking
+check of [chart-checks.md](chart-checks.md)); the version published before stays.
+
+**Who can read what.** People who can open this chart but not the table see no rows, but they can read the column names and values used in its settings.
+Atlas itself never writes a column name or value from the table into the chart's text unless the author picked it.
 
 ```yaml
 data:
@@ -199,6 +204,9 @@ takes the chart away, except a driver tree that would show a wrong total (see "I
 | an item a step opens in a tree                                                                                                          | `unknown-reference`            |
 | a period of names whose two ends stand the other way round in the rows                                                                  | `out-of-range`                 |
 | a column worked out by the table (`lookup`, `rollup`, `formula`) with filled cells but none of the asked type                           | `bad-column-type`              |
+| a column worked out from people's names: left out whole, when the chart can do without it (below)                                       | `column-not-readable`          |
+| a column closed to this person: left out whole, when the chart can do without it (below)                                                | `column-not-readable`          |
+| a column readers of the published version will not get: drawn                                                                           | `column-not-readable`          |
 | more than 50 series from a `series` column (all are drawn)                                                                              | `capacity-exceeded` (`series`) |
 | a card with too few points, no value in its column, shares that make no whole, more than its limit of rows, or more points than periods | the code of each               |
 
@@ -231,11 +239,11 @@ chart; an inline chart is answered as it is. Its result is for drawing only and 
 | a step's `open`                                                  | the items that are left; with none left the tree is closed                                                                                                                                                                                         |
 | the warnings of a card                                           | nothing changes: the card shows what its column holds, or no value                                                                                                                                                                                 |
 
-**From table rows to chart rows.** `chartRowsFromTable({ chart, table, rows, people?, linkedColumns?, closedLinks?, leftOut? })`
+**From table rows to chart rows.** `chartRowsFromTable({ chart, table, rows, people?, personOrigins?, linkedColumns?, hidden?, closedLinks?, leftOut?, leavesForReaders? })`
 (`src/spec/chart-table-rows.mjs`) is pure. `chart` is a loaded definition, `table` the table's
 definition, `rows` the table's rows as the rows API answers them (`{ cells }`), already filtered and
 ordered by the view: the function applies no filter and does not sort. `people` (names by ID),
-`linkedColumns`, `closedLinks` and `leftOut` are the fields of the same answer. The rows API answers in pages: only the
+`linkedColumns` and `closedLinks` are the fields of the same answer; the other arguments are below. The rows API answers in pages: only the
 first page has `linkedColumns`, and `people` covers the rows of its own page. A caller that reads several
 pages keeps the `linkedColumns` of the first and merges `people` of all of them. It gives `{ rows, diagnostics, gaps }`; `rows` is
 `null` when a diagnostic is an error; `resolveChart` answers its warnings with those of the chart, errors
@@ -246,7 +254,7 @@ never silent. A row left out counts once, for the first reason that applies.
 
 | `reason`     | What happened                                                                                                                                                                                                                       |
 | ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `not-usable` | cells that hold something the chart cannot use; each is an empty cell in the chart                                                                                                                                                  |
+| `not-usable` | cells that hold something the chart cannot use; each is an empty cell in the chart, or its row is left out where a formula the chart draws reads it                                                                                 |
 | `no-date`    | rows left out: a column read as `date` has no usable date there                                                                                                                                                                     |
 | `no-name`    | rows left out: a tree's item or a filled map's place has no name                                                                                                                                                                    |
 | `name-twice` | rows left out, plain tree only: a row above that stays has the same tree item (judged after `no-parent`)                                                                                                                            |
@@ -270,17 +278,92 @@ never silent. A row left out counts once, for the first reason that applies.
 - A linked row is read by its `text`, the name the rows API answers (`{ id, text }`, with `deleted: true` for
   a deleted row, or `{ text }`). The stored form (`{ id, t, p }`) is never read: its name may come from a table
   this person may not open, so it is not usable.
-- `closedLinks` names the table's link columns into a table this person may not open. The names taken from that table
-  are missing in their cells without a mark, so a chart that reads such a column is refused (`column-not-readable`).
-- `leftOut` names the columns the publication of the table leaves out for everyone: their cells are not in the rows, so a chart
-  that reads one is refused too (`column-not-readable`). The answer for a draft of a published table names them as well.
-- A person's ID in a `person`, `formula` or `rollup` column, in the name of a linked row, or in a `lookup` of persons or one `linkedColumns`
-  does not describe, is never written out: it becomes the name in `people`, also in the middle of a longer text and for each of several IDs.
-  When one has no name the whole cell is not usable. A `text` column, or a `lookup` described as `text`, gives its text unchanged.
+- A column can be missing in three ways. They are never mixed, and each is handed in by itself:
+
+  | Argument                                                              | What it means                                                                                                              | The chart                                                                                                                             |
+  | --------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+  | `leftOut`                                                             | taken out of the rows for everyone in that publication                                                                     | refused (`column-not-readable`)                                                                                                       |
+  | `leavesForReaders`                                                    | the rows still hold it, for the author; readers of the published version will not get it                                   | drawn, with one warning for each column                                                                                               |
+  | `hidden`, `closedLinks` (link columns into a table that stays closed) | closed for this person. A cell that holds the mark of a hidden source (`{ error: "hidden-source" }`) closes its column too | drawn without the column, with one warning that says it is closed to this person; refused when the chart cannot do without it (below) |
+
+  A closed column is left out whole, also where a cell looks empty or complete: the names taken from a closed table are missing
+  without a mark. The mark is never drawn and never counts as a value.
+
+- `personOrigins` says for each column what of a person's ID it can show (`src/spec/table-person-origin.mjs`). It is decided from
+  the table's definitions, never from the values. A `formula`, `rollup`, `lookup` or `link` it does not name counts as `derived`: a caller that forgets
+  one loses the column and never prints an ID. A column of any other type it does not name counts as `none`.
+  - `none`: every value as it is, also one that looks like an ID.
+  - `person`: a value that is a whole ID becomes the name in `people`. Without a name the whole cell is not usable. Any other
+    text stays; nothing is looked for inside a longer text.
+  - `derived`, and everything else: the whole column is left out, of whatever type, with one warning, or the chart is refused (below). Its filled cells count as not usable.
+
+  For a link column the same holds for the names of its linked rows. A `person` column, and a `lookup` that `linkedColumns`
+  describes as `person`, never show an ID, whatever is said here.
+
+- **A column left out whole** (closed, or `derived`) costs the chart when the picture without it would mislead: when the column
+  names, groups or places marks, is one of several values the form reads together, is a value the form would show a false number for, is any value of a chart that says something worked out from its values, or is read by the formula of a computed column (directly or through other computed columns). The chart is then refused with one error for
+  that column (`column-not-readable`) instead of the warning: its sentence and "Without it the chart cannot tell its marks apart.", for every other reason "Without it the
+  chart would show a wrong picture." (a column that is both has the first ending).
+  This needs a filled or a closed cell; a `derived` column with nothing in it, and a table without rows, only give the warning.
+  In a closed column every cell counts as closed, also one that looks empty: the rows API may send no mark, and then nobody can tell.
+
+  | The column is                                                                                                                                                                                                                                                                                                        | Without it                                                                              |
+  | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+  | `encoding.x`: the categories, the item of a tree, the place of a map, where a flow or a network starts, the names of slices and steps                                                                                                                                                                                | refused                                                                                 |
+  | `encoding.x` of a `histogram`, `box` or `strip`, which draw no x (a chart part with another form does)                                                                                                                                                                                                               | drawn                                                                                   |
+  | `encoding.series`, in every form; also where a flow or a network ends                                                                                                                                                                                                                                                | refused                                                                                 |
+  | `panels.by`, of the chart or of a step, in a form that draws panels                                                                                                                                                                                                                                                  | refused                                                                                 |
+  | `tree.parent`, `tree.operator`                                                                                                                                                                                                                                                                                       | refused                                                                                 |
+  | `tree.unit`                                                                                                                                                                                                                                                                                                          | refused when the first value column has a unit, which every item would take; else drawn |
+  | the first two columns on `encoding.y` of a `scale`: where a segment starts and ends                                                                                                                                                                                                                                  | refused                                                                                 |
+  | two or more columns on `encoding.y`, without `encoding.series`, of a `stacked-area`, `stacked-bars`, `stream` or `treemap` (one whole), a `rank-over-time` (each has its place among the others) or a `candlestick` (four prices)                                                                                    | refused                                                                                 |
+  | any column on `encoding.y`, when the chart or a step says something worked out from its values (the rule below the table)                                                                                                                                                                                            | refused                                                                                 |
+  | any column on `encoding.y` of a chart whose form, or the form of one of its chart parts, is not known to leave a gap, or whose `design.nulls` is `zero` ([A value that is missing](#a-value-that-is-missing))                                                                                                        | refused                                                                                 |
+  | a column among the `values` of a small line (`kind: line`) in a table, also one that is not on `encoding.y`: the line writes its first and its last value                                                                                                                                                            | refused                                                                                 |
+  | `encoding.y` in every other case: points of a line, cells, places of a map, tiles of key figures, items of a plain tree. A pick of the missing column is only empty. Refused when no usable value is left at all                                                                                                     | drawn (a driver tree has its own rule, below)                                           |
+  | `design.colorBy` (bar, scatter), `design.groupBy` (bar, dumbbell, waterfall), `design.shapeBy` (scatter), `design.tone` and `design.stripes` (scale)                                                                                                                                                                 | refused                                                                                 |
+  | `design.comparison`, `design.size`, `design.labels.points`                                                                                                                                                                                                                                                           | drawn                                                                                   |
+  | `map.symbols`, the column of a target, every other column and the order of a `table` beside x and series; without its `compare` a small line only loses the grey line                                                                                                                                                | drawn                                                                                   |
+  | `labels` of a card's measure                                                                                                                                                                                                                                                                                         | refused                                                                                 |
+  | `series`, `records` and baselines of a card's measure                                                                                                                                                                                                                                                                | drawn                                                                                   |
+  | any column read as `date`, used or not: every row would be left out                                                                                                                                                                                                                                                  | refused                                                                                 |
+  | a column read by the formula of any computed column of `data`, also one the picture does not use: the data download and the reader's table write every column. The formula counts an empty cell as 0, so the margin of a row without its cost would be 100. An unused formula goes when it is removed from the chart | refused                                                                                 |
+  | a column the chart does not use                                                                                                                                                                                                                                                                                      | drawn                                                                                   |
+
+  A computed column decides before the rows that say "drawn". A drawn chart shows the column as empty.
+
+  **Something worked out from the values** is any of these, in the chart or in one of its steps:
+  - a placeholder in a shown text, a text part, the description or a panel title. Only `{series.count}`, `{reference.label}` and
+    `{panel.name}` do not count: they name or count what the chart defines. `{reference.value}` counts, because the line is
+    rounded to the decimals of the values. The same rounding is in the words Atlas writes itself beside a line, which do not refuse the
+    chart: without the only column with decimals, "Goal 30.25" reads "Goal 30", as in a chart that never had that column. A placeholder added later counts until it is named here;
+  - a key figure. One exemption: `latest`, `change`, `peak`, `total` or `low` with a `series` that is another value column, one that is
+    not left out. Its number comes from that column alone. Not `gap`, which is rounded to the decimals of all values;
+  - an emphasis by rule;
+  - a `panels.order` other than `data`.
+
+  The rule reads what the chart says, never its rows or the closed values. So it also refuses a chart whose sentence would have
+  stayed true; without that text, figure, rule or order the chart is drawn. Cards are not judged by it.
+
 - Not usable: a value that does not fit its table column (`{ v, bad: true }`), a linked row or a person without
   a name (one of several makes the whole cell a gap), a formula's error, text above 200 characters, and a
   cell of a worked-out column that is not of the asked type or holds several values where one is asked.
-- Values alone never take the chart away, except in a driver tree (below): when a worked-out column has such cells and none of the asked type,
+- **A cell that is not usable under a formula.** A formula counts it as 0 like an empty cell, which would draw a false number. Where a
+  computed column reads it, directly or through others, drawn or not:
+  - every formula of the chart reads only its own row: the row is left out and counted (`not-usable`), so the reader sees a gap. In a plain
+    tree what is below it goes too (`no-parent`);
+  - one of them reads other rows (`ALLROWS`, `RUNNING`, `PREVIOUS`, `FIRSTVALUE`), also of another column: without the row its other results would be
+    wrong, so the chart is refused, with one error for the column (`bad-cell`): "The table column `cost` has a cell that cannot be used. Without it the
+    chart would show a wrong picture.";
+  - a driver tree is refused (`bad-tree`, below).
+
+  Under no formula such a cell of a value column is a counted gap (`not-usable`) and the chart is drawn, also where a text, figure,
+  rule or order compares the columns. In a chart that would show a number for it ([A value that is missing](#a-value-that-is-missing))
+  the chart is refused with the same error (`bad-cell`), unless the row is left out for another reason.
+
+  A cell that is really empty is none of this: a formula counts it as 0 and the row stays, exactly as in a chart with its own rows.
+
+- Values alone never take the chart away, except in a driver tree (below) and for a cell that is not usable (above): when a worked-out column has such cells and none of the asked type,
   the rows are given and `diagnostics` hold one warning (`bad-column-type`). Read as `date` those rows are left out (`no-date`).
 - In a tree a cell that is not usable is not an empty one: a row with such a parent is no top item. The plain tree
   (form `tree`) works nothing out and is never refused for what follows: such a value is only a gap, and such a parent leaves
@@ -296,23 +379,30 @@ never silent. A row left out counts once, for the first reason that applies.
   - an operator that is not usable, like one that cannot be read: taken as empty it would give a wrong number;
   - a value that is not usable of an item that has items below it, in every period: what those items make may be another
     number. A really empty value is worked out from them. An item with nothing below it only has a gap, which leaves the item
-    above it empty for that period.
+    above it empty for that period;
+  - a cell that is not usable and is read by a formula of the chart, of any item that stays: the formula would count it as 0.
+
+  Without a column left out whole (closed, or worked out from people's names) such a tree has no true total. It is refused with
+  one sentence for that column (`bad-tree`) when the column has a filled or closed cell and a value uses it, directly or through
+  a computed column, or when a rule above is broken without it. A column only another formula reads (a target, `design`) is refused as in any chart
+  (`column-not-readable`, above).
 
   Any other row that holds nothing, itself or below it, is left out and counted, so an empty new row never takes the chart away.
   A row that is left out has no say in how its siblings combine, also when it held an operator.
   One exception: an item under a name no row has is left out with everything below it and counted (`no-parent`), whatever it
   holds. Deleting an item takes what is below it along; that is what deleting means, and a published chart must survive it, except
-  beside an item whose name cannot be read (above). A cell that is not usable under a period that is a computed column is not covered
-  by the rule on such values: its formula reads the cell as an empty one.
+  beside an item whose name cannot be read (above).
 
 - An item that names itself as its parent is not left out while it is the only one of its name: the tree is refused as a
   loop.
-- A named problem and no chart: a column the table does not have (`unknown-column`), a view it does
+- A named problem and no chart: a column left out whole the chart cannot do without (above), a column the table does not have (`unknown-column`), a view it does
   not have (`unknown-reference`), a type the table above refuses (`bad-column-type`; for a `lookup`
-  that `linkedColumns` describes, the type it names decides as a table column of that type would), a column whose cells come from a table this person may
-  not open (`column-not-readable`), more than 5,000 rows (`capacity-exceeded`, limit `rows`).
+  that `linkedColumns` describes, the type it names decides as a table column of that type would), a column in `leftOut`
+  (`column-not-readable`), more than 5,000 rows (`capacity-exceeded`, limit `rows`).
+- What is wrong with many rows is one diagnostic for each column and reason: it names the first row and counts the others ("The
+  value of “Rent” and 12 more rows cannot be read …"). `tableFormOf` does the same. An answer holds 200 diagnostics at most.
 - The function decides no rights. What a person may not see has to be absent from `rows`, `people` and
-  `linkedColumns` before it is called, and a column with something left out is named in `closedLinks` or `leftOut`.
+  `linkedColumns` before it is called, and a column with something left out is named in `hidden`, `closedLinks` or `leftOut`.
 
 **The two forms of one chart.** A chart whose rows were moved to a table reads the same: the same
 `data`, computed values, diagnostics and order of rows.
@@ -1097,6 +1187,39 @@ values".
 - `zero` runs the line through 0 and makes the value axis hold 0. Use it only when a missing value
   really means none. Key figures, the tooltip and the table stay with the data.
 
+#### A value that is missing
+
+Only these forms are known to show a missing value as a gap or as nothing, in the picture and in the
+box a reader gets by pointing at it: `line` (unless `nulls` is `zero`), `calendar`, `histogram`,
+`box`, `strip`, `heat-grid`, `tree`, `filled-map`, `key-figure` and `table-with-small-charts` (except
+its small lines). The list is `MISSING_IS_A_GAP` in `src/spec/chart-table-rows.mjs`; a form that is
+not on it counts as one that shows a number, also a new one until it is judged. Cards and the driver
+tree have their own rules.
+
+| Form                                                                                                                            | What it makes of a missing value                                   |
+| ------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
+| `stacked-area`, `stream`, `radar`, `pie`, `donut`, `funnel`, `waterfall`, `unit-chart`, `candlestick`, `two-point-rows`, `flow` | 0                                                                  |
+| `area`, `area-against-threshold`, `bars`, `columns`, `ranked-bars`, `grouped-bars`, `bars-against-reference`, `scatter`         | a gap in the picture, but the box at that place can say 0          |
+| `stacked-bars`, `treemap`, `rank-over-time`, `scale`, `network`                                                                 | nothing at its place, but a wrong sum, share, rank or start beside |
+| a small line in a table                                                                                                         | left out, but the first or last value it writes can be another one |
+
+A chart that reads a table is refused where such a form would stand in for a value the reader may not
+see or that cannot be used (see [A chart that reads a table](#a-chart-that-reads-a-table)). A cell
+that is really empty is the author's own: it never refuses the chart, and these forms show it as the
+table says, in a chart with its own rows and in one that reads a table alike.
+
+With no value left at all a form would make up its scale, colours or an axis from 0 to 1. So every
+form except cards and trees is refused too when its rows hold no usable value in any column of
+`encoding.y` and a cell there is closed or cannot be used: `column-not-readable` for a column left
+out whole, `bad-cell` for cells. If all those cells are really empty, or there are no rows, nothing
+changes. A `calendar` or `filled-map` draws one value column: the first, or in a chart part with a
+`series` that column, or the first for that series' rows. Each such part has its own colours, so the
+rule holds for each by itself. A `calendar` with a series column draws its first series only, the
+one of the first row, so only that series' rows count there.
+
+Where a chart is drawn with gaps, the median of a `box` and the counts of a `histogram` cover only
+the values that are left, and the title of a panel shows its last value that is there.
+
 #### Waterfall
 
 `orientation: horizontal` lays a `waterfall` down: names on the left, one row for every change.
@@ -1302,7 +1425,7 @@ line when it can be found. At most 200 are reported. The functions never throw o
 | `form-not-buildable`   | `form` is in the catalogue and cannot be drawn yet                                                                   |
 | `duplicate-column`     | a column key is used twice                                                                                           |
 | `bad-row`              | a row is not a list with one cell per column without a `formula`                                                     |
-| `bad-cell`             | a cell does not fit its column's type                                                                                |
+| `bad-cell`             | a cell does not fit its column's type; for a chart that reads a table, a cell that is not usable under a formula     |
 | `bad-formula`          | a `formula` cannot be read, or uses its own result                                                                   |
 | `unknown-column`       | `encoding`, `panels.by` or a table column names a column the data does not have                                      |
 | `unknown-column-kind`  | a table column's `kind` is not one of the kinds of table column                                                      |

@@ -554,6 +554,22 @@ export function formulaReads(formula) {
   return read.ast ? readsOf(read.ast) : [];
 }
 
+/** The functions that read a column of other rows: those the language gives a `column` to read. */
+const ACROSS_ROWS = new Set(
+  CHART_FORMULA_FUNCTIONS.filter((fn) =>
+    fn.params.some((param) => param.kind === "column"),
+  ).map((fn) => fn.name),
+);
+
+/** Whether a result of the formula can change when another row goes (a total, the row before). */
+export function readsAcrossRows(formula) {
+  const walk = (node) =>
+    isRecord(node) &&
+    ((node.type === "call" && ACROSS_ROWS.has(node.name)) ||
+      [node.operand, node.left, node.right, ...(node.args ?? [])].some(walk));
+  return walk(reading(String(formula ?? "")).ast);
+}
+
 /** The rows as the format stores them: a whole table without its computed cells. */
 export function storedRows(columns, rows) {
   if (!columns.some(isComputed)) return rows;

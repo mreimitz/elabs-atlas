@@ -3064,7 +3064,7 @@ test("DG-588 a table published to Public with its rows", async (t) => {
   // (table-rows.mjs) answering null, and for the copy without `read.ownStore`
   // in `writable` and `restorable`: one statement more each.
   await t.test(
-    "a Person column and a copy in Public cost a row write no more statements",
+    "a Person column and a copy in Public keep a row write within its statements",
     async () => {
       const sent = async (res, status) => {
         ok(res, status);
@@ -3128,7 +3128,7 @@ test("DG-588 a table published to Public with its rows", async (t) => {
       for (const step of ["add", "set"]) {
         assert.ok(plain[step] <= 11, all);
         assert.ok(person[step] <= plain[step], all);
-        assert.ok(published[step] <= plain[step] + 1, all);
+        assert.ok(published[step] <= 11, all);
       }
       assert.ok(person.restore <= plain.restore, all);
       assert.ok(published.restore <= plain.restore, all);

@@ -760,10 +760,7 @@ function ProposalEntry({
             }}
             size="md"
             place="other"
-            line={REVIEW_LABELS.submittedBy(
-              proposal.author.displayName,
-              formatWhen(proposal.createdAt),
-            )}
+            line={REVIEW_LABELS.submittedCard(formatWhen(proposal.createdAt))}
           />
           <Text variant="meta" tone="muted">
             {REVIEW_LABELS.submittedBy(
@@ -808,9 +805,8 @@ function ProposalEntry({
               }}
               size="md"
               place="other"
-              line={REVIEW_LABELS.decidedBy(
+              line={REVIEW_LABELS.decidedCard(
                 REVIEW_LABELS.status[proposal.status],
-                proposal.decisionActor.displayName,
                 formatWhen(proposal.decisionAt),
               )}
             />

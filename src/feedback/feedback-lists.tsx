@@ -582,8 +582,7 @@ function FeedbackSettingsSection({
                     }}
                     size="xs"
                     place="other"
-                    line={FEEDBACK_LIST_LABELS.updatedBy(
-                      settings.updatedBy.displayName,
+                    line={FEEDBACK_LIST_LABELS.updatedByCard(
                       formatWhen(settings.updatedAt),
                     )}
                   />

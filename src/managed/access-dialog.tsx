@@ -270,6 +270,8 @@ export const ACCESS_LABELS = {
   youOwnDiagram: (noun = "diagram") => `You are this ${noun}’s owner.`,
   diagramOwner: (name: string, noun = "diagram") =>
     `This ${noun}’s owner is ${name}.`,
+  /** That owner's card, which is titled with their name. */
+  diagramOwnerCard: (noun = "diagram") => `Owner of this ${noun}`,
   diagramOwnerUnnamed: (noun = "diagram") =>
     `This ${noun} is owned by someone else.`,
   close: "Close",
@@ -1920,7 +1922,8 @@ function OwnerFact({
             : (document.owner?.displayName ?? ""),
         }}
         place="owner"
-        line={line}
+        // The reader's own sentence names nobody.
+        line={self ? line : ACCESS_LABELS.diagramOwnerCard(noun)}
       />
       <Text tone="muted">{line}</Text>
     </span>

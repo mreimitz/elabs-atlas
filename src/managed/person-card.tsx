@@ -60,6 +60,17 @@ export interface PersonCardPerson {
 export const sharedOwnerLine = (personal: boolean): string =>
   `Owner · ${personal ? NAV_LABELS.ownerCardPersonal : NAV_LABELS.ownerCardFolder}`;
 
+/**
+ * A composed sentence as the card says it: the card is titled with the person's name, so a
+ * sentence that starts with it loses it. Any other sentence is returned unchanged.
+ */
+export function withoutName(sentence: string, name: string): string {
+  const lead = `${name} `;
+  if (!sentence.startsWith(lead)) return sentence;
+  const rest = sentence.slice(lead.length);
+  return rest.charAt(0).toUpperCase() + rest.slice(1);
+}
+
 /** Where a face is shown. It decides whether the card may offer something to do. */
 export type PersonPlace =
   | "tab-strip"

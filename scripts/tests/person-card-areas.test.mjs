@@ -344,10 +344,11 @@ test("projects: cards on the page and in the dialog, pictures in the list and a 
       assert.equal(read.length, 3);
       assert.ok(read.every((one) => one.place === "other" && !one.actions));
       const lines = read.map((one) => one.line);
-      // Each line is the one written on the row.
+      // Each line is the one written on the row; on the card it starts with a capital.
+      const written = host.textContent.toLowerCase();
       for (const line of lines.filter(Boolean))
-        assert.ok(host.textContent.includes(line), line);
-      assert.match(lines.join("|"), /^applied /);
+        assert.ok(written.includes(line.toLowerCase()), line);
+      assert.match(lines.join("|"), /^Applied /);
       assert.match(lines.join("|"), /since /);
     },
   );

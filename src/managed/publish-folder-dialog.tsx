@@ -1574,7 +1574,7 @@ function Review({
                       name: coOwner.name,
                     }}
                     place="other"
-                    line={L.coOwnerChip(coOwner.name, coOwner.folder)}
+                    line={L.coOwnerCard(coOwner.folder)}
                   />
                 </span>
                 <span className="[overflow-wrap:anywhere]">

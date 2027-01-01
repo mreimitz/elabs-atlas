@@ -11,6 +11,7 @@ import { Button, Text } from "@elabs-ai/components-ui";
 import { bannerKind, presenceStore } from "./presence-store";
 import { presence } from "./presence-host";
 import { PersonButton } from "../managed/person-card";
+import { PEOPLE_LABELS } from "./people-list";
 
 export const BANNER_LABELS = {
   editing: (name: string) => `${name} is editing`,
@@ -19,6 +20,8 @@ export const BANNER_LABELS = {
   asked: (name: string) =>
     `Asked ${name} to hand over. Waiting for the answer.`,
   request: (name: string) => `${name} asks to take over`,
+  /** The card's line, under the name: the sentence without it. */
+  requestCard: "Asks to take over",
   requestHint: "Your unsaved changes stay as your draft.",
   handOver: "Hand over",
   keep: "Keep editing",
@@ -60,7 +63,11 @@ export function EditingBanner({ documentId }: { documentId: string }) {
         key={face.id}
         person={{ subjectId: face.id, name: face.displayName }}
         place="other"
-        line={sentence}
+        line={
+          kind === "takeover-request" && request
+            ? BANNER_LABELS.requestCard
+            : PEOPLE_LABELS.editing
+        }
       />
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
         <Text className="font-medium">{sentence}</Text>

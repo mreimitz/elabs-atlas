@@ -453,7 +453,13 @@ test("forty people: all in the list, four in the strip, one card", async () => {
 
 test("the banner's face opens into the card with the sentence on screen", async () => {
   const cases = [
-    [lock(dana, []), "status", "Dana Reviewer", "Dana Reviewer is editing"],
+    [
+      lock(dana, []),
+      "status",
+      "Dana Reviewer",
+      "Dana Reviewer is editing",
+      "Editing",
+    ],
     [
       lock(omar, [], {
         mine: true,
@@ -465,14 +471,15 @@ test("the banner's face opens into the card with the sentence on screen", async 
       "alert",
       "Bea Author",
       "Bea Author asks to take over",
+      "Asks to take over",
     ],
   ];
-  for (const [state, role, name, line] of cases) {
+  for (const [state, role, name, sentence, line] of cases) {
     setLocks({ [DOC]: state });
     await shown(h(ui.EditingBanner, { documentId: DOC }), async (host) => {
       const banner = host.querySelector('[data-slot="editing-banner"]');
       assert.equal(banner.getAttribute("role"), role);
-      assert.ok(banner.textContent.includes(line));
+      assert.ok(banner.textContent.includes(sentence));
       const face = banner.querySelector(FACE);
       assert.equal(face.getAttribute("aria-label"), name);
       assert.equal(face.dataset.place, "other");

@@ -225,6 +225,9 @@ export const PROPOSAL_LABELS = {
   current: "Current",
   authoredBy: (name: string) => `Proposed by ${name}`,
   approvedBy: (name: string) => `approved by ${name}`,
+  /** The two cards' lines; each card is titled with the person's name. */
+  authoredCard: "Proposed this",
+  approvedCard: "Approved this",
 } as const;
 
 /** DG-136: the strings that name a Markdown document (kind `doc`) where they differ. */
@@ -1039,11 +1042,7 @@ function PublishDocumentDialog({
                           name: coOwner.name,
                         }}
                         place="other"
-                        line={S.coOwnerFact(
-                          coOwner.name,
-                          `“${coOwner.folder}”`,
-                          false,
-                        )}
+                        line={S.coOwnerFactCard(`“${coOwner.folder}”`, false)}
                       />
                       <span className="min-w-0">
                         {S.coOwnerFact(
@@ -1216,9 +1215,7 @@ export function PublicationsList({
                         }}
                         size="2xs"
                         place="other"
-                        line={PROPOSAL_LABELS.authoredBy(
-                          publication.author.displayName,
-                        )}
+                        line={PROPOSAL_LABELS.authoredCard}
                       />
                     </span>
                     {PROPOSAL_LABELS.authoredBy(publication.author.displayName)}
@@ -1232,9 +1229,7 @@ export function PublicationsList({
                         }}
                         size="2xs"
                         place="other"
-                        line={PROPOSAL_LABELS.approvedBy(
-                          publication.approver.displayName,
-                        )}
+                        line={PROPOSAL_LABELS.approvedCard}
                       />
                     </span>
                     {PROPOSAL_LABELS.approvedBy(

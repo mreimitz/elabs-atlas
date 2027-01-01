@@ -75,6 +75,8 @@ export const PEOPLE_LABELS = {
     "This person has no access entry on the project folder yet. Add them in Access first.",
   applications: "Open applications",
   applied: (when: string) => `applied ${when}`,
+  /** The card's line, which stands on its own under the name. */
+  appliedCard: (when: string) => `Applied ${when}`,
   approve: "Approve",
   approveOf: (name: string) => `Approve ${name}'s application`,
   decline: "Decline…",
@@ -522,7 +524,7 @@ export function ProjectPeople({
                       }}
                       size="md"
                       place="other"
-                      line={PEOPLE_LABELS.applied(
+                      line={PEOPLE_LABELS.appliedCard(
                         formatWhen(application.createdAt),
                       )}
                     />

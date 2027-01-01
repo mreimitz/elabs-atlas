@@ -17,6 +17,14 @@ import {
 } from "react";
 import { StatePanel, Text, cn } from "@elabs-ai/components-ui";
 import { DocumentationMarkdown } from "../documentation/documentation-markdown";
+import {
+  approvalChartsKey,
+  ApprovalChartsProvider,
+  ApprovalChartsStatus,
+  useApprovalCharts,
+  withApprovalCharts,
+  type ApprovalChartSource,
+} from "./approval-charts-view";
 import { isAbort, managedErrorMessage } from "./client";
 import { assetImagesExtension } from "./document-asset-images-extension";
 import { maskPartHeads } from "./bundle-parts-extension";
@@ -51,6 +59,9 @@ export const PREVIEW_LABELS = {
     "Shown as rendered Markdown from this version's exact text. A document has no shared parts or catalog entries.",
   markdownCharts:
     "Shown as rendered Markdown from this version's exact text. Placed charts show the chart versions saved with it.",
+  /** True also beside places that only say why no chart is drawn there. */
+  markdownApproval:
+    "Shown as rendered Markdown from this version's exact text. The charts drawn here are shown as readers will see them after the approval.",
   markdownRegion: (name: string) => `${name}: rendered Markdown`,
   image:
     "Shown as this version's picture beside its exact description. An image has no shared parts or catalog entries.",
@@ -149,6 +160,7 @@ export function RevisionPreview({
   tall = false,
   bare = false,
   placedCharts = true,
+  approvalCharts,
 }: {
   documentId: string;
   revision: ManagedRevision;
@@ -170,6 +182,8 @@ export function RevisionPreview({
   bare?: boolean;
   /** DG-557: false where the text is drawn as Markdown but is no Markdown document's. */
   placedCharts?: boolean;
+  /** DG-557: a document under review: its placed charts come from here, not from its own pins. */
+  approvalCharts?: ApprovalChartSource;
 }) {
   if (kind === "image")
     return (
@@ -208,11 +222,13 @@ export function RevisionPreview({
     );
   return kind === "doc" ? (
     <MarkdownRevisionPreview
+      key={approvalChartsKey(approvalCharts)}
       documentId={documentId}
       revision={revision}
       name={name}
       bare={bare}
       placedCharts={placedCharts}
+      approvalCharts={approvalCharts}
     />
   ) : (
     <DiagramRevisionPreview
@@ -230,7 +246,8 @@ export function RevisionPreview({
 /**
  * A document revision: its exact text through Atlas's safe Markdown renderer (no HTML, no media
  * fetches). DG-557: of its parts only the placed charts are resolved, at this revision's own
- * pins; until then and after a failure each keeps the embed placeholder.
+ * pins; until then and after a failure each keeps the embed placeholder. With `approvalCharts`
+ * they are drawn as the approval would publish them instead, and no pin is read.
  */
 function MarkdownRevisionPreview({
   documentId,
@@ -238,12 +255,14 @@ function MarkdownRevisionPreview({
   name,
   bare,
   placedCharts,
+  approvalCharts,
 }: {
   documentId: string;
   revision: ManagedRevision;
   name: string;
   bare: boolean;
   placedCharts: boolean;
+  approvalCharts?: ApprovalChartSource;
 }) {
   const when = formatWhen(revision.createdAt);
   // DG-146: a part's marker and front matter draw nothing (`maskPartHeads`).
@@ -258,18 +277,41 @@ function MarkdownRevisionPreview({
   );
   // A converted chart is drawn from the revision's list; any other saved chart needs its pin.
   const pinned = usePlacedCharts(
-    placedCharts ? { documentId, revision } : undefined,
+    placedCharts && !approvalCharts ? { documentId, revision } : undefined,
     revision.yaml,
     charts,
+  );
+  const approval = useApprovalCharts(
+    approvalCharts,
+    revision.yaml,
+    charts,
+    true,
+  );
+  const waits = approval !== undefined;
+  const drawsApproval = [...(approval?.places?.values() ?? [])].some(
+    (place) => "yaml" in place,
+  );
+  const structure = useMemo(
+    () =>
+      waits
+        ? withApprovalCharts(
+            structureExtension(body, charts, {
+              stored: revision.yaml,
+              references: null,
+            }),
+            charts,
+          )
+        : structureExtension(body, charts, pinned),
+    [waits, body, charts, pinned, revision.yaml],
   );
   const extensions = useMemo(
     () => [
       ...DOCUMENT_BODY_EXTENSIONS,
-      structureExtension(body, charts, pinned),
+      structure,
       assetImagesExtension({ kind: "document", revisionId: revision.id }),
       footnotesExtension,
     ],
-    [body, charts, pinned, revision.id],
+    [structure, revision.id],
   );
   if (bare)
     return (
@@ -309,8 +351,13 @@ function MarkdownRevisionPreview({
         <span className="ms-2 font-normal text-muted-foreground">{when}</span>
       </h4>
       <Text variant="meta" tone="muted" data-slot="preview-provenance">
-        {pinned ? PREVIEW_LABELS.markdownCharts : PREVIEW_LABELS.markdown}
+        {drawsApproval
+          ? PREVIEW_LABELS.markdownApproval
+          : pinned
+            ? PREVIEW_LABELS.markdownCharts
+            : PREVIEW_LABELS.markdown}
       </Text>
+      {approval ? <ApprovalChartsStatus view={approval} /> : null}
       <div
         tabIndex={0}
         role="region"
@@ -324,11 +371,13 @@ function MarkdownRevisionPreview({
             documentId={revision.documentId}
           >
             <ConvertedChartsProvider charts={charts}>
-              <DocumentationMarkdown
-                text={body}
-                extensions={extensions}
-                variant="document"
-              />
+              <ApprovalChartsProvider value={approval}>
+                <DocumentationMarkdown
+                  text={body}
+                  extensions={extensions}
+                  variant="document"
+                />
+              </ApprovalChartsProvider>
             </ConvertedChartsProvider>
           </RevisionFrameDefault>
         </PreviewBoundary>

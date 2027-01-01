@@ -27,6 +27,14 @@ import {
   ConvertedChartsProvider,
   ConvertedSourceNote,
 } from "./converted-charts";
+import {
+  approvalChartsKey,
+  ApprovalChartsProvider,
+  ApprovalChartsStatus,
+  useApprovalCharts,
+  withApprovalCharts,
+  type ApprovalChartSource,
+} from "./approval-charts-view";
 import { DOCUMENT_BODY_EXTENSIONS } from "./document-guidance-extension";
 import { footnotesExtension } from "./document-footnotes-extension";
 import { DiagramFrameDefaultContext } from "./figures/diagram-frame";
@@ -68,6 +76,7 @@ export function RevisionBody({
   kind,
   images,
   placedFrom,
+  approvalCharts,
 }: {
   title: string;
   revision: Pick<ManagedRevision, "yaml" | "diagnostics" | "convertedCharts">;
@@ -83,6 +92,8 @@ export function RevisionBody({
    * it sealed. Absent: only converted charts are drawn and nothing is asked.
    */
   placedFrom?: PublicationSource;
+  /** DG-557: this text waits for approval: its placed charts as the approval would show them. */
+  approvalCharts?: ApprovalChartSource;
 }) {
   // DG-326: a design's file never reaches the diagram compiler either; it reads as its text.
   if (
@@ -106,10 +117,12 @@ export function RevisionBody({
     return <BoardBody title={title} revision={revision} />;
   return kind === "doc" ? (
     <MarkdownBody
+      key={approvalChartsKey(approvalCharts)}
       title={title}
       revision={revision}
       images={images}
       placedFrom={placedFrom}
+      approvalCharts={approvalCharts}
     />
   ) : (
     <DiagramBody
@@ -195,9 +208,11 @@ function MarkdownBody({
   revision,
   images,
   placedFrom,
+  approvalCharts,
 }: {
   images?: AssetSource | null;
   placedFrom?: PublicationSource;
+  approvalCharts?: ApprovalChartSource;
   title: string;
   revision: Pick<ManagedRevision, "yaml" | "diagnostics" | "convertedCharts">;
 }) {
@@ -212,14 +227,34 @@ function MarkdownBody({
     [revision.convertedCharts],
   );
   const pinned = usePlacedCharts(placedFrom, revision.yaml, charts);
+  const approval = useApprovalCharts(
+    approvalCharts,
+    revision.yaml,
+    charts,
+    tab === "document",
+  );
+  const waits = approval !== undefined;
+  const structure = useMemo(
+    () =>
+      waits
+        ? withApprovalCharts(
+            structureExtension(body, charts, {
+              stored: revision.yaml,
+              references: null,
+            }),
+            charts,
+          )
+        : structureExtension(body, charts, pinned),
+    [waits, body, charts, pinned, revision.yaml],
+  );
   const extensions = useMemo(
     () => [
       ...DOCUMENT_BODY_EXTENSIONS,
-      structureExtension(body, charts, pinned),
+      structure,
       ...(images ? [assetImagesExtension(images)] : []),
       footnotesExtension,
     ],
-    [body, charts, pinned, images],
+    [structure, images],
   );
   return (
     <Tabs
@@ -238,10 +273,15 @@ function MarkdownBody({
         </TabsList>
       </div>
       <ProblemList diagnostics={revision.diagnostics} />
+      {approval ? (
+        <ApprovalChartsStatus view={approval} className="mx-4 mt-2" />
+      ) : null}
       <TabsContent value="document" className="mt-2 min-h-0 flex-1">
         <RevisionFrameDefault text={revision.yaml}>
           <ConvertedChartsProvider charts={charts}>
-            <MarkdownPreview text={body} extensions={extensions} />
+            <ApprovalChartsProvider value={approval}>
+              <MarkdownPreview text={body} extensions={extensions} />
+            </ApprovalChartsProvider>
           </ConvertedChartsProvider>
         </RevisionFrameDefault>
       </TabsContent>

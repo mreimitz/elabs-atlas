@@ -15,6 +15,7 @@ import {
   TabsTrigger,
 } from "@elabs-ai/components-ui";
 import { prefersReducedMotion } from "../../motion";
+import type { ProposalChartSource } from "../../managed/approval-charts-view";
 import { isAbort, managedErrorMessage } from "../../managed/client";
 import { ConvertedSourceNote } from "../../managed/converted-charts";
 import type { ManagedDocument, ManagedRevision } from "../../managed/guards";
@@ -70,29 +71,39 @@ export interface CompareReviewState {
 
 /**
  * Load `pair` of `documentId` while `active`, and keep the comparison's view state. A comparison
- * opens on its kind's first tab with no change picked.
+ * opens on its kind's first tab, or on `opensOn`, with no change picked.
  */
 export function useCompareReview({
   documentId,
   kind,
   pair,
   active,
+  opensOn,
 }: {
   documentId: string;
   kind: string;
   pair: ComparePair | null;
   active: boolean;
+  /** DG-557: another tab to open on than the kind's first. */
+  opensOn?: CompareTabId;
 }): CompareReviewState {
   const [result, setResult] = useState<CompareResultState>({ kind: "loading" });
   const [attempt, setAttempt] = useState(0);
   const [tab, setTab] = useState<CompareTabId>(
-    opensOnText(kind) ? "text" : "visual",
+    opensOn ?? (opensOnText(kind) ? "text" : "visual"),
   );
   const [filter, setFilter] = useState<ChangeKind | null>(null);
   const [current, setCurrent] = useState(-1);
   const body = useRef<HTMLDivElement>(null);
   const from = pair?.from;
   const to = pair?.to;
+
+  // Opened again: the last opening's comparison is not drawn for a moment before it is read anew.
+  const [wasActive, setWasActive] = useState(active);
+  if (wasActive !== active) {
+    setWasActive(active);
+    if (active) setResult({ kind: "loading" });
+  }
 
   useEffect(() => {
     if (!active || !from || !to) return;
@@ -120,12 +131,12 @@ export function useCompareReview({
     return () => controller.abort();
   }, [active, documentId, from, to, attempt]);
 
-  // A comparison opens on its kind's first tab, with no change picked.
+  // A comparison opens on its first tab, with no change picked.
   useEffect(() => {
     if (!active) return;
-    setTab(opensOnText(kind) ? "text" : "visual");
+    setTab(opensOn ?? (opensOnText(kind) ? "text" : "visual"));
     setFilter(null);
-  }, [active, kind]);
+  }, [active, kind, opensOn]);
   // No change is picked on open, on a tab change or when the pair changes.
   useEffect(() => setCurrent(-1), [active, tab, from, to]);
 
@@ -174,6 +185,7 @@ export function CompareReviewBody({
   onSwap,
   onRestore,
   restoreObjects,
+  approvalCharts,
 }: {
   state: CompareReviewState;
   document: Pick<ManagedDocument, "id" | "kind" | "headRevisionId">;
@@ -184,6 +196,8 @@ export function CompareReviewBody({
   onRestore: (side: "left" | "right") => void;
   /** DG-541: a whiteboard's removed objects can be brought back one by one. */
   restoreObjects?: ObjectRestore;
+  /** DG-557: a proposal under review; History's comparison has none. */
+  approvalCharts?: ProposalChartSource;
 }) {
   const { result, tab, setTab, filter, setFilter, current, items, body } =
     state;
@@ -254,6 +268,7 @@ export function CompareReviewBody({
                 current={current}
                 onCurrent={state.select}
                 restoreObjects={restoreObjects}
+                approvalCharts={approvalCharts}
               />
             </TabsContent>
             <TabsContent value="structured">

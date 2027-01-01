@@ -11,6 +11,7 @@
  */
 import { lazy, Suspense } from "react";
 import { Badge, StatePanel, Text } from "@elabs-ai/components-ui";
+import type { ProposalChartSource } from "../../managed/approval-charts-view";
 import { RevisionPreview } from "../../managed/revision-preview";
 import type { DocumentKind, ManagedRevision } from "../../managed/guards";
 import { formatWhen } from "../../managed/session";
@@ -49,6 +50,7 @@ export function VisualTab({
   current,
   onCurrent,
   restoreObjects,
+  approvalCharts,
 }: {
   documentId: string;
   kind: DocumentKind;
@@ -61,6 +63,8 @@ export function VisualTab({
   onCurrent?: (index: number) => void;
   /** A whiteboard's "Restore selected"; absent: nothing can be picked. */
   restoreObjects?: ObjectRestore;
+  /** DG-557: a proposal under review: the submitted side's charts as its approval publishes them. */
+  approvalCharts?: ProposalChartSource;
 }) {
   if (kind === "whiteboard")
     return (
@@ -106,6 +110,10 @@ export function VisualTab({
   const currentId = legend[current]?.elementId ?? null;
   const left = marksForSide(marks, "before");
   const right = marksForSide(marks, "after");
+  const chartsOf = (revision: ManagedRevision) =>
+    kind === "doc" && revision.id === approvalCharts?.submittedRevisionId
+      ? approvalCharts
+      : undefined;
   return (
     <div data-slot="compare-visual" className="flex flex-col gap-4">
       <div className="grid gap-4 md:grid-cols-2">
@@ -116,6 +124,7 @@ export function VisualTab({
           name={VISUAL_LABELS.left}
           marks={left}
           currentMark={currentId}
+          approvalCharts={chartsOf(before)}
           tall
         />
         <RevisionPreview
@@ -125,6 +134,7 @@ export function VisualTab({
           name={VISUAL_LABELS.right}
           marks={right}
           currentMark={currentId}
+          approvalCharts={chartsOf(after)}
           tall
         />
       </div>

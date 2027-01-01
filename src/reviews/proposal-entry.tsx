@@ -13,6 +13,7 @@
 import {
   Suspense,
   lazy,
+  useCallback,
   useEffect,
   useId,
   useMemo,
@@ -45,6 +46,7 @@ import {
 } from "../design/design-model";
 import { stepForKey } from "../history/compare/compare-model";
 import {
+  COMPARE_BODY_LABELS,
   CompareReviewBody,
   useCompareReview,
 } from "../history/compare/compare-review-body";
@@ -70,6 +72,16 @@ import {
   type Publication,
   type Review,
 } from "../managed/guards";
+import {
+  NO_SHOWN_CHARTS,
+  shownAfter,
+  type ChartsReport,
+  type ShownCharts,
+} from "../managed/approval-charts";
+import {
+  useProposalChartSource,
+  type ApprovalChartSource,
+} from "../managed/approval-charts-view";
 import { ReconcileProposalButton } from "../managed/proposal-reconcile";
 import { CombineProposalButton } from "../managed/whiteboard-combine/combine-dialog";
 import { COMBINE_LABELS } from "../managed/whiteboard-combine/combine-labels";
@@ -83,6 +95,7 @@ import {
 } from "../managed/reviews-view";
 import { formatWhen } from "../managed/session";
 import { managedClient, managedNavActions } from "../managed/store";
+import { withDeadline } from "../managed/timed-loader";
 import { KeepSideBySideContext } from "../managed/yaml-diff";
 import { toHash } from "../routes/use-hash";
 import { FolderDecisionBlock, ProposalDecisionBlock } from "./decision-block";
@@ -425,25 +438,26 @@ function useAudience(review: Review | null) {
   const documentId = review?.proposal.targetDocumentId ?? null;
   const [publication, setPublication] = useState<Publication | null>(null);
   const [views, setViews] = useState<AssetViews | null>(null);
-  const [settled, setSettled] = useState(false);
+  // Of which publication the read has ended: another proposal's counts as not yet read.
+  const [settledFor, setSettledFor] = useState<string | null>(null);
   useEffect(() => {
     setPublication(null);
     setViews(null);
-    setSettled(false);
-    if (!publicationId) {
-      setSettled(true);
-      return;
-    }
+    setSettledFor(null);
+    if (!publicationId) return;
     const controller = new AbortController();
     const client = managedClient();
-    client.getPublication(publicationId, controller.signal).then(
+    // The row waits for this one: without an answer in time it has failed.
+    withDeadline((signal) => client.getPublication(publicationId, signal), {
+      signal: controller.signal,
+    }).then(
       (value) => {
         if (controller.signal.aborted) return;
         setPublication(value);
-        setSettled(true);
+        setSettledFor(publicationId);
       },
       () => {
-        if (!controller.signal.aborted) setSettled(true);
+        if (!controller.signal.aborted) setSettledFor(publicationId);
       },
     );
     // The audience line hides when the views cannot be read.
@@ -456,7 +470,7 @@ function useAudience(review: Review | null) {
       );
     return () => controller.abort();
   }, [publicationId, documentId]);
-  return { publication, views, settled };
+  return { publication, views, settled: settledFor === publicationId };
 }
 
 function ProposalEntry({
@@ -480,6 +494,30 @@ function ProposalEntry({
   const [previewOpened, setPreviewOpened] = useState(false);
   const [published, setPublished] = useState<Publication | null>(null);
   const impactTab = useRef<HTMLButtonElement>(null);
+  const [note, setNote] = useState("");
+  // DG-557: what was last shown of the submitted text's charts, and of which proposal. It outlives
+  // tabs, Swap, Reload and a new state of the review (`shownAfter`).
+  const [shownCharts, setShownCharts] = useState<{
+    proposalId: string;
+    shown: ShownCharts;
+  } | null>(null);
+  // Refused because something changed since they looked: the reload opens where they looked.
+  const [lookAgain, setLookAgain] = useState(false);
+  const reviewEtag = state.kind === "ready" ? state.etag : null;
+  const shownProposalId = review?.proposal.id ?? null;
+  const onShownCharts = useCallback(
+    (report: ChartsReport) => {
+      if (shownProposalId === null) return;
+      setShownCharts((held) => ({
+        proposalId: shownProposalId,
+        shown: shownAfter(
+          held?.proposalId === shownProposalId ? held.shown : NO_SHOWN_CHARTS,
+          report,
+        ),
+      }));
+    },
+    [shownProposalId],
+  );
   const { entryHead, awaitDecidedRead } = useDecisionLanding(state, attempt);
   useEffect(() => {
     setExpanded(true);
@@ -489,6 +527,9 @@ function ProposalEntry({
     setReportOpened(false);
     setPreviewOpened(false);
     setPublished(null);
+    setNote("");
+    setShownCharts(null);
+    setLookAgain(false);
   }, [id]);
 
   const proposal = review?.proposal ?? null;
@@ -517,6 +558,9 @@ function ProposalEntry({
     [publication, proposal],
   );
   const pair = basePair && swapped ? swapPair(basePair) : basePair;
+  // Until the base is read, neither comparison is shown: the other would only flash.
+  const baseWaits =
+    targetId !== null && !settled && COMPARED_KINDS.includes(kind);
   const compared =
     targetId !== null && basePair !== null && COMPARED_KINDS.includes(kind);
   const compare = useCompareReview({
@@ -524,7 +568,13 @@ function ProposalEntry({
     kind,
     pair,
     active: compared && expanded,
+    opensOn: lookAgain ? "visual" : undefined,
   });
+  const approvalCharts = useProposalChartSource(
+    proposal,
+    reviewEtag,
+    onShownCharts,
+  );
   // The History comparison could not be read here: show the review's own comparison.
   const fallback = !compared || compare.result.kind === "error";
   const anchors = useMemo<ThreadAnchorOption[] | null>(() => {
@@ -570,6 +620,8 @@ function ProposalEntry({
     );
 
   const { etag } = state;
+  const charts =
+    shownCharts?.proposalId === proposal.id ? shownCharts.shown : null;
   const open = proposal.status === "submitted";
   const stale = proposal.baseStatus === "stale";
   const isAuthor = proposal.author.id === subjectId;
@@ -612,7 +664,7 @@ function ProposalEntry({
       : null;
   const reload = () => setAttempt((n) => n + 1);
   // A decision changes this entry and the row beside it: both are read again.
-  const decided = () => {
+  const readAgain = () => {
     awaitDecidedRead();
     reload();
     reviewsActions.refresh();
@@ -647,10 +699,21 @@ function ProposalEntry({
             compare.step(delta);
           }}
         >
-          {compared && !settled ? null : fallback ? (
+          {baseWaits ? (
+            <StatePanel
+              kind="loading"
+              titleAs="h3"
+              title={COMPARE_BODY_LABELS.loading}
+            />
+          ) : fallback ? (
             <div className="flex h-[36rem] min-h-0 min-w-0 flex-col">
               <KeepSideBySideContext.Provider value={true}>
-                <ReviewBody review={review} />
+                <ReviewBody
+                  review={review}
+                  etag={etag}
+                  onShownCharts={onShownCharts}
+                  initialTab={lookAgain ? "submitted" : "changes"}
+                />
               </KeepSideBySideContext.Provider>
             </div>
           ) : targetId ? (
@@ -662,6 +725,7 @@ function ProposalEntry({
               busy={false}
               onSwap={() => setSwapped((value) => !value)}
               onRestore={() => undefined}
+              approvalCharts={approvalCharts}
             />
           ) : null}
         </DocumentRow>
@@ -950,8 +1014,24 @@ function ProposalEntry({
             etag={etag}
             subjectId={subjectId}
             openThreads={openThreads}
-            onDone={decided}
-            onStale={decided}
+            onDone={() => {
+              setShownCharts(null);
+              setLookAgain(false);
+              readAgain();
+            }}
+            onStale={() => {
+              setLookAgain(charts?.digest != null);
+              if (charts?.digest) setExpanded(true);
+              readAgain();
+            }}
+            onStopped={() =>
+              setShownCharts(
+                (held) =>
+                  held && { ...held, shown: { ...held.shown, stopped: true } },
+              )
+            }
+            charts={charts}
+            draft={{ note, setNote }}
             approval={
               waitingDesign
                 ? designApprovalGate(
@@ -1003,10 +1083,17 @@ function bodyKind(kind: string): DocumentKind | undefined {
 function FolderItemBody({
   publicationId,
   documentId,
+  waits,
 }: {
   publicationId: string;
   documentId: string;
+  /** DG-557: still submitted, so its placed charts are read as an approval would show them. */
+  waits: boolean;
 }) {
+  const approvalCharts = useMemo<ApprovalChartSource | undefined>(
+    () => (waits ? { kind: "folder", publicationId, documentId } : undefined),
+    [waits, publicationId, documentId],
+  );
   const [state, setState] = useState<ItemState>({ kind: "loading" });
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
@@ -1048,6 +1135,7 @@ function FolderItemBody({
           title={state.snapshot.title}
           revision={{ yaml: state.snapshot.text, diagnostics: [] }}
           kind={bodyKind(state.snapshot.kind)}
+          approvalCharts={approvalCharts}
         />
       )}
     </section>
@@ -1256,6 +1344,7 @@ function FolderEntry({
               <FolderItemBody
                 publicationId={publication.id}
                 documentId={item.sourceDocumentId}
+                waits={publication.status === "submitted"}
               />
             </DocumentRow>
           ))}

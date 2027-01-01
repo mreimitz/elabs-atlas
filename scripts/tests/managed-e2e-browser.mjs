@@ -37572,6 +37572,7 @@ function solidPng(width, height, [red, green, blue]) {
  * no access to a Personal folder: the same link shows the "not found" screen with none of the
  * diagram's text, and the snapshot API answers them 404. A made-up publication ID shows the same
  * screen. Adds a diagram to Personal/Diagrams.
+ * Then a reviewer's charts (`reviewedChartsWalk`, DG-557).
  */
 async function publicationLinkWalk(
   origin,
@@ -37732,6 +37733,312 @@ async function publicationLinkWalk(
       reader.errors.length === readerErrorsBefore,
     `${admin.errors.length - errorsBefore}/${reader.errors.length - readerErrorsBefore}`,
   );
+  await reviewedChartsWalk(origin, { admin, adminName, reader, readerName });
+}
+
+/**
+ * DG-557: who approves a document sees the charts the approval publishes. `reader` writes, in a
+ * folder `admin` approves for, a document with its own chart and a chart of the library that is
+ * published with one headline and drafted with another. `admin` sees both pictures in Submitted
+ * draft: the own chart as proposed, the library chart as published, never its draft. While the
+ * confirmation is open the draft is published: the approval is refused with a sentence that
+ * names no cause, the comment stays, the reload shows the new picture, and the second try
+ * publishes. The publication's link draws what was seen last. Then a second version of the
+ * document is proposed while the library chart has a newer draft again: the comparison's right
+ * side draws the published picture, never the draft's, and the approval publishes. Adds a folder
+ * at the top level.
+ */
+async function reviewedChartsWalk(
+  origin,
+  { admin, adminName, reader, readerName },
+) {
+  const who = `${adminName}: the charts of a review`;
+  const suffix = randomUUID().slice(0, 8);
+  const ownLine = `Own chart headline ${suffix}`;
+  const oldLine = `Library chart before ${suffix}`;
+  const newLine = `Library chart after ${suffix}`;
+  const draftLine = `Library chart unpublished ${suffix}`;
+  const note = `Good to go ${suffix}`;
+  const observe = async (name, assertion) => {
+    try {
+      await assertion();
+      record(name, true);
+    } catch (error) {
+      report.failureLog = String(error?.message ?? "");
+      record(name, false, error?.message?.split("\n")[0] ?? "");
+    }
+  };
+  const chartYaml = (line) => `chart: 1
+title: ${line}
+form: bars
+data:
+  columns:
+    - { key: depot, label: Depot, type: text }
+    - { key: orders, label: Orders, type: number }
+  rows:
+    - [North, 12]
+    - [South, 30]
+encoding: { x: depot, y: orders }
+text:
+  headline: { text: ${line} }
+parts:
+  - { id: chart, kind: chart, width: full }
+`;
+  const must = (answer, what) => {
+    if (answer.status >= 300)
+      throw new Error(
+        `${what}: ${answer.status} ${JSON.stringify(answer.body)}`,
+      );
+    return answer.body;
+  };
+  const create = async (input) =>
+    must(
+      await api(reader, "POST", "/api/v1/documents", {
+        schemaVersion: "1",
+        dependencySelections: [],
+        ...input,
+      }),
+      `create ${input.title}`,
+    ).id;
+  const save = async (id, yaml) => {
+    const head = await api(reader, "GET", `/api/v1/documents/${id}`);
+    must(
+      await api(
+        reader,
+        "POST",
+        `/api/v1/documents/${id}/revisions`,
+        {
+          expectedRevisionId: head.body?.headRevisionId,
+          yaml,
+          schemaVersion: "1",
+          summary: "Next version",
+          ...(head.body?.publicationId
+            ? { reviewBasePublicationId: head.body.publicationId }
+            : {}),
+        },
+        { "If-Match": head.etag },
+      ),
+      "save",
+    );
+  };
+  const propose = async (id) => {
+    const head = must(
+      await api(reader, "GET", `/api/v1/documents/${id}`),
+      "read",
+    );
+    return must(
+      await api(reader, "POST", "/api/v1/proposals", {
+        targetDocumentId: id,
+        submittedDocumentId: id,
+        submittedRevisionId: head.headRevisionId,
+        expectedPublicationId: head.publicationId ?? null,
+        summary: "For the proof of a reviewer's charts.",
+      }),
+      "propose",
+    );
+  };
+  /** The head of `id`, proposed by `reader` and approved by `admin`, both over the API. */
+  const publish = async (id) => {
+    const proposal = await propose(id);
+    const read = await api(admin, "GET", `/api/v1/proposals/${proposal.id}`);
+    must(
+      await api(
+        admin,
+        "POST",
+        `/api/v1/proposals/${proposal.id}/approve`,
+        {
+          expectedPublicationId: proposal.expectedPublicationId,
+          submittedRevisionId: proposal.submittedRevisionId,
+          comment: "",
+        },
+        { "If-Match": read.etag, "Idempotency-Key": randomUUID() },
+      ),
+      "approve",
+    );
+  };
+
+  let proposal;
+  let library;
+  let reviewedId;
+  let reviewedText;
+  try {
+    const home = await personalRootId(admin);
+    const owner = await ownPrincipal(admin, home);
+    const author = await folderPrincipal(admin, home, readerName);
+    const folder = must(
+      await api(admin, "POST", "/api/v1/folders", {
+        parentId: null,
+        name: `E2E reviewed charts ${suffix}`,
+        accessMode: "restricted",
+        owners: [owner],
+        grants: [
+          { principal: owner, role: "folder-owner" },
+          { principal: author, role: "contributor" },
+        ],
+      }),
+      "folder",
+    );
+    library = await create({
+      folderId: folder.id,
+      title: `E2E library chart ${suffix}`,
+      kind: "chart",
+      yaml: chartYaml(oldLine),
+    });
+    await publish(library);
+    // A newer draft: no reader has it, and neither has the reviewed text.
+    await save(library, chartYaml(newLine));
+    reviewedId = await create({
+      folderId: folder.id,
+      title: `E2E reviewed report ${suffix}`,
+      kind: "doc",
+      yaml: "# Report\n",
+    });
+    const own = await create({
+      parentDocumentId: reviewedId,
+      title: `E2E own chart ${suffix}`,
+      kind: "chart",
+      yaml: chartYaml(ownLine),
+    });
+    reviewedText = `# Report\n\n::chart-asset{ref=ws/${own}}\n\n::chart-asset{ref=ws/${library}}\n`;
+    await save(reviewedId, reviewedText);
+    proposal = await propose(reviewedId);
+    record(`${who}: setup (a document with two charts is submitted)`, true);
+  } catch (error) {
+    record(
+      `${who}: setup (a document with two charts is submitted)`,
+      false,
+      error?.message ?? "",
+    );
+    return;
+  }
+
+  await admin.goto(`${origin}/#m/review/${proposal.id}`, {
+    waitUntil: "domcontentloaded",
+  });
+  await admin.reload({ waitUntil: "domcontentloaded" });
+  const modal = reviewsModal(admin);
+  const text = modal.getByRole("tabpanel", { name: "Submitted draft" });
+  const draws = async (where, lines, absent) => {
+    for (const line of lines)
+      await expect(
+        where
+          .getByText(line, { exact: true })
+          .filter({ visible: true })
+          .first(),
+      ).toBeVisible({ timeout: 60000 });
+    for (const line of absent)
+      await expect(where.getByText(line)).toHaveCount(0);
+  };
+  await observe(
+    `${who}: Submitted draft draws the own chart and the library chart as readers will see them`,
+    async () => {
+      await expectReviewShown(admin, "proposal", proposal.id, 60000);
+      await modal.getByRole("tab", { name: "Submitted draft" }).click();
+      await draws(text, [ownLine, oldLine], [newLine]);
+    },
+  );
+  await shot(admin, "reviewed-charts");
+
+  const confirm = admin.getByRole("dialog", { name: "Approve and publish?" });
+  const decide = () =>
+    responseTo(
+      admin,
+      answers(
+        "POST",
+        (path) => path === `/api/v1/proposals/${proposal.id}/approve`,
+      ),
+      () =>
+        confirm
+          .getByRole("button", { name: "Approve and publish", exact: true })
+          .click(),
+    );
+  await observe(
+    `${who}: a chart published meanwhile refuses the approval, and the screen says something changed`,
+    async () => {
+      await startDecision(admin, "Approve and publish…", note);
+      await expect(confirm).toBeVisible();
+      await publish(library);
+      const refused = await decide();
+      expect(refused.status()).toBe(409);
+      expect((await refused.json()).code).toBe("conflict");
+      await expect(
+        confirm.getByText(/^Something changed since you looked/),
+      ).toBeVisible();
+    },
+  );
+  await observe(
+    `${who}: the reload shows the new chart and keeps the comment`,
+    async () => {
+      await confirm
+        .getByRole("button", { name: "Reload", exact: true })
+        .click();
+      await expect(confirm).toHaveCount(0);
+      await draws(text, [ownLine, newLine], [oldLine]);
+      await expect(modal.locator("#managed-decision-comment")).toHaveValue(
+        note,
+      );
+    },
+  );
+
+  let publicationId = null;
+  await observe(`${who}: the second try publishes`, async () => {
+    await startDecision(admin, "Approve and publish…");
+    const approved = await decide();
+    expect(approved.status()).toBe(201);
+    publicationId = (await approved.json()).id;
+  });
+  await observe(
+    `${who}: the publication's link draws the same two charts`,
+    async () => {
+      expect(typeof publicationId).toBe("string");
+      await admin.goto(`${origin}/#m/pub/${publicationId}`, {
+        waitUntil: "domcontentloaded",
+      });
+      const page = admin.locator('[data-slot="managed-publication-link"]');
+      await expect(page).toHaveAttribute("data-problem", "none", {
+        timeout: 60000,
+      });
+      await draws(page, [ownLine, newLine], [oldLine]);
+    },
+  );
+  if (publicationId === null) return;
+
+  try {
+    await save(library, chartYaml(draftLine));
+    await save(reviewedId, `${reviewedText}\nA second version.\n`);
+    proposal = await propose(reviewedId);
+    record(`${who}: setup (a second version is submitted)`, true);
+  } catch (error) {
+    record(
+      `${who}: setup (a second version is submitted)`,
+      false,
+      error?.message ?? "",
+    );
+    return;
+  }
+  await observe(
+    `${who}: the comparison's right side draws the published library chart, never its draft`,
+    async () => {
+      await admin.goto(`${origin}/#m/review/${proposal.id}`, {
+        waitUntil: "domcontentloaded",
+      });
+      await admin.reload({ waitUntil: "domcontentloaded" });
+      await expectReviewShown(admin, "proposal", proposal.id, 60000);
+      await modal.getByRole("tab", { name: "Visual", exact: true }).click();
+      const right = modal
+        .locator('[data-slot="managed-revision-preview"]')
+        .nth(1);
+      await draws(right, [ownLine, newLine], [draftLine]);
+      await expect(
+        right.locator('[data-slot="preview-provenance"]'),
+      ).toContainText("as readers will see them after the approval");
+    },
+  );
+  await shot(admin, "reviewed-charts-comparison");
+  await observe(`${who}: the second version is published`, async () => {
+    await startDecision(admin, "Approve and publish…");
+    expect((await decide()).status()).toBe(201);
+  });
 }
 
 /**

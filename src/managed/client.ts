@@ -286,6 +286,7 @@ import {
   parseHistoryCompare,
   type HistoryCompare,
 } from "../history/compare/compare-data";
+import { parseApprovalCharts, type ApprovalCharts } from "./approval-charts";
 import {
   parseFolderPublication,
   parseFolderPublicationItemSnapshot,
@@ -1856,6 +1857,15 @@ export interface ManagedClient {
     signal?: AbortSignal,
   ): Promise<Tagged<ReviewProposal>>;
   getReview(id: string, signal?: AbortSignal): Promise<Tagged<Review>>;
+  /**
+   * DG-557: the charts of a submitted proposal's text as an approval now would publish or show
+   * them, from position `from` (an answer's `next`).
+   */
+  getProposalCharts(
+    id: string,
+    from?: number,
+    signal?: AbortSignal,
+  ): Promise<ApprovalCharts>;
   decideProposal(
     id: string,
     input: DecisionInput,
@@ -1906,6 +1916,13 @@ export interface ManagedClient {
     documentId: string,
     signal?: AbortSignal,
   ): Promise<FolderPublicationItemSnapshot>;
+  /** DG-557: the charts of that text, as `getProposalCharts`; never with a digest. */
+  getFolderPublicationItemCharts(
+    id: string,
+    documentId: string,
+    from?: number,
+    signal?: AbortSignal,
+  ): Promise<ApprovalCharts>;
   /**
    * Reject (an approver) or withdraw (the requester) a submitted request; DG-341: `stop` (the
    * requester or a manager) a publication still publishing. What is published stays.
@@ -4134,6 +4151,12 @@ export function createManagedClient(
         parseReview,
         signal,
       ),
+    getProposalCharts: async (proposalId, from, signal) =>
+      get(
+        `${V1}/proposals/${id(proposalId)}/charts${query({ from })}`,
+        parseApprovalCharts,
+        signal,
+      ),
     decideProposal: async (proposalId, input, etag) => {
       const response = await command(
         "POST",
@@ -4155,6 +4178,9 @@ export function createManagedClient(
               input.expectedPublicationId && id(input.expectedPublicationId),
             submittedRevisionId: id(input.submittedRevisionId),
             comment: input.comment,
+            ...(input.publishedChartsDigest === undefined
+              ? {}
+              : { publishedChartsDigest: input.publishedChartsDigest }),
           },
           etag,
           extra: { "Idempotency-Key": key },
@@ -4208,6 +4234,17 @@ export function createManagedClient(
       get(
         `${V1}/folder-publications/${id(publicationId)}/items/${id(documentId)}`,
         parseFolderPublicationItemSnapshot,
+        signal,
+      ),
+    getFolderPublicationItemCharts: async (
+      publicationId,
+      documentId,
+      from,
+      signal,
+    ) =>
+      get(
+        `${V1}/folder-publications/${id(publicationId)}/items/${id(documentId)}/charts${query({ from })}`,
+        parseApprovalCharts,
         signal,
       ),
     decideFolderPublication: async (publicationId, input, etag) => {

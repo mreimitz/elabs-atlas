@@ -32,6 +32,10 @@ import {
   folderReviewActions,
   type FolderPublication,
 } from "../managed/folder-publications";
+import {
+  APPROVAL_CHART_LABELS,
+  type ShownCharts,
+} from "../managed/approval-charts";
 import type { Publication, Review, ReviewProposal } from "../managed/guards";
 import {
   CommentDecisionDialog,
@@ -61,6 +65,8 @@ export interface DecisionChoice<D extends string> {
    * impact report is read).
    */
   waiting?: string | null;
+  /** DG-557: waits too, for what the page already announces as loading: its why is not announced. */
+  held?: string | null;
 }
 
 /**
@@ -130,6 +136,32 @@ export function applyApprovalGate(
         }
       : choice,
   );
+}
+
+/**
+ * DG-557: Approve waits while the charts it would name are loading, so that what is sent is what
+ * was seen. Only loading holds it: a failed read or leaving the text lets go of it.
+ */
+export function holdForCharts(
+  choices: readonly DecisionChoice<ProposalDecision>[],
+  charts: ShownCharts | null,
+): DecisionChoice<ProposalDecision>[] {
+  return choices.map((choice) =>
+    choice.value === "approve" && charts?.status === "loading"
+      ? { ...choice, held: APPROVAL_CHART_LABELS.waiting }
+      : choice,
+  );
+}
+
+/** DG-557: beside an Approve that is free: what of the charts this person has not seen. */
+function chartsHint(charts: ShownCharts | null): string | null {
+  if (!charts) return null;
+  // With a fingerprint they have seen them: the approval names what they saw.
+  if (charts.status === "failed" && charts.digest === null)
+    return APPROVAL_CHART_LABELS.approveWithout;
+  return charts.notShown > 0
+    ? APPROVAL_CHART_LABELS.notShown(charts.notShown)
+    : null;
 }
 
 /** The choices on a folder publication (`folderReviewActions`). */
@@ -206,6 +238,18 @@ const folderText = (): Record<FolderDecision, DecisionText> => ({
 /** The content itself is refused (an unfinished slide, an empty section input): trying again cannot help. */
 const isBlockedContent = (caught: unknown) =>
   isManagedApiError(caught) && caught.code === "validation-failed";
+
+/**
+ * A chart this would show cannot be published (`owned-charts.mjs`), by its sentence: the answer
+ * carries no rule. The same approval is refused again, so neither Reload nor a second try helps.
+ * `reviewer-approval-charts.test.mjs` holds these beginnings against the server's sentences.
+ */
+const OWNED_CHART_REFUSAL =
+  /^(?:This board shows|This already holds|A chart in this version was changed,) /;
+const ownedChartRefusal = (caught: unknown): string | null => {
+  const sentence = explainedConflict(caught);
+  return sentence && OWNED_CHART_REFUSAL.test(sentence) ? sentence : null;
+};
 
 /** The confirmation's words for a proposal decision; an approval names its open threads. */
 export function proposalDecisionText(
@@ -298,6 +342,8 @@ function DecisionForm<D extends string>({
   const id = useId();
   const chosen = choices.find((choice) => choice.value === value);
   const waiting = chosen?.waiting ?? null;
+  const held = chosen?.held ?? null;
+  const shownHint = held ?? hint;
   // A choice that can wait has a place for why, present before the reason so it is announced.
   const gated = choices.some((choice) => "waiting" in choice);
   return (
@@ -375,7 +421,10 @@ function DecisionForm<D extends string>({
       <Button
         className="h-auto min-h-9 max-w-full self-start whitespace-normal py-1.5 text-left"
         variant={value === "approve" ? "default" : "outline"}
-        disabled={!chosen || chosen.disabled || waiting !== null}
+        disabled={
+          !chosen || chosen.disabled || waiting !== null || held !== null
+        }
+        aria-describedby={shownHint ? `${id}-hint` : undefined}
         onClick={() => chosen && onDecide(chosen.value)}
       >
         {chosen?.action ?? REVIEW_LABELS.approve}
@@ -387,9 +436,14 @@ function DecisionForm<D extends string>({
           {REVIEWS_MODAL_LABELS.openThreadsAllowed}
         </Text>
       ) : null}
-      {hint ? (
-        <Text variant="meta" tone="muted" data-slot="reviews-approve-hint">
-          {hint}
+      {shownHint ? (
+        <Text
+          id={`${id}-hint`}
+          variant="meta"
+          tone="muted"
+          data-slot="reviews-approve-hint"
+        >
+          {shownHint}
         </Text>
       ) : null}
     </section>
@@ -406,11 +460,14 @@ export function proposalRefusal(
     deciding,
     gated,
     isPackage,
+    chartsSent = false,
   }: {
     deciding: ProposalDecision | null;
     /** The proposal carries an impact report (DG-326). */
     gated: boolean;
     isPackage: boolean;
+    /** DG-557: the approval named the charts the reviewer saw. */
+    chartsSent?: boolean;
   },
 ): { stale: boolean; blocked?: boolean; message: string } {
   // The report's hint can be out of date; the server decides, and says only no.
@@ -429,6 +486,8 @@ export function proposalRefusal(
   // DG-547: proposed alone before its package existed. Reading it again changes nothing.
   if (isManagedApiError(caught) && caught.rule === "design-package-member")
     return { stale: false, message: REVIEW_LABELS.packageMemberApproval };
+  const owned = ownedChartRefusal(caught);
+  if (owned) return { stale: false, blocked: true, message: owned };
   const conflict = isManagedApiError(caught) && caught.code === "conflict";
   const changed =
     isManagedApiError(caught) &&
@@ -445,7 +504,10 @@ export function proposalRefusal(
       (conflict && deciding === "approve"
         ? isPackage
           ? REVIEW_LABELS.packageStaleBody
-          : REVIEW_LABELS.staleApproval
+          : chartsSent
+            ? // The charts or the published version: the server does not say which.
+              APPROVAL_CHART_LABELS.changedSince
+            : REVIEW_LABELS.staleApproval
         : changed || conflict
           ? REVIEW_LABELS.changed
           : managedErrorMessage(caught)),
@@ -460,9 +522,12 @@ export function ProposalDecisionBlock({
   openThreads,
   onDone,
   onStale,
+  onStopped,
   approval = null,
   onOpenReport = null,
   onApproved,
+  charts = null,
+  draft,
 }: {
   review: Review;
   etag: string;
@@ -471,17 +536,26 @@ export function ProposalDecisionBlock({
   openThreads: number | null;
   onDone: () => void;
   onStale: () => void;
+  /** DG-557: the server stopped an approval because something changed. */
+  onStopped?: () => void;
   /** DG-326: the impact report's gate on a design proposal's Approve. */
   approval?: ApprovalGate | null;
   onOpenReport?: (() => void) | null;
   /** DG-326: what the approval answered, for a design's published notice. */
   onApproved?: (publication: Publication) => void;
+  /** DG-557: what this person was last shown of this proposal's charts. */
+  charts?: ShownCharts | null;
+  /** The note, where it outlives this block: a reload after a refusal keeps it. */
+  draft?: { note: string; setNote: (note: string) => void };
 }) {
   const { proposal } = review;
   const isPackage = proposal.kind === "design-package";
-  const choices = applyApprovalGate(
-    proposalChoices(review, subjectId, openThreads),
-    approval,
+  const choices = holdForCharts(
+    applyApprovalGate(
+      proposalChoices(review, subjectId, openThreads),
+      approval,
+    ),
+    charts,
   );
   // An unfinished story cannot be approved: Request changes is the likely decision (N8).
   const [value, setValue] = useDecisionPick(
@@ -489,12 +563,16 @@ export function ProposalDecisionBlock({
     proposal.id,
     review.unfinished?.length ? "request-changes" : undefined,
   );
-  const [note, setNote] = useState("");
+  const [ownNote, setOwnNote] = useState("");
+  const note = draft?.note ?? ownNote;
+  const setNote = draft?.setNote ?? setOwnNote;
   const [deciding, setDeciding] = useState<ProposalDecision | null>(null);
+  // Taken when the confirmation opens: what the reviewer had seen when they chose to approve.
+  const [seenCharts, setSeenCharts] = useState<string | null>(null);
   // Taken the way on from a refused approval: the note is shown and editable in the dialog, so
   // nothing hidden is sent with the change request (N7).
   const [wayOnTaken, setWayOnTaken] = useState(false);
-  useEffect(() => setNote(""), [proposal.id]);
+  useEffect(() => setOwnNote(""), [proposal.id]);
   if (choices.length === 0)
     return approval?.note ? (
       <Text variant="meta" tone="muted" data-slot="reviews-approve-hint">
@@ -509,9 +587,14 @@ export function ProposalDecisionBlock({
         onValue={setValue}
         note={note}
         onNote={setNote}
-        onDecide={setDeciding}
+        onDecide={(decision) => {
+          setSeenCharts(charts?.digest ?? null);
+          setDeciding(decision);
+        }}
         openThreads={openThreads}
-        hint={approval?.note}
+        hint={
+          approval?.note ?? (value === "approve" ? chartsHint(charts) : null)
+        }
         onOpenReport={approval?.needsOpening ? onOpenReport : null}
       />
       <CommentDecisionDialog
@@ -557,6 +640,7 @@ export function ProposalDecisionBlock({
                 expectedPublicationId: proposal.expectedPublicationId,
                 submittedRevisionId: proposal.submittedRevisionId,
                 comment,
+                ...(seenCharts ? { publishedChartsDigest: seenCharts } : {}),
               },
               etag,
               newUuid(),
@@ -586,13 +670,16 @@ export function ProposalDecisionBlock({
           }
           return true;
         }}
-        refusal={(caught) =>
-          proposalRefusal(caught, {
+        refusal={(caught) => {
+          const refused = proposalRefusal(caught, {
             deciding,
             gated: approval !== null,
             isPackage,
-          })
-        }
+            chartsSent: seenCharts !== null,
+          });
+          if (deciding === "approve" && refused.stale) onStopped?.();
+          return refused;
+        }}
       />
     </>
   );
@@ -670,6 +757,8 @@ export function FolderDecisionBlock({
           return true;
         }}
         refusal={(caught) => {
+          const owned = ownedChartRefusal(caught);
+          if (owned) return { stale: false, blocked: true, message: owned };
           const stale =
             isManagedApiError(caught) &&
             [

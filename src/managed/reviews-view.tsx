@@ -45,6 +45,8 @@ import { snapshotCatalog, snapshotComponentFiles } from "./component-files";
 import type { AssetSource } from "./document-assets";
 import type { PictureSource } from "./image-asset-page";
 import { ImageReviewSnapshot } from "./image-asset-preview";
+import type { ChartsReport } from "./approval-charts";
+import { useProposalChartSource } from "./approval-charts-view";
 import { RevisionBody } from "./revision-body";
 import { useNestedDialogEscape } from "../shell/layer-stack";
 import { folderTrail } from "../reviews/reviews-model";
@@ -256,7 +258,19 @@ export function ReviewStalePins({
   );
 }
 
-export function ReviewBody({ review }: { review: Review }) {
+export function ReviewBody({
+  review,
+  etag,
+  onShownCharts,
+  initialTab = "changes",
+}: {
+  review: Review;
+  /** DG-557: with `onShownCharts`, the submitted text's charts as the approval would show them. */
+  etag?: string;
+  /** Told what the reader is shown of them; a stable function. */
+  onShownCharts?: (report: ChartsReport) => void;
+  initialTab?: "changes" | "submitted";
+}) {
   const submittedFiles = useMemo(
     () => snapshotComponentFiles(review.submitted),
     [review.submitted],
@@ -279,8 +293,7 @@ export function ReviewBody({ review }: { review: Review }) {
         : null,
     [basePublicationId],
   );
-  // DG-557: the published tab's placed charts, as that publication sealed them. The submitted
-  // tab has no authorized read for them.
+  // DG-557: the published tab's placed charts, as that publication sealed them.
   const basePlacedFrom = useMemo(
     () =>
       review.base && basePublicationId
@@ -288,7 +301,13 @@ export function ReviewBody({ review }: { review: Review }) {
         : undefined,
     [review.base, basePublicationId],
   );
-  const [tab, setTab] = useState("changes");
+  // The submitted tab's: read while it waits for a decision, and only when that tab opens.
+  const approvalCharts = useProposalChartSource(
+    review.proposal,
+    etag,
+    onShownCharts,
+  );
+  const [tab, setTab] = useState<string>(initialTab);
   const kind = review.proposal.kind;
   const submittedView = useMemo(
     () => reviewSnapshotView(review, "submitted"),
@@ -341,6 +360,7 @@ export function ReviewBody({ review }: { review: Review }) {
             revision={review.submitted.root}
             kind={kind}
             images={submittedImages}
+            approvalCharts={approvalCharts}
             components={submittedFiles}
             catalog={snapshotCatalog(review.submitted)}
           />

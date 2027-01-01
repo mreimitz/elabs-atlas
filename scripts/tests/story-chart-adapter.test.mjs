@@ -12,6 +12,7 @@ import { fileURLToPath } from "node:url";
 import { CHART_STARTERS } from "../../src/spec/chart-starters.mjs";
 import { installDom } from "./helpers/story-studio-dom.mjs";
 import { ssrTestServer } from "./helpers/vite-server.mjs";
+import { ROWS_NOT_LOADED, TABLE_CHART } from "./helpers/table-chart.mjs";
 
 installDom();
 const root = fileURLToPath(new URL("../../", import.meta.url));
@@ -155,6 +156,19 @@ test("the fallback and the description say the chart and its steps in words", as
   );
   await authored.load(new AbortController().signal);
   assert.equal(authored.staticFallback().text, "In short.");
+});
+
+test("a scene of a chart that reads a table is one beat that says its rows are not loaded", async () => {
+  await mounted(TABLE_CHART, async (adapter, box) => {
+    assert.equal(adapter.beats.count(), 1);
+    assert.equal(
+      box.querySelector('[data-slot="chart-rows-not-loaded"]').textContent,
+      ROWS_NOT_LOADED,
+    );
+    assert.equal(box.querySelector('[data-part="chart-sheet"]'), null);
+    assert.ok(adapter.accessibleDescription().includes(ROWS_NOT_LOADED));
+    assert.ok(adapter.staticFallback().text.includes(ROWS_NOT_LOADED));
+  });
 });
 
 test("a text that holds no chart fails to load; a scene that may not be shown is the placeholder", async () => {

@@ -30,9 +30,10 @@ import {
   FileText,
   ImageDown,
 } from "lucide-react";
-import { useSyncExternalStore } from "react";
+import { useId, useMemo, useSyncExternalStore } from "react";
 import { useChartReader } from "../../chart/chart-editor-bar";
 import type { SheetWidth } from "../../chart/chart-sheet-model.mjs";
+import { rowsNote } from "../../chart/chart-unloaded";
 import { stampHtml, stampPngBlob, stampSvg } from "../../io/download-stamp";
 import {
   pictureFileName,
@@ -43,6 +44,7 @@ import {
 } from "../../io/element-picture";
 import { EXPORTING, reported, reportFailure } from "../../io/export-report";
 import { organizationName, organizationShortName } from "../../pack/wording";
+import { readChart } from "../../spec/chart-source.mjs";
 import { WithTooltip } from "../../shell/with-tooltip";
 import { createStore } from "../../state/create-store";
 import { themeName, type ColourScheme } from "../../themes/app-theme";
@@ -321,8 +323,29 @@ function Choice<V extends string>({
   );
 }
 
-function ChartExportItems({ path }: { readonly path: string }) {
-  const disabled = !ready(useShownManagedDocument(path));
+/**
+ * DG-593: no file of a chart whose rows are not loaded; the menu says why. `describedBy` ties
+ * that sentence to the entries and to what holds them: focus does not reach a disabled entry.
+ */
+function useUnavailable(path: string) {
+  const yaml = useShownManagedDocument(path)?.head.yaml;
+  const id = useId();
+  const waiting = useMemo(
+    () => (yaml ? rowsNote(readChart(yaml).diagnostics) : null),
+    [yaml],
+  );
+  return { id, waiting, describedBy: waiting === null ? undefined : id };
+}
+
+function ChartExportItems({
+  path,
+  unavailable: { id, waiting, describedBy },
+}: {
+  readonly path: string;
+  readonly unavailable: ReturnType<typeof useUnavailable>;
+}) {
+  const shown = useShownManagedDocument(path);
+  const disabled = !ready(shown) || waiting !== null;
   const reader = useChartReader();
   const options = useSyncExternalStore(
     chartExportOptions.subscribe,
@@ -338,45 +361,78 @@ function ChartExportItems({ path }: { readonly path: string }) {
   };
   return (
     <>
-      <Choice
-        label={CHART_EXPORT_LABELS.width}
-        value={look.width}
-        options={WIDTHS}
-        onChoose={(width) => chartExportOptions.set({ width })}
-      />
-      <Choice
-        label={CHART_EXPORT_LABELS.theme}
-        value={look.theme}
-        options={THEMES}
-        onChoose={(theme) => chartExportOptions.set({ theme })}
-      />
-      <DropdownMenuItem disabled={disabled} onSelect={run(savePng)}>
+      {waiting ? (
+        <DropdownMenuLabel
+          id={id}
+          data-slot="chart-export-unavailable"
+          className="max-w-64 font-normal whitespace-normal"
+        >
+          {waiting}
+        </DropdownMenuLabel>
+      ) : (
+        <>
+          <Choice
+            label={CHART_EXPORT_LABELS.width}
+            value={look.width}
+            options={WIDTHS}
+            onChoose={(width) => chartExportOptions.set({ width })}
+          />
+          <Choice
+            label={CHART_EXPORT_LABELS.theme}
+            value={look.theme}
+            options={THEMES}
+            onChoose={(theme) => chartExportOptions.set({ theme })}
+          />
+        </>
+      )}
+      <DropdownMenuItem
+        disabled={disabled}
+        aria-describedby={describedBy}
+        onSelect={run(savePng)}
+      >
         <ImageDown aria-hidden="true" />
         {CHART_EXPORT_LABELS.png}
       </DropdownMenuItem>
-      <DropdownMenuItem disabled={disabled} onSelect={run(saveSvg)}>
+      <DropdownMenuItem
+        disabled={disabled}
+        aria-describedby={describedBy}
+        onSelect={run(saveSvg)}
+      >
         <FileCode aria-hidden="true" />
         {CHART_EXPORT_LABELS.svg}
       </DropdownMenuItem>
       <DropdownMenuItem
         disabled={disabled}
+        aria-describedby={describedBy}
         onSelect={run((source) => void printPdf(source))}
       >
         <FileText aria-hidden="true" />
         {CHART_EXPORT_LABELS.pdf}
       </DropdownMenuItem>
-      <DropdownMenuItem disabled={disabled} onSelect={run(saveHtml)}>
+      <DropdownMenuItem
+        disabled={disabled}
+        aria-describedby={describedBy}
+        onSelect={run(saveHtml)}
+      >
         <FileCode aria-hidden="true" />
         {CHART_EXPORT_LABELS.html}
       </DropdownMenuItem>
       {/* One way to the data on a screen: the drawing's own link, when the author shows it. */}
       {reader.view === "data" || !reader.dataLink ? (
-        <DropdownMenuItem disabled={disabled} onSelect={run(saveData)}>
+        <DropdownMenuItem
+          disabled={disabled}
+          aria-describedby={describedBy}
+          onSelect={run(saveData)}
+        >
           <FileSpreadsheet aria-hidden="true" />
           {CHART_EXPORT_LABELS.data}
         </DropdownMenuItem>
       ) : null}
-      <DropdownMenuItem disabled={disabled || !canCopy} onSelect={run(copyPng)}>
+      <DropdownMenuItem
+        disabled={disabled || !canCopy}
+        aria-describedby={describedBy}
+        onSelect={run(copyPng)}
+      >
         <Copy aria-hidden="true" />
         {CHART_EXPORT_LABELS.copy}
       </DropdownMenuItem>
@@ -386,6 +442,7 @@ function ChartExportItems({ path }: { readonly path: string }) {
 
 /** The wide bar's Export: the bare download icon of every asset bar. */
 export function ChartExportMenu({ path }: { readonly path: string }) {
+  const unavailable = useUnavailable(path);
   return (
     <DropdownMenu>
       <WithTooltip label={CHART_EXPORT_LABELS.export}>
@@ -400,8 +457,11 @@ export function ChartExportMenu({ path }: { readonly path: string }) {
           </Button>
         </DropdownMenuTrigger>
       </WithTooltip>
-      <DropdownMenuContent align="end">
-        <ChartExportItems path={path} />
+      <DropdownMenuContent
+        align="end"
+        aria-describedby={unavailable.describedBy}
+      >
+        <ChartExportItems path={path} unavailable={unavailable} />
       </DropdownMenuContent>
     </DropdownMenu>
   );
@@ -410,13 +470,17 @@ export function ChartExportMenu({ path }: { readonly path: string }) {
 /** The compact bar's: a submenu of its options menu, or the phone's labelled group. */
 export function ChartExportMenuItems({ path }: { readonly path: string }) {
   const phone = useIsMobile();
+  const unavailable = useUnavailable(path);
   if (phone)
     return (
       <>
         <DropdownMenuSeparator />
         <DropdownMenuLabel>{CHART_EXPORT_LABELS.export}</DropdownMenuLabel>
-        <DropdownMenuGroup aria-label={CHART_EXPORT_LABELS.export}>
-          <ChartExportItems path={path} />
+        <DropdownMenuGroup
+          aria-label={CHART_EXPORT_LABELS.export}
+          aria-describedby={unavailable.describedBy}
+        >
+          <ChartExportItems path={path} unavailable={unavailable} />
         </DropdownMenuGroup>
       </>
     );
@@ -427,8 +491,11 @@ export function ChartExportMenuItems({ path }: { readonly path: string }) {
         <DropdownMenuSubTrigger inset>
           {CHART_EXPORT_LABELS.export}
         </DropdownMenuSubTrigger>
-        <DropdownMenuSubContent collisionPadding={8}>
-          <ChartExportItems path={path} />
+        <DropdownMenuSubContent
+          collisionPadding={8}
+          aria-describedby={unavailable.describedBy}
+        >
+          <ChartExportItems path={path} unavailable={unavailable} />
         </DropdownMenuSubContent>
       </DropdownMenuSub>
     </>

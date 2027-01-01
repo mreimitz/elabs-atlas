@@ -13,6 +13,7 @@ import { fileURLToPath } from "node:url";
 import { installDom } from "./helpers/story-studio-dom.mjs";
 import { ssrTestServer } from "./helpers/vite-server.mjs";
 import { newChartText } from "../../src/chart/chart-create-model.mjs";
+import { ROWS_NOT_LOADED, TABLE_CHART } from "./helpers/table-chart.mjs";
 
 installDom();
 globalThis.IS_REACT_ACT_ENVIRONMENT = false;
@@ -233,6 +234,18 @@ const WHOLE_STACKED = [
 ];
 // The chart library is loaded by the first chart: here, so that no test waits for it.
 assert.deepEqual(barsOf(await (await draw().done).blob.text()), WHOLE);
+
+test("a chart that reads a table gives the sentence about its rows, not a picture", async () => {
+  assert.deepEqual(
+    await tileDrawing.chart(
+      TABLE_CHART,
+      "light",
+      new AbortController().signal,
+      1.5,
+    ),
+    { note: ROWS_NOT_LOADED },
+  );
+});
 
 test("a chart's picture has no sheet behind it: it stands on the board itself", async () => {
   const markup = await (await draw().done).blob.text();

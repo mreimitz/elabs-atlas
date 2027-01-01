@@ -9,6 +9,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { test } from "node:test";
 import { loadSource } from "./helpers/chart-sheet-mount.mjs";
+import { ROWS_NOT_LOADED, TABLE_CHART } from "./helpers/table-chart.mjs";
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = false;
 
@@ -81,6 +82,17 @@ test("the file holds one script its policy names, no address, and the chart with
   const { chart, theme } = readChartSnapshot(snapshotOf(html));
   assert.equal(theme, DARK_THEME);
   assert.deepEqual(chart, chartToExport(TEXT));
+});
+
+test("a page's chart that reads a table is refused with the sentence about its rows", () => {
+  const good = chartSnapshot(chartToExport(TEXT), LIGHT_THEME);
+  assert.throws(
+    () =>
+      readChartSnapshot(
+        JSON.stringify({ ...good, chart: JSON.parse(TABLE_CHART) }),
+      ),
+    { message: ROWS_NOT_LOADED },
+  );
 });
 
 test("a page that could not open is refused, with the reason in words", async () => {

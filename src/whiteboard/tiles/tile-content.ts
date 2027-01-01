@@ -59,14 +59,17 @@ export interface TileDrawing {
     theme: TileTheme,
     signal: AbortSignal,
   ): Promise<Blob | null>;
-  /** The chart as a picture, or null for a text that holds none. */
+  /**
+   * The chart as a picture; null for a text that holds none; a `note` for one whose rows are
+   * not loaded (DG-593), said on the tile.
+   */
   chart(
     text: string,
     theme: TileTheme,
     signal: AbortSignal,
     /** The width of its place for one unit of its height. */
     aspect: number,
-  ): Promise<Blob | null>;
+  ): Promise<Blob | { readonly note: string } | null>;
 }
 
 export interface TileContentDeps {
@@ -172,13 +175,14 @@ async function contentOf(
 
   /** A drawn picture, drawn again from what is held when the theme changes. */
   const drawn = async (
-    draw: (by: ContentTools) => Promise<Blob | null>,
+    draw: (by: ContentTools) => ReturnType<TileDrawing["chart"]>,
   ): Promise<TileContent> => {
     const body = async (by: ContentTools): Promise<TileBody> => {
       const blob = await draw(by);
-      return blob
-        ? { kind: "picture", picture: await by.hold(blob) }
-        : { kind: "card" };
+      if (!blob) return { kind: "card" };
+      if (typeof blob === "object" && "note" in blob)
+        return { kind: "excerpt", text: blob.note };
+      return { kind: "picture", picture: await by.hold(blob) };
     };
     return { body: await body(tools), redraw: body };
   };

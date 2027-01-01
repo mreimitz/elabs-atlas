@@ -95,6 +95,7 @@ import {
 import { ChartSourceView } from "./chart-editor-source";
 import { ChartStepLine } from "./chart-editor-steps";
 import { ChartWalkthroughBar } from "./chart-walkthrough";
+import { rowsNote, textErrors } from "./chart-unloaded";
 import {
   CHART_VIEWS,
   chartEditorBarActions,
@@ -293,8 +294,13 @@ export function ChartEditor(props: ChartEditorProps) {
     setStepId(null);
   }, [source]);
 
-  const chart = state.history?.present ?? null;
   const broken = state.diagnostics.length > 0;
+  // DG-593: only the table's rows are missing, so no earlier chart stands in for this text.
+  const waiting =
+    textErrors(state.diagnostics).length === 0
+      ? rowsNote(state.diagnostics)
+      : null;
+  const chart = waiting ? null : (state.history?.present ?? null);
   // DG-562: the parts are arranged on the chart, where it is drawn as laid out for a wide page.
   const drawnWidth = fits(width);
   const drawn = chart !== null && !isCardChart(chart);
@@ -733,8 +739,15 @@ export function ChartEditor(props: ChartEditorProps) {
       </div>
     ) : null;
 
-  const firstProblem = state.diagnostics[0];
-  const notice = broken ? (
+  const firstProblem = textErrors(state.diagnostics)[0];
+  const notice = waiting ? (
+    <Alert data-part="chart-rows-not-loaded">
+      <AlertDescription>
+        {waiting}
+        {view === "data" ? " The numbers are in the table." : ""}
+      </AlertDescription>
+    </Alert>
+  ) : broken ? (
     <Alert variant="destructive" data-part="chart-source-notice">
       <AlertTitle>
         {chart

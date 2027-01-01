@@ -13,6 +13,8 @@
  *   use. The chart code is imported in `load`, so it never weighs on other stories.
  * - A text that holds no chart fails `load`: the runtime shows the authored fallback or the
  *   placeholder. A scene the manifest does not let the stage show gets the placeholder.
+ * - A chart whose table rows are not loaded (DG-593) is not a failure: the stage says so, with
+ *   one beat.
  */
 import type { ReactNode } from "react";
 import type { Chart } from "../../spec/chart-source.mjs";
@@ -73,20 +75,41 @@ function createStage(
   const entry = entryLatch();
   let figure: Figure | null = null;
   let chart: Chart | null = null;
+  /** Why no chart is drawn, when only the rows of its table are missing. */
+  let waiting: string | null = null;
   let contentTheme: ContentThemeInput | null = null;
   let mount: SceneMount | null = null;
   let beat = 0;
 
   const count = () =>
-    Math.max(1, chart ? chart.steps.length : (scene.beats ?? 1));
+    waiting ? 1 : Math.max(1, chart ? chart.steps.length : (scene.beats ?? 1));
   const description = () =>
     describeScene(
       scene,
-      chart && figure ? figure.chartInWords(chart) : undefined,
+      waiting ?? (chart && figure ? figure.chartInWords(chart) : undefined),
     );
 
   const draw = () => {
-    if (!mount || !figure || !chart) return;
+    if (!mount || !figure) return;
+    if (waiting) {
+      mount.draw(
+        <StageSurface
+          scene={scene}
+          kind="chart"
+          state="ready"
+          description={description()}
+        >
+          <p
+            data-slot="chart-rows-not-loaded"
+            className="m-auto max-w-prose p-6 text-center text-muted-foreground"
+          >
+            {waiting}
+          </p>
+        </StageSurface>,
+      );
+      return;
+    }
+    if (!chart) return;
     const { ChartStepFigure } = figure;
     mount.draw(
       options.providers(
@@ -129,14 +152,17 @@ function createStage(
         import("../../managed/figures/chart-step-figure"),
       ]);
       const read = await module.prepareChart(loaded.source);
-      if (!read) throw new Error(`chart scene ${scene.id}: no chart`);
+      waiting = read ? null : module.unloadedNote(loaded.source);
+      if (!read && !waiting)
+        throw new Error(`chart scene ${scene.id}: no chart`);
       figure = module;
       chart = read;
       contentTheme = loaded.contentTheme ?? null;
     },
 
     render(container) {
-      if (!chart) throw new Error(`chart scene ${scene.id}: not loaded`);
+      if (!chart && !waiting)
+        throw new Error(`chart scene ${scene.id}: not loaded`);
       mount = mountScene(container, "chart-scene-root");
       draw();
     },
@@ -176,8 +202,9 @@ function createStage(
 
     staticFallback(): StaticFallback | null {
       const authored = fallbackOf(scene);
-      if (authored || !chart) return authored;
-      const titles = chart.steps.map((step) => step.title).filter(Boolean);
+      if (authored || (!chart && !waiting)) return authored;
+      const titles =
+        chart?.steps.map((step) => step.title).filter(Boolean) ?? [];
       const lines = [scene.title, description()];
       if (titles.length) lines.push(CHART_SCENE_LABELS.steps(titles));
       return { text: [...new Set(lines)].map(sentence).join(" ") };

@@ -3,15 +3,20 @@
  * asks for a chart's picture (MCP `chart`, verb render). It reads exactly the revision or the
  * publication its address names, which is all the job's render grant opens, and draws it as the
  * chart's own downloads do (`mountChart`). The service waits for the render signal
- * (`render-signal.ts`) and takes the one `[data-render-page]`.
+ * (`render-signal.ts`) and takes the one `[data-render-page]`. A chart that reads a table is a
+ * picture of the sentence that says its rows are not loaded (`chart-unloaded.ts`).
  */
 import { useEffect, useRef, useState } from "react";
+import { SHEET_WIDTHS } from "../../chart/chart-sheet-model.mjs";
+import { rowsNote } from "../../chart/chart-unloaded";
 import type { ChartPictureAddress } from "../../routes/use-hash";
+import { readChart } from "../../spec/chart-source.mjs";
 import {
   clearRenderState,
   renderErrorCode,
   setRenderState,
 } from "../../story-player/print/render-signal";
+import { schemeAttributes } from "../../themes/app-theme";
 import type { ManagedClient } from "../client";
 import { managedClient } from "../store";
 import { chartToExport, mountChart } from "./chart-export";
@@ -41,6 +46,20 @@ export function ChartPictureRoute({
 }) {
   const page = useRef<HTMLElement>(null);
   const [failed, setFailed] = useState<string | null>(null);
+  const [waiting, setWaiting] = useState<string | null>(null);
+
+  // Ready once the sentence stands on the page in its font; never for a page already left.
+  useEffect(() => {
+    if (waiting === null) return;
+    let left = false;
+    void (async () => {
+      await document.fonts?.ready;
+      if (!left) setRenderState("ready");
+    })();
+    return () => {
+      left = true;
+    };
+  }, [waiting]);
 
   useEffect(() => {
     const abort = new AbortController();
@@ -49,10 +68,14 @@ export function ChartPictureRoute({
     setRenderState("loading");
     void (async () => {
       try {
-        const chart = chartToExport(
-          await chartText(client, address, abort.signal),
-        );
+        const text = await chartText(client, address, abort.signal);
         if (abort.signal.aborted) return;
+        const note = rowsNote(readChart(text).diagnostics);
+        if (note !== null) {
+          setWaiting(note);
+          return;
+        }
+        const chart = chartToExport(text);
         page.current!.append(host);
         const mounted = mountChart(host, chart, address);
         unmount = mounted.unmount;
@@ -86,6 +109,18 @@ export function ChartPictureRoute({
 
   return (
     <main ref={page} data-slot="chart-picture">
+      {waiting === null ? null : (
+        <div
+          data-render-page="0"
+          data-scene="chart"
+          data-render-kind="slide"
+          {...schemeAttributes(address.theme)}
+          style={{ width: SHEET_WIDTHS[address.width] }}
+          className="bg-card p-8 text-sm text-foreground"
+        >
+          {waiting}
+        </div>
+      )}
       {failed === null ? null : (
         <p role="alert" className="p-8 text-sm text-foreground">
           {failed}

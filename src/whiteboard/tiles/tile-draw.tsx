@@ -24,6 +24,7 @@ import { ChartSheet, type SheetWidth } from "../../chart/chart-sheet";
 import {
   chartOf,
   preloadChart,
+  unloadedNote,
   type LoadedChart,
 } from "../../managed/figures/chart-figure-sheet";
 import {
@@ -144,9 +145,12 @@ async function chart(
   theme: TileTheme,
   signal: AbortSignal,
   aspect: number,
-): Promise<Blob | null> {
+): Promise<Blob | { readonly note: string } | null> {
   const read = chartOf(text);
-  if (!read) return null;
+  if (!read) {
+    const note = unloadedNote(text);
+    return note ? { note } : null;
+  }
   await preloadChart(text);
   return inTurn(signal, () => drawChart(read, theme, signal, aspect));
 }

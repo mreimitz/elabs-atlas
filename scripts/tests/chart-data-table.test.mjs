@@ -13,6 +13,7 @@ import {
 } from "../../src/spec/chart-starters.mjs";
 import { loadChart } from "../../src/spec/chart-source.mjs";
 import { chartFrom, loadSource } from "./helpers/chart-sheet-mount.mjs";
+import { ROWS_NOT_LOADED, TABLE_CHART } from "./helpers/table-chart.mjs";
 
 const SOURCE = {
   chart: 1,
@@ -168,6 +169,14 @@ test("the bar's switch shows the table in place of the drawing, and only while a
     assert.deepEqual(choices(), []);
     await show(JSON.stringify(SOURCE));
     assert.ok(drawn() && !table());
+
+    // DG-593: a chart that reads a table says its rows are not loaded, and that is no error.
+    await show(TABLE_CHART);
+    const note = host.querySelector('[data-slot="chart-rows-not-loaded"]');
+    assert.ok(note?.textContent.includes(ROWS_NOT_LOADED));
+    assert.ok(!host.querySelector('[data-slot="chart-invalid"]'));
+    assert.ok(!drawn() && !table());
+    assert.deepEqual(choices(), []);
 
     // A chart that cannot be drawn has nothing to switch.
     await show("chart: 1\ntitle: Broken\n");

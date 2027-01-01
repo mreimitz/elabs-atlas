@@ -391,3 +391,10 @@ test("a name with nothing to see in it is left out, not quoted empty", () => {
       .startsWith("“👩\u200d💻”"),
   );
 });
+
+test("a file that holds or reads a table: the fix is true for a chart too", () => {
+  assert.equal(
+    fp.blockerFix(blocker("holds-tables")),
+    "If this is a chart that reads a table, it cannot be published yet: move it out of this folder. Otherwise open it and publish it on its own; its rows then go with it.",
+  );
+});

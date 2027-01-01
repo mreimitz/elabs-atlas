@@ -13,6 +13,7 @@ import {
   useChartReader,
 } from "../../chart/chart-editor-bar";
 import { ChartWalkthrough } from "../../chart/chart-walkthrough";
+import { chartFailure, rowsNote } from "../../chart/chart-unloaded";
 import { readChart } from "../../spec/chart-source.mjs";
 import { CHART_LABELS } from "./labels";
 
@@ -40,6 +41,17 @@ export default function ChartAssetSheet({
     if (readable && path !== undefined)
       chartReaderActions.setDataLink(dataLink);
   }, [readable, path, dataLink]);
+  const waiting = loaded.chart ? null : rowsNote(loaded.diagnostics);
+  if (waiting)
+    return (
+      <div
+        data-slot="chart-rows-not-loaded"
+        role="status"
+        className="flex size-full items-center justify-center p-6"
+      >
+        <StatePanel kind="empty" title={waiting} />
+      </div>
+    );
   if (!loaded.chart)
     return (
       <div
@@ -50,7 +62,7 @@ export default function ChartAssetSheet({
         <StatePanel
           kind="error"
           title={CHART_LABELS.invalid}
-          description={loaded.diagnostics[0]?.message}
+          description={chartFailure(loaded.diagnostics)}
         />
       </div>
     );

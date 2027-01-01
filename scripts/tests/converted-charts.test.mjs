@@ -16,6 +16,7 @@ import { ssrTestServer } from "./helpers/vite-server.mjs";
 import { revision, uuid } from "./helpers/managed-ui-fixtures.mjs";
 import { renderSnapshot } from "./helpers/managed-ui-collab-fixtures.mjs";
 import contract from "../../tests/fixtures/presentation-contract/corporate.mjs";
+import { ROWS_NOT_LOADED, TABLE_CHART } from "./helpers/table-chart.mjs";
 
 installDom();
 const root = fileURLToPath(new URL("../../", import.meta.url));
@@ -279,6 +280,44 @@ test("a listed text that is no chart says so and throws nothing", async () => {
       );
     },
   );
+});
+
+test("a chart that reads a table says in its place that its rows are not loaded", async () => {
+  countingReader();
+  await mounted(body([{ reference: REF, yaml: TABLE_CHART }]), async (host) => {
+    await until(() => shows(host, ROWS_NOT_LOADED), "the sentence");
+    assert.ok(!shows(host, "This chart has errors."));
+  });
+});
+
+test("a slide says that a chart's rows are not loaded", async () => {
+  const story = `---\nkind: customer-pitch\ntemplate: corporate\ntitle: "A chart story"\ncustomer: ""\n---\n\n--- {#s-one}\n# One\n\n::chart-asset{#e-chart ref=${REF}}\n`;
+  const { slides } = compilePresentation(story, contract).tree;
+  const node = slides
+    .flatMap((slide) => slide.regions.flatMap((region) => region.nodes))
+    .find((value) => value.name === "chart-asset");
+  countingReader();
+  const drawn = await drawSlideCharts(
+    slides,
+    [{ ...references.embeds[0], status: "restricted" }],
+    undefined,
+    undefined,
+    true,
+    convertedChartMap([{ reference: REF, yaml: TABLE_CHART }]),
+  );
+  // The markup holds the element; the sentence stands once the element has drawn.
+  const host = document.createElement("div");
+  document.body.append(host);
+  try {
+    await act(async () => {
+      host.innerHTML = drawn.embed(node);
+    });
+    await until(() => shows(host, ROWS_NOT_LOADED), "the sentence");
+    assert.ok(host.querySelector('[data-slot="slide-chart-invalid"]'));
+  } finally {
+    await act(async () => host.remove());
+  }
+  drawn.release();
 });
 
 test("a preview without references keeps only the listed charts", async () => {

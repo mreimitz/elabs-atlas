@@ -12,6 +12,7 @@ import { createRoot } from "react-dom/client";
 import { ThemeProvider } from "@elabs-ai/components-tokens";
 import { CHART_PARTS } from "../../chart/chart-parts";
 import { ChartSheet } from "../../chart/chart-sheet";
+import { chartFailure } from "../../chart/chart-unloaded";
 import {
   SHEET_WIDTHS,
   type SheetWidth,
@@ -47,7 +48,8 @@ const HOST = "chart-export-stage";
 /** The chart of a saved text; a text that cannot be drawn says why. */
 export function chartToExport(text: string): Chart {
   const { chart, diagnostics } = readChart(text);
-  if (!chart) throw new Error(diagnostics[0]?.message ?? CHART_LABELS.invalid);
+  if (!chart)
+    throw new Error(chartFailure(diagnostics) ?? CHART_LABELS.invalid);
   return chart;
 }
 

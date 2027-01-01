@@ -17,6 +17,7 @@ import { loadChart } from "../../src/spec/chart-source.mjs";
 import { normalMap } from "../../src/spec/chart-map.mjs";
 import { installDom } from "./helpers/story-studio-dom.mjs";
 import { ssrTestServer } from "./helpers/vite-server.mjs";
+import { ROWS_NOT_LOADED, TABLE_CHART } from "./helpers/table-chart.mjs";
 
 installDom();
 Element.prototype.scrollIntoView ??= function scrollIntoView() {};
@@ -704,5 +705,25 @@ test("the inspector's Map section sets the borders and the scale; a bad layer is
     assert.equal(savedMap().scale, "continuous");
     assert.equal(savedMap().breaks, null);
     assert.equal(field("Bounds"), null, "a smooth scale has no bounds");
+  });
+});
+
+test("a chart that reads a table opens with the sentence about its rows, in every view", async () => {
+  await edit(TABLE_CHART, async (page) => {
+    const note = () => page.find('[data-part="chart-rows-not-loaded"]');
+    assert.equal(note().textContent, ROWS_NOT_LOADED);
+    assert.ok(!page.has('[data-part="chart-sheet"]'));
+    assert.ok(!page.has('[data-part="chart-source-notice"]'));
+
+    await act(async () => chartEditorBarActions.setView("data"));
+    assert.equal(
+      note().textContent,
+      `${ROWS_NOT_LOADED} The numbers are in the table.`,
+    );
+
+    await act(async () => chartEditorBarActions.setView("source"));
+    assert.ok(page.host.textContent.includes(ROWS_NOT_LOADED));
+    assert.ok(!page.has('[data-part="chart-source-problems"]'));
+    assert.equal(page.text(), TABLE_CHART);
   });
 });

@@ -14,6 +14,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { runnerImport } from "vite";
+import { ROWS_NOT_LOADED } from "./helpers/table-chart.mjs";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const load = async (file) =>
@@ -507,6 +508,16 @@ test("a chart and a diagram are drawn as one picture; one with nothing to draw i
   assert.equal(typeof drawn.result.redraw, "function");
   const empty = await content(chart, null, { yaml: "", drawing });
   assert.deepEqual(empty.result.body, { kind: "card" });
+});
+
+test("a chart whose rows are not loaded shows the sentence on its tile", async () => {
+  const drawing = { chart: async () => ({ note: ROWS_NOT_LOADED }) };
+  const chart = doc("c", "r1", { kind: "chart" });
+  const drawn = await content(chart, null, { yaml: "c1", drawing });
+  assert.deepEqual(drawn.result.body, {
+    kind: "excerpt",
+    text: ROWS_NOT_LOADED,
+  });
 });
 
 test("a document shows its first text at once and its first picture when it comes", async () => {

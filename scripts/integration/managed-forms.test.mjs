@@ -2010,7 +2010,10 @@ views:
         assert.equal(held.status, 422, held.body);
         assert.ok(held.body.includes("holds-private-answers"), held.body);
         // Who approves does not.
-        assert.ok(held.body.includes(" holds private answers sent"), held.body);
+        assert.ok(
+          held.body.includes(" holds private answers from forms."),
+          held.body,
+        );
         // The request's own title was handed on.
         assert.ok(!held.body.includes("This table holds"), held.body);
         await erased(two.tableId, answers);

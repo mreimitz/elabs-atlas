@@ -1015,7 +1015,7 @@ test("who approves is told of private answers by the title the request holds, an
           [
             [
               "holds-private-answers",
-              `rows: ${named} holds private answers sent only to its owner. Delete them first, or publish a fixed copy, which leaves them out.`,
+              `rows: ${named} holds private answers from forms. Delete them first, or publish a fixed copy, which leaves them out.`,
             ],
           ],
         );

@@ -265,7 +265,11 @@ export function leftOutSentence(plan: DownloadPlan): string | null {
     }),
   );
   const answers = plan.tables.reduce((n, t) => n + t.privateAnswers, 0);
-  if (answers) parts.push(`${countOf(answers, "answer")} sent only to you`);
+  // Everyone who reads the table's draft sees them, not only its owner.
+  if (answers)
+    parts.push(
+      `${countOf(answers, "private answer")} from ${answers === 1 ? "a form" : "forms"}`,
+    );
   return parts.length ? `Left out: ${list(parts)}.` : null;
 }
 

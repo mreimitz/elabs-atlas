@@ -578,14 +578,14 @@ test("who sends a table with private answers reads how many only when they are s
   assert.deepEqual(
     [await whyNotMoved(2, true), await whyNotMoved(1, true)],
     [
-      "rows: Orders holds 2 private answers sent only to its owner. Delete them first, or publish a fixed copy, which leaves them out.",
-      "rows: Orders holds 1 private answer sent only to its owner. Delete it first, or publish a fixed copy, which leaves it out.",
+      "rows: Orders holds 2 private answers from forms. Delete them first, or publish a fixed copy, which leaves them out.",
+      "rows: Orders holds 1 private answer from a form. Delete it first, or publish a fixed copy, which leaves it out.",
     ],
   );
   for (const n of [1, 2])
     assert.equal(
       await whyNotMoved(n, false),
-      "rows: Orders holds private answers sent only to its owner. Delete them first, or publish a fixed copy, which leaves them out.",
+      "rows: Orders holds private answers from forms. Delete them first, or publish a fixed copy, which leaves them out.",
     );
 });
 

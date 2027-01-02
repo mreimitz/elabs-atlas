@@ -288,9 +288,15 @@ test("the window's sentences name what stays out", () => {
   const { plan } = customerPlan();
   assert.equal(
     model.leftOutSentence(plan),
-    "Left out: Day rate (marked “Only for us”), Cost (worked out from Days and Day rate) and 1 answer sent only to you.",
+    "Left out: Day rate (marked “Only for us”), Cost (worked out from Days and Day rate) and 1 private answer from a form.",
   );
   assert.equal(model.leftOutSentence(internalPlan().plan), null);
+  const many = internalPlan().plan;
+  many.tables[0].privateAnswers = 1200;
+  assert.equal(
+    model.leftOutSentence(many),
+    "Left out: 1,200 private answers from forms.",
+  );
   assert.equal(
     model.namesOnlySentence(plan),
     "Sponsor shows names only; its table is not in this file.",

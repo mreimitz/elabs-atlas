@@ -1042,7 +1042,7 @@ export function createTablePublishing({
   const holdsPrivate = (title, n = null) =>
     refuse(
       "holds-private-answers",
-      `${title} holds ${n === null ? "" : `${n} `}private ${n === 1 ? "answer" : "answers"} sent only to its owner. Delete ${n === 1 ? "it" : "them"} first, or publish a fixed copy, which leaves ${n === 1 ? "it" : "them"} out.`,
+      `${title} holds ${n === null ? "" : `${n} `}private ${n === 1 ? "answer from a form" : "answers from forms"}. Delete ${n === 1 ? "it" : "them"} first, or publish a fixed copy, which leaves ${n === 1 ? "it" : "them"} out.`,
       "rows",
     );
 
@@ -3873,7 +3873,7 @@ export function createTablePublishing({
       [draft.id],
     );
     if (!rows.length) return;
-    // An answer sent to the owner alone since the request was made.
+    // A private form answer that came in since the request was made.
     if (await privateAnswers(tx, rows[0].id))
       throw holdsPrivate(title ?? "This table");
     await tx.query(

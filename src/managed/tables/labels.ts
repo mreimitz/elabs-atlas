@@ -953,7 +953,7 @@ export const PUBLISH_TABLE_LABELS = Object.freeze({
     copy: "Public changes only when you publish again",
   },
   heldBack: (n: number) =>
-    `Not while it holds ${n === 1 ? "a private answer" : `${n.toLocaleString("en")} private answers`} sent only to you`,
+    `Not while it holds ${n === 1 ? "a private answer from a form" : `${n.toLocaleString("en")} private answers from forms`}`,
   leftBehind: (n: number) =>
     `${n === 1 ? "One private answer stays" : `${n.toLocaleString("en")} private answers stay`} here`,
   /** A change someone else proposes to a table in Public. */

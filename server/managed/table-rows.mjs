@@ -3472,12 +3472,12 @@ SELECT ${G.checks}, (SELECT row_to_json(chk) FROM chk) AS chk, (SELECT count(*) 
  * to n). Link entries come along; a link to a row of the copied table points
  * to that row's copy, in the index and in the cell (DG-586; a link to a
  * deleted row keeps its text only). Private form answers (`private_answer`) stay behind
- * (DG-594): a copy has its own sharing, so it must not show answers sent only
- * to the owner; a link to one from a copied row is left out with it. DG-590:
- * a copied public answer is an ordinary row of the copy, added by whoever
- * copies: `via_form` stays behind. With `created_by` it would make the person
- * copying the one who answered, in "My answers" and in the erase of one
- * person's answers; and nobody sent an answer to the new table. No entry in
+ * (DG-594): a copy has its own sharing, so it must not show them; a link to
+ * one from a copied row is left out with it. DG-590: a copied public answer
+ * is an ordinary row of the copy, added by whoever copies: `via_form` stays
+ * behind. With `created_by` it would make the person copying the one who
+ * answered, in "My answers" and in the erase of one person's answers; and
+ * nobody sent an answer to the new table. No entry in
  * `form_answers` is copied either, so no hidden name comes along. Runs inside
  * the copy's own store transaction (which holds the policy lock), so it
  * carries no guard. `columns` is the definition the copied cells were written

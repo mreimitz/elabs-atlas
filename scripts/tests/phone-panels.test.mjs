@@ -1,7 +1,8 @@
 /**
  * DG-665: on a phone the Details and the Comments panel cover the page, its block and story panels
  * included. Opening one of those two closes what covers it; docked on a wider screen it does not,
- * and Details opened afterwards stays open over the panel. Mounted in a DOM; no browser.
+ * and Details opened afterwards stays open over the panel. A slide's own "All settings" does the
+ * same on a phone when the story panel is already open underneath. Mounted in a DOM; no browser.
  *
  * Run: node --import ./scripts/register-css-test-loader.mjs --test scripts/tests/phone-panels.test.mjs
  */
@@ -50,7 +51,11 @@ after(async () => {
 });
 const load = (path) => server.ssrLoadModule(`${root}${path}`);
 const { StoryPanel } = await load("src/story-editor/story-panel.tsx");
-const { storyEditorActions } = await load("src/story-editor/store.ts");
+const { storyEditorActions, storyEditorStore } = await load(
+  "src/story-editor/store.ts",
+);
+const { SlidesPane } = await load("src/story-editor/slides-pane.tsx");
+const { parseTemplate } = await load("server/managed/story-template.mjs");
 const { BlockPanel } = await load("src/document-editor/block-panel.tsx");
 const host = await load("src/document-editor/block-host.ts");
 const engine = await load("src/document-editor/engine/create-editor.ts");
@@ -203,4 +208,76 @@ test("docked on a wider screen, the story and the block panel close nothing", as
   openDetails();
   comments.openPanel();
   assert.deepEqual(await opening(mountBlock, false), [true, true]);
+});
+
+const { manifest } = parseTemplate(
+  readFileSync(
+    `${root}tests/fixtures/design/corporate.story-template.yaml`,
+    "utf8",
+  ),
+);
+const template = {
+  reference: { template: "corporate", version: null },
+  manifest,
+  contract,
+};
+const SLIDES_PATH = "phone-panels-slides.md";
+const EMBED_SOURCE = `${source}
+--- {#s-embed layout=title-content}
+# Embedded
+
+::diagram{#e-one ref="ws/00000000-0000-4000-8000-000000000001"}
+`;
+
+const click = (element) => act(async () => element.click());
+const panelTab = () =>
+  storyEditorStore.get().stories[SLIDES_PATH]?.panelTab ?? null;
+
+/**
+ * The slides of a story with its panel already open on another tab, Details and Comments open
+ * over it; then "All settings" of a selected embed. Reads what is open afterwards.
+ */
+async function allSettings(phone) {
+  storyEditorActions.present(SLIDES_PATH, { slideId: "s-embed", index: 0 });
+  storyEditorActions.setPanelOpen(SLIDES_PATH, true);
+  const page = mount(
+    h(SlidesPane, {
+      path: SLIDES_PATH,
+      source: EMBED_SOURCE,
+      onSourceEdit() {},
+      template,
+      editable: true,
+      phone,
+    }),
+  );
+  try {
+    const panel = () => page.el.querySelector('[data-slot="story-panel"]');
+    const embed = page.el.querySelector('[data-embed-target="e-one"]');
+    assert.ok(embed, "the embed's target on the slide");
+    await click(embed);
+    act(() => storyEditorActions.setPanelTab(SLIDES_PATH, "notes"));
+    const settings = document.body.querySelector(
+      'button[data-tool="embed-settings"]',
+    );
+    assert.ok(settings, "All settings in the embed's bubble");
+    assert.equal(panel().dataset.state, "open");
+    assert.equal(panelTab(), "notes");
+    assert.deepEqual([detailsOpen(), commentsOpen()], [true, true]);
+    await click(settings);
+    assert.equal(panel().dataset.state, "open");
+    assert.equal(panelTab(), "slide");
+    return [detailsOpen(), commentsOpen()];
+  } finally {
+    page.unmount();
+  }
+}
+
+test("a slide's All settings on a phone closes what covers the story panel that is already open", async () => {
+  assert.deepEqual(await allSettings(true), [false, false]);
+  assert.equal(handedBack, 0, "focus stays with the story panel");
+});
+
+test("on a wider screen, a slide's All settings closes nothing (unchanged behaviour)", async () => {
+  assert.deepEqual(await allSettings(false), [true, true]);
+  assert.equal(handedBack, 0);
 });

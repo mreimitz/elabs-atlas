@@ -2353,27 +2353,43 @@ test("what is kept with a chart's copy is whole, or the copy counts as none", as
     assert.equal(await waitingCopyOf(copy(not), asked), null);
 });
 
+// The stores of this database have no real ids; a copy's do.
+const REAL_IDS = { seqs: { [STORE]: "1" }, erased: { [STORE]: "0" } };
+/** The service with the copy `STORE` of Jobs that keeps `one`; `trash` and `gone` are of the tables it read. */
+const waitingFor = (one, { trash = [], gone = [], ...options } = {}) =>
+  service(
+    [],
+    {},
+    {
+      "AS taken FROM table_stores": [
+        { id: STORE, source_document_id: JOBS, taken: one },
+      ],
+      "AS in_trash FROM documents": [JOBS, FIRMS]
+        .filter((of) => !gone.includes(of))
+        .map((of) => ({ id: of, in_trash: trash.includes(of) })),
+    },
+    { defined: DEFINED, ...options },
+  );
+
+// Every case goes through both forms, and both have to say the same. Reverts, each alone: a rule
+// of `stillGoing` changed for one form only; its codes answered in another order by one.
 test("a chart's copy is published only while everything it used is as it was", async () => {
   const { shown } = await chartCopy(["cost"], "worked");
-  // The stores of this database have no real ids; a copy's do.
-  const real = { seqs: { [STORE]: "1" }, erased: { [STORE]: "0" } };
+  const real = REAL_IDS;
   const kept = { ...shown.taken, ...real };
-  const recheck = async (one, { trash = [], gone = [], ...options } = {}) => {
-    const { publishing, tx, heldFirst } = service(
-      [],
-      {},
-      {
-        "AS taken FROM table_stores": [
-          { id: STORE, source_document_id: JOBS, taken: one },
-        ],
-        "AS in_trash FROM documents": [JOBS, FIRMS]
-          .filter((of) => !gone.includes(of))
-          .map((of) => ({ id: of, in_trash: trash.includes(of) })),
-      },
-      { defined: DEFINED, ...options },
-    );
+  const said = new Set();
+  const recheck = async (one, options) => {
+    const { publishing, tx, heldFirst } = waitingFor(one, options);
     const answer = await publishing.recheckCopies(tx, { storeIds: [STORE] });
     assert.deepEqual([...answer.keys()], [STORE]);
+    const reading = waitingFor(one, options);
+    assert.deepEqual(
+      await reading.publishing.copiesStillGo(reading.tx, {
+        storeIds: [STORE],
+      }),
+      answer,
+    );
+    said.add(answer.get(STORE));
     return { code: answer.get(STORE), held: heldFirst().ids };
   };
   const firms = (change) => ({
@@ -2444,6 +2460,57 @@ test("a chart's copy is published only while everything it used is as it was", a
   );
   for (const not of NOT_WHOLE)
     assert.equal((await recheck(not)).code, "copy-missing");
+  // No code was left out of the comparison of the two forms.
+  assert.deepEqual([...said].sort(), [
+    "column-changed",
+    "column-gone",
+    "column-internal",
+    WHOLE_VALUE,
+    "copy-missing",
+    null,
+    left,
+    "table-gone",
+    "table-in-trash",
+    "table-not-readable",
+  ]);
+});
+
+// Reverts: `keepPublished` called in `copiesStillGo` or in `stillGoing`; left out of
+// `recheckCopies`, or called there after `stillGoing`.
+test("only the approval holds the tables behind a chart's copy, a page that reads holds nothing", async () => {
+  const { shown } = await chartCopy(["cost"], "worked");
+  const kept = {
+    ...shown.taken,
+    ...REAL_IDS,
+    published: { [FIRMS]: PUBLISHED },
+  };
+  const LOCKS =
+    /^HELD$|\bFOR\s+(NO\s+KEY\s+|KEY\s+)?(UPDATE|SHARE)\b|\bLOCK\b|advisory/i;
+  const WRITING = /\b(INSERT|UPDATE|DELETE|MERGE|TRUNCATE)\b/i;
+  const asked = { storeIds: [STORE, STORE, id(8)] };
+  const answer = new Map([
+    [STORE, null],
+    [id(8), "copy-missing"],
+  ]);
+  const statements = async (form) => {
+    const { publishing, tx, log } = waitingFor(kept, { open: [FIRMS] });
+    assert.deepEqual(await publishing[form](tx, asked), answer);
+    return log.map(([sql]) => sql);
+  };
+  const reading = await statements("copiesStillGo");
+  assert.ok(reading.length);
+  for (const sql of reading) {
+    assert.doesNotMatch(sql, LOCKS);
+    assert.doesNotMatch(sql, WRITING);
+  }
+  // The approval reads what is kept, holds, and only then looks.
+  const approving = await statements("recheckCopies");
+  assert.deepEqual(approving, [
+    reading[0],
+    "HELD",
+    "HELD",
+    ...reading.slice(1),
+  ]);
 });
 
 test("newer rows are told of every table a chart's copy read, as yes or no", async () => {

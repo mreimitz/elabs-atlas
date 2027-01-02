@@ -2588,6 +2588,25 @@ export function createTablePublishing({
    * transaction ends. So it comes before the copies are held (`holdCopies`).
    */
   async function recheckCopies(tx, { storeIds }) {
+    const read = await keptOf(tx, storeIds);
+    await keepPublished(tx, read.documents);
+    return stillGoing(tx, read);
+  }
+
+  /**
+   * DG-593: the same question with the same codes for a page that only reads
+   * (the review of a chart): it holds nothing and writes nothing, so it works
+   * in `store.read`. Nobody's right is asked. The codes stay on the server:
+   * with any of them the caller closes the rows, and says no more than that.
+   * The answer can be out of date a moment later, so the approval still asks
+   * `recheckCopies`.
+   */
+  async function copiesStillGo(tx, { storeIds }) {
+    return stillGoing(tx, await keptOf(tx, storeIds));
+  }
+
+  /** What `stillGoing` looks at: the copies `ids`, what each keeps (`kept`), all of it that is `whole`, and the `documents` it names. */
+  async function keptOf(tx, storeIds) {
     const ids = [...new Set(storeIds)];
     const kept = await keptWith(tx, ids);
     const whole = [...kept.values()].flatMap(({ taken }) => taken ?? []);
@@ -2599,7 +2618,11 @@ export function createTablePublishing({
         ]),
       ),
     ];
-    await keepPublished(tx, documents);
+    return { ids, kept, whole, documents };
+  }
+
+  /** The rules of `recheckCopies` and `copiesStillGo`. It holds nothing: `recheckCopies` did before. */
+  async function stillGoing(tx, { ids, kept, whole, documents }) {
     const { rows } = documents.length
       ? await tx.query(
           "SELECT id, deleted_at IS NOT NULL AS in_trash FROM documents WHERE id=ANY($1::uuid[])",
@@ -2721,8 +2744,9 @@ export function createTablePublishing({
    * (they are for 90 days), another copy stands for a table now, or what is
    * kept with the copy is not whole.
    *
-   * The caller decided that this person may open the chart's table. Whether it
-   * is in the Trash is not asked here.
+   * Nobody's right is asked: a reviewer may not open the chart's table and
+   * still gets this plain yes or no. Whether the table is in the Trash is not
+   * asked here.
    */
   async function newerRows(tx, { storeId }) {
     const kept = (await keptWith(tx, [storeId])).get(storeId);
@@ -3980,6 +4004,7 @@ export function createTablePublishing({
     mayShowAll,
     holdCopies,
     recheckCopies,
+    copiesStillGo,
     newerRows,
     moveFixedCopies,
   });

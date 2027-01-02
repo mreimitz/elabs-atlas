@@ -773,11 +773,13 @@ const RAW = (why, n = 1, raw = n) => ({ why, n, raw });
  * what reads rows there is run by an operator on the database itself.
  */
 const READS = {
+  "chart-copy-rows.mjs readCopyRows": RAW("leaves answers out itself"),
   "comment-anchors-table.mjs row": RAW("leaves answers out itself"),
   "form-answers.mjs ownRows": RAW("the asker's own answers, by their entry"),
   "form-answers.mjs answerTotals": RAW(
     "how often each choice was given, for who may see the form's totals",
   ),
+  "review-services.mjs publishedRows": RAW("leaves answers out itself"),
   "table-answer-scope.mjs unseenSql": RAW(
     "how many answers are not shown, to take them off the row count",
   ),

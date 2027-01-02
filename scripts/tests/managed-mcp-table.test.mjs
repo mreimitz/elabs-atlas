@@ -116,6 +116,13 @@ function tableWorld({
       documentId: input.documentId,
       unmatched: rowOverrides.linkGaps?.(input) ?? {},
     }),
+    rowsRight: async (input) => {
+      calls.push(["rowsRight", input]);
+      return {
+        documentId: input.documentId,
+        rowsRight: rowOverrides.rowsRight ?? "none",
+      };
+    },
     // DG-583: describe's hidden columns, from the service that reads no row.
     hiddenColumns: async (input) => {
       calls.push(["hiddenColumns", input]);
@@ -124,6 +131,10 @@ function tableWorld({
         hiddenColumns: (await rowOverrides.list?.(input))?.hiddenColumns ?? [],
         ...(rowOverrides.linkedColumns
           ? { linkedColumns: rowOverrides.linkedColumns }
+          : {}),
+        // DG-588: the person's own request, answered only when it is asked for.
+        ...(rowOverrides.waitingRequest && input.waiting === true
+          ? { waitingRequest: rowOverrides.waitingRequest }
           : {}),
       };
     },
@@ -1436,6 +1447,177 @@ test("describe answers who is here and which rows the person may change, or name
   });
   assert.equal("rowsRight" in without.value, false);
   assert.ok(without.value.leftOut.includes("here and rowsRight: not answered"));
+});
+
+// DG-593: a table in Public whose draft has a new name and one column more. The live
+// services decide as table-live-services.mjs does: on the newest version only, so
+// they know no table for who reads only the published one.
+const inPublic = ({ about, right } = {}) => {
+  const asked = [];
+  const w = tableWorld({
+    yaml: TABLE_YAML.replace(
+      "views:",
+      "  - { key: margin, label: Margin, type: number }\nviews:",
+    ),
+    published: {
+      title: "Vendors",
+      yaml: TABLE_YAML.replace("title: Suppliers", "title: Vendors").replace(
+        "label: Name",
+        "label: Company",
+      ),
+    },
+    rows: {
+      query: () => ({ count: 2, marked: 1 }),
+      linkedFrom: () => [
+        { table: { id: TWIN, title: "Twins" }, key: "sup", label: "Vendor" },
+      ],
+      waitingRequest: ID(660),
+      rowsRight: right,
+    },
+    live: {
+      page: async () => assert.fail("describe asks no page"),
+      about: async (input) => {
+        asked.push(input.actor.id);
+        if (about) return about(input);
+        if (input.actor.id !== w.author.id) throw new StoreError("not-found");
+        return { here: [], rowsRight: "all" };
+      },
+    },
+  });
+  return {
+    ...w,
+    asked,
+    describe: (actor) =>
+      w.call("table", { verb: "describe", table: TABLE }, actor),
+  };
+};
+
+test("describe of a table in Public is whole for who may read only the publication", async () => {
+  const w = inPublic();
+  const { ok, value } = await w.describe(w.reader);
+  assert.equal(ok, true, JSON.stringify(value));
+  const { asOf, requestId: _request, ...told } = value;
+  assert.equal(typeof asOf, "string");
+  const { viewUrl, ...table } = told.table;
+  assert.ok(viewUrl === undefined || viewUrl.includes(TABLE), viewUrl);
+  assert.deepEqual(
+    { ...told, table },
+    {
+      verb: "describe",
+      table: { id: TABLE, title: "Vendors" },
+      columns: [
+        { key: "name", label: "Company", type: "text" },
+        { key: "amount", label: "Amount", type: "number", unit: "EUR" },
+        { key: "due", label: "Due", type: "date" },
+        { key: "paid", label: "Paid", type: "check" },
+        {
+          key: "status",
+          label: "Status",
+          type: "choice",
+          options: ["Open", "Paid"],
+        },
+      ],
+      rows: { change: "contributors", own: false },
+      views: [{ id: "all", name: "All", kind: "grid" }],
+      colours: [],
+      count: 2,
+      marked: 1,
+      weaknesses: [
+        {
+          kind: "marked",
+          count: 1,
+          note: "Values that do not fit their column, kept as typed.",
+        },
+        { kind: "after-today", column: "due", count: 2 },
+      ],
+      offers: [],
+      linkedFrom: [
+        { table: { id: TWIN, title: "Twins" }, key: "sup", label: "Vendor" },
+      ],
+      here: [],
+      rowsRight: "none",
+      hiddenColumns: [],
+      revisionId: "r-published",
+      etag: null,
+      leftOut: ["range (smallest, largest): not answered"],
+    },
+  );
+  const said = JSON.stringify(value);
+  for (const ofDraft of [
+    "Suppliers",
+    "margin",
+    "Margin",
+    `r-${TABLE}`,
+    ID(660),
+  ])
+    assert.ok(!said.includes(ofDraft), `${ofDraft}: ${said}`);
+  assert.deepEqual(w.asked, [w.reader.id]);
+  // Its author reads the draft as before, with the request that waits.
+  const { value: own } = await w.describe(w.author);
+  assert.deepEqual(
+    [own.table.title, own.revisionId, own.rowsRight, own.waitingRequest],
+    ["Suppliers", `r-${TABLE}`, "all", ID(660)],
+  );
+  assert.ok(own.columns.some(({ key }) => key === "margin"));
+});
+
+// Expected red with `rowsRight: "none"` for every reader in `describe`.
+test("describe of a table in Public says which rows its reader may change, as the row services decide", async () => {
+  for (const right of ["all", "own", "none"]) {
+    const w = inPublic({ right });
+    const { ok, value } = await w.describe(w.reader);
+    assert.equal(ok, true, JSON.stringify(value));
+    assert.deepEqual([value.here, value.rowsRight], [[], right]);
+    const [asked, ...more] = w.rowCalls("rowsRight");
+    assert.deepEqual(
+      [asked.documentId, asked.actor.id, more],
+      [TABLE, w.reader.id, []],
+    );
+  }
+});
+
+test("describe of a table in Public stays not-found for a stranger", async () => {
+  const w = inPublic();
+  const { ok, value } = await w.describe(w.stranger);
+  assert.equal(ok, false, JSON.stringify(value));
+  assert.equal(value.code, "not-found");
+  assert.deepEqual(w.asked, []);
+  assert.deepEqual(w.rowCalls("hiddenColumns"), []);
+});
+
+test("describe of a table in Public passes every other refusal of the live services on", async () => {
+  for (const code of ["forbidden", "service-unavailable"]) {
+    const w = inPublic({
+      about: () => {
+        throw new StoreError(code);
+      },
+    });
+    const { ok, value } = await w.describe(w.reader);
+    assert.equal(ok, false, JSON.stringify(value));
+    assert.equal(value.code, code);
+    assert.deepEqual(w.asked, [w.reader.id]);
+  }
+  // Something else that only bears the code is no such refusal.
+  const w = inPublic({
+    about: () => {
+      throw Object.assign(new Error("no table"), { code: "not-found" });
+    },
+  });
+  const { ok, value } = await w.describe(w.reader);
+  assert.equal(ok, false, JSON.stringify(value));
+  assert.deepEqual(w.rowCalls("rowsRight"), []);
+});
+
+test("describe is not-found when the draft it was reading is gone for the person meanwhile", async () => {
+  const w = inPublic({
+    about: () => {
+      throw new StoreError("not-found");
+    },
+  });
+  const { ok, value } = await w.describe(w.author);
+  assert.equal(ok, false, JSON.stringify(value));
+  assert.equal(value.code, "not-found");
+  assert.deepEqual(w.asked, [w.author.id]);
 });
 
 // DG-585: the verb deleted lists a table's deleted rows through the history

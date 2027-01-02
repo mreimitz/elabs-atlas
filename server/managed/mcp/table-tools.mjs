@@ -1279,7 +1279,8 @@ export function tableTools({
   /**
    * The same for whoever may read only what is published, as the page shows
    * it: the published title and text, whose `headRevisionId` is the published
-   * version, and no etag. Nothing says that a newer version exists.
+   * version, and no etag. Nothing says that a newer version exists. `published`
+   * tells the verb that this is how the table was read.
    */
   async function asPublished(actor, documentId) {
     const published = await proposals.getPublishedDocument({
@@ -1294,6 +1295,7 @@ export function tableTools({
       },
       yaml: published.snapshot?.root?.yaml,
       etag: null,
+      published: true,
     };
   }
 
@@ -1601,7 +1603,12 @@ export function tableTools({
         cost: 4,
         run: ({ actor, args, state }) =>
           noting(state, async () => {
-            const { document, source, etag } = await resolve(actor, args.table);
+            const {
+              document,
+              source,
+              etag,
+              published = false,
+            } = await resolve(actor, args.table);
             const asOf = new Date().toISOString();
             const {
               hiddenColumns = [],
@@ -1611,7 +1618,8 @@ export function tableTools({
             } = (await tableRows.hiddenColumns({
               actor,
               documentId: document.id,
-              waiting: true,
+              // A request is about the draft, which they may not read.
+              waiting: !published,
             })) ?? {};
             const hidden = new Set(hiddenColumns);
             const formulas = formulaColumns(source.columns ?? []);
@@ -1682,9 +1690,26 @@ export function tableTools({
               documentId: document.id,
             });
             // DG-589: who is in the table, and which rows this person may change.
+            // The live services read the newest version only, so they know no
+            // table for whoever reads the published one (DG-593). The row
+            // services decide for them, as for a write of theirs.
             const about =
               typeof tableLive?.about === "function"
-                ? await tableLive.about({ actor, documentId: document.id })
+                ? await tableLive
+                    .about({ actor, documentId: document.id })
+                    .catch(async (error) => {
+                      if (
+                        !published ||
+                        !(error instanceof StoreError) ||
+                        error.code !== "not-found"
+                      )
+                        throw error;
+                      const { rowsRight } = await tableRows.rowsRight({
+                        actor,
+                        documentId: document.id,
+                      });
+                      return { here: [], rowsRight };
+                    })
                 : null;
             const leftOut = [
               ...(checked.length > DESCRIBE_CHECKS_MAX

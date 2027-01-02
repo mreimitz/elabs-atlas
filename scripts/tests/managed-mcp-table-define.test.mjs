@@ -166,6 +166,7 @@ function world({
       calls.push(["dismissOffer", input]);
       return { documentId: input.documentId };
     },
+    rowsRight: async ({ documentId }) => ({ documentId, rowsRight: "none" }),
     hiddenColumns: async (input) => {
       calls.push(["hiddenColumns", input]);
       return {
@@ -853,6 +854,7 @@ test("the row services without hiddenColumns fail closed: no table tool, and the
       linkedFrom: fn,
       linkGaps: fn,
       dismissOffer: fn,
+      rowsRight: fn,
       hiddenColumns: async (x) => x,
     },
   });

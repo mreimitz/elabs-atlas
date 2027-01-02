@@ -56,6 +56,8 @@ const guests = (who, { first = [], more = [] } = {}) =>
  * `copy` whether the publication shows a fixed copy, `calls` more columns of Calls, `between` the
  * versions after the published one and before the newest, `answer` what more statements are
  * answered, before all others. A text or `calls` may be a function of the two tables' ids.
+ * `titles` is Guests' title now and as published, where one was recorded. With `own`
+ * Guests is in Alice's own folder, and she reads its newest version.
  */
 function world({
   published,
@@ -67,6 +69,8 @@ function world({
   calls = [],
   groups = [],
   answer = () => [],
+  titles = {},
+  own = false,
 }) {
   const f = fixture();
   const ids = { guests: randomUUID(), calls: randomUUID() };
@@ -105,7 +109,13 @@ function world({
       ...more,
     };
   };
-  made(ids.guests, head, { publicationId: publication });
+  made(ids.guests, head, {
+    publicationId: publication,
+    title: titles.now,
+    ...(own
+      ? { folderId: "alice-projects", ownerId: "alice", authorId: "alice" }
+      : {}),
+  });
   made(ids.calls, callsHead, {
     folderId: "alice-projects",
     ownerId: "alice",
@@ -138,6 +148,9 @@ function world({
     revisionDocumentId: ids.guests,
     revisionId: shown,
     proposalId: publication,
+    displayMetadata: titles.published
+      ? { status: "recorded", title: titles.published }
+      : { status: "unavailable", title: null },
   };
   const rowsOf = (list) =>
     list.map((one, i) => ({
@@ -162,7 +175,7 @@ function world({
     );
   const sent = [];
   const answers = [
-    ...answer({ ids, rows, callsHead }),
+    ...answer({ ids, rows, callsHead, shown }),
     [
       "SELECT s.id FROM table_stores s WHERE s.document_id",
       () => (copy ? [] : [{ id: stores.guests }]),
@@ -189,7 +202,24 @@ function world({
         {
           store_id: stores.guests,
           document_id: ids.guests,
-          title: "Guests",
+        },
+      ],
+    ],
+    // A write, done unless it touches a row of somebody else where only her own count.
+    [
+      "AS written",
+      (_values, text) => [
+        {
+          admitted: 1,
+          unchanged: true,
+          chk: {
+            foreign_rows: text.includes("l.created_by IS DISTINCT FROM")
+              ? 1
+              : 0,
+          },
+          applied: 1,
+          seq: "8",
+          written: [{ id: randomUUID(), version: 1, position: "2" }],
         },
       ],
     ],
@@ -290,7 +320,7 @@ function world({
     async query(text, values = []) {
       sent.push({ text, values });
       for (const [part, answer] of answers)
-        if (text.includes(part)) return { rows: answer(values) };
+        if (text.includes(part)) return { rows: answer(values, text) };
       throw new Error(`unexpected statement: ${text.slice(0, 120)}`);
     },
   };
@@ -336,6 +366,21 @@ function world({
     query: (input) =>
       services.query({ actor: alice, documentId: ids.guests, ...input }),
     find: (text) => services.findRows({ actor: alice, text }),
+    rights: () => services.rowsRight({ actor: alice, documentId: ids.guests }),
+    add: () =>
+      services.add({
+        actor: alice,
+        documentId: ids.guests,
+        rows: [{ cells: { no: "2" } }],
+      }),
+    change: () =>
+      services.change({
+        actor: alice,
+        documentId: ids.guests,
+        rows: [{ rowId: rows.guests[0].id, version: 1, cells: { no: "2" } }],
+      }),
+    answers: () => services.myAnswers({ actor: alice }),
+    exported: () => services.exportMyAnswers({ actor: alice }),
     /** What links to the first of her calls, and its delete. */
     linkedFrom: () =>
       services.linkedFrom({
@@ -389,6 +434,151 @@ test("published as text, a Person column by now: the reader sees names, a hidden
   // A formula over it would spell out the id: it is not shown.
   assert.ok(cellsOf(answer).every((cells) => !("tag" in cells)));
   assert.deepEqual(answer.people, {});
+});
+
+test("a table read as published is named as published in the table that links to it", async () => {
+  for (const [published, said] of [
+    ["Guests", "Guests"],
+    [undefined, "Published document"],
+  ]) {
+    const w = late({ titles: { now: "Guests, not out yet", published } });
+    const { linkedColumns } = await w.list("calls");
+    assert.deepEqual(linkedColumns.sup.table, {
+      id: w.ids.guests,
+      title: said,
+    });
+  }
+});
+
+test("a search names a table as published, or as it is now for who reads the draft", async () => {
+  const titles = { now: "Guests, not out yet", published: "Guests" };
+  const text = guests("text");
+  const given = { published: text, now: text, cells: [{ no: "77" }], titles };
+  const found = async (w) =>
+    (await w.find("77")).rows.map(({ documentId, title }) => [
+      documentId,
+      title,
+    ]);
+  const reader = world(given);
+  assert.deepEqual(await found(reader), [[reader.ids.guests, "Guests"]]);
+  const author = world({ ...given, own: true });
+  assert.deepEqual(await found(author), [
+    [author.ids.guests, "Guests, not out yet"],
+  ]);
+  const { linkedColumns } = await author.list("calls");
+  assert.equal(linkedColumns.sup.table.title, "Guests, not out yet");
+});
+
+// Expected red without `title: read.d.title` in `openAnswerStores`.
+test("her own answers, listed and exported, name a table as published", async () => {
+  const titles = { now: "Guests, not out yet", published: "Guests" };
+  const text = guests("text");
+  const given = {
+    published: text,
+    now: text,
+    cells: [{ no: "77" }],
+    titles,
+    answer: ({ ids }) => {
+      const store_id = randomUUID();
+      return [
+        [
+          "a.answers, a.deleted",
+          () => [
+            {
+              store_id,
+              document_id: ids.guests,
+              title: titles.now,
+              answers: 1,
+              deleted: 0,
+            },
+          ],
+        ],
+        [
+          "r.private_answer,",
+          () => [
+            {
+              store_id,
+              id: randomUUID(),
+              cells: { no: "77" },
+              private_answer: false,
+              at: "2026-01-01T00:00:00.000000Z",
+            },
+          ],
+        ],
+      ];
+    },
+  };
+  for (const [own, said] of [
+    [false, titles.published],
+    [true, titles.now],
+  ])
+    for (const read of ["answers", "exported"]) {
+      const { tables } = await world({ ...given, own })[read]();
+      assert.deepEqual(
+        tables.map(({ title, answers }) => [title, answers.length]),
+        [[said, 1]],
+        read,
+      );
+    }
+});
+
+/**
+ * Guests as published with `rows`, its setting for who changes rows, and what a real write of
+ * Alice's ends in. The double answers a write as done; a change of somebody else's row is
+ * counted as foreign where the statement asks for that, as it does for who may change only
+ * their own.
+ */
+const changing = (rows, more = {}) => {
+  const text = tableText("Guests", [column("no", "type: text")]);
+  return world({
+    published: `${text}${rows}`,
+    cells: [{ no: "1" }],
+    ...more,
+    answer: ({ shown }) => [
+      [
+        "SELECT d.head_revision_id AS id",
+        () => [{ id: shown, shown: null, home: null }],
+      ],
+    ],
+  });
+};
+const ends = (run) =>
+  run().then(
+    () => "done",
+    (error) => error.code,
+  );
+
+// Each answer is held against a write of the same person. Expected red with "none" for every
+// reader of a publication: the first two.
+test("which rows a reader of the publication may change is what a write of hers finds", async () => {
+  for (const [rows, more, right, add, change] of [
+    ["rows: { change: readers }\n", {}, "all", "done", "done"],
+    [
+      "rows: { change: readers, own: true }\n",
+      {},
+      "own",
+      "done",
+      "not-own-row",
+    ],
+    ["", {}, "none", "forbidden", "forbidden"],
+    ["rows: { change: owners }\n", {}, "none", "forbidden", "forbidden"],
+    // A fixed copy takes no change, whatever its table says.
+    [
+      "rows: { change: readers }\n",
+      { copy: true },
+      "none",
+      "forbidden",
+      "forbidden",
+    ],
+  ]) {
+    const w = changing(rows, more);
+    const told = await w.rights();
+    assert.deepEqual(told, { documentId: w.ids.guests, rowsRight: right });
+    // It reads only.
+    for (const { text } of w.sent)
+      assert.doesNotMatch(text, /INSERT|UPDATE|DELETE|FOR (SHARE|KEY)/, rows);
+    assert.deepEqual([await ends(w.add), await ends(w.change)], [add, change]);
+  }
 });
 
 test("published as a Person column, text by now: the reader sees the text as it stands", async () => {

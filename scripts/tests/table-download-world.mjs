@@ -109,6 +109,10 @@ export function world(tables, { switches = {} } = {}) {
         revisionDocumentId: id,
         revisionId: rev,
         proposalId: proposal,
+        displayMetadata: {
+          status: "recorded",
+          title: one.publishedTitle ?? one.title ?? name,
+        },
       };
       f.facts.proposals[proposal] = {
         ...structuredClone(f.facts.proposals.q8),

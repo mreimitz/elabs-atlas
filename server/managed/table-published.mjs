@@ -63,6 +63,36 @@ export async function publicationAnswers(tx, proposalId) {
   return rows[0]?.answers ?? null;
 }
 
+/**
+ * DG-588: whether table `linked` in Public already shows revision `r` with the
+ * answers of `entry`, its entry in an approved request: it is then not
+ * published again. A fixed copy and the rows of another table are taken anew
+ * each time, so never those.
+ *
+ * DG-593: who reads only the publication sees the title recorded with it, so
+ * `title` says whether that is the entry's too; one that recorded no title
+ * has another. Answers `{ content, title }`.
+ */
+export async function shownAsSent(tx, linked, r, entry) {
+  const not = { content: false, title: false };
+  if (!linked.publicationId || entry.carries) return not;
+  if (entry.rows !== "move" || Object.values(entry.sources).includes("show"))
+    return not;
+  const current = await tx.publications.get(linked.publicationId),
+    before = await publicationAnswers(tx, current.proposalId),
+    plain = (sources) => JSON.stringify(Object.entries(sources ?? {}).sort());
+  return {
+    content:
+      (await tx.revisions.get(current.revisionId)).contentHash ===
+        r.contentHash &&
+      before?.rows === "move" &&
+      plain(before.sources) === plain(entry.sources),
+    title:
+      current.displayMetadata?.status === "recorded" &&
+      current.displayMetadata.title === entry.title,
+  };
+}
+
 /** The copies approved publications of a document show, the newest first. */
 const SHOWN = `SELECT s.id, s.kind, s.source_store_id, s.shown_columns, s.created_at
     FROM table_stores s

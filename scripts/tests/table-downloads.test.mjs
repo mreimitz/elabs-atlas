@@ -158,6 +158,10 @@ function world(
         revisionDocumentId: id,
         revisionId: rev,
         proposalId: proposal,
+        displayMetadata: {
+          status: "recorded",
+          title: one.publishedTitle ?? one.title ?? name,
+        },
       };
       f.facts.proposals[proposal] = {
         ...structuredClone(f.facts.proposals.q8),
@@ -1213,6 +1217,61 @@ test("a published table's reader gets the published state, never the draft", asy
   assert.ok(!JSON.stringify(page).includes("DRAFT-ONLY"));
   const own = await w.plan("bob", "list", internal);
   assert.deepEqual(labels(own.tables[0]), ["Name", "Draft plan"]);
+});
+
+test("a file of a publication is named as published, a file of the draft as it is now", async () => {
+  const text = (title, suppliers) =>
+    tableText(title, [
+      "key: name, label: Name, type: text",
+      ...(suppliers
+        ? [
+            `key: sup, label: Supplier, type: link, table: ws/${suppliers}`,
+            "key: city, label: City, type: lookup, via: sup, column: city",
+          ]
+        : ["key: city, label: City, type: text"]),
+    ]);
+  const w = world((ids) => ({
+    book: {
+      title: "Draft book",
+      publishedTitle: "Book",
+      kind: "workbook",
+      published: "workbook: 1\n",
+    },
+    jobs: {
+      title: "Draft jobs",
+      publishedTitle: "Jobs",
+      published: text("Jobs", ids.firms),
+      text: text("Draft jobs", ids.firms),
+    },
+    firms: {
+      title: "Draft firms",
+      publishedTitle: "Firms",
+      published: text("Firms"),
+      text: text("Draft firms"),
+    },
+  }));
+  const said = async (who) => {
+    const jobs = await w.plan(who, "jobs", internal);
+    const book = await w.plan(who, "book", internal, "workbook");
+    const source = jobs.tables[0].columns.find(({ key }) => key === "city");
+    return {
+      titles: [jobs.title, jobs.tables[0].title, book.title],
+      files: [jobs.fileName, book.fileName].map((name) =>
+        name.replace(/ ?\d{4}-\d\d-\d\d.*/, ""),
+      ),
+      source: source.source,
+      draft: /Draft/.test(JSON.stringify([jobs, book])),
+    };
+  };
+  const reader = await said("alice");
+  assert.deepEqual(reader.titles, ["Jobs", "Jobs", "Book"]);
+  assert.deepEqual(reader.files, ["Jobs", "Book"]);
+  assert.equal(reader.draft, false);
+  // A linked table is named as its reader reads it.
+  assert.match(reader.source, /City from Firms/);
+  const author = await said("bob");
+  assert.deepEqual(author.titles, ["Draft jobs", "Draft jobs", "Draft book"]);
+  assert.match(author.source, /City from Draft firms/);
 });
 
 test("a table or workbook the person cannot read is not found", async () => {

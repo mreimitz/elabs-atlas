@@ -13,6 +13,7 @@ import {
   viewConditions,
 } from "./table-internal-columns.mjs";
 import { createTableGraph, opener } from "./table-links.mjs";
+import { publishedTitle } from "./projections.mjs";
 import {
   drawn,
   filterInPublic,
@@ -329,7 +330,8 @@ export function createTableDownloadServices(config) {
     c.decide(facts, actor, state.now, "publication.read", published);
     return {
       f: facts,
-      d: target,
+      // The title it was published with: a newer one is the draft's.
+      d: { ...target, title: publishedTitle(pub.displayMetadata) },
       revisionId: pub.revisionId,
       revisionDocumentId: pub.revisionDocumentId,
       publicationId: d.publicationId,

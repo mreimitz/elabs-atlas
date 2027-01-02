@@ -4644,6 +4644,229 @@ test("DG-588 a table published to Public with its rows", async (t) => {
     );
   });
 
+  // DG-593: the live services read the newest version only, so for Eva they know
+  // no table. Expected red without the `catch` on `about` in `describe`
+  // (mcp/table-tools.mjs): not-found. And with `d` for `{ ...d, title: ... }` in
+  // `publishedTable` (table-row-services.mjs): her own table names the visits
+  // by their newer title.
+  await t.test(
+    "an assistant describes a table she reads only as published",
+    async () => {
+      const { shown } = await moved("Visits described", TEXT, ["One", "Two"]);
+      const calls = await callsTo(shown, "Calls described");
+      await outOfPublic(shown, "Visits described moved out");
+      const described = async (id, secret) => {
+        const res = await asked({ verb: "describe", table: id }, secret);
+        const { result } = ok(res);
+        assert.notEqual(result.isError, true, res.body);
+        const { asOf, requestId, ...told } = JSON.parse(result.content[0].text);
+        assert.ok(asOf, res.body);
+        return { body: res.body, told };
+      };
+      const { told: before } = await described(shown);
+      assert.equal(before.table.title, "Visits described");
+      assert.deepEqual(
+        before.columns.map(({ key, label }) => [key, label]),
+        [
+          ["no", "No"],
+          ["who", "Who"],
+        ],
+      );
+      assert.deepEqual(
+        [before.here, before.rowsRight, before.offers, before.etag],
+        [[], "none", [], null],
+      );
+      assert.equal(before.count, 2);
+      assert.equal("waitingRequest" in before, false);
+
+      await unpublished(shown, (yaml) =>
+        yaml
+          .replace(/title: .*/, "title: Newer title")
+          .replace("label: Who", "label: Newer label")
+          .replace(
+            "views:",
+            "  - { key: later, label: Newer column, type: text }\nviews:",
+          ),
+      );
+      await rename(shown, "Newer title", erin);
+      const { headRevisionId } = await head(shown, erin);
+      const after = await described(shown);
+      assert.deepEqual(after.told, before);
+      const linking = await described(calls);
+      assert.deepEqual(
+        linking.told.columns.find(({ key }) => key === "sup").linksTo,
+        { id: shown, title: "Visits described" },
+      );
+      for (const { body } of [after, linking])
+        for (const newer of ["Newer", "later", headRevisionId])
+          assert.ok(!body.includes(newer), body);
+
+      // Who has no way to the table is told of none.
+      const { secret: paulasKey } = ok(
+        await send(paula, "POST", "/api/v1/me/api-keys", {
+          name: "describes nothing",
+          validity: "7d",
+        }),
+        201,
+      );
+      const refusal = ok(
+        await asked({ verb: "describe", table: shown }, paulasKey),
+      ).result;
+      assert.equal(refusal.isError, true);
+      assert.equal(JSON.parse(refusal.content[0].text).code, "not-found");
+    },
+  );
+
+  // DG-593: who reads only the publication is told the title it recorded, so a
+  // table of a workbook that only got another name is published again for it.
+  // Expected red with `if (same.content) continue;` in `deliverTables`
+  // (review-services.mjs): the reader keeps the old name everywhere.
+  await t.test(
+    "a workbook's table that only got another name has it in Public, once",
+    async () => {
+      const book = await pair("Renamed inside");
+      await publish(book.id, { rows: "move" });
+      const orders = await publishedAs(book.orders);
+      const suppliers = await publishedAs(book.suppliers);
+      const stateOf = async () => ({
+        publications: [
+          await publicationOf(orders),
+          await publicationOf(suppliers),
+        ],
+        // Nothing of the rows is taken or written anew.
+        stores: (
+          await w.db.query(
+            "SELECT id, kind, change_seq::text AS seq, row_count::int AS n FROM table_stores WHERE document_id=ANY($1) ORDER BY id",
+            [[orders, suppliers]],
+          )
+        ).rows,
+      });
+      const named = async (title, old) => {
+        assert.equal(
+          ok(await page(orders, eva)).linkedColumns.sup.table.title,
+          title,
+        );
+        assert.deepEqual(
+          (await searched("555-1001"))
+            .filter(({ documentId }) => documentId === suppliers)
+            .map((row) => row.title),
+          [title],
+        );
+        const file = { format: "csv", columns: "all", audience: "internal" };
+        for (const what of ["plan", "rows"]) {
+          const { body, status } = await send(
+            eva,
+            "POST",
+            `/api/v1/tables/${suppliers}/download-${what}`,
+            file,
+          );
+          assert.equal(status, 200, body);
+          // Only the plan names the table; the rows carry no title.
+          assert.ok(!body.includes(old), body);
+          if (what === "plan") assert.ok(body.includes(title), body);
+          else assert.ok(body.includes("555-1001"), body);
+        }
+        const { result } = ok(
+          await asked({ verb: "describe", table: suppliers }),
+        );
+        const told = JSON.parse(result.content[0].text);
+        assert.equal(told.table?.title, title, result.content[0].text);
+        assert.equal(told.count, 1);
+        assert.deepEqual(
+          (await cells(suppliers, eva)).map(({ name, phone }) => [name, phone]),
+          [["North", "555-1001"]],
+        );
+        assert.equal((await cells(orders, eva))[0].sup[0].text, "North");
+      };
+      const sentAgain = async () => approve(ok(await submit(book.id), 201));
+      await named("Suppliers", "Vendors");
+      const first = await stateOf();
+
+      // Sent again with nothing else: no table is published again.
+      await sentAgain();
+      assert.deepEqual(await stateOf(), first);
+
+      await rename(book.suppliers, "Vendors", author);
+      await named("Suppliers", "Vendors");
+      await sentAgain();
+      await named("Vendors", "Suppliers");
+      const second = await stateOf();
+      assert.equal(second.publications[0], first.publications[0]);
+      assert.notEqual(second.publications[1], first.publications[1]);
+      assert.deepEqual(second.stores, first.stores);
+
+      // The same again, also where the table in Public was called otherwise meanwhile.
+      await sentAgain();
+      assert.deepEqual(await stateOf(), second);
+      await rename(suppliers, "Firms", erin);
+      await named("Vendors", "Firms");
+      await sentAgain();
+      assert.deepEqual(await stateOf(), second);
+      assert.equal((await head(suppliers, erin)).title, "Vendors");
+    },
+  );
+
+  // DG-593: the cells are of the unpublished text's types, and no row is written for a name.
+  // Expected red with `if (same.content && same.title) continue;` in `deliverTables`
+  // (review-services.mjs): every cell is converted twice, in the approver's name.
+  await t.test(
+    "another name waits while an unpublished version is above the published one",
+    async () => {
+      const book = await pair("Renamed under a draft");
+      await publish(book.id, { rows: "move" });
+      const orders = await publishedAs(book.orders);
+      const erins = (
+        await personalFolders(folders, {
+          actor: erin.actor,
+          requestId: randomUUID(),
+        })
+      ).children["personal-documents"].id;
+      const hers = await table(
+        "Only hers",
+        suppliersText("Only hers"),
+        erins,
+        erin,
+      );
+      const SUP = /^ *- \{ key: sup, .*$/m;
+      await unpublished(orders, (yaml) => {
+        assert.match(yaml, SUP);
+        return yaml
+          .replace(
+            SUP,
+            // Nobody else opens the table the second one links to: no publication.
+            `  - { key: sup, label: Supplier, type: text }\n  - { key: own, label: Own, type: link, table: ws/${hers} }`,
+          )
+          .replace(/^ *- \{ key: (phone|rate|level|cost), .*\n/gm, "");
+      });
+      const stateOf = async () => ({
+        text: await text(orders),
+        rows: (
+          await w.db.query(
+            "SELECT r.id, r.version::text AS version, r.cells FROM table_rows r JOIN table_stores s ON s.id=r.store_id WHERE s.document_id=$1 AND s.kind='table' ORDER BY r.id",
+            [orders],
+          )
+        ).rows,
+        changes: (
+          await w.db.query(
+            "SELECT s.change_seq::text AS seq, (SELECT count(*)::int FROM table_row_changes c WHERE c.store_id=s.id) AS n FROM table_stores s WHERE s.document_id=$1 AND s.kind='table'",
+            [orders],
+          )
+        ).rows,
+      });
+      const before = await stateOf();
+      assert.equal(before.rows.length, 1);
+      assert.equal(before.rows[0].cells.sup, "North", "the save wrote text");
+      const shown = await publicationOf(orders);
+      const was = ok(await page(orders, eva)).rows;
+
+      await rename(book.orders, "Bills", author);
+      await approve(ok(await submit(book.id), 201));
+      assert.equal(await publicationOf(orders), shown);
+      assert.deepEqual(await stateOf(), before);
+      assert.deepEqual(ok(await page(orders, eva)).rows, was);
+    },
+  );
+
   const { secret: authorsKey } = ok(
     await send(author, "POST", "/api/v1/me/api-keys", {
       name: "reads what links here",

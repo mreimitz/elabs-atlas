@@ -114,9 +114,9 @@ import {
  * request under the same key 409 `idempotency-conflict`; a tampered or
  * foreign cursor 400 `invalid-cursor`; then `writeError`.
  */
-// `findRows`, `hiddenColumns` and `linkGaps` have no route: the MCP slice reaches them
-// through the adapter (DG-583: hiddenColumns names, for the table tool's
-// describe, the columns a person may not read).
+// `findRows`, `hiddenColumns`, `linkGaps` and `rowsRight` have no route: the MCP slice
+// reaches them through the adapter (DG-583: hiddenColumns names, for the table tool's
+// describe, the columns a person may not read; DG-593: rowsRight, the rows they may change).
 const ADAPTER_METHODS = Object.freeze([
   "list",
   "query",
@@ -130,6 +130,7 @@ const ADAPTER_METHODS = Object.freeze([
   "linkedFrom",
   "linkGaps",
   "hiddenColumns",
+  "rowsRight",
 ]);
 // DG-615 (slice S5): the erase route's methods. Optional in the adapter
 // (a services double without them keeps the other routes); without them the

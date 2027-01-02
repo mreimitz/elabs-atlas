@@ -232,6 +232,7 @@ test("a slow rows list and rows query are answered 200 past the idle limit with 
       linkGaps: refused,
       dismissOffer: refused,
       hiddenColumns: refused,
+      rowsRight: refused,
     },
   });
   holder.sockets = sockets;

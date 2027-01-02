@@ -247,10 +247,20 @@ export function projectManagedSession(model) {
   });
 }
 const projectSubject = (model) => dto("Subject", model);
+/** The title kept with a publication or a review, else `fallback`. */
+const frozenTitle = (metadata, fallback) =>
+  metadata?.status === "recorded" ? metadata.title : fallback;
+/**
+ * The title a publication is shown by, from its `displayMetadata`. The
+ * document's own title may be newer than the publication: only for whoever
+ * reads the draft.
+ */
+export const publishedTitle = (metadata) =>
+  frozenTitle(metadata, "Published document");
 function display(metadata, fallback) {
   validateShownModel("FrozenDisplayMetadata", metadata);
   return {
-    title: metadata.status === "recorded" ? metadata.title : fallback,
+    title: frozenTitle(metadata, fallback),
     kind: metadata.kind,
     displayMetadataStatus: metadata.status,
   };

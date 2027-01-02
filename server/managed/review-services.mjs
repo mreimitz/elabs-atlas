@@ -81,7 +81,7 @@ import {
   ownedBy,
   ownedChartRefused,
 } from "./owned-charts.mjs";
-import { publicationAnswers } from "./table-published.mjs";
+import { publicationAnswers, shownAsSent } from "./table-published.mjs";
 import { refuseFormPublishing } from "./form-source-check.mjs";
 import { holdingTables } from "./chart-table-guard.mjs";
 import {
@@ -3970,7 +3970,18 @@ export function createReviewServices(config) {
           });
           linked = await tx.documents.get(linked.id);
         }
-        if (await sameTable(tx, linked, r, entry)) continue;
+        const same = await shownAsSent(tx, linked, r, entry);
+        // DG-593: for another title alone the text Public shows is published
+        // again only while it is the head's too. Under an unpublished text the
+        // cells are of that text's types, and the history would say otherwise:
+        // the new title then waits for the next text to be published.
+        if (
+          same.content &&
+          (same.title ||
+            (await tx.revisions.get(linked.headRevisionId)).contentHash !==
+              r.contentHash)
+        )
+          continue;
         await tableKeysKept(
           tx,
           linked,
@@ -4019,26 +4030,6 @@ export function createReviewServices(config) {
         throw new StoreError("transaction-retry-required");
       throw error;
     }
-  }
-  /**
-   * DG-588: whether table `linked` in Public already shows revision `r` with
-   * the answers of `entry`: it is then not published again. A fixed copy and
-   * the rows of another table are taken anew each time, so never those.
-   */
-  async function sameTable(tx, linked, r, entry) {
-    if (!linked.publicationId) return false;
-    if (entry.carries) return false;
-    if (entry.rows !== "move" || Object.values(entry.sources).includes("show"))
-      return false;
-    const current = await tx.publications.get(linked.publicationId),
-      before = await publicationAnswers(tx, current.proposalId),
-      plain = (sources) => JSON.stringify(Object.entries(sources ?? {}).sort());
-    return (
-      (await tx.revisions.get(current.revisionId)).contentHash ===
-        r.contentHash &&
-      before?.rows === "move" &&
-      plain(before.sources) === plain(entry.sources)
-    );
   }
   /**
    * What approving `proposalId` does with tables, or null when nothing was

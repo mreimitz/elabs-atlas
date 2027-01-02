@@ -98,6 +98,7 @@ import {
   storeBehind,
 } from "./table-published.mjs";
 import { mayOwnDocuments } from "./owned-charts.mjs";
+import { publishedTitle } from "./projections.mjs";
 import { requireAuthoring } from "./source-selection.mjs";
 import { dropSharedReads } from "./repositories/read-models.mjs";
 
@@ -461,7 +462,14 @@ export function createTableRowServices(config) {
     if (!definition) throw new TableRowsError("table-unreadable");
     return withOwnHead(
       tx,
-      { f, d, ...definition, revisionId: pub.revisionId, publicationId },
+      {
+        f,
+        // The title it was published with: a newer one is the draft's.
+        d: { ...d, title: publishedTitle(pub.displayMetadata) },
+        ...definition,
+        revisionId: pub.revisionId,
+        publicationId,
+      },
       (revisionId, id) => definitionOf(tx, revisionId, id),
     );
   }
@@ -1062,6 +1070,8 @@ export function createTableRowServices(config) {
         const read = await readable(tx, actor, state, held.documentId);
         open.push({
           ...held,
+          // As `readable` names it: who reads only the publication gets its title.
+          title: read.d.title,
           columns: read.ownColumns ?? read.columns,
           behind: read.behind ?? null,
         });
@@ -2919,7 +2929,7 @@ export function createTableRowServices(config) {
       return read(async (tx) => {
         const state = await c.authenticate(tx, actor);
         const { rows: candidates } = await tx.query(
-          `SELECT s.id AS store_id, d.id AS document_id, d.title
+          `SELECT s.id AS store_id, d.id AS document_id
              FROM public.table_stores s
              JOIN public.documents o ON o.id = s.document_id
              -- DG-588: a table taken back from Public is its draft's again.
@@ -2983,7 +2993,8 @@ export function createTableRowServices(config) {
             tables.push({
               storeId: candidate.store_id,
               documentId: candidate.document_id,
-              title: candidate.title,
+              // As decided for this person: a newer title is the draft's.
+              title: decided.d.title,
               keys,
             });
         }
@@ -3415,6 +3426,28 @@ export function createTableRowServices(config) {
             max: UNMATCHED_NAMES_MAX,
           }),
         };
+      });
+    },
+
+    /**
+     * DG-593: which rows this person may change, `{ documentId, rowsRight }`:
+     * `all`, `own` or `none`. Decided as a write of theirs is (`writable`),
+     * with the publication where that is all they read; a fixed copy is
+     * `none`. It reads only and holds nothing.
+     */
+    async rowsRight(input) {
+      const documentId = requireUuid(input.documentId);
+      return read(async (tx) => {
+        const { actor, state } = await enter(tx, input.actor);
+        const opened = await readable(tx, actor, state, documentId);
+        try {
+          const { ownOnly } = await writable(tx, actor, state, opened);
+          return { documentId, rowsRight: ownOnly ? "own" : "all" };
+        } catch (error) {
+          if (!(error instanceof StoreError) || error.code !== "forbidden")
+            throw error;
+          return { documentId, rowsRight: "none" };
+        }
       });
     },
 

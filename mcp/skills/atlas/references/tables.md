@@ -125,6 +125,8 @@ two, under the name of the person you act for.
 - `describe` answers `here`, who has the table open now (`id`, `name`; empty when your person may
   not edit the table; working through a key never shows them as here), and `rowsRight`: `all`, `own` (only rows your person added)
   or `none`. With `none`, do not try to write.
+  If you can read only the published table, `here` is empty, `rowsRight` says which rows you may
+  change, and `waitingRequest` is left out.
 - `changes` with `after` lists what changed since, oldest first: `after` is the `changeSeq` of your
   last `read`, `changes` or `write`. Each change says the row, `op` (`add`, `set`, `move`, `delete`),
   the columns (`keys`), who (`author`, named in `people`), when, and the new `values`. While `more`

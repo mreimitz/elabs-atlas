@@ -725,6 +725,7 @@ function fakeAdapters({ overrides = {}, clock = Date.now } = {}) {
       offers: method("listTableOffers", { offers: [] }),
       linkedFrom: method("listTableLinkedFrom", { links: [] }),
       linkGaps: method("tableLinkGaps", { unmatched: {} }),
+      rowsRight: method("tableRowsRight", { rowsRight: "none" }),
       dismissOffer: method("dismissTableOffer", {}),
     },
     // DG-334: the tool groups stored on the API key (a key created after

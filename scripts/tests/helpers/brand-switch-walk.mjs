@@ -206,6 +206,9 @@ async function switchPart(
       "is off brand",
     );
     await expect(toggle).toHaveCount(0);
+    await expect(
+      window_.getByText("Change this on a wider screen.", { exact: true }),
+    ).toBeVisible();
   });
   await shot(admin, "brand-switch-phone");
   await close();

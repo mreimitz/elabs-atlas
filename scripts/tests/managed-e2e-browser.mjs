@@ -119536,6 +119536,82 @@ async function folderDesignWalk(origin, { admin, adminName }) {
     publishedDoomed.status === 201,
     `${publishedDoomed.status} ${JSON.stringify(publishedDoomed.body).slice(0, 200)}`,
   );
+  // DG-610: a story that names this folder's design system in its own text is refused when it
+  // is proposed to Public (the workspace keeps folder systems out unless a setting allows it),
+  // and the dialog says why. The story goes to the Trash before the system does.
+  const storyTitle = `Folder design story ${stamp}`;
+  const story = await apiRaw(admin, "POST", "/api/v1/stories", {
+    folderId: sub,
+    title: storyTitle,
+    yaml: [
+      "---",
+      "kind: customer-pitch",
+      `template: walktrash${stamp}`,
+      `title: "${storyTitle}"`,
+      'customer: ""',
+      "story:",
+      "  routes:",
+      "    - id: rt-main",
+      "      title: Main",
+      "      default: true",
+      "      stops: [s-open]",
+      "---",
+      "",
+      "--- {#s-open layout=cover}",
+      `# ${storyTitle}`,
+      "## Drawn with a folder's design system",
+      "",
+    ].join("\n"),
+  });
+  check(
+    `${who}: a story naming the subfolder's design system is saved`,
+    story.status === 201 && story.body?.valid !== false,
+    `${story.status} ${JSON.stringify(story.body).slice(0, 300)}`,
+  );
+  await admin.goto(`${origin}/#m/doc/${story.body.id}`, {
+    waitUntil: "domcontentloaded",
+  });
+  await admin.reload({ waitUntil: "domcontentloaded" });
+  await fileMenu(admin, "Publish to Public…");
+  const publish = publishDialogOf(admin);
+  await choosePublicFolder(admin, publish, "Assets");
+  await publishNext(publish);
+  await publish
+    .getByLabel("Note for the reviewer")
+    .fill("Please publish my story.");
+  const refused = await responseTo(
+    admin,
+    answers("POST", (path) => path === "/api/v1/proposals"),
+    () => sendForReview(publish).click(),
+  );
+  await verify(
+    `${who}: proposing it to Public is refused and the dialog says why`,
+    async () => {
+      expect(refused.status()).toBe(400);
+      await expect(publish.getByRole("alert")).toHaveText(
+        "This workspace keeps folder design systems out of Public. Choose one of the workspace's official designs, or keep it outside Public.",
+      );
+    },
+  );
+  await admin.keyboard.press("Escape");
+  await expect(publish).toHaveCount(0);
+  const storyNow = await apiRaw(
+    admin,
+    "GET",
+    `/api/v1/documents/${story.body.id}`,
+  );
+  const storyBinned = await apiRaw(
+    admin,
+    "DELETE",
+    `/api/v1/documents/${story.body.id}`,
+    undefined,
+    { "If-Match": storyNow.etag },
+  );
+  check(
+    `${who}: the story moves to the Trash`,
+    [200, 204].includes(storyBinned.status),
+    storyBinned.status,
+  );
   const named = await apiRaw(
     admin,
     "PUT",
@@ -119570,7 +119646,7 @@ async function folderDesignWalk(origin, { admin, adminName }) {
     trashedItem?.status === "warning",
     JSON.stringify(trashedItem),
   );
-  // The page is still at #m/design from step 7: the same address alone reads nothing again.
+  // The page may already be at #m/design: the same address alone reads nothing again.
   await admin.goto(`${origin}/#m/design`);
   await admin.reload({ waitUntil: "domcontentloaded" });
   const warning = admin.locator(

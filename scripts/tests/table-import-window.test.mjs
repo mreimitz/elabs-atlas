@@ -388,7 +388,7 @@ test("many causes are all counted, and a shortened list says how many more", asy
   assert.match(text(), /and 1 more cause/);
   assert.match(text(), /and 8 more/);
   await tab("Not brought in");
-  assert.match(text(), /and 4 more/);
+  assert.match(text(), /and 5 more/);
 });
 
 test("without a comparison the tab says why", async () => {

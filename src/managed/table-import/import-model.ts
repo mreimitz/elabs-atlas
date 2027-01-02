@@ -70,6 +70,12 @@ export interface PlanTable {
   colours: Listed<{ range: string; words: string }>;
 }
 
+/** A table in short, as `allTables` names it. */
+export type PlanTableShort = Pick<
+  PlanTable,
+  "key" | "sheet" | "range" | "title" | "rows"
+>;
+
 export interface PlanConnection {
   from: string;
   column: string;
@@ -228,6 +234,8 @@ export interface TableImportPlan {
   file: { kind: "workbook" | "csv"; name: string };
   sheets: Listed<PlanSheet>;
   tables: Listed<PlanTable>;
+  /** Every table, also those `tables` leaves unsaid; missing in a plan kept before it existed. */
+  allTables?: Listed<PlanTableShort>;
   connections: Listed<PlanConnection>;
   suggestions: Listed<PlanSuggestion>;
   formulas: Listed<PlanFormula>;
@@ -289,6 +297,19 @@ export interface TableImportPlan {
   comparison: PlanComparison | null;
   csv: PlanCsv | null;
   comparisonError: string | null;
+}
+
+/** What the person decided about the plan (`TableImportChoices` of the contract). */
+export interface TableImportChoices {
+  name: string;
+  /** Keys of the plan's tables that are not brought in. */
+  leftOut: string[];
+  /** Suggested connections to make; none of a table that is left out. */
+  suggestions: { from: string; column: string; to: string }[];
+  /** CSV columns whose dates do not decide, read as dates in this order; the rest stay text. */
+  dates: { column: number; order: "day-first" | "month-first" }[];
+  /** Formula columns that keep the values Excel saved; missing when there are none. */
+  savedValues?: { table: string; column: string }[];
 }
 
 export type TableImportState =

@@ -193,6 +193,7 @@ import {
   parseTableImport,
 } from "./guards";
 import type { TableImport } from "./table-import/import-model";
+import type { TableImportChoices } from "./table-import/import-model";
 import type {
   DownloadPlan,
   DownloadRow,
@@ -1299,12 +1300,23 @@ export interface ManagedClient {
     importId: string,
     signal?: AbortSignal,
   ): Promise<TableImport>;
+  /**
+   * DG-592: makes the workbook of a `ready` import. It answers once the work has begun; the
+   * same `key` with the same choices answers how far it is.
+   */
+  commitTableImport(
+    folderId: string,
+    importId: string,
+    choices: TableImportChoices,
+    key: string,
+    signal?: AbortSignal,
+  ): Promise<TableImport>;
   readTableImport(
     folderId: string,
     importId: string,
     signal?: AbortSignal,
   ): Promise<TableImport>;
-  /** DG-592: the import, its file and its plan are gone. */
+  /** DG-592: the import, its file and its plan are gone; a workbook that is made stays. */
   stopTableImport(folderId: string, importId: string): Promise<void>;
   /** `POST /tables/{id}/download-plan` or `/workbooks/{id}/download-plan` (DG-591). Reads only. */
   downloadPlan(
@@ -3353,6 +3365,15 @@ export function createManagedClient(
           "POST",
           `${tableImports(folderId)}/${id(importId)}/finish`,
           { signal },
+        ),
+        parseTableImport,
+      ),
+    commitTableImport: async (folderId, importId, choices, key, signal) =>
+      json(
+        await command(
+          "POST",
+          `${tableImports(folderId)}/${id(importId)}/commit`,
+          { body: choices, extra: { "Idempotency-Key": id(key) }, signal },
         ),
         parseTableImport,
       ),

@@ -1,8 +1,14 @@
 /**
- * DG-592 (slice 592-E): what the person chose in the import window, as one plain object. The
- * next slice sends it with the import's id; nothing here calls the server.
+ * DG-592 (slice 592-E): what the person chose in the import window, as the one plain object
+ * that Create sends. Nothing here calls the server.
  */
-import type { PlanSuggestion, TableImportPlan } from "./import-model";
+import type {
+  PlanFormula,
+  PlanSuggestion,
+  TableImportChoices,
+  TableImportPlan,
+} from "./import-model";
+import { unlistedTables } from "./plan-view";
 
 export type DayOrder = "day-first" | "month-first" | "text";
 
@@ -15,16 +21,8 @@ export interface ImportPicks {
   taken: ReadonlySet<string>;
   /** CSV column number to the order of day and month; none is "leave it as text". */
   orders: ReadonlyMap<number, DayOrder>;
-}
-
-export interface ImportChoices {
-  name: string;
-  /** Keys of the plan's tables that are not brought in, in the plan's order. */
-  leftOut: string[];
-  /** Suggested connections to make; none of a table that is left out. */
-  suggestions: { from: string; column: string; to: string }[];
-  /** CSV columns whose dates do not decide, read as dates in this order; the rest stay text. */
-  dates: { column: number; order: "day-first" | "month-first" }[];
+  /** `savedId` of every formula column that keeps the values Excel saved. */
+  saved: ReadonlySet<string>;
 }
 
 export const NAME_MAX = 200;
@@ -40,11 +38,41 @@ export function startingPicks(plan: TableImportPlan): ImportPicks {
     leftOut: new Set(),
     taken: new Set(),
     orders: new Map(),
+    saved: new Set(),
   };
 }
 
 export const suggestionId = (s: PlanSuggestion): string =>
   JSON.stringify([s.from, s.column, s.to]);
+
+export const savedId = (f: PlanFormula): string =>
+  JSON.stringify([f.table, f.column]);
+
+/**
+ * The formula columns that can keep the values Excel saved: of a table that is brought in, and
+ * of a column the file has. One that is not brought in keeps them anyway.
+ */
+export function savedOffers(
+  plan: TableImportPlan,
+  leftOut: ReadonlySet<string>,
+): PlanFormula[] {
+  return plan.formulas.items.filter((f) => {
+    if (f.kind !== "column" || !f.ok || !f.table || !f.column) return false;
+    if (leftOut.has(f.table)) return false;
+    const column = plan.tables.items
+      .find((t) => t.key === f.table)
+      ?.columns.items.find((c) => c.key === f.column);
+    // A shortened list may not name the column; its formula stands in the file all the same.
+    return !column || column.letter !== null;
+  });
+}
+
+/** The formula columns switched to the values Excel saved, of the tables brought in. */
+export const savedFormulas = (
+  plan: TableImportPlan,
+  picks: Pick<ImportPicks, "leftOut" | "saved">,
+): PlanFormula[] =>
+  savedOffers(plan, picks.leftOut).filter((f) => picks.saved.has(savedId(f)));
 
 /** The CSV columns for which a person may say which number is the day. */
 export function undecidedDates(plan: TableImportPlan) {
@@ -54,11 +82,14 @@ export function undecidedDates(plan: TableImportPlan) {
 export function buildChoices(
   plan: TableImportPlan,
   picks: ImportPicks,
-): ImportChoices {
+): TableImportChoices {
   const out = picks.leftOut;
+  const saved = savedFormulas(plan, picks);
   return {
     name: picks.name.trim(),
-    leftOut: plan.tables.items.map((t) => t.key).filter((key) => out.has(key)),
+    leftOut: [...plan.tables.items, ...unlistedTables(plan)]
+      .map((t) => t.key)
+      .filter((key) => out.has(key)),
     suggestions: plan.suggestions.items
       .filter(
         (s) =>
@@ -73,5 +104,13 @@ export function buildChoices(
         ? [{ column, order }]
         : [];
     }),
+    ...(saved.length
+      ? {
+          savedValues: saved.map((f) => ({
+            table: f.table!,
+            column: f.column!,
+          })),
+        }
+      : {}),
   };
 }

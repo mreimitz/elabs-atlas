@@ -1,7 +1,8 @@
 /**
  * DG-592 (slice 592-E): the logic of the import window without React: sending the file in parts,
- * the states that follow, the choices object, the plan guard over real plans, the five calls of
- * the client, and that nothing else imports the window yet.
+ * the states that follow up to the workbook, every way a Stop can end, the choices object, tables
+ * a shortened plan does not list, limits, the plan guard over real plans, the six calls of the
+ * client, and that nothing else imports the window yet.
  *
  * Run: node --import ./scripts/register-css-test-loader.mjs --test scripts/tests/table-import-window-logic.test.mjs
  */
@@ -10,6 +11,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { planImport } from "../../server/managed/table-import-plan.mjs";
+import { TABLE_IMPORT_LIMITS } from "../../server/managed/table-import-limits.mjs";
 import { TABLE_LIMIT_DEFAULTS } from "../../server/managed/table-rows.mjs";
 import { ssrTestServer } from "./helpers/vite-server.mjs";
 
@@ -17,9 +19,14 @@ const root = fileURLToPath(new URL("../../", import.meta.url));
 const server = await ssrTestServer(root);
 after(() => server.close());
 const load = (path) => server.ssrLoadModule(`/src/managed/${path}`);
-const { ImportSession, refusedFile, pollWait, MESSAGES } = await load(
-  "table-import/import-session.ts",
-);
+const {
+  ImportSession,
+  refusedFile,
+  pollWait,
+  MESSAGES,
+  FILE_BYTES_MAX,
+  FILE_LIMIT_TEXT,
+} = await load("table-import/import-session.ts");
 const choices = await load("table-import/import-choices.ts");
 const view = await load("table-import/plan-view.ts");
 const { ManagedApiError, createManagedClient } = await load("client.ts");
@@ -98,6 +105,26 @@ const planning = (progress = {}) =>
     },
   });
 const ready = (plan = budget) => answer({ state: "ready", plan });
+const RESULT = {
+  documentId: "9b2e4c1a-3d5f-4a6b-8c7d-0e1f2a3b4c5d",
+  tables: 4,
+  rows: 20,
+  notFitting: 0,
+  unlinked: { missing: 0, twice: 0 },
+};
+const finished = () =>
+  answer({ state: "done", fileName: null, result: RESULT });
+const writing = (rowsWritten) =>
+  answer({
+    state: "committing",
+    progress: {
+      bytesReceived: 10,
+      stage: "writing",
+      rowsRead: 0,
+      rowsCompared: 0,
+      rowsWritten,
+    },
+  });
 const refusal = (status, code, message = code) =>
   new ManagedApiError(status, code, message);
 const lost = () => refusal(0, "network");
@@ -145,18 +172,20 @@ function fake(script = {}) {
     startTableImport: call("startTableImport", () => answer()),
     sendTableImportPart: call("sendTableImportPart", () => answer()),
     finishTableImport: call("finishTableImport", () => planning()),
+    commitTableImport: call("commitTableImport", () => finished()),
     readTableImport: call("readTableImport", () => ready()),
     stopTableImport: call("stopTableImport", () => undefined),
   };
 }
 
-const session = (api, waits = []) => {
+const session = (api, waits = [], options = {}) => {
   let keys = 0;
   const made = new ImportSession(api, FOLDER, {
     sleep: async (ms) => {
       waits.push(ms);
     },
     newKey: () => `key-${++keys}`,
+    ...options,
   });
   made.seen = [];
   made.subscribe(() => made.seen.push(made.state));
@@ -167,6 +196,8 @@ const numbers = (api) =>
 const failing = (error) => () => {
   throw error;
 };
+/** For the tests that wait for a limit of their own: without it they would hang the run. */
+const SOON = { timeout: 20_000 };
 
 test("another type and an empty file are refused before anything is sent", async () => {
   assert.equal(refusedFile({ name: "a.pdf", size: 1 }), MESSAGES.type);
@@ -428,14 +459,505 @@ test("a busy server is waited for at finish", async () => {
   assert.equal(s.state.phase, "ready");
 });
 
-test("handing over keeps the import, a Stop after it stops nothing", async () => {
-  const api = fake();
-  const s = session(api);
+/** A time limit that is over as soon as `pass()` is called, and never by itself. */
+const limits = () => {
+  const open = new Set();
+  return {
+    open,
+    limit: (ms, over) => {
+      const entry = { ms, over };
+      open.add(entry);
+      return () => open.delete(entry);
+    },
+    pass: async () => {
+      for (const entry of [...open]) {
+        open.delete(entry);
+        entry.over();
+      }
+      await tick();
+    },
+  };
+};
+const never = () => new Promise(() => {});
+const CHOICES = { name: "B", leftOut: [], suggestions: [], dates: [] };
+/** A session that shows the plan, ready for Create. */
+const shown = async (script, options, waits = []) => {
+  const api = fake(script);
+  const s = session(api, waits, options);
   await s.choose(fileOf());
-  s.handOver();
+  assert.equal(s.state.phase, "ready");
+  waits.length = 0;
+  return { api, s };
+};
+/** The n-th read after the plan, which the first read gives. */
+const later = (answers) => (at) => (at === 0 ? ready() : answers(at - 1));
+const commits = (api) =>
+  api.calls
+    .filter(([n]) => n === "commitTableImport")
+    .map((c) => c.slice(1, 5));
+
+test("Create makes the workbook and says how many rows are written", async () => {
+  const waits = [];
+  const { api, s } = await shown(
+    {
+      commitTableImport: () => writing(0),
+      readTableImport: later((at) => (at === 0 ? writing(12) : finished())),
+    },
+    {},
+    waits,
+  );
+  assert.equal(api.count("commitTableImport"), 0);
+  s.seen.length = 0;
+  await s.create(CHOICES);
+  assert.deepEqual(commits(api), [[FOLDER, ID, CHOICES, "key-2"]]);
+  assert.deepEqual(waits, [1000, 1000]);
+  assert.deepEqual(
+    s.seen.filter((x) => x.phase === "making").map((x) => [x.rows, x.of]),
+    [
+      [0, 20],
+      [0, 20],
+      [12, 20],
+    ],
+  );
+  assert.deepEqual(s.state, {
+    phase: "done",
+    fileName: "f.xlsx",
+    ...RESULT,
+  });
+  // The workbook is there: neither Stop nor closing touches it.
   s.stop();
+  s.close();
   await tick();
   assert.equal(api.count("stopTableImport"), 0);
+});
+
+test("the rows to write are those of the tables brought in, or unknown", async () => {
+  const of = async (plan, leftOut) => {
+    const { s } = await shown({ readTableImport: () => ready(plan) });
+    void s.create({ ...CHOICES, leftOut });
+    return s.state.of;
+  };
+  assert.equal(await of(budget, ["b"]), 12);
+  const more = { ...budget, tables: { ...budget.tables, count: 5 } };
+  assert.equal(await of(more, []), null);
+});
+
+test("a lost Create is tried again with the same key, other choices get a new one", async () => {
+  let gone = true;
+  const { api, s } = await shown({
+    commitTableImport: (_at, _f, _i, sent) => {
+      if (gone) throw lost();
+      if (sent.name === "B") throw refusal(422, "validation-failed", "No.");
+      return finished();
+    },
+  });
+  await s.create(CHOICES);
+  assert.deepEqual(
+    [s.state.phase, s.state.message, s.state.retry, s.state.making],
+    ["failed", MESSAGES.makingConnection, "resume", true],
+  );
+  assert.equal(s.busy(), true);
+  gone = false;
+  await s.retry();
+  assert.equal(s.state.phase, "ready");
+  await s.create({ ...CHOICES, name: "C" });
+  const keys = commits(api).map((c) => c[3]);
+  assert.deepEqual([...new Set(keys.slice(0, -1))], ["key-2"]);
+  assert.equal(keys.length, 6);
+  assert.equal(keys.at(-1), "key-3");
+  assert.equal(s.state.phase, "done");
+});
+
+test("choices the server refuses lead back to the plan with its sentence", async () => {
+  const { api, s } = await shown({
+    commitTableImport: failing(
+      refusal(422, "validation-failed", "The name is taken."),
+    ),
+  });
+  await s.create(CHOICES);
+  assert.deepEqual(s.state, {
+    phase: "ready",
+    fileName: "f.xlsx",
+    importId: ID,
+    plan: budget,
+    problem: "The name is taken.",
+  });
+  assert.equal(api.count("stopTableImport"), 0);
+});
+
+test("a Create that had begun already is followed, one that could not begin says why", async () => {
+  const conflict = failing(refusal(409, "conflict", "Started already."));
+  const begun = await shown({
+    commitTableImport: conflict,
+    readTableImport: later((at) => (at === 0 ? writing(3) : finished())),
+  });
+  await begun.s.create(CHOICES);
+  assert.equal(begun.s.state.phase, "done");
+  const not = await shown({ commitTableImport: conflict });
+  await not.s.create(CHOICES);
+  assert.deepEqual(
+    [not.s.state.phase, not.s.state.problem],
+    ["ready", "Started already."],
+  );
+});
+
+test("a busy server is waited for after Create, as at finish", async () => {
+  const waits = [];
+  const { s } = await shown(
+    {
+      commitTableImport: (at) => {
+        if (at < 2) throw refusal(429, "capacity-exceeded", "Atlas is busy.");
+        return finished();
+      },
+    },
+    {},
+    waits,
+  );
+  await s.create(CHOICES);
+  assert.deepEqual(waits, [10_000, 10_000]);
+  assert.equal(
+    s.seen.filter((x) => x.phase === "making" && x.waiting).length,
+    2,
+  );
+  assert.equal(s.state.phase, "done");
+  const full = await shown({
+    commitTableImport: failing(
+      refusal(429, "capacity-exceeded", "Atlas is busy."),
+    ),
+  });
+  await full.s.create(CHOICES);
+  assert.equal(full.api.count("commitTableImport"), 19);
+  assert.deepEqual(
+    [full.s.state.phase, full.s.state.problem],
+    ["ready", "Atlas is busy."],
+  );
+});
+
+test("another import that holds Create back can be stopped, the plan stays", async () => {
+  const { api, s } = await shown({
+    commitTableImport: (at) => {
+      if (at) return finished();
+      throw new ManagedApiError(
+        429,
+        "capacity-exceeded",
+        "You have another import running.",
+        null,
+        [],
+        null,
+        null,
+        OTHER,
+      );
+    },
+  });
+  await s.create(CHOICES);
+  assert.equal(api.count("commitTableImport"), 1);
+  assert.deepEqual([s.state.phase, s.state.other], ["ready", OTHER]);
+  await s.stopOther();
+  assert.deepEqual(api.calls.at(-1).slice(1, 3), [
+    OTHER.folderId,
+    OTHER.importId,
+  ]);
+  assert.deepEqual(s.state, {
+    phase: "ready",
+    fileName: "f.xlsx",
+    importId: ID,
+    plan: budget,
+  });
+  await s.create(CHOICES);
+  assert.equal(s.state.phase, "done");
+});
+
+test("signed out, no right and gone have a sentence before and after Create began", async () => {
+  const after = async (script) => {
+    const { s } = await shown(script);
+    await s.create(CHOICES);
+    assert.equal(s.state.phase, "failed");
+    return [s.state.message, s.state.retry];
+  };
+  const refusals = [
+    [401, "authentication-required"],
+    [403, "forbidden"],
+    [404, "not-found"],
+  ];
+  const expected = [
+    [MESSAGES.signedOut, null, MESSAGES.makingSignedOut, null],
+    [MESSAGES.noRight, null, MESSAGES.makingNoRight, null],
+    [MESSAGES.over, "again", MESSAGES.makingGone, null],
+  ];
+  for (const [at, [status, code]] of refusals.entries()) {
+    const no = failing(refusal(status, code));
+    assert.deepEqual(
+      [
+        ...(await after({ commitTableImport: no })),
+        ...(await after({
+          commitTableImport: () => writing(0),
+          readTableImport: later(no),
+        })),
+      ],
+      expected[at],
+    );
+  }
+});
+
+test("a look the server refuses after Create leaves the workbook perhaps being made", async () => {
+  for (const status of [400, 413, 422, 429]) {
+    const { api, s } = await shown({
+      commitTableImport: () => writing(0),
+      readTableImport: later((at) => {
+        if (at === 0) throw refusal(status, "refused", "Not now.");
+        return finished();
+      }),
+    });
+    await s.create(CHOICES);
+    assert.deepEqual(
+      [s.state.phase, s.state.retry, s.state.making, s.busy(), s.state.message],
+      ["failed", "resume", true, true, `Not now. ${MESSAGES.makingStill}`],
+      String(status),
+    );
+    assert.equal(api.count("stopTableImport"), 0);
+    await s.retry();
+    assert.equal(s.state.phase, "done");
+  }
+});
+
+test("a look refused after Create had begun already is no refusal of Create", async () => {
+  const { s } = await shown({
+    commitTableImport: failing(refusal(409, "conflict", "Started already.")),
+    readTableImport: later(failing(refusal(429, "rate-limited", "Not now."))),
+  });
+  await s.create(CHOICES);
+  assert.deepEqual(
+    [s.state.phase, s.state.making, s.busy()],
+    ["failed", true, true],
+  );
+});
+
+test("a busy server on Try again does not lead back to the plan of a begun workbook", async () => {
+  const busy = refusal(429, "capacity-exceeded", "Atlas is busy.");
+  // Taken before, or sent before without an answer: both may be being made.
+  for (const first of [() => writing(0), failing(lost())]) {
+    let again = false;
+    const { s } = await shown({
+      commitTableImport: () => {
+        if (again) throw busy;
+        return first();
+      },
+      readTableImport: later(failing(lost())),
+    });
+    await s.create(CHOICES);
+    assert.equal(s.state.making, true);
+    again = true;
+    await s.retry();
+    assert.deepEqual(
+      [s.state.phase, s.state.making, s.busy()],
+      ["failed", true, true],
+    );
+  }
+});
+
+test("work that may still run is asked about, also where it cannot be tried again", async () => {
+  const busy = async (script) => {
+    const { s } = await shown(script);
+    await s.create(CHOICES);
+    assert.deepEqual([s.state.phase, s.state.retry], ["failed", null]);
+    return s.busy();
+  };
+  for (const [status, after] of [
+    [401, true],
+    [403, true],
+    [404, false], // gone: nothing is left to stop
+  ])
+    assert.equal(
+      await busy({
+        commitTableImport: () => writing(0),
+        readTableImport: later(failing(refusal(status, "refused"))),
+      }),
+      after,
+      String(status),
+    );
+  assert.equal(
+    await busy({ commitTableImport: failing(refusal(401, "refused")) }),
+    false,
+  );
+});
+
+test("a workbook that could not be made says why, and the file can be sent again", async () => {
+  for (const code of ["interrupted", "file-too-complex", "import-failed"]) {
+    const { api, s } = await shown({
+      commitTableImport: () => writing(0),
+      readTableImport: (at) =>
+        at === 1 ? failedWith(code, `Said ${code}.`)() : ready(),
+    });
+    await s.create(CHOICES);
+    assert.deepEqual(
+      [s.state.phase, s.state.message, s.state.retry, s.busy()],
+      ["failed", `Said ${code}.`, "again", false],
+    );
+    await s.retry();
+    assert.equal(api.count("startTableImport"), 2);
+    assert.equal(s.state.phase, "ready");
+  }
+});
+
+/** A session whose workbook is being made, and stays so: the wait for the next look never ends. */
+const making = async (script, options) => {
+  let now = writing(3);
+  let still = false;
+  const { api, s } = await shown(
+    {
+      commitTableImport: () => writing(0),
+      readTableImport: later(() => now),
+      ...script,
+    },
+    { sleep: () => (still ? never() : tick()), ...options },
+  );
+  still = true;
+  void s.create(CHOICES);
+  await tick();
+  assert.equal(s.state.phase, "making");
+  return { api, s, answers: (next) => (now = next) };
+};
+
+test("Stop while the workbook is made stops it on the server", async () => {
+  const { api, s } = await making();
+  s.stop();
+  assert.equal(s.state.stopping, true);
+  await tick();
+  assert.equal(api.count("stopTableImport"), 1);
+  assert.deepEqual(s.state, {
+    phase: "choose",
+    problem: null,
+    notice: MESSAGES.stopped,
+  });
+});
+
+test("Stop that comes too late shows the workbook and deletes nothing", async () => {
+  const { api, s, answers } = await making();
+  answers(finished());
+  s.stop();
+  await tick();
+  assert.equal(s.state.phase, "done");
+  assert.equal(s.state.documentId, RESULT.documentId);
+  assert.equal(api.count("stopTableImport"), 0);
+});
+
+test("only an import that failed is said to have made nothing", async () => {
+  const { s, answers } = await making();
+  answers(failedWith("import-failed", "No.")());
+  s.stop();
+  await tick();
+  assert.equal(s.state.notice, MESSAGES.stoppedUnmade);
+});
+
+test(
+  "a stop the server does not confirm never says that nothing was made",
+  SOON,
+  async () => {
+    for (const stop of [
+      failing(refusal(404, "not-found")),
+      failing(refusal(500, "internal")),
+      never,
+    ]) {
+      const time = limits();
+      const { s } = await making(
+        { stopTableImport: stop },
+        { limit: time.limit },
+      );
+      s.stop();
+      await tick();
+      await time.pass();
+      assert.deepEqual(s.state, {
+        phase: "choose",
+        problem: MESSAGES.stopUnsure,
+      });
+    }
+  },
+);
+
+test("closing while the workbook is made stops it, also during a Stop", async () => {
+  const first = await making();
+  assert.equal(first.s.busy(), true);
+  first.s.close();
+  await tick();
+  assert.equal(first.api.count("stopTableImport"), 1);
+  const second = await making();
+  second.api.readTableImport = never;
+  second.s.stop();
+  second.s.close();
+  await tick();
+  assert.equal(second.api.count("stopTableImport"), 1);
+  assert.deepEqual(second.s.state, { phase: "choose", problem: null });
+});
+
+test(
+  "an unanswered Stop is said after a while and does not hold the next file back",
+  SOON,
+  async () => {
+    const time = limits();
+    const api = fake({ stopTableImport: never });
+    const s = session(api, [], { limit: time.limit });
+    await s.choose(fileOf("a.xlsx"));
+    s.stop();
+    await tick();
+    assert.deepEqual(s.state, { phase: "choose", problem: null });
+    await time.pass();
+    assert.deepEqual(s.state, {
+      phase: "choose",
+      problem: MESSAGES.stopUnanswered,
+    });
+    // The next file, chosen while another stop hangs, starts once the limit is over.
+    await s.choose(fileOf("b.xlsx"));
+    s.stop();
+    const next = s.choose(fileOf("c.xlsx"));
+    await tick();
+    assert.equal(api.count("startTableImport"), 2);
+    await time.pass();
+    await next;
+    assert.equal(api.count("startTableImport"), 3);
+    assert.deepEqual([s.state.phase, s.state.fileName], ["ready", "c.xlsx"]);
+    assert.equal(time.open.size, 0);
+  },
+);
+
+test(
+  "another import whose stop is not answered stays, with its action",
+  SOON,
+  async () => {
+    const time = limits();
+    const s = session(
+      fake({
+        stopTableImport: never,
+        startTableImport: () => {
+          throw new ManagedApiError(
+            429,
+            "capacity-exceeded",
+            "Running.",
+            null,
+            [],
+            null,
+            null,
+            OTHER,
+          );
+        },
+      }),
+      [],
+      { limit: time.limit },
+    );
+    await s.choose(fileOf());
+    const stopped = s.stopOther();
+    assert.equal(s.state.stopping, true);
+    await time.pass();
+    await stopped;
+    assert.deepEqual(
+      [s.state.message, s.state.other, s.state.stopping],
+      [MESSAGES.otherUnanswered, OTHER, undefined],
+    );
+  },
+);
+
+test("the size the window names is the server's", () => {
+  assert.equal(FILE_BYTES_MAX, TABLE_IMPORT_LIMITS.fileBytes);
+  assert.equal(FILE_LIMIT_TEXT, ".xlsx, .xlsm or .csv, at most 200 MiB.");
 });
 
 test("a server busy past every try fails with its words and can go on", async () => {
@@ -511,6 +1033,19 @@ test("the real refusal of a second import is understood, and the other one stopp
   ]);
   assert.equal(calls[2][0], "POST");
   assert.equal(s.state.phase, "ready");
+});
+
+test("a file above this server's own limit is refused with the server's sentence", async () => {
+  const words = "Atlas imports files of at most 50 MiB.";
+  const { client, calls } = wired(() =>
+    json(413, refused("request-too-large", words)),
+  );
+  const s = real(client);
+  await s.choose(fileOf());
+  assert.deepEqual([s.state.phase, s.state.message], ["failed", words]);
+  // The same file again would be refused again.
+  assert.ok(!s.state.retry);
+  assert.equal(calls.length, 1);
 });
 
 test("the other import is not stopped when stopping fails, and the action stays", async () => {
@@ -621,6 +1156,265 @@ test("the choices are the name, the tables left out, suggestions and dates", () 
   assert.deepEqual(dates([[2, "day-first"]]), []);
 });
 
+test("a formula column can keep the values Excel saved, while its table is brought in", () => {
+  const picks = choices.startingPicks(budget);
+  const offers = (leftOut = []) =>
+    choices
+      .savedOffers(budget, new Set(leftOut))
+      .map((f) => `${f.table}.${f.column}`);
+  assert.deepEqual(offers().sort(), [
+    "a.left",
+    "a.ordered",
+    "b.day_rate",
+    "b.price",
+  ]);
+  assert.deepEqual(offers(["b"]).sort(), ["a.left", "a.ordered"]);
+  const saved = new Set(
+    choices.savedOffers(budget, new Set()).map(choices.savedId),
+  );
+  const sent = (leftOut) =>
+    choices.buildChoices(budget, {
+      ...picks,
+      saved,
+      leftOut: new Set(leftOut),
+    }).savedValues;
+  assert.equal(sent([]).length, 4);
+  assert.deepEqual(
+    sent(["b"])
+      .map((v) => `${v.table}.${v.column}`)
+      .sort(),
+    ["a.left", "a.ordered"],
+  );
+  assert.deepEqual(Object.keys(sent([])[0]), ["table", "column"]);
+  assert.equal(sent(["a", "b"]), undefined);
+});
+
+/** The budget with a list of tables too short for c and d, and `allTables` naming them. */
+const shortened = {
+  ...budget,
+  tables: { count: 4, items: budget.tables.items.slice(0, 2) },
+};
+/** The same, kept before a plan had `allTables`. */
+const { allTables: _allTables, ...clipped } = shortened;
+
+test("tables a shortened plan does not list are found and can be left out", () => {
+  const unlisted = view.unlistedTables(clipped);
+  assert.deepEqual(unlisted.map((t) => [t.key, t.sheet]).sort(), [
+    ["c", "Suppliers"],
+    ["d", "Suppliers"],
+  ]);
+  for (const { where } of unlisted) assert.match(where, /^the table [A-Z]+\d+/);
+  assert.deepEqual(view.unlistedTables(budget), []);
+  const picks = {
+    ...choices.startingPicks(clipped),
+    leftOut: new Set(["d", "a"]),
+  };
+  assert.deepEqual(choices.buildChoices(clipped, picks).leftOut, ["a", "d"]);
+  assert.equal(view.keptTables(clipped, picks.leftOut), 2);
+  assert.equal(view.keptRows(clipped, new Set()), null);
+  assert.equal(view.keptRows(clipped, new Set(["c", "d"])), 12);
+  assert.match(view.summaryLine(clipped, new Set(), 0), /at least 12 rows/);
+});
+
+test("every table a shortened plan names in short is known with its rows", () => {
+  const [a, b, c, d] = budget.tables.items;
+  assert.deepEqual(
+    view.unlistedTables(shortened).map((t) => t.short),
+    [c, d].map(({ key, sheet, range, title, rows }) => ({
+      key,
+      sheet,
+      range,
+      title,
+      rows,
+    })),
+  );
+  assert.deepEqual(view.unlistedTables(budget), []);
+  assert.equal(view.tableTitle(shortened, "d"), d.title);
+  const all = a.rows + b.rows + c.rows + d.rows;
+  assert.equal(view.keptRows(shortened, new Set()), all);
+  assert.equal(view.keptRows(shortened, new Set(["d"])), all - d.rows);
+  const line = view.summaryLine(shortened, new Set(["d"]), 0);
+  assert.ok(line.startsWith(`3 tables, ${all - d.rows} rows, `), line);
+  const picks = {
+    ...choices.startingPicks(shortened),
+    leftOut: new Set(["d", "a"]),
+  };
+  assert.deepEqual(choices.buildChoices(shortened, picks).leftOut, ["a", "d"]);
+});
+
+test("marked values are said as at least while a table or column is not listed", () => {
+  const marked = (plan, change = (table) => table) => {
+    const copy = structuredClone(plan);
+    for (const table of copy.tables.items)
+      for (const column of table.columns.items) delete column.unfit;
+    copy.tables.items[0].columns.items[0].unfit = { count: 3 };
+    change(copy.tables.items[0]);
+    return copy;
+  };
+  const line = (plan, off = []) => view.summaryLine(plan, new Set(off), 0);
+  const exact = /, 3 marked values kept as typed$/;
+  const least = /, at least 3 marked values kept as typed$/;
+  assert.match(line(marked(budget)), exact);
+  assert.match(line(marked(shortened)), least);
+  assert.match(line(marked(shortened), ["c", "d"]), exact);
+  assert.match(
+    line(marked(budget, (table) => void (table.columns.count += 1))),
+    least,
+  );
+});
+
+test("a table named in none of the plan's lists is still named in short", () => {
+  const e = { key: "e", sheet: "Far", range: "A1:B9", title: "Far", rows: 8 };
+  const plan = {
+    ...shortened,
+    tables: { ...shortened.tables, count: 5 },
+    allTables: { count: 5, items: [...budget.allTables.items, e] },
+  };
+  assert.deepEqual(
+    view.unlistedTables(plan).map((t) => t.key),
+    ["c", "d", "e"],
+  );
+  assert.equal(
+    view.keptRows(plan, new Set()) - view.keptRows(plan, new Set(["e"])),
+    8,
+  );
+});
+
+const limitOf = (code, over = {}) => ({
+  code,
+  table: null,
+  sheet: null,
+  column: null,
+  letter: null,
+  words: "Too much.",
+  ...over,
+});
+const limited = (plan, ...items) => ({
+  ...plan,
+  limits: { count: items.length, items },
+});
+
+test("two tables only limits name have a switch name each", () => {
+  const sheets = {
+    ...clipped.sheets,
+    items: clipped.sheets.items.map((sheet) => ({
+      ...sheet,
+      regions: { count: 0, items: [] },
+    })),
+  };
+  const none = { count: 0, items: [] };
+  const bare = { ...clipped, sheets, formulas: none, suggestions: none };
+  const wheres = (...words) =>
+    view
+      .unlistedTables(
+        limited(
+          bare,
+          ...words.map((said, at) =>
+            limitOf("rows", {
+              table: ["c", "d"][at],
+              sheet: "Suppliers",
+              words: said,
+            }),
+          ),
+        ),
+      )
+      .map((t) => t.where);
+  assert.deepEqual(wheres("Orders has 9 rows.", "Parts has 8 rows."), [
+    "the table over a limit (Orders has 9 rows.)",
+    "the table over a limit (Parts has 8 rows.)",
+  ]);
+  assert.deepEqual(wheres("Too much.", "Too much."), [
+    "the table over a limit (Too much.)",
+    "the table over a limit (Too much.), number 2",
+  ]);
+});
+
+test("a connection whose names the plan leaves out is told without its keys", () => {
+  const cut = (plan, ...from) =>
+    view.cutConnections(
+      {
+        ...plan,
+        connections: {
+          count: from.length,
+          items: from.map((key) => ({
+            ...budget.connections.items[0],
+            from: key,
+            column: "supplier_key",
+            to: "c",
+          })),
+        },
+      },
+      "c",
+      new Set(["c"]),
+    );
+  const title = budget.tables.items[3].title;
+  assert.equal(
+    cut(shortened, "d"),
+    `The connection from a column in ${title} becomes text.`,
+  );
+  assert.equal(
+    cut(clipped, "d"),
+    "The connection from a column in another table becomes text.",
+  );
+  assert.equal(
+    cut(clipped, "a", "d", "e"),
+    `The connections from a column in ${budget.tables.items[0].title} and 2 columns in other tables become text.`,
+  );
+});
+
+test("limits saved values may lift do not block once one is chosen", () => {
+  const blocks = (code, saved, leftOut = []) => {
+    const now = view.limitsNow(
+      limited(budget, limitOf(code)),
+      new Set(leftOut),
+      saved,
+    );
+    return [now.items.length, now.later.length];
+  };
+  for (const code of ["links", "link-depth", "chain", "columns"]) {
+    assert.deepEqual(blocks(code, 0), [1, 0], code);
+    assert.deepEqual(blocks(code, 1), [0, 1], code);
+    assert.deepEqual(blocks(code, 0, ["d"]), [0, 1], code);
+  }
+  assert.deepEqual(blocks("rows", 1), [1, 0]);
+  const hidden = { ...budget, limits: { count: 2, items: [] } };
+  assert.equal(view.limitsNow(hidden, new Set(), 0).hidden, 2);
+  assert.equal(view.limitsNow(hidden, new Set(), 1).hidden, 0);
+  assert.equal(view.limitsNow(hidden, new Set(), 1).laterHidden, 2);
+  assert.equal(view.savedCanLift(limited(budget, limitOf("chain")), 1), true);
+  assert.equal(view.savedCanLift(limited(budget, limitOf("rows")), 1), false);
+});
+
+test("leaving out an unlisted table counts against a limit of the whole file", () => {
+  const tables = limited(clipped, limitOf("tables", { count: 4, most: 3 }));
+  assert.equal(view.limitsNow(tables, new Set()).items.length, 1);
+  assert.equal(view.limitsNow(tables, new Set(["d"])).items.length, 0);
+  const rows = (most) =>
+    limited(clipped, limitOf("workspace-rows", { count: 20, most }));
+  // How many rows d takes away is not known, so the server decides.
+  const now = view.limitsNow(rows(17), new Set(["d"]));
+  assert.deepEqual([now.items.length, now.later.length], [0, 1]);
+  assert.equal(view.limitsNow(rows(11), new Set(["d"])).items.length, 1);
+});
+
+test("the rows of a table named in short count exactly against a limit", () => {
+  const all = budget.tables.items.reduce((sum, t) => sum + t.rows, 0);
+  const d = budget.tables.items[3];
+  const rows = (most) =>
+    limited(shortened, limitOf("workspace-rows", { count: all, most }));
+  const blocked = (most) => {
+    const now = view.limitsNow(rows(most), new Set(["d"]));
+    return [now.items.length, now.later.length];
+  };
+  assert.deepEqual(blocked(all - d.rows), [0, 0]);
+  assert.deepEqual(blocked(all - d.rows - 1), [1, 0]);
+  const least = Math.min(...budget.tables.items.map((t) => t.rows));
+  assert.equal(view.canLiftLimits(rows(least)), true);
+  assert.equal(view.canLiftLimits(rows(least - 1)), false);
+  const tables = limited(shortened, limitOf("tables", { count: 4, most: 3 }));
+  assert.equal(view.limitsNow(tables, new Set(["d"])).items.length, 0);
+});
+
 test("the plan is put into words", () => {
   assert.deepEqual(
     budget.sheets.items.map((sheet) => view.becomesText(budget, sheet)),
@@ -661,7 +1455,30 @@ test("real plans pass the guard, whole, shortened and without a comparison", asy
   assert.throws(() => parseTableImport(wire({ ...budget, sheets: [] })));
 });
 
-test("the five calls name their address, headers and body", async () => {
+test("the guard takes a plan with and without allTables, and refuses a wrong one", () => {
+  const read = (plan) =>
+    parseTableImport(JSON.parse(JSON.stringify(ready(plan)))).plan;
+  assert.deepEqual(read(shortened).allTables, budget.allTables);
+  assert.equal("allTables" in read(clipped), false);
+  const [one] = budget.allTables.items;
+  const { rows: _rows, ...rowless } = one;
+  for (const allTables of [
+    null,
+    [],
+    { items: [one] },
+    { count: 1, items: [rowless] },
+    { count: 1, items: [{ ...one, rows: "3" }] },
+    { count: 1, items: [{ ...one, title: null }] },
+    { count: 1, items: [{ ...one, more: 1 }] },
+  ])
+    assert.throws(
+      () => read({ ...budget, allTables }),
+      undefined,
+      JSON.stringify(allTables),
+    );
+});
+
+test("the six calls name their address, headers and body", async () => {
   const seen = [];
   const client = createManagedClient(async (path, init = {}) => {
     if (path === "/api/auth/csrf")
@@ -678,6 +1495,7 @@ test("the five calls name their address, headers and body", async () => {
   await client.sendTableImportPart(FOLDER, ID, 2, part);
   await client.finishTableImport(FOLDER, ID);
   await client.readTableImport(FOLDER, ID);
+  await client.commitTableImport(FOLDER, ID, CHOICES, key);
   await client.stopTableImport(FOLDER, ID);
   assert.deepEqual(
     seen.map(([method, path]) => [method, path]),
@@ -686,6 +1504,7 @@ test("the five calls name their address, headers and body", async () => {
       ["PUT", `${at}/${ID}/parts/2`],
       ["POST", `${at}/${ID}/finish`],
       ["GET", `${at}/${ID}`],
+      ["POST", `${at}/${ID}/commit`],
       ["DELETE", `${at}/${ID}`],
     ],
   );
@@ -696,6 +1515,8 @@ test("the five calls name their address, headers and body", async () => {
   assert.equal(seen[1][3], part);
   assert.ok(header(1, "X-CSRF-Token"));
   assert.equal(seen[2][3], undefined);
+  assert.equal(header(4, "Idempotency-Key"), key);
+  assert.deepEqual(JSON.parse(seen[4][3]), CHOICES);
 });
 
 test("nothing outside the window's folder imports the window", () => {

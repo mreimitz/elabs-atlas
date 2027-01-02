@@ -1,9 +1,10 @@
 /**
  * DG-592 (slice 592-E): the window that takes an Excel or CSV file, sends it, and shows what
- * Atlas would make of it. Nothing is made here: "Create workbook" hands the choices to the
- * caller. A later slice opens it from the Create window.
+ * Atlas would make of it. "Create workbook" then makes the workbook with what the person chose,
+ * and the caller is told its id once it is there. Nothing exists before that.
  */
 import {
+  useCallback,
   useEffect,
   useId,
   useRef,
@@ -25,23 +26,28 @@ import {
   buildChoices,
   NAME_MAX,
   startingPicks,
-  type ImportChoices,
+  savedFormulas,
+  savedOffers,
   type ImportPicks,
 } from "./import-choices";
 import { ImportPlanTabs } from "./import-plan";
 import {
   ACCEPTED,
+  FILE_LIMIT_TEXT,
   ImportSession,
+  refusedFile,
   type ImportApi,
   type ImportSessionOptions,
 } from "./import-session";
 import {
-  blockingLimits,
   canLiftLimits,
   cutConnections,
   keptTables,
+  limitsNow,
   plural,
+  savedCanLift,
   summaryLine,
+  unlistedTables,
 } from "./plan-view";
 
 type Footer =
@@ -62,8 +68,13 @@ export interface ImportWindowProps {
   folderId: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  /** Makes the workbook (the next slice). The import is the caller's from here on. */
-  onCreate: (choices: ImportChoices, importId: string) => void;
+  /**
+   * The workbook is there: called once, at once when there is nothing to tell, else when the
+   * person presses "Open workbook". The caller closes the window.
+   */
+  onMade: (documentId: string) => void;
+  /** A file already chosen or dropped elsewhere; it is sent once each time the window opens. */
+  initialFile?: File;
   /** Where focus goes when the window closes. */
   onCloseAutoFocus?: ComponentProps<typeof DialogShell>["onCloseAutoFocus"];
   /** Timers and keys of a test. */
@@ -75,7 +86,8 @@ export function ImportWindow({
   folderId,
   open,
   onOpenChange,
-  onCreate,
+  onMade,
+  initialFile,
   onCloseAutoFocus,
   sessionOptions,
 }: ImportWindowProps) {
@@ -83,28 +95,67 @@ export function ImportWindow({
     () => new ImportSession(client, folderId, sessionOptions),
   );
   const state = useSyncExternalStore(session.subscribe, session.snapshot);
-  const [asking, setAsking] = useState(false);
+  /** "Stop the import?" is open: to close the window, or to take this file instead. */
+  const [asking, setAsking] = useState<{ file: File | null } | null>(null);
   const [stored, setStored] = useState<{
     importId: string;
     picks: ImportPicks;
   } | null>(null);
   const input = useRef<HTMLInputElement>(null);
   const body = useRef<HTMLDivElement>(null);
-  /** What had focus when closing was asked about. */
+  /** What had focus when the question was asked. */
   const askedFrom = useRef<HTMLElement | null>(null);
+  /** The workbook the caller was told about. */
+  const told = useRef<string | null>(null);
+  /** The file the window was opened with is on its way. */
+  const sentInitial = useRef(false);
   const nameId = useId();
 
   // A window taken away while it works leaves nothing running on the server.
-  useEffect(() => () => session.stop(), [session]);
+  useEffect(() => () => session.close(), [session]);
   useEffect(() => {
     if (!open) {
-      session.stop();
-      setAsking(false);
+      session.close();
+      setAsking(null);
     }
   }, [open, session]);
+  /** Asks first where work may still be running; false when nothing has to be asked. */
+  const asks = useCallback(
+    (file: File | null): boolean => {
+      if (!session.busy()) return false;
+      askedFrom.current = document.activeElement as HTMLElement | null;
+      setAsking({ file });
+      return true;
+    },
+    [session],
+  );
+  const take = useCallback(
+    (file: File | undefined) => {
+      // A file that is not taken stops nothing, so nothing is asked.
+      if (file && (refusedFile(file) || !asks(file))) void session.choose(file);
+    },
+    [asks, session],
+  );
   useEffect(() => {
     session.folderId = folderId;
   }, [folderId, session]);
+  useEffect(() => {
+    if (!open) {
+      sentInitial.current = false;
+      return;
+    }
+    if (!initialFile) return;
+    // Later than this effect: React may take it back at once and run it again.
+    let live = true;
+    queueMicrotask(() => {
+      if (!live || sentInitial.current) return;
+      sentInitial.current = true;
+      void session.choose(initialFile);
+    });
+    return () => {
+      live = false;
+    };
+  }, [open, initialFile, session]);
   // A file let go anywhere while the window is open, also beside it, must not be opened by the
   // browser in place of Atlas.
   useEffect(() => {
@@ -113,10 +164,8 @@ export function ImportWindow({
       if (!event.dataTransfer?.types.includes("Files")) return;
       event.preventDefault();
       const { phase } = session.snapshot();
-      if (event.type === "drop" && (phase === "choose" || phase === "failed")) {
-        const file = event.dataTransfer.files[0];
-        if (file) void session.choose(file);
-      }
+      if (event.type === "drop" && (phase === "choose" || phase === "failed"))
+        take(event.dataTransfer.files[0]);
     };
     window.addEventListener("dragover", handle);
     window.addEventListener("drop", handle);
@@ -124,7 +173,25 @@ export function ImportWindow({
       window.removeEventListener("dragover", handle);
       window.removeEventListener("drop", handle);
     };
-  }, [open, session]);
+  }, [open, session, take]);
+
+  const made = state.phase === "done" ? state : null;
+  const toTell =
+    !!made && made.notFitting + made.unlinked.missing + made.unlinked.twice > 0;
+  const tell = (documentId: string) => {
+    if (told.current === documentId) return;
+    told.current = documentId;
+    onMade(documentId);
+  };
+  useEffect(() => {
+    if (made && !toTell) tell(made.documentId);
+  });
+  const busy = session.busy();
+  // The question is over when the work is.
+  useEffect(() => {
+    if (!busy) setAsking(null);
+  }, [busy]);
+
   const plan = state.phase === "ready" ? state.plan : null;
   const picks =
     state.phase === "ready"
@@ -135,22 +202,45 @@ export function ImportWindow({
 
   const close = () => {
     askedFrom.current = null;
-    session.stop();
-    setAsking(false);
+    session.close();
+    setAsking(null);
     onOpenChange(false);
   };
-  const pick = () => input.current?.click();
-  const take = (file: File | undefined) => {
-    if (file) void session.choose(file);
+  const leave = () => {
+    if (!asks(null)) close();
   };
+  /** "Stop import": what was asked about is done. */
+  const goOn = () => {
+    if (!asking?.file) return close();
+    askedFrom.current = body.current;
+    setAsking(null);
+    void session.choose(asking.file);
+  };
+  const pick = () => input.current?.click();
   const blocked =
-    plan && picks ? blockingLimits(plan, picks.leftOut) : undefined;
+    plan && picks
+      ? limitsNow(plan, picks.leftOut, savedFormulas(plan, picks).length)
+      : undefined;
+  const later = blocked ? blocked.later.length + blocked.laterHidden : 0;
   const isBlocked = !!blocked && blocked.items.length + blocked.hidden > 0;
   const liftable = !!plan && isBlocked && canLiftLimits(plan);
+  const savable =
+    !!plan &&
+    !!picks &&
+    isBlocked &&
+    savedCanLift(plan, savedOffers(plan, picks.leftOut).length);
+  const ways = [
+    ...(liftable ? ["Switch off tables"] : []),
+    ...(savable
+      ? [
+          `${liftable ? "keep" : "Keep"} the values Excel saved under Formulas and rules`,
+        ]
+      : []),
+  ];
   // What switching a table off turns into text is announced with the count.
   const cut =
     plan && picks
-      ? plan.tables.items.flatMap((table) =>
+      ? [...plan.tables.items, ...unlistedTables(plan)].flatMap((table) =>
           picks.leftOut.has(table.key)
             ? (cutConnections(plan, table.key, picks.leftOut) ?? [])
             : [],
@@ -165,81 +255,114 @@ export function ImportWindow({
           : state.stage === "comparing"
             ? "Comparing with the values Excel saved."
             : "Reading the file."
-        : plan && picks
-          ? `The file is read. ${keptTables(plan, picks.leftOut)} of ${plural(plan.tables.count, "table")} will be brought in.${["", ...cut].join(" ")}${isBlocked ? " The workbook cannot be created." : ""}`
-          : "";
+        : state.phase === "making"
+          ? state.stopping
+            ? "Stopping the import."
+            : state.waiting
+              ? "Atlas is working out another file. Trying again shortly."
+              : "Making the workbook."
+          : state.phase === "done"
+            ? "The workbook is made."
+            : plan && picks
+              ? `The file is read. ${keptTables(plan, picks.leftOut)} of ${plural(plan.tables.count, "table")} will be brought in.${["", ...cut].join(" ")}${isBlocked ? " The workbook cannot be created." : ""}`
+              : "";
 
-  const cancel = { label: "Cancel", onClick: close, closes: false };
+  const cancel = { label: "Cancel", onClick: leave, closes: false };
   const another: DialogShellAction = {
     label: "Choose another file",
     onClick: pick,
   };
   const stop: DialogShellAction = {
     label: "Stop",
-    onClick: () => session.stop(),
+    onClick: () => {
+      session.stop();
+      body.current?.focus();
+    },
     slot: "import-stop",
+  };
+  const stopOther: DialogShellAction = {
+    label: "Stop the other import",
+    slot: "import-stop-other",
+    disabled:
+      (state.phase === "failed" || state.phase === "ready") && state.stopping,
+    onClick: () => void session.stopOther(),
   };
 
   const footer: Footer =
     state.phase === "sending" || state.phase === "reading"
       ? { variant: "read-only", closeLabel: "Close", actions: [stop] }
-      : state.phase === "ready"
+      : state.phase === "making"
         ? {
-            variant: "form",
-            secondary: cancel,
-            primary: {
-              label: "Create workbook",
-              slot: "import-create",
-              disabled:
-                isBlocked ||
-                !picks!.name.trim() ||
-                keptTables(state.plan, picks!.leftOut) === 0,
-              onClick: () => {
-                session.handOver();
-                onCreate(buildChoices(state.plan, picks!), state.importId);
-              },
-            },
+            variant: "read-only",
+            closeLabel: "Close",
+            actions: [
+              state.stopping
+                ? { ...stop, label: "Stopping…", disabled: true }
+                : stop,
+            ],
           }
-        : {
-            variant: "form",
-            secondary: cancel,
-            ...(state.phase === "failed" && state.retry
-              ? {
-                  actions: state.other
-                    ? [
-                        another,
-                        {
-                          label: "Stop the other import",
-                          slot: "import-stop-other",
-                          onClick: () => void session.stopOther(),
+        : made
+          ? toTell
+            ? {
+                variant: "form",
+                secondary: { label: "Close", onClick: close, closes: false },
+                primary: {
+                  label: "Open workbook",
+                  slot: "import-open",
+                  onClick: () => tell(made.documentId),
+                },
+              }
+            : { variant: "read-only", closeLabel: "Close", actions: [] }
+          : state.phase === "ready"
+            ? {
+                variant: "form",
+                secondary: cancel,
+                ...(state.other ? { actions: [stopOther] } : {}),
+                primary: {
+                  label: state.stopping ? "Stopping…" : "Create workbook",
+                  slot: "import-create",
+                  disabled:
+                    state.stopping ||
+                    isBlocked ||
+                    !picks!.name.trim() ||
+                    keptTables(state.plan, picks!.leftOut) === 0,
+                  onClick: () => {
+                    void session.create(buildChoices(state.plan, picks!));
+                    body.current?.focus();
+                  },
+                },
+              }
+            : {
+                variant: "form",
+                secondary: cancel,
+                ...(state.phase === "failed" && state.retry
+                  ? {
+                      actions: state.other ? [another, stopOther] : [another],
+                      primary: {
+                        label: state.stopping ? "Stopping…" : "Try again",
+                        slot: "import-retry",
+                        disabled: state.stopping,
+                        onClick: () => {
+                          void session.retry();
+                          body.current?.focus();
                         },
-                      ]
-                    : [another],
-                  primary: {
-                    label: state.stopping ? "Stopping…" : "Try again",
-                    slot: "import-retry",
-                    disabled: state.stopping,
-                    onClick: () => void session.retry(),
-                  },
-                }
-              : {
-                  primary: {
-                    label: "Choose file",
-                    slot: "import-choose",
-                    onClick: pick,
-                  },
-                }),
-          };
+                      },
+                    }
+                  : {
+                      primary: {
+                        label: "Choose file",
+                        slot: "import-choose",
+                        onClick: pick,
+                      },
+                    }),
+              };
 
   return (
     <Dialog
       open={open}
       onOpenChange={(next) => {
         if (next) onOpenChange(true);
-        else if (session.busy()) {
-          askedFrom.current = document.activeElement as HTMLElement | null;
-          setAsking(true);
-        } else close();
+        else leave();
       }}
     >
       <DialogShell
@@ -249,7 +372,13 @@ export function ImportWindow({
         description={
           plan
             ? `${plural(plan.sheets.count, "sheet")} read. Nothing is made until you press Create.`
-            : "Nothing is made until you press Create."
+            : state.phase === "making"
+              ? "The workbook is in the folder once it is finished."
+              : made
+                ? "The workbook is in the folder."
+                : state.phase === "failed" && state.making
+                  ? "Whether the workbook was made is not known."
+                  : "Nothing is made until you press Create."
         }
         data-slot="import-window"
         onCloseAutoFocus={onCloseAutoFocus}
@@ -278,6 +407,7 @@ export function ImportWindow({
                   plan,
                   picks.leftOut,
                   buildChoices(plan, picks).suggestions.length,
+                  new Set(savedFormulas(plan, picks).map((f) => f.id)),
                 )}
               </p>
             </div>
@@ -293,7 +423,7 @@ export function ImportWindow({
             role="status"
             data-slot="import-status"
             className={
-              state.phase === "sending" || state.phase === "reading"
+              ["sending", "reading", "making", "done"].includes(state.phase)
                 ? undefined
                 : "sr-only"
             }
@@ -319,7 +449,10 @@ export function ImportWindow({
             >
               <p>Drop an Excel or CSV file here, or choose one.</p>
               <p className="text-sm text-muted-foreground">
-                .xlsx, .xlsm or .csv, at most 200 MiB.
+                {FILE_LIMIT_TEXT}{" "}
+                <span data-slot="import-keeps-nothing">
+                  Atlas does not keep the file.
+                </span>
               </p>
             </div>
           )}
@@ -328,16 +461,41 @@ export function ImportWindow({
               {state.problem}
             </p>
           )}
+          {state.phase === "choose" && state.notice && (
+            <p
+              role="alert"
+              data-slot="import-notice"
+              className="text-sm break-words"
+            >
+              {state.notice}
+            </p>
+          )}
+          {state.phase === "ready" && state.problem && (
+            <p role="alert" className="text-sm break-words text-destructive">
+              {state.problem}
+            </p>
+          )}
           {state.phase === "failed" && (
             <p role="alert" className="text-sm break-words text-destructive">
               {state.message}
             </p>
           )}
-          {state.phase === "failed" && state.other && (
-            <p className="text-sm">
-              The other import may be open in another tab. Stopping it loses it.
+          {state.phase === "failed" && state.problem && (
+            <p
+              role="alert"
+              data-slot="import-not-taken"
+              className="text-sm text-destructive"
+            >
+              {state.problem}
             </p>
           )}
+          {(state.phase === "failed" || state.phase === "ready") &&
+            state.other && (
+              <p className="text-sm">
+                The other import may be open in another tab. Stopping it loses
+                it.
+              </p>
+            )}
           {state.phase === "sending" && (
             <>
               <Progress value={state.percent} aria-label="Sending the file" />
@@ -351,6 +509,63 @@ export function ImportWindow({
               {plural(state.rows, "row")}{" "}
               {state.stage === "comparing" ? "compared" : "read"} so far.
             </p>
+          )}
+          {state.phase === "making" && !state.waiting && (
+            <div data-slot="import-making" className="flex flex-col gap-2">
+              {state.of ? (
+                <Progress
+                  value={Math.floor((state.rows / state.of) * 100)}
+                  aria-label="Making the workbook"
+                />
+              ) : null}
+              <p data-slot="import-rows" className="text-sm">
+                {state.of !== null
+                  ? `${state.rows.toLocaleString("en-US")} of ${plural(state.of, "row")} written so far.`
+                  : `${plural(state.rows, "row")} written so far.`}
+              </p>
+            </div>
+          )}
+          {(state.phase === "reading" || state.phase === "making") &&
+            !state.waiting &&
+            !(state.phase === "making" && state.stopping) && (
+              <p
+                data-slot="import-closing-note"
+                className="text-sm text-muted-foreground"
+              >
+                Closing this window stops the import. If the tab closes or the
+                connection is lost, the import ends when your last sign-in check
+                runs out, unless it is finished by then.
+              </p>
+            )}
+          {made && (
+            <div
+              data-slot="import-done"
+              className="flex flex-col gap-2 text-sm break-words"
+            >
+              <p>
+                {plural(made.tables, "table")} and {plural(made.rows, "row")}{" "}
+                brought in.
+              </p>
+              {made.notFitting > 0 && (
+                <p>
+                  {made.notFitting === 1
+                    ? "1 cell does not fit its column. It is kept and marked in the table."
+                    : `${plural(made.notFitting, "cell")} do not fit their column. They are kept and marked in the tables.`}
+                </p>
+              )}
+              {made.unlinked.missing > 0 && (
+                <p>
+                  Not connected, because the name is not in the other table:{" "}
+                  {plural(made.unlinked.missing, "cell")}.
+                </p>
+              )}
+              {made.unlinked.twice > 0 && (
+                <p>
+                  Not connected, because the name is there more than once:{" "}
+                  {plural(made.unlinked.twice, "cell")}.
+                </p>
+              )}
+            </div>
           )}
           {state.phase === "ready" && picks && (
             <>
@@ -369,10 +584,30 @@ export function ImportWindow({
                       <p>and {plural(blocked.hidden, "more limit")}</p>
                     )}
                     <p data-slot="import-blocked">
-                      {liftable
-                        ? "Create workbook is off while what is brought in is over a limit. Switch off tables, or make the file smaller in Excel and import again."
+                      {ways.length
+                        ? `Create workbook is off while what is brought in is over a limit. ${ways.join(", ")}, or make the file smaller in Excel and import again.`
                         : "Create workbook is off because the file is over a limit. Make it smaller in Excel and import again."}
                     </p>
+                  </AlertDescription>
+                </Alert>
+              )}
+              {blocked && !isBlocked && later > 0 && (
+                <Alert role="group" aria-label="Checked again">
+                  <AlertTitle as="h3">Checked again after Create</AlertTitle>
+                  <AlertDescription>
+                    <p>
+                      With what you changed, this may no longer be too much. If
+                      it still is, no workbook is made and the file has to be
+                      sent again.
+                    </p>
+                    <ul className="break-words">
+                      {blocked.later.map((limit, at) => (
+                        <li key={at}>{limit.words}</li>
+                      ))}
+                    </ul>
+                    {blocked.laterHidden > 0 && (
+                      <p>and {plural(blocked.laterHidden, "more limit")}</p>
+                    )}
                   </AlertDescription>
                 </Alert>
               )}
@@ -388,13 +623,19 @@ export function ImportWindow({
           )}
         </div>
       </DialogShell>
-      {asking && (
-        <Dialog open onOpenChange={() => setAsking(false)}>
+      {asking && busy && (
+        <Dialog open onOpenChange={() => setAsking(null)}>
           <DialogShell
             size="sm"
             variant="destructive"
             title="Stop the import?"
-            description="The file is not imported yet. Closing stops the import and Atlas forgets the file."
+            description={
+              state.phase === "making" || state.phase === "failed"
+                ? state.phase === "failed" && !state.retry
+                  ? "The workbook may not be finished yet. Atlas may not be able to stop it any more. Look in the folder before you import the file again."
+                  : `The workbook may not be finished yet. ${asking.file ? "Taking another file" : "Closing"} stops the import. If Atlas finishes it at that moment, the workbook is in the folder.`
+                : "The file is not imported yet. Closing stops the import and Atlas forgets the file."
+            }
             data-slot="import-ask"
             onCloseAutoFocus={(event) => {
               // "Stop import" closes the window too; that one says where focus goes.
@@ -404,7 +645,7 @@ export function ImportWindow({
               (from.isConnected ? from : body.current)?.focus();
             }}
             secondary={{ label: "Keep going" }}
-            primary={{ label: "Stop import", onClick: close }}
+            primary={{ label: "Stop import", onClick: goOn }}
           />
         </Dialog>
       )}

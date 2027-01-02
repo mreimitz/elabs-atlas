@@ -30,6 +30,8 @@ import {
   plural,
   regionName,
   tableTitle,
+  unlistedTables,
+  type UnlistedTable,
 } from "./plan-view";
 
 export interface PlanProps {
@@ -58,7 +60,7 @@ export function ImportPlanTabs({ plan, picks, onPicks }: PlanProps) {
         <SheetsTab plan={plan} picks={picks} onPicks={onPicks} />
       </TabsContent>
       <TabsContent value="formulas" className="flex flex-col gap-6">
-        <FormulasTab plan={plan} />
+        <FormulasTab plan={plan} picks={picks} onPicks={onPicks} />
       </TabsContent>
       <TabsContent value="left-out" className="flex flex-col gap-3">
         <LeftOutTab plan={plan} />
@@ -72,6 +74,19 @@ function SheetsTab({ plan, picks, onPicks }: PlanProps) {
     String(plan.sheets.items[0]?.index ?? 0),
   );
   const undecided = plan.csv?.columns.items ?? [];
+  const unlisted = unlistedTables(plan);
+  const sheets = new Set(plan.sheets.items.map((sheet) => sheet.name));
+  // A shortened plan may leave out the sheet of a table that it lists.
+  const elsewhere: UnlistedTable[] = [
+    ...plan.tables.items.map((table) => ({
+      key: table.key,
+      sheet: table.sheet,
+      where: `the table ${table.range}`,
+      short: table,
+    })),
+    ...unlisted,
+  ].filter((table) => !sheets.has(table.sheet));
+  const unnamed = moreThan(plan.tables) - unlisted.length;
   return (
     <>
       <p data-slot="import-kept" className="text-sm">
@@ -98,7 +113,7 @@ function SheetsTab({ plan, picks, onPicks }: PlanProps) {
               </TabsTrigger>
             ))}
           </TabsList>
-          <More list={plan.sheets} what="sheets" />
+          <More list={plan.sheets} what="sheet" />
         </div>
         {plan.sheets.items.map((sheet) => (
           <TabsContent
@@ -115,7 +130,29 @@ function SheetsTab({ plan, picks, onPicks }: PlanProps) {
           </TabsContent>
         ))}
       </Tabs>
-      <More list={plan.tables} what="tables" />
+      {elsewhere.length > 0 && (
+        <section
+          aria-label="Tables of other sheets"
+          className="flex flex-col gap-2"
+        >
+          <h3 className="font-medium">Tables of other sheets</h3>
+          {elsewhere.map((table) => (
+            <UnlistedRow
+              key={table.key}
+              table={table}
+              plan={plan}
+              picks={picks}
+              onPicks={onPicks}
+            />
+          ))}
+        </section>
+      )}
+      {unnamed > 0 && (
+        <p data-slot="import-more" className="text-sm text-muted-foreground">
+          and {plural(unnamed, "more table")}. The file holds too many to list;
+          these are brought in.
+        </p>
+      )}
       {plan.suggestions.count > 0 && (
         <section
           aria-label="Suggested connections"
@@ -155,7 +192,7 @@ function SheetsTab({ plan, picks, onPicks }: PlanProps) {
               </div>
             );
           })}
-          <More list={plan.suggestions} what="suggestions" />
+          <More list={plan.suggestions} what="suggestion" />
         </section>
       )}
       {undecided.some((c) => c.words) && (
@@ -217,6 +254,47 @@ function SheetsTab({ plan, picks, onPicks }: PlanProps) {
   );
 }
 
+/** A table the plan is too long to spell out: where it is, and its switch. */
+function UnlistedRow({
+  table,
+  plan,
+  picks,
+  onPicks,
+}: PlanProps & { table: UnlistedTable }) {
+  const { short } = table;
+  const off = picks.leftOut.has(table.key);
+  const cut = off ? cutConnections(plan, table.key, picks.leftOut) : null;
+  return (
+    <div data-slot="import-unlisted" className="flex flex-col gap-1">
+      <div className="flex items-center gap-3">
+        <Switch
+          aria-label={`Bring in ${short ? short.title : `${table.where} in ${table.sheet}`}`}
+          checked={!off}
+          onCheckedChange={(on) =>
+            onPicks({
+              ...picks,
+              leftOut: withItem(picks.leftOut, table.key, !on),
+            })
+          }
+        />
+        <p className="min-w-0 text-sm break-words">
+          <span className="font-medium">{short?.title ?? table.sheet}</span>{" "}
+          <span className="text-muted-foreground">
+            {short
+              ? `${short.sheet}, ${short.range}, ${plural(short.rows, "row")}`
+              : table.where}
+          </span>
+        </p>
+      </div>
+      {cut && (
+        <p data-slot="import-cut" className="text-sm">
+          {cut}
+        </p>
+      )}
+    </div>
+  );
+}
+
 function SheetPanel({
   sheet,
   plan,
@@ -264,6 +342,17 @@ function SheetPanel({
           </div>
         );
       })}
+      {unlistedTables(plan)
+        .filter((table) => table.sheet === sheet.name)
+        .map((table) => (
+          <UnlistedRow
+            key={table.key}
+            table={table}
+            plan={plan}
+            picks={picks}
+            onPicks={onPicks}
+          />
+        ))}
       <ul className="flex flex-col gap-1 text-sm">
         {sheet.regions.items.map((region, at) => (
           <li key={at} className="break-words">
@@ -278,13 +367,17 @@ function SheetPanel({
                 {region.cells.items
                   .map((c) => `${c.ref} holds ${c.value}`)
                   .join(", ")}
-                <More list={region.cells} what="cells" />
+                <More list={region.cells} what="cell" />
               </>
             )}
           </li>
         ))}
       </ul>
-      <More list={sheet.regions} what="parts of this sheet" />
+      <More
+        list={sheet.regions}
+        what="part of this sheet"
+        many="parts of this sheet"
+      />
     </>
   );
 }
@@ -313,9 +406,12 @@ function LeftOutTab({ plan }: { plan: TableImportPlan }) {
         ))}
       </ul>
       <More list={notBroughtIn} />
-      <More list={limits} what="limits" />
-      <More list={problems} what="problems" />
-      <p className="text-sm text-muted-foreground">
+      <More list={limits} what="limit" />
+      <More list={problems} what="problem" />
+      <p
+        data-slot="import-keeps-nothing"
+        className="text-sm text-muted-foreground"
+      >
         Atlas does not keep the file. Keep your own copy if you need what stays
         out.
       </p>

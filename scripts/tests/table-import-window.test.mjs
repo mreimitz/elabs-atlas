@@ -1,7 +1,8 @@
 /**
  * DG-592 (slice 592-E): the import window itself under jsdom over a scripted server: choose and
  * drop, refusals, progress, Stop, the question on close, the three tabs of real plans, switches,
- * suggestions, day and month, shortened lists, text drawn as text, Create and focus.
+ * suggestions, day and month, saved values, shortened lists, text drawn as text, Create up to the
+ * finished workbook, a file given on opening, and focus.
  * Nothing here is proven in a real browser.
  *
  * Run: node --import ./scripts/register-css-test-loader.mjs --test scripts/tests/table-import-window.test.mjs
@@ -16,7 +17,7 @@ import { installDom } from "./helpers/story-studio-dom.mjs";
 import { ssrTestServer } from "./helpers/vite-server.mjs";
 
 installDom();
-const { act, createElement: h, useState } = await import("react");
+const { act, createElement: h, StrictMode, useState } = await import("react");
 const { createRoot } = await import("react-dom/client");
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
@@ -83,8 +84,27 @@ const answer = (over = {}) => ({
 });
 const ready = (plan) => answer({ state: "ready", plan });
 const never = () => new Promise(() => {});
+const BOOK = "9b2e4c1a-3d5f-4a6b-8c7d-0e1f2a3b4c5d";
+const done = (over = {}) =>
+  answer({
+    state: "done",
+    fileName: null,
+    result: {
+      documentId: BOOK,
+      tables: 4,
+      rows: 20,
+      notFitting: 0,
+      unlinked: { missing: 0, twice: 0 },
+      ...over,
+    },
+  });
+const writing = (rowsWritten) =>
+  answer({
+    state: "committing",
+    progress: { stage: "writing", rowsRead: 0, rowsCompared: 0, rowsWritten },
+  });
 
-function fake({ plan = budget, send, read } = {}) {
+function fake({ plan = budget, send, read, commit } = {}) {
   const calls = [];
   const call =
     (name, fallback) =>
@@ -98,6 +118,7 @@ function fake({ plan = budget, send, read } = {}) {
     startTableImport: call("start", () => answer()),
     sendTableImportPart: call("send", send ?? (() => answer())),
     finishTableImport: call("finish", () => answer({ state: "planning" })),
+    commitTableImport: call("commit", commit ?? (() => done())),
     readTableImport: call("read", read ?? (() => ready(plan))),
     stopTableImport: call("stop", () => undefined),
   };
@@ -113,12 +134,17 @@ afterEach(async () => {
   document.body.innerHTML = "";
 });
 
-async function open(api = fake()) {
-  const seen = { created: [], open: [], folder: null };
+/** The choices of every Create that was sent. */
+const created = (api) =>
+  api.calls.filter(([n]) => n === "commit").map((c) => c[3]);
+
+async function open(api = fake(), { initialFile, strict, options } = {}) {
+  const seen = { made: [], open: [], folder: null, show: null };
   function Host() {
     const [shown, setShown] = useState(true);
     const [folderId, setFolder] = useState("folder");
     seen.folder = setFolder;
+    seen.show = setShown;
     return h(ImportWindow, {
       client: api,
       folderId,
@@ -127,15 +153,23 @@ async function open(api = fake()) {
         seen.open.push(next);
         setShown(next);
       },
-      onCreate: (choices, importId) => seen.created.push([choices, importId]),
-      sessionOptions: { sleep: async () => {}, newKey: () => "key" },
+      onMade: (documentId) => seen.made.push(documentId),
+      initialFile,
+      sessionOptions: {
+        sleep: async () => {},
+        newKey: () => "key",
+        ...options,
+      },
     });
   }
   const host = document.createElement("div");
   document.body.append(host);
   const reactRoot = createRoot(host);
   mounted.push(reactRoot);
-  await act(async () => reactRoot.render(h(TooltipProvider, null, h(Host))));
+  const tree = h(TooltipProvider, null, h(Host));
+  await act(async () =>
+    reactRoot.render(strict ? h(StrictMode, null, tree) : tree),
+  );
   await settle();
   return { api, seen };
 }
@@ -365,7 +399,7 @@ test("without a comparison the tab says why", async () => {
   assert.ok(!slot("import-agree"));
 });
 
-test("a suggestion is off until taken; Create hands over the choices and nothing is stopped", async () => {
+test("a suggestion is off until taken; Create sends the choices and nothing is stopped", async () => {
   const { api, seen } = await open();
   await choose();
   assert.match(text(), /Making it takes away the names of the rows of/);
@@ -378,32 +412,31 @@ test("a suggestion is off until taken; Create hands over the choices and nothing
   await type(name, "Budget");
   await click(suggestion);
   await click(slot("import-create"));
-  assert.deepEqual(seen.created, [
-    [
-      {
-        name: "Budget",
-        leftOut: [],
-        suggestions: [{ from: "d", column: "supplier", to: "c" }],
-        dates: [],
-      },
-      ID,
-    ],
+  assert.deepEqual(api.calls.find(([n]) => n === "commit").slice(1, 5), [
+    "folder",
+    ID,
+    {
+      name: "Budget",
+      leftOut: [],
+      suggestions: [{ from: "d", column: "supplier", to: "c" }],
+      dates: [],
+    },
+    "key",
   ]);
+  assert.deepEqual(seen.made, [BOOK]);
   await escape();
   assert.equal(api.count("stop"), 0);
 });
 
 test("day and month are offered for unclear dates, text being the default", async () => {
-  const { seen } = await open(fake({ plan: csv }));
+  const { api } = await open(fake({ plan: csv }));
   await choose(fileOf("d.csv"));
   const checked = () => q("[role='radio'][aria-checked='true']").id;
   assert.equal(checked(), "import-order-1-text");
   assert.equal(all("[role='radio']").length, 3);
   await click(q("#import-order-1-day-first"));
   await click(slot("import-create"));
-  assert.deepEqual(seen.created[0][0].dates, [
-    { column: 1, order: "day-first" },
-  ]);
+  assert.deepEqual(created(api)[0].dates, [{ column: 1, order: "day-first" }]);
 });
 
 test("text of the file is drawn as text, never as HTML or a link", async () => {
@@ -819,4 +852,501 @@ test("a folder given later is where the next file goes", async () => {
     ["folder", "second"],
   );
   assert.equal(api.calls.find(([n]) => n === "stop")[1], "folder");
+});
+
+/** Opens the window, sends the file and presses Create. */
+const create = async (api, more) => {
+  const opened = await open(api, more);
+  await choose();
+  await click(slot("import-create"));
+  return opened;
+};
+/** Reads: first the plan, then `next`. */
+const afterPlan = (next) => {
+  let reads = 0;
+  return () => (reads++ ? next(reads - 1) : ready(budget));
+};
+const making = () => fake({ commit: () => writing(5), read: afterPlan(never) });
+
+test("the workbook is made in the window, which tells the caller once", async () => {
+  let finish;
+  const { api, seen } = await create(
+    fake({
+      commit: () => writing(5),
+      read: afterPlan(() => new Promise((ok) => (finish = () => ok(done())))),
+    }),
+  );
+  assert.ok(slot("import-making"));
+  assert.equal(text(slot("import-rows")), "5 of 20 rows written so far.");
+  assert.equal(text(q("[role='status']")), "Making the workbook.");
+  assert.ok(named("Making the workbook"));
+  assert.ok(window_().contains(document.activeElement), "focus");
+  assert.deepEqual(seen.made, []);
+  await act(async () => finish());
+  await settle();
+  await act(async () => seen.folder("another"));
+  await settle();
+  assert.deepEqual(seen.made, [BOOK]);
+  assert.ok(!slot("import-open"));
+  assert.equal(api.count("stop"), 0);
+});
+
+test("what cells could not take is told before the workbook is opened", async () => {
+  const { api, seen } = await create(
+    fake({
+      commit: () => done({ notFitting: 2, unlinked: { missing: 3, twice: 1 } }),
+    }),
+  );
+  const said = text(slot("import-done"));
+  assert.match(said, /4 tables and 20 rows brought in/);
+  assert.match(said, /2 cells do not fit their column\. They are kept/);
+  assert.match(said, /not in the other table: 3 cells/);
+  assert.match(said, /more than once: 1 cell\./);
+  assert.equal(text(q("[role='status']")), "The workbook is made.");
+  assert.ok(window_().contains(document.activeElement), "focus");
+  assert.deepEqual(seen.made, []);
+  await click(slot("import-open"));
+  await click(slot("import-open"));
+  assert.deepEqual(seen.made, [BOOK]);
+  assert.equal(api.count("stop"), 0);
+});
+
+test("a refused Create shows the sentence and keeps every choice", async () => {
+  const { ManagedApiError } = await server.ssrLoadModule(
+    "/src/managed/client.ts",
+  );
+  const api = fake({
+    commit: () => {
+      throw new ManagedApiError(422, "validation-failed", "Not like this.");
+    },
+  });
+  await open(api);
+  await choose();
+  const table = budget.tables.items.find((t) => t.key === "a");
+  await tab(table.sheet);
+  await click(named(`Bring in ${table.title}`));
+  await type(q(`#${CSS.escape(q("label[for]").getAttribute("for"))}`), "Mine");
+  await click(slot("import-create"));
+  assert.match(alerts(), /Not like this\./);
+  assert.match(text(slot("import-kept")), /^3 of 4 tables/);
+  await click(slot("import-create"));
+  const [first, second] = created(api);
+  assert.deepEqual([first.name, first.leftOut], ["Mine", ["a"]]);
+  assert.deepEqual(second, first);
+});
+
+test("Stop while the workbook is made says what may be in the folder", async () => {
+  const api = making();
+  await create(api);
+  api.readTableImport = async () => writing(6);
+  await click(slot("import-stop"));
+  assert.equal(api.count("stop"), 1);
+  assert.match(
+    text(slot("import-notice")),
+    /stopped\. If Atlas had just finished, the workbook is in the folder\./,
+  );
+  assert.ok(window_().contains(document.activeElement), "focus");
+});
+
+test("Stop that comes after the workbook was finished opens it", async () => {
+  const api = making();
+  const { seen } = await create(api);
+  api.readTableImport = async () => done();
+  await click(slot("import-stop"));
+  assert.equal(api.count("stop"), 0);
+  assert.deepEqual(seen.made, [BOOK]);
+});
+
+test("closing while the workbook is made asks truthfully, then stops it", async () => {
+  const { api, seen } = await create(making());
+  await escape();
+  assert.match(
+    text(slot("import-ask")),
+    /If Atlas finishes it at that moment, the workbook is in the folder/,
+  );
+  await click(button("Stop import"));
+  assert.equal(api.count("stop"), 1);
+  assert.deepEqual([seen.open, seen.made], [[false], []]);
+});
+
+test("the question on closing goes away when the workbook is finished meanwhile", async () => {
+  let finish;
+  const { seen } = await create(
+    fake({
+      commit: () => writing(5),
+      read: afterPlan(() => new Promise((ok) => (finish = () => ok(done())))),
+    }),
+  );
+  await escape();
+  assert.ok(slot("import-ask"));
+  await act(async () => finish());
+  await settle();
+  assert.ok(!slot("import-ask"));
+  assert.deepEqual(seen.made, [BOOK]);
+});
+
+test("while it works the window says what closing it means", async () => {
+  await open(fake({ read: never }));
+  assert.ok(!slot("import-closing-note"));
+  await choose();
+  const note =
+    /^Closing this window stops the import\. If the tab closes or the connection is lost, the import ends when your last sign-in check runs out, unless it is finished by then\.$/;
+  assert.match(text(slot("import-closing-note")), note);
+  await act(async () => mounted.pop().unmount());
+  document.body.innerHTML = "";
+  await create(making());
+  assert.match(text(slot("import-closing-note")), note);
+});
+
+test("the window says from the start that Atlas does not keep the file", async () => {
+  await open();
+  assert.equal(
+    text(slot("import-keeps-nothing")),
+    "Atlas does not keep the file.",
+  );
+  assert.match(text(slot("import-drop")), /at most 200 MiB\./);
+});
+
+test("a file given on opening is sent once, also when React runs effects twice", async () => {
+  for (const strict of [false, true]) {
+    const { api, seen } = await open(fake(), {
+      initialFile: fileOf("budget-2027.xlsx"),
+      strict,
+    });
+    assert.equal(api.count("start"), 1, `strict ${strict}`);
+    assert.equal(api.count("stop"), 0);
+    assert.match(text(window_()), /6 sheets read/);
+    await act(async () => seen.folder("second"));
+    await settle();
+    assert.equal(api.count("start"), 1);
+    // Opened again, it is sent again.
+    await act(async () => seen.show(false));
+    await settle();
+    await act(async () => seen.show(true));
+    await settle();
+    assert.equal(api.count("start"), 2);
+    await act(async () => mounted.pop().unmount());
+    document.body.innerHTML = "";
+  }
+});
+
+test("an unanswered stop of the other import ends Stopping… and keeps the action", async () => {
+  const api = await runningFake();
+  api.stopTableImport = never;
+  let over;
+  await open(api, {
+    options: {
+      limit: (_ms, past) => {
+        over = past;
+        return () => {};
+      },
+    },
+  });
+  await choose();
+  await click(button("Stop the other import"));
+  assert.equal(text(slot("import-retry")).trim(), "Stopping…");
+  await act(async () => over());
+  await settle();
+  assert.equal(text(slot("import-retry")).trim(), "Try again");
+  assert.equal(slot("import-retry").disabled, false);
+  assert.match(alerts(), /the other import may still be going on/);
+  assert.ok(button("Stop the other import"));
+});
+
+test("a formula column keeps the values Excel saved when asked to", async () => {
+  const { api } = await open();
+  await choose();
+  await tab("Formulas and rules");
+  const boxes = () => all("[data-slot='import-saved-values']");
+  assert.equal(boxes().length, 4);
+  assert.equal(text(boxes()[0]), "Keep the values Excel saved");
+  const box = boxes()[0].querySelector("[role='checkbox']");
+  const place = document.getElementById(box.getAttribute("aria-describedby"));
+  await click(box);
+  assert.equal(
+    boxes()[0].querySelector("[role='checkbox']").getAttribute("aria-checked"),
+    "true",
+  );
+  await click(slot("import-create"));
+  const [value, ...rest] = created(api)[0].savedValues;
+  assert.equal(rest.length, 0);
+  const formula = budget.formulas.items.find(
+    (f) => f.table === value.table && f.column === value.column,
+  );
+  assert.equal(text(place).trim(), `${formula.sheet} ${formula.ref}`);
+});
+
+test("keeping saved values lifts a limit on formulas and says it is checked again", async () => {
+  const plan = withPlan(
+    (p) =>
+      (p.limits = { count: 1, items: [noTable("chain", "Too long a chain.")] }),
+  );
+  await open(fake({ plan }));
+  await choose();
+  assert.match(
+    text(slot("import-blocked")),
+    /keep the values Excel saved under Formulas and rules/i,
+  );
+  assert.equal(slot("import-create").disabled, true);
+  await tab("Formulas and rules");
+  await click(q("[data-slot='import-saved-values'] [role='checkbox']"));
+  assert.ok(!named("Limits"));
+  assert.match(text(named("Checked again")), /Too long a chain\./);
+  assert.equal(slot("import-create").disabled, false);
+});
+
+test("cells without a known cause are counted in full behind a shortened list", async () => {
+  await compared((plan) => {
+    plan.comparison.unexplained = {
+      calculated: 30,
+      shown: 12,
+      places: {
+        count: 2,
+        items: budget.comparison.causes.items[0].places.items.slice(0, 1),
+      },
+    };
+  });
+  assert.match(text(), /Differ without a known cause: 42 cells\./);
+  assert.match(text(), /and 41 more cells/);
+});
+
+test("a table the shortened plan does not list can be left out", async () => {
+  const plan = withPlan((p) => {
+    p.tables = { count: 4, items: p.tables.items.slice(0, 2) };
+    delete p.allTables; // as a plan kept before it existed
+  });
+  const { api } = await open(fake({ plan }));
+  await choose();
+  assert.doesNotMatch(text(), /more table/);
+  await tab("Suppliers");
+  const rows = all("[data-slot='import-unlisted'] [role='switch']");
+  assert.equal(rows.length, 2);
+  assert.match(
+    rows[0].getAttribute("aria-label"),
+    /^Bring in the table [A-Z]+\d+:[A-Z]+\d+ in Suppliers$/,
+  );
+  await click(rows[0]);
+  assert.match(text(slot("import-kept")), /^3 of 4 tables/);
+  await click(slot("import-create"));
+  assert.equal(created(api)[0].leftOut.length, 1);
+  assert.ok(["c", "d"].includes(created(api)[0].leftOut[0]));
+});
+
+test("a table only allTables names is shown with its title and can be left out", async () => {
+  const d = budget.tables.items[3];
+  const rows = budget.tables.items.reduce((sum, t) => sum + t.rows, 0);
+  const plan = withPlan((p) => {
+    p.tables = { count: 4, items: p.tables.items.slice(0, 2) };
+  });
+  const { api } = await open(fake({ plan }));
+  await choose();
+  assert.doesNotMatch(text(), /more table/);
+  assert.ok(text(window_()).includes(`4 tables, ${rows} rows`));
+  await tab(d.sheet);
+  const row = all("[data-slot='import-unlisted']").find((el) =>
+    text(el).startsWith(d.title),
+  );
+  assert.ok(text(row).includes(`${d.sheet}, ${d.range}, ${d.rows} row`));
+  const off = row.querySelector("[role='switch']");
+  assert.equal(off.getAttribute("aria-label"), `Bring in ${d.title}`);
+  await click(off);
+  assert.ok(text(window_()).includes(`3 tables, ${rows - d.rows} rows`));
+  await click(slot("import-create"));
+  assert.deepEqual(created(api)[0].leftOut, ["d"]);
+});
+
+test("a listed table whose sheet the plan leaves out can still be left out", async () => {
+  const [first, ...others] = budget.tables.items;
+  const plan = withPlan((p) => {
+    p.sheets.items = p.sheets.items.filter((s) => s.name === first.sheet);
+  });
+  const { api } = await open(fake({ plan }));
+  await choose();
+  const hidden = others.filter((t) => t.sheet !== first.sheet);
+  assert.ok(hidden.length > 0);
+  const rows = all("[data-slot='import-unlisted']");
+  assert.deepEqual(
+    rows.map((row) =>
+      row.querySelector("[role='switch']").getAttribute("aria-label"),
+    ),
+    hidden.map((t) => `Bring in ${t.title}`),
+  );
+  await click(rows[0].querySelector("[role='switch']"));
+  await click(slot("import-create"));
+  assert.deepEqual(created(api)[0].leftOut, [hidden[0].key]);
+});
+
+test("tables beyond allTables are counted, and only those", async () => {
+  const plan = withPlan((p) => {
+    p.tables = { count: 8, items: p.tables.items.slice(0, 2) };
+    p.allTables.count = 8;
+    // No other part of the plan names this one.
+    p.allTables.items.push({ ...p.allTables.items[3], key: "e", title: "Far" });
+  });
+  await open(fake({ plan }));
+  await choose();
+  assert.match(text(), /and 3 more tables\./);
+});
+
+test("one more entry is said in the singular", async () => {
+  await compared((plan) => {
+    plan.comparison.unexplained = {
+      calculated: 2,
+      shown: 0,
+      places: {
+        count: 2,
+        items: budget.comparison.causes.items[0].places.items.slice(0, 1),
+      },
+    };
+  });
+  assert.match(text(), /and 1 more cell(?!s)/);
+});
+
+test("when the import is lost after Create the window does not say nothing was made", async () => {
+  const { ManagedApiError } = await server.ssrLoadModule(
+    "/src/managed/client.ts",
+  );
+  await create(
+    fake({
+      commit: () => writing(5),
+      read: afterPlan(() => {
+        throw new ManagedApiError(404, "not-found", "No.");
+      }),
+    }),
+  );
+  assert.match(alerts(), /Look in the folder before you import/);
+  assert.match(text(window_()), /Whether the workbook was made is not known\./);
+  assert.doesNotMatch(text(window_()), /Nothing is made until/);
+});
+
+/** The window after Create, where a look at the import ended in this refusal. */
+const unsure = async (status) => {
+  const { ManagedApiError } = await server.ssrLoadModule(
+    "/src/managed/client.ts",
+  );
+  const api = fake({
+    commit: () => writing(5),
+    read: afterPlan(() => {
+      throw new ManagedApiError(status, "refused", "Not now.");
+    }),
+  });
+  const opened = await create(api);
+  assert.match(text(window_()), /Whether the workbook was made is not known\./);
+  return opened;
+};
+const OTHER_FILE = "other.xlsx";
+
+test("another file asks before it stops a workbook that may still be made", async () => {
+  for (const [status, label] of [
+    [429, "Choose another file"],
+    [401, "Choose file"],
+  ])
+    for (const give of [choose, drop]) {
+      const { api } = await unsure(status);
+      assert.ok(button(label));
+      button(label).focus();
+      await give(fileOf(OTHER_FILE));
+      assert.ok(slot("import-ask"), `${status} ${give.name}`);
+      assert.match(
+        text(slot("import-ask")),
+        status === 401
+          ? /may not be able to stop it any more\. Look in the folder/
+          : /Taking another file stops the import\./,
+      );
+      assert.deepEqual([api.count("stop"), api.count("start")], [0, 1]);
+      await click(button("Keep going"));
+      assert.ok(!slot("import-ask"));
+      assert.ok(document.activeElement === button(label), "focus");
+      assert.deepEqual([api.count("stop"), api.count("start")], [0, 1]);
+      await give(fileOf(OTHER_FILE));
+      await click(button("Stop import"));
+      assert.ok(!slot("import-ask"));
+      assert.deepEqual([api.count("stop"), api.count("start")], [1, 2]);
+      assert.equal(
+        api.calls.filter(([n]) => n === "start")[1][2].fileName,
+        OTHER_FILE,
+      );
+      assert.ok(window_().contains(document.activeElement), "focus");
+      await act(async () => mounted.pop().unmount());
+      document.body.innerHTML = "";
+    }
+});
+
+test("a file Atlas does not import stops no workbook that may still be made", async () => {
+  const { api } = await unsure(429);
+  const before = text(window_());
+  for (const [give, file, words] of [
+    [choose, fileOf("notes.pdf"), /Atlas imports Excel/],
+    [drop, fileOf("empty.csv", ""), /The file is empty\./],
+  ]) {
+    await give(file);
+    assert.ok(!slot("import-ask"));
+    assert.match(text(slot("import-not-taken")), words);
+    assert.match(text(window_()), /Whether the workbook was made is not known/);
+    assert.ok(slot("import-retry"));
+    assert.deepEqual([api.count("stop"), api.count("start")], [0, 1]);
+  }
+  // The next look takes the words away.
+  await click(slot("import-retry"));
+  assert.ok(!slot("import-not-taken"));
+  assert.equal(text(window_()), before);
+});
+
+test("Cancel and Close ask while the workbook may still be made", async () => {
+  for (const status of [429, 401])
+    for (const leave of [() => click(button("Cancel")), escape]) {
+      const { api, seen } = await unsure(status);
+      await leave();
+      assert.ok(slot("import-ask"), String(status));
+      assert.deepEqual([api.count("stop"), seen.open], [0, []]);
+      await click(button("Stop import"));
+      assert.deepEqual([api.count("stop"), seen.open], [1, [false]]);
+      await act(async () => mounted.pop().unmount());
+      document.body.innerHTML = "";
+    }
+});
+
+test("nothing is asked where no work is left to stop", async () => {
+  const { api } = await unsure(404);
+  await choose(fileOf(OTHER_FILE));
+  assert.ok(!slot("import-ask"));
+  assert.deepEqual([api.count("stop"), api.count("start")], [0, 2]);
+});
+
+test("Try again keeps focus in the window's body, as Create and Stop do", async () => {
+  const { api } = await unsure(429);
+  api.commitTableImport = never;
+  slot("import-retry").focus();
+  await click(slot("import-retry"));
+  assert.ok(slot("import-making"));
+  assert.ok(
+    document.activeElement === slot("import-status").parentElement,
+    "focus",
+  );
+});
+
+test("what an old plan's unlisted table turns into text is shown and announced", async () => {
+  const plan = withPlan((p) => {
+    p.tables = { count: 4, items: p.tables.items.slice(0, 2) };
+    delete p.allTables;
+    p.connections.items = p.connections.items.map((c) => ({
+      ...c,
+      from: "d",
+      column: "supplier_key",
+      to: "c",
+    }));
+  });
+  await open(fake({ plan }));
+  await choose();
+  await tab("Suppliers");
+  const rows = all("[data-slot='import-unlisted']");
+  for (const row of rows) {
+    await click(row.querySelector("[role='switch']"));
+    if (slot("import-cut")) break;
+    await click(row.querySelector("[role='switch']"));
+  }
+  const said = text(slot("import-cut"));
+  assert.match(said, /in (another table|other tables) becomes? text\.$/);
+  assert.doesNotMatch(said, /supplier_key| in d /);
+  assert.ok(text(q("[role='status']")).includes(said));
 });

@@ -10208,8 +10208,8 @@ const planComparison = record({
   ),
 });
 
-const tableImportPlan = record({
-  version: (v, w) => integer(v, w, 1, 1),
+const tableImportPlanParts = {
+  version: (v: unknown, w: string) => integer(v, w, 1, 1),
   file: record({ kind: among("workbook", "csv"), name: importText }),
   sheets: listed(
     record({
@@ -10337,6 +10337,15 @@ const tableImportPlan = record({
     }),
   ),
   comparisonError: orNull(importText),
+};
+const tableImportPlan = record(tableImportPlanParts, {
+  // A plan kept before this part existed does not have it.
+  allTables: listed(
+    record({
+      ...importTexts("key", "sheet", "range", "title"),
+      rows: importNumber,
+    }),
+  ),
 });
 
 const tableImport = record(

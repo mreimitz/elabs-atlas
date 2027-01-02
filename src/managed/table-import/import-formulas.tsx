@@ -2,8 +2,16 @@
  * DG-592 (slice 592-E): the comparison with the values Excel saved, then the formulas, colour
  * rules and lists. Every cause, count and way out is the server's.
  */
+import { useId } from "react";
 import { Check, TriangleAlert } from "lucide-react";
-import { Alert, AlertDescription, AlertTitle } from "@elabs-ai/components-ui";
+import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
+  Checkbox,
+  Label,
+} from "@elabs-ai/components-ui";
+import { savedId, savedOffers, type ImportPicks } from "./import-choices";
 import { More } from "./import-more";
 import type {
   PlanCause,
@@ -19,7 +27,22 @@ import {
   tableTitle,
 } from "./plan-view";
 
-export function FormulasTab({ plan }: { plan: TableImportPlan }) {
+export function FormulasTab({
+  plan,
+  picks,
+  onPicks,
+}: {
+  plan: TableImportPlan;
+  picks: ImportPicks;
+  onPicks: (picks: ImportPicks) => void;
+}) {
+  const offers = new Set(savedOffers(plan, picks.leftOut));
+  const keep = (formula: PlanFormula, on: boolean) => {
+    const saved = new Set(picks.saved);
+    if (on) saved.add(savedId(formula));
+    else saved.delete(savedId(formula));
+    onPicks({ ...picks, saved });
+  };
   const colours = plan.tables.items.filter((t) => t.colours.count > 0);
   return (
     <>
@@ -31,10 +54,17 @@ export function FormulasTab({ plan }: { plan: TableImportPlan }) {
         )}
         <ul className="flex flex-col gap-3 text-sm break-words">
           {plan.formulas.items.map((formula) => (
-            <Formula key={formula.id} formula={formula} />
+            <Formula
+              key={formula.id}
+              formula={formula}
+              saved={
+                offers.has(formula) ? picks.saved.has(savedId(formula)) : null
+              }
+              onSaved={(on) => keep(formula, on)}
+            />
           ))}
         </ul>
-        <More list={plan.formulas} what="formulas" />
+        <More list={plan.formulas} what="formula" />
       </section>
       {(colours.length > 0 ||
         plan.coloursLeft.count > 0 ||
@@ -63,7 +93,7 @@ export function FormulasTab({ plan }: { plan: TableImportPlan }) {
                     {table.title} {c.range}: {c.words}
                   </p>
                 ))}
-                <More list={table.colours} what="colour rules" />
+                <More list={table.colours} what="colour rule" />
               </li>
             ))}
             {plan.coloursLeft.items.map((c, at) => (
@@ -72,15 +102,29 @@ export function FormulasTab({ plan }: { plan: TableImportPlan }) {
               </li>
             ))}
           </ul>
-          <More list={plan.lists} what="lists" />
-          <More list={plan.coloursLeft} what="colour rules left out" />
+          <More list={plan.lists} what="list" />
+          <More
+            list={plan.coloursLeft}
+            what="colour rule left out"
+            many="colour rules left out"
+          />
         </section>
       )}
     </>
   );
 }
 
-function Formula({ formula }: { formula: PlanFormula }) {
+function Formula({
+  formula,
+  saved,
+  onSaved,
+}: {
+  formula: PlanFormula;
+  /** Whether the column keeps the values Excel saved; null where that is not a choice. */
+  saved: boolean | null;
+  onSaved: (on: boolean) => void;
+}) {
+  const id = useId();
   const Icon = formula.ok ? Check : TriangleAlert;
   const rows = formula.kind === "column" || formula.kind === "block";
   return (
@@ -92,7 +136,7 @@ function Formula({ formula }: { formula: PlanFormula }) {
       />
       <div className="min-w-0">
         <p>
-          <span className="font-medium">
+          <span id={`${id}-place`} className="font-medium">
             {formula.sheet} {formula.ref}
           </span>{" "}
           {formula.formula && <code>{formula.formula}</code>}
@@ -127,6 +171,22 @@ function Formula({ formula }: { formula: PlanFormula }) {
                 : ""}
             .
           </p>
+        )}
+        {saved !== null && (
+          <div
+            data-slot="import-saved-values"
+            className="mt-1 flex items-center gap-2"
+          >
+            <Checkbox
+              id={id}
+              checked={saved}
+              aria-describedby={`${id}-place`}
+              onCheckedChange={(on) => onSaved(on === true)}
+            />
+            <Label htmlFor={id} className="font-normal">
+              Keep the values Excel saved
+            </Label>
+          </div>
         )}
       </div>
     </li>
@@ -235,7 +295,7 @@ function Compared({ comparison }: { comparison: PlanComparison }) {
                 <li key={`${place.sheet}!${place.ref}`}>{placeText(place)}</li>
               ))}
             </ul>
-            <More list={cause.places} what="cells" />
+            <More list={cause.places} what="cell" />
           </li>
         ))}
       </ul>
@@ -245,7 +305,7 @@ function Compared({ comparison }: { comparison: PlanComparison }) {
           {furtherCells > 0 && ` (${plural(furtherCells, "cell")})`}
         </p>
       )}
-      {unexplained.places.count > 0 && (
+      {unknown > 0 && (
         <div className="text-sm break-words">
           <p className="font-medium">Without a known cause</p>
           <ul>
@@ -253,7 +313,11 @@ function Compared({ comparison }: { comparison: PlanComparison }) {
               <li key={`${place.sheet}!${place.ref}`}>{placeText(place)}</li>
             ))}
           </ul>
-          <More list={unexplained.places} what="cells" />
+          {/* The places are shortened before they are counted; the cells are not. */}
+          <More
+            list={{ count: unknown, items: unexplained.places.items }}
+            what="cell"
+          />
         </div>
       )}
       {skipped.count > 0 && (
@@ -266,7 +330,7 @@ function Compared({ comparison }: { comparison: PlanComparison }) {
           ))}
         </ul>
       )}
-      <More list={skipped} what="not compared" />
+      <More list={skipped} what="not compared" many="not compared" />
     </div>
   );
 }

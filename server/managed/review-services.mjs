@@ -81,14 +81,24 @@ import {
   ownedBy,
   ownedChartRefused,
 } from "./owned-charts.mjs";
-import { publicationAnswers, shownAsSent } from "./table-published.mjs";
+import {
+  publicationAnswers,
+  shownAsSent,
+  waitingCopyOf,
+} from "./table-published.mjs";
 import { refuseFormPublishing } from "./form-source-check.mjs";
 import { holdingTables } from "./chart-table-guard.mjs";
+import {
+  CHART_COPY_CHANGED,
+  TABLE_COPY_CHANGED,
+} from "./approval-copy-refusals.mjs";
 import {
   brokenChart,
   chartFromSource,
   chartInPlace,
   chartIntoLinked,
+  chartTable,
+  holdsColumns,
   storedPastBound,
   wantedChartRevision,
 } from "./approval-charts.mjs";
@@ -384,6 +394,75 @@ export function draftsFirst(pending) {
   pending.forEach(visit);
   return ordered;
 }
+const PERSON_ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+/**
+ * DG-593: the fixed copy a publication of the chart in `text` goes with, as
+ * the publishing checks read it (chart-publish-checks.mjs), or undefined: the
+ * chart reads no table, or there is no whole copy of this very text with
+ * every column it uses. The approver may not open the table, so nothing here
+ * says they may and a refusal names nothing of it. The copy holds only what
+ * readers get; whether a column became internal since was asked before
+ * (`recheckCopies`).
+ */
+async function publishedRows(tx, publication, text) {
+  const source = chartTable(text);
+  if (!source) return undefined;
+  const copy = await waitingCopyOf(tx, {
+    proposalId: publication.proposalId,
+    chartId: publication.documentId,
+    sourceDocumentId: source.tableId,
+    view: source.view,
+    tenantId: publication.tenantId,
+  });
+  if (
+    !copy ||
+    !holdsColumns(copy, source) ||
+    !(await sameText(tx, copy.chartRevisionId, publication.revisionId, text))
+  )
+    return undefined;
+  const { rows } = await tx.query(
+    "SELECT cells FROM table_rows WHERE store_id=$1::uuid AND NOT private_answer ORDER BY position, id",
+    [copy.storeId],
+  );
+  const { columns } = copy.table,
+    ids = new Set();
+  for (const { key, type, origin } of columns) {
+    if (type !== "person" && origin !== "person") continue;
+    for (const { cells } of rows)
+      for (const entry of [cells[key]].flat()) {
+        const said = entry?.text ?? entry;
+        if (typeof said === "string" && PERSON_ID.test(said)) ids.add(said);
+      }
+  }
+  const people = ids.size ? await tx.comments.people([...ids]) : [];
+  return {
+    table: copy.table,
+    rows,
+    people: Object.fromEntries(
+      people.map(({ id, displayName }) => [id, displayName]),
+    ),
+    personOrigins: Object.fromEntries(
+      columns.flatMap(({ key, origin }) => (origin ? [[key, origin]] : [])),
+    ),
+    hidden: [],
+    closedLinks: [],
+    leftOut: [],
+    leavesForReaders: [],
+    internal: [],
+  };
+}
+/** Whether chart revision `id`, which may be gone, holds exactly `text`, that of revision `of`. */
+async function sameText(tx, id, of, text) {
+  if (id === of) return true;
+  const r = await tx.revisions.get(id).catch((error) => {
+    if (error?.code !== "not-found") throw error;
+    return null;
+  });
+  return r !== null && revisionText(r) === text;
+}
+/** DG-593: refuses an approval whose copy of a table's rows no longer fits, by its mark. */
+const copyChanged = (refusal) =>
+  Object.assign(new StoreError("conflict"), { refusal });
 const authorityOf = (pin) => pin?.authority?.type ?? "direct";
 const planned = (plan) => plan !== null && (plan.ids.size || plan.pins.size);
 /**
@@ -391,17 +470,26 @@ const planned = (plan) => plan !== null && (plan.ids.size || plan.pins.size);
  * anchor of each comment thread on the document follows its current anchor
  * when the published revision has it, with an empty reader label
  * (comment-anchors.mjs). DG-561: `title` is the title the publication is under, which a
- * chart's refusal names.
+ * chart's refusal names, unless `mayName` (when given) answers false.
+ *
+ * DG-593: a chart that reads a table is published only with the fixed copy of its rows. The copy
+ * is looked for here, under this chart and the request this publication names, whatever the
+ * caller says or did: a path that forgot to move it is refused (`reads-table`).
  */
-async function insertPublication(tx, kind, publication, title) {
+async function insertPublication(tx, kind, publication, title, mayName = null) {
   // DG-561: a chart with a blocking check is never published, by whatever path; a version
   // published before stays as it is (chart-publish-checks.mjs).
   if (kind === "chart") {
+    const text = revisionText(await tx.revisions.get(publication.revisionId));
     const refusal = chartPublishRefusal(
-      revisionText(await tx.revisions.get(publication.revisionId)),
+      text,
       title,
+      await publishedRows(tx, publication, text),
     );
-    if (refusal) throw refusal;
+    if (refusal) {
+      if (mayName && !(await mayName())) refusal.title = "";
+      throw refusal;
+    }
   }
   const pub = await tx.publications.insert(publication);
   await followPublicationAnchors(tx, {
@@ -2152,6 +2240,17 @@ export function createReviewServices(config) {
       createdRevisionId: created.headRevisionId,
       audit,
     });
+    const sentAs = {
+      chartId: p.submittedDocumentId,
+      revisionId: p.submittedRevisionId,
+    };
+    await bringRows(tx, replay.run, {
+      kind: submitted.kind,
+      text: Buffer.from(published.sourceBytes).toString("utf8"),
+      from: sentAs,
+      to: created.id,
+      toProposalId: p.id,
+    });
     const pub = await insertPublication(
       tx,
       submitted.kind,
@@ -2169,6 +2268,7 @@ export function createReviewServices(config) {
         audit,
       },
       p.displayMetadata?.title,
+      mayNameChart(tx, actor, state, replay.run, p, sentAs),
     );
     await tx.documents.advancePublication({
       documentId: created.id,
@@ -2507,6 +2607,7 @@ export function createReviewServices(config) {
     settles = false,
     withFolder = false,
     look = null,
+    sent = null,
   }) {
     return {
       active: new Set(active),
@@ -2528,8 +2629,128 @@ export function createReviewServices(config) {
       // `chartLook`): what it would publish is noted there, and nothing is
       // locked or written. Null for a run that publishes.
       look,
+      // DG-593: the fixed copies of the request this run approves (`holdSentRows`).
+      // Null for a run that approves no request, and for a request without one.
+      sent,
     };
   }
+  /**
+   * The fixed copies request `proposalId` took for charts: `[{ id, chartId, parentId }]`. Those
+   * another kind of document shows are not this approval's yet: it leaves them as they are.
+   */
+  async function sentCopies(tx, proposalId) {
+    if (!tablePublishing()) return [];
+    const { rows } = await tx.query(
+      `SELECT s.id, s.shown_in AS "chartId", d.parent_document_id AS "parentId"
+         FROM table_stores s JOIN documents d ON d.id=s.shown_in
+        WHERE s.proposal_id=$1::uuid AND s.tenant_id=$2::uuid AND s.source_document_id IS NOT NULL
+          AND d.kind=$3
+        ORDER BY s.id`,
+      [proposalId, c.settings.tenantId, OWNED_KIND],
+    );
+    return rows;
+  }
+  /**
+   * DG-593: holds what an approval of `proposalId` needs to publish charts with the fixed copies
+   * of their rows, and asks whether these may still go. Null when the request took none; else the
+   * `sent` of its run: `{ proposalId, codes, chartIds, dropped }`, `codes` the answer per copy and
+   * `chartIds` the chart of each.
+   *
+   * In this order, as everywhere: the documents of the tables behind the copies (`recheckCopies`),
+   * the tables that go along (`holdTables`), the copies. All copies of the request are asked about
+   * at once, as the charts that go are published one after another and a later question would hold
+   * a table after a copy. What is found of one that does not go counts for nothing
+   * (`requireSentCopy`). `locked` are the documents held: a copy taken since for another chart
+   * starts the approval again.
+   */
+  async function holdSentRows(tx, proposalId, locked, holdTables) {
+    const copies = await sentCopies(tx, proposalId);
+    if (!copies.length) return null;
+    if (copies.some(({ chartId }) => !locked.includes(chartId)))
+      throw new StoreError("transaction-retry-required");
+    const publishing = tablePublishing();
+    const codes = await publishing.recheckCopies(tx, {
+      storeIds: copies.map(({ id }) => id),
+    });
+    await holdTables();
+    await publishing.holdCopies(tx, { proposalId });
+    return {
+      proposalId,
+      codes,
+      chartIds: copies.map(({ chartId }) => chartId),
+      dropped: false,
+    };
+  }
+  /**
+   * DG-593: refuses unless the request of `run` took a fixed copy for exactly revision
+   * `revisionId` of chart `chartId`, whose text is `text`, and it may still go. It must be the only
+   * copy of that chart: `moveFixedCopies` takes all of them along. False when that
+   * text names no table it can read. What is refused says only that a chart, or a table behind the
+   * request, changed.
+   */
+  async function requireSentCopy(tx, run, { chartId, revisionId, text }) {
+    const source = chartTable(text);
+    if (!source) return false;
+    const { proposalId, codes, chartIds } = run.sent;
+    const copy = await waitingCopyOf(tx, {
+      proposalId,
+      chartId,
+      sourceDocumentId: source.tableId,
+      view: source.view,
+      chartRevisionId: revisionId,
+      tenantId: c.settings.tenantId,
+    });
+    if (
+      !copy ||
+      !codes.has(copy.storeId) ||
+      chartIds.filter((id) => id === chartId).length !== 1
+    )
+      throw copyChanged(CHART_COPY_CHANGED);
+    if (codes.get(copy.storeId) !== null) throw copyChanged(TABLE_COPY_CHANGED);
+    if (!holdsColumns(copy, source)) throw copyChanged(CHART_COPY_CHANGED);
+    return true;
+  }
+  /**
+   * DG-593: gives the fixed copy of revision `from.revisionId` of chart `from.chartId` to the
+   * publication about to be written for document `to` under request `toProposalId`, whose text is
+   * `text`. Nothing for a document without rows from a table, or a run that approves no request
+   * with copies: `insertPublication` then refuses such a chart.
+   */
+  async function bringRows(tx, run, { kind, text, from, to, toProposalId }) {
+    if (kind !== OWNED_KIND || !run?.sent) return;
+    if (!(await requireSentCopy(tx, run, { ...from, text }))) return;
+    // A text rewritten on its way is not the one the copy was taken for.
+    if (revisionText(await tx.revisions.get(from.revisionId)) !== text)
+      throw copyChanged(CHART_COPY_CHANGED);
+    await tablePublishing().moveFixedCopies(tx, {
+      proposalId: run.sent.proposalId,
+      from: from.chartId,
+      to,
+      toProposalId,
+    });
+  }
+  /** DG-593: what a request took and did not publish goes, once, after its last publication. */
+  async function dropSent(tx, sent) {
+    if (!sent || sent.dropped) return;
+    sent.dropped = true;
+    await tablePublishing().drop(tx, sent.proposalId);
+  }
+  /**
+   * DG-593: whether a refusal may name the chart published under proposal `p` to `actor`. The
+   * approver of a request decides over its own document by sight; a part taken along is named
+   * only to who may read it.
+   */
+  const mayNameChart = (tx, actor, state, run, p, from) =>
+    run?.sent && run.sent.proposalId !== p.id
+      ? async () =>
+          (await firstReadablePin([from], () =>
+            authorized(tx, actor, state, "history.read", {
+              kind: "document",
+              id: from.chartId,
+              revisionId: from.revisionId,
+            }),
+          )) !== null
+      : null;
   /** The heads of `run` a pin may wait for, `self` aside. */
   function pendingHeads(run, self) {
     return new Set(
@@ -2697,6 +2918,9 @@ export function createReviewServices(config) {
    * are published with it as they stand, so they are not asked about.
    * A chart already published as it would be again is not asked about.
    *
+   * A chart that only reads a table goes when the approved request holds the
+   * fixed copy of exactly that revision (`requireSentCopy`).
+   *
    * The refusal names the part only to an `actor` who may read it.
    */
   async function refuseTables(
@@ -2720,8 +2944,18 @@ export function createReviewServices(config) {
         proposalId,
       })),
     );
-    if (!asked.length || !(await holdingTables(tx, asked)).size) return;
+    const holding = asked.length ? await holdingTables(tx, asked) : new Set();
+    if (!holding.size) return;
     if (run.withFolder) throw new StoreError("conflict");
+    if (
+      run.sent &&
+      (await rowsSent(
+        tx,
+        run,
+        asked.filter(({ id }) => holding.has(id)),
+      ))
+    )
+      return;
     const named = await firstReadablePin([part], () =>
       authorized(tx, actor, state, "history.read", {
         kind: "document",
@@ -2735,6 +2969,28 @@ export function createReviewServices(config) {
     );
     if (part.kind === OWNED_KIND) chartTableRefusals.add(refusal);
     throw refusal;
+  }
+  /**
+   * DG-593: whether `holding` (`refuseTables`) are only charts that read a table, each with its copy
+   * in the request of `run`. False when one has a table of its own; refuses when a copy is missing.
+   */
+  async function rowsSent(tx, run, holding) {
+    if (
+      holding.some(({ kind }) => kind !== OWNED_KIND) ||
+      (await tx.folderPublications.holdingTables(holding.map(({ id }) => id)))
+        .size
+    )
+      return false;
+    for (const { id, headRevisionId } of holding)
+      if (
+        !(await requireSentCopy(tx, run, {
+          chartId: id,
+          revisionId: headRevisionId,
+          text: revisionText(await tx.revisions.get(headRevisionId)),
+        }))
+      )
+        return false;
+    return true;
   }
   const partRow = ({ id, kind, revision }) => ({
     id,
@@ -3210,6 +3466,7 @@ export function createReviewServices(config) {
         drafts,
         merged,
         brandRoot: actor.id === where.authorId ? null : target.id,
+        sentAs: { chartId: source.id, revisionId: p.submittedRevisionId },
       });
       run.active.delete(source.id);
       run.active.delete(target.id);
@@ -3482,7 +3739,14 @@ export function createReviewServices(config) {
     actor,
     state,
     run,
-    { chartId, revisionId, parentId, handOver = null, broken = null },
+    {
+      chartId,
+      revisionId,
+      parentId,
+      handOver = null,
+      broken = null,
+      sentAs = null,
+    },
   ) {
     return ownAllowance(state, async () => {
       await hold(tx, actor, state, run.look, [chartId]);
@@ -3558,6 +3822,7 @@ export function createReviewServices(config) {
         switchCopies: false,
         run,
         withParent: true,
+        sentAs,
       });
       return tx.publications.get(pub.id);
     });
@@ -3627,6 +3892,7 @@ export function createReviewServices(config) {
         revisionId: created.headRevisionId,
         parentId,
         handOver,
+        sentAs: { chartId: chart.id, revisionId: r.id },
       });
     if (!pub) throw new StoreError("unavailable");
     return pub;
@@ -3800,9 +4066,15 @@ export function createReviewServices(config) {
         await broken?.(reason, linked, linked.headRevisionId);
         return null;
       }
+      const sentAs = { chartId, revisionId: r.id };
       if (!current)
-        return firstOwned(tx, actor, state, run, { linked, r, parentId });
-      return nextOwned(tx, actor, state, run, { linked, r, parentId });
+        return firstOwned(tx, actor, state, run, {
+          linked,
+          r,
+          parentId,
+          sentAs,
+        });
+      return nextOwned(tx, actor, state, run, { linked, r, parentId, sentAs });
     });
   }
   /**
@@ -3815,7 +4087,7 @@ export function createReviewServices(config) {
     actor,
     state,
     run,
-    { linked, r, parentId, handOver = null },
+    { linked, r, parentId, handOver = null, sentAs = null },
   ) {
     const audit = commandAudit(actor, "publication.approve", run.requestId),
       draft = await draftAbove(tx, linked),
@@ -3832,6 +4104,7 @@ export function createReviewServices(config) {
       revisionId: appended.headRevisionId,
       parentId,
       handOver,
+      sentAs,
     });
     if (!pub) throw new StoreError("unavailable");
     if (draft) await appendAgain(tx, actor, state, linked.id, draft, audit);
@@ -3843,18 +4116,25 @@ export function createReviewServices(config) {
    * made both from the same text, `linked` is published as it was made, else
    * with `r`'s content as its next revision. Returns the publication.
    */
-  async function firstOwned(tx, actor, state, run, { linked, r, parentId }) {
+  async function firstOwned(
+    tx,
+    actor,
+    state,
+    run,
+    { linked, r, parentId, sentAs = null },
+  ) {
     const made = await tx.chartConversions?.chart(linked.id);
     if (
       !made ||
       (await tx.revisions.get(made.chartRevisionId)).contentHash !==
         r.contentHash
     )
-      return nextOwned(tx, actor, state, run, { linked, r, parentId });
+      return nextOwned(tx, actor, state, run, { linked, r, parentId, sentAs });
     const pub = await publishOwnedIn(tx, actor, state, run, {
       chartId: linked.id,
       revisionId: made.chartRevisionId,
       parentId,
+      sentAs,
     });
     if (!pub) throw new StoreError("unavailable");
     return pub;
@@ -3870,6 +4150,8 @@ export function createReviewServices(config) {
    * own, with its rows or their copy, and the draft's is linked to it; later
    * that one gets the content as its next revision. A table whose draft is in
    * the Trash leaves Public (`gone`); one made in Public itself stays.
+   *
+   * DG-593: a chart (`mayOwnDocuments`) gives none: its own table, and one it reads, stay.
    */
   async function deliverTables(
     tx,
@@ -3901,6 +4183,11 @@ export function createReviewServices(config) {
                 }),
               )
           : null;
+    // DG-593: this is the last publication of the request, so its charts' copies go here too.
+    const dropNow = () =>
+      run.sent?.proposalId === proposalId
+        ? dropSent(tx, run.sent)
+        : publishing.drop(tx, proposalId);
     if (sourceId === parentId) {
       const own = await tx.documents.ownedTables(parentId);
       run.tables = new Set(own.map(({ id }) => id));
@@ -3913,7 +4200,7 @@ export function createReviewServices(config) {
           handOver: handing(entry, { id }, id),
         });
       }
-      if (answers) await publishing.drop(tx, proposalId);
+      if (answers) await dropNow();
       return;
     }
     if (!answers?.tables) return;
@@ -4039,7 +4326,7 @@ export function createReviewServices(config) {
         });
     });
     // The copies of a table that did not go after all.
-    await publishing.drop(tx, proposalId);
+    await dropNow();
   }
   /** A deletion or restore `movesTables` did not foresee is tried again. */
   async function underPolicyLock(work) {
@@ -4900,6 +5187,7 @@ export function createReviewServices(config) {
       brandRoot = null,
       withFolder = false,
       charts = null,
+      sentAs = null,
     },
   ) {
     const target = f.documents[p.targetDocumentId];
@@ -5179,6 +5467,22 @@ export function createReviewServices(config) {
       ...(plan === null ? {} : { approvedRevisionId: published.revisionId }),
       audit,
     });
+    // DG-593: the chart version the request took its rows for. A merge is another one.
+    const from =
+      sentAs ??
+      (merged === null
+        ? {
+            chartId: p.submittedDocumentId,
+            revisionId: p.submittedRevisionId,
+          }
+        : { chartId: target.id, revisionId: published.revisionId });
+    await bringRows(tx, run, {
+      kind: target.kind,
+      text: publishedText,
+      from,
+      to: target.id,
+      toProposalId: p.id,
+    });
     const pub = await insertPublication(
       tx,
       target.kind,
@@ -5198,6 +5502,7 @@ export function createReviewServices(config) {
         audit,
       },
       p.displayMetadata?.title ?? target.title,
+      mayNameChart(tx, actor, state, run, p, from),
     );
     await tx.documents.advancePublication({
       documentId: target.id,
@@ -7239,6 +7544,11 @@ export function createReviewServices(config) {
     const members = packageProposal
       ? await tx.designRecords.proposalMembers(proposalId)
       : [];
+    // DG-593: the charts this request took rows for, and what holds them: whoever deletes one of
+    // these for good holds it before its copies.
+    const shown = (await sentCopies(tx, proposalId)).flatMap(
+      ({ chartId, parentId }) => [chartId, ...(parentId ? [parentId] : [])],
+    );
     const ids = await lockPublished(
       tx,
       actor,
@@ -7247,6 +7557,7 @@ export function createReviewServices(config) {
       [
         ...members.flatMap((m) => [m.memberDocumentId, m.submittedDocumentId]),
         ...(tables?.documents ?? []),
+        ...shown,
       ],
       proposalId,
     );
@@ -7390,6 +7701,8 @@ export function createReviewServices(config) {
     const text = merging ? merge.text : f.revisions[p.submittedRevisionId].yaml;
     // DG-593: each way below calls it once, when its documents are locked and
     // before it writes anything. Nothing to do for a request without tables.
+    // For one that took rows for charts `holdSentRows` has called it already,
+    // as a chart is published before the ways below come to it.
     const holdTables = async () => {
       if (tables)
         await tablePublishing().holdAll(tx, {
@@ -7414,6 +7727,21 @@ export function createReviewServices(config) {
         text,
         pins: f.revisions[p.submittedRevisionId].dependencies ?? [],
       });
+    const sent = await holdSentRows(tx, proposalId, ids, holdTables);
+    // Before anything is written; a chart of it is asked about where it goes.
+    if (
+      sent &&
+      (target ?? f.documents[p.submittedDocumentId]).kind === OWNED_KIND
+    )
+      await requireSentCopy(
+        tx,
+        { sent },
+        {
+          chartId: p.submittedDocumentId,
+          revisionId: p.submittedRevisionId,
+          text,
+        },
+      );
     if (target === null) {
       // A stale folder target (DG-128): the folder no longer fits the
       // submitted kind (DG-129), or the submitted document changed hands
@@ -7447,6 +7775,7 @@ export function createReviewServices(config) {
         profile,
         notify,
         active: [d.id],
+        sent,
       });
       const folderPlan = await draftPlan(tx, actor, state, folderRun, {
         revision: f.revisions[p.submittedRevisionId],
@@ -7472,7 +7801,7 @@ export function createReviewServices(config) {
         new Set(folderPlan.own.keys()),
       );
       preparation.assertRetainedCompatible(f, proposalId, profile);
-      await holdTables();
+      if (!sent) await holdTables();
       const publish = (createdId) =>
         approveIntoFolder(tx, actor, state, f, p, input, {
           identity,
@@ -7484,8 +7813,8 @@ export function createReviewServices(config) {
           run: folderRun,
           createdId,
         });
-      return packageProposal
-        ? publishPackageProposal(tx, actor, state, {
+      const answer = packageProposal
+        ? await publishPackageProposal(tx, actor, state, {
             f,
             p,
             comment: input.comment,
@@ -7495,7 +7824,9 @@ export function createReviewServices(config) {
             locked: ids,
             publish,
           })
-        : publish();
+        : await publish();
+      await dropSent(tx, sent);
+      return answer;
     }
     // DG-260: a published project's new slug must be free in Public.
     await freeProjectSlug(tx, {
@@ -7521,6 +7852,7 @@ export function createReviewServices(config) {
         profile,
         notify,
         active: [target.id, p.submittedDocumentId],
+        sent,
       }),
       // A stale proposal's merge is saved as the approver wrote it; its
       // parts are taken along below, from what that save pinned.
@@ -7536,7 +7868,7 @@ export function createReviewServices(config) {
         text: await plannedText(text, drafts),
         folderId: target.folderId,
       });
-    await holdTables();
+    if (!sent) await holdTables();
     let merged = null;
     if (merging) {
       // The merged text is saved to the target as the approver's save
@@ -7668,6 +8000,7 @@ export function createReviewServices(config) {
           drafts,
           packaged: serverRelease === true ? {} : null,
         });
+    await dropSent(tx, sent);
     // DG-262: a publication of a project's releases document tells the
     // project's members and followers (contract §5).
     notify(

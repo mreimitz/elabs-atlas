@@ -11,6 +11,7 @@ import {
   REFUSAL_MESSAGES,
   refusalRule,
 } from "../store-errors.mjs";
+import { copyRefusalMessage } from "../approval-copy-refusals.mjs";
 import { ownedByParentMessage, ownedChartMessage } from "../owned-charts.mjs";
 import { proposalOpenMessage } from "../archived-drafts.mjs";
 import {
@@ -588,8 +589,14 @@ export function writeError(error) {
         "Precondition failed.",
       );
     case "conflict":
-    case "stale-base":
-      return withRule(conflict(), error);
+    case "stale-base": {
+      // DG-593: an approval whose fixed copy of a table's rows no longer fits says so, and no more.
+      const changed =
+        error.code === "conflict" ? copyRefusalMessage(error.refusal) : null;
+      return changed === null
+        ? withRule(conflict(), error)
+        : new TransportError(409, "conflict", changed);
+    }
     case "document-in-use":
       return new TransportError(409, "conflict", DOCUMENT_IN_USE_MESSAGE);
     case "owned-by-parent":

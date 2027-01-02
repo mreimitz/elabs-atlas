@@ -45,6 +45,10 @@ import {
 } from "../tests/helpers/table-chart-saves.mjs";
 import { addRows, createStore } from "../../server/managed/table-rows.mjs";
 import { unsafeThenAuthenticate } from "../tests/helpers/unsafe-identity.mjs";
+import {
+  chartCopies,
+  figuresChart,
+} from "./helpers/published-chart-tables.mjs";
 import { templateWorld } from "./template-versions-fixture.mjs";
 
 /**
@@ -3146,6 +3150,56 @@ test("DG-574 on PostgreSQL: charts that belong to a document", async (t) => {
         notFound(await get(zoe, `documents/${chart}`));
       }
       assert.equal((await row(its)).parent_document_id, has);
+    },
+  );
+
+  // Case 40. Red when `deliverOwned` (review-services.mjs) asks for the copy of the chart's head
+  // instead of the revision it publishes: the first board is then refused, and so is the second.
+  await t.test(
+    "DG-593: a chart saved while its board's approval waits for it goes as it was sent, with the rows of that version",
+    async () => {
+      const copies = chartCopies({
+        store,
+        db,
+        administratorEvidence,
+        directory,
+      });
+      for (const [title, sentReads] of [
+        ["Board, a table later", false],
+        ["Board, a table first", true],
+      ]) {
+        const figures = await copies.createFigures(
+          carol,
+          await homeOf(carol),
+          `${title} figures`,
+          [["Alpha", 1]],
+        );
+        const board = await create(bob, team, title, "whiteboard", boardText());
+        await publish(board);
+        const copy = await copyOf(carol, board);
+        const mine = await own(carol, copy, `${title} chart`);
+        const reads = figuresChart(figures, `${title} chart`);
+        if (sentReads) await copies.writeChart(carol, mine, reads);
+        await save(carol, copy, boardText(mine));
+        const sent = await textOf((await row(mine)).head_revision_id);
+        const proposal = await proposeCopy(carol, copy, board);
+        if (sentReads) await copies.takeFigures(carol, proposal, mine, figures);
+
+        await copies.savedMeanwhile(
+          carol,
+          mine,
+          sentReads ? chartText(112) : reads,
+          () => approve(proposal),
+        );
+        assert.notEqual(await textOf((await row(mine)).head_revision_id), sent);
+        const added = await linkOf(mine);
+        assert.equal(await publishedText(added), sent);
+        assert.equal(await publishedText(board), boardText(added));
+        assert.deepEqual(
+          await copies.figuresIn(added, figures),
+          sentReads ? [["Alpha", 1]] : null,
+        );
+      }
     },
   );
 

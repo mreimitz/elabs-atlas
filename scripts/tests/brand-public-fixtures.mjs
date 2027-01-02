@@ -246,6 +246,7 @@ export function brandWorld({
       idempotency: {
         lockOnly: async () => {},
         getBounded: async () => ({ record: null, metadataBytes: 0 }),
+        ...members.idempotency,
       },
     },
     calls,

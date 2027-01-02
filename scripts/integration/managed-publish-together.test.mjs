@@ -32,6 +32,10 @@ import { migrateManaged } from "../migrate-managed.mjs";
 import { FRESH_MIGRATION } from "./migration-expectations.mjs";
 import { buildManagedEngine } from "../build-managed-engine.mjs";
 import { configInput, tenantId } from "../tests/helpers/identity-harness.mjs";
+import {
+  chartCopies,
+  figuresChart,
+} from "./helpers/published-chart-tables.mjs";
 import { personalFolders } from "./personal-folders.mjs";
 import { unsafeThenAuthenticate } from "../tests/helpers/unsafe-identity.mjs";
 
@@ -1134,6 +1138,169 @@ test("DG-315 on PostgreSQL: a publication publishes the parts it names, together
       assert.deepEqual(run.stuck, []);
       assert.deepEqual([run.published, run.failed], [1, 0]);
       await publishedForReaders(guide.id);
+    },
+  );
+
+  // Case 33. An approval merges documents, never a chart (`proposalMergeMode`), and never a change
+  // that shows a chart of its own (`staleMerge`). A chart in Public that the change newly names
+  // is published along with the merge (`publishHeadIn`), after the merge is saved. Red when
+  // `requireSentCopy` (review-services.mjs) does not compare the columns of the copy with those
+  // the chart uses.
+  // After the last catch-up: the refused chart stays a draft in Public, which a catch-up would try.
+  await t.test(
+    "DG-593: a merged approval that takes along a chart whose copy lacks a column publishes nothing and takes no second copy",
+    async () => {
+      const copies = chartCopies({
+        store,
+        db,
+        administratorEvidence,
+        directory,
+      });
+      const personal = bobPersonal["personal-documents"];
+      const base = "# Chart notes\n\nIntro.\n\nMiddle.\n\nEnd.\n";
+      const notes = await create(
+        content,
+        bob,
+        personal,
+        "Chart notes",
+        "doc",
+        base,
+      );
+      const first = await submit(bob, notes.id, pub["public-assets"]);
+      await approve(erin, first);
+      const target = (await publicationOf(first.id)).document_id;
+      const firstPublication = (await row(target)).publication_id;
+      await save(
+        content,
+        erin,
+        target,
+        base.replace("Intro.", "Intro, by Erin."),
+      );
+      const erins = await row(target);
+      assert.notEqual(erins.publication_id, firstPublication);
+
+      const figures = await copies.createFigures(
+        bob,
+        personal,
+        "Chart figures",
+        [["Alpha", 1]],
+      );
+      // A folder in Public that Bob co-owns, as in the stale proposal above: the chart is his draft there.
+      const shelf = (
+        await folders.create({
+          actor: erin.actor,
+          input: {
+            parentId: pub["public-examples"],
+            name: "Bob's chart shelf",
+            accessMode: "inherited",
+            owners: [{ type: "user", tenantId, objectId: bob.actor.objectId }],
+            grants: [
+              {
+                principal: {
+                  type: "user",
+                  tenantId,
+                  objectId: bob.actor.objectId,
+                },
+                role: "folder-owner",
+              },
+            ],
+          },
+          requestId: randomUUID(),
+        })
+      ).value;
+      const chart = await copies.createChart(
+        bob,
+        shelf.id,
+        "Notes chart",
+        figuresChart(figures, "Notes chart"),
+      );
+      await save(
+        content,
+        bob,
+        notes.id,
+        `${base}\n::chart-asset{ref=ws/${chart}}\n`,
+      );
+      const proposal = await submit(bob, notes.id, null, {
+        targetDocumentId: target,
+        expectedPublicationId: firstPublication,
+      });
+      // The copy holds the names, not the numbers the chart draws.
+      await copies.take(
+        bob,
+        {
+          shownIn: chart,
+          proposalId: proposal.id,
+          chartRevisionId: await copies.headOf(chart),
+        },
+        [
+          {
+            sourceDocumentId: figures,
+            view: "all",
+            columns: [{ key: "name", type: "text" }],
+          },
+        ],
+      );
+      const merged = await call(
+        port,
+        `/api/v1/proposals/${proposal.id}/merge`,
+        {
+          headers: cookie(erin),
+        },
+      );
+      assert.equal(merged.status, 200, merged.body);
+      assert.equal(merged.json.status, "merged", merged.body);
+      const state = async () => [
+        await row(target),
+        await row(chart),
+        await copies.copiesOf(proposal.id),
+        (
+          await db.query(
+            "SELECT (SELECT count(*)::int FROM publications) AS publications,(SELECT count(*)::int FROM revisions) AS revisions,(SELECT count(*)::int FROM documents) AS documents,(SELECT count(*)::int FROM table_stores) AS stores",
+          )
+        ).rows[0],
+      ];
+      const before = await state();
+      assert.equal(before[1].publication_id, null);
+      assert.equal(before[2].length, 1);
+      const decision = JSON.stringify({
+        expectedPublicationId: firstPublication,
+        submittedRevisionId: proposal.head,
+        comment: "Merged.",
+      });
+      const refused = await call(
+        port,
+        `/api/v1/proposals/${proposal.id}/approve`,
+        {
+          method: "POST",
+          headers: {
+            ...cookie(erin),
+            Origin: ORIGIN,
+            "X-CSRF-Token": erin.csrf,
+            "Content-Type": "application/json",
+            "If-Match": (
+              await review.proposal({
+                actor: erin.actor,
+                proposalId: proposal.id,
+              })
+            ).etag,
+            "Idempotency-Key": randomUUID(),
+            "Content-Length": Buffer.byteLength(decision),
+          },
+          body: decision,
+        },
+      );
+      assert.equal(refused.status, 409, refused.body);
+      assert.equal(refused.json.code, "conflict");
+      assert.equal(
+        refused.json.error,
+        "The chart has changed since this was sent. Send it again.",
+      );
+      assert.deepEqual(await state(), before);
+      assert.equal(
+        (await review.proposal({ actor: erin.actor, proposalId: proposal.id }))
+          .value.status,
+        "submitted",
+      );
     },
   );
 

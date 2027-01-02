@@ -11,8 +11,8 @@
  * its text holds: readers would get a chart without rows. Every new publication is written through this
  * one check (`insertPublication`), so no path to Public can miss it. Restoring history has an insert of
  * its own (repositories/restore-history.mjs) without this check: it replays publications that were
- * made before, and decides none. Only a caller that hands in the fixed copy of the rows can pass it;
- * none does yet.
+ * made before, and decides none. Only a caller that hands in the fixed copy of the rows can pass it:
+ * `insertPublication` does, with the copy it finds under the approved request (no request takes one yet).
  *
  * The checks are the editor's own module (src/chart/chart-checks.mjs), run without a palette:
  * the colour checks are warnings and never decide a publication.

@@ -9,6 +9,8 @@
  * - `current`: the chart's publication stays; `revisionId` is what it shows.
  * - `none`: nothing is published, for `reason`.
  */
+import { loadChartDefinition } from "../../src/spec/chart-source.mjs";
+import { chartColumnUses } from "./chart-publish-checks.mjs";
 import { ownedBy } from "./owned-charts.mjs";
 import { yamlBoundsDiagnostics } from "./safe-yaml.mjs";
 
@@ -131,3 +133,31 @@ export function chartIntoLinked({
     return answer("current", published.id);
   return inLibrary ? none("moved-since") : answer("wanted", r.id);
 }
+
+/**
+ * DG-593: what the chart in `text` reads its rows from, `{ tableId, view, columns }`, `columns` being
+ * every column of the table its text uses (not those it works out itself). Null for a chart with rows
+ * of its own, and for a text that is no sound chart: that one is refused where it is published.
+ */
+export function chartTable(text) {
+  const { chart } = loadChartDefinition(text);
+  if (!chart?.rowsFrom) return null;
+  const own = new Set(
+    chart.data.columns.flatMap(({ key, formula }) =>
+      typeof formula === "string" ? [key] : [],
+    ),
+  );
+  return {
+    tableId: chart.rowsFrom.ref.replace(/^ws\//, "").toLowerCase(),
+    view: chart.rowsFrom.view,
+    columns: [
+      ...new Set(chartColumnUses(text).map(({ column }) => column)),
+    ].filter((key) => !own.has(key)),
+  };
+}
+
+/** Whether `copy` (table-published.mjs `waitingCopyOf`) holds every column `source` (`chartTable`) uses. */
+export const holdsColumns = (copy, source) => {
+  const held = new Set(copy.table.columns.map(({ key }) => key));
+  return source.columns.every((key) => held.has(key));
+};

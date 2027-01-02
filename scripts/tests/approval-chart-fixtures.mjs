@@ -10,10 +10,12 @@ import { aggregateEtag } from "../../server/managed/preconditions.mjs";
 import { hashBytes } from "../../server/managed/repositories/common.mjs";
 import { CONTENT_RENDERER } from "../../server/managed/source-selection.mjs";
 import { FACTS_READ_BUDGET } from "../../server/managed/facts.mjs";
+import { loadChartDefinition } from "../../src/spec/chart-source.mjs";
 import { CHART_STARTERS } from "../../src/spec/chart-starters.mjs";
 import { NOW } from "./managed-policy-fixtures.mjs";
 import {
   TENANT,
+  Unfaked,
   brandWorld,
   bytes,
   idOf,
@@ -41,6 +43,158 @@ export const boardText = (asset) =>
     () =>
       `\n  - { id: p-chart, type: placement, asset: ${asset}, resolution: live, box: { x: 40, y: 600, w: 300, h: 200 } }\nareas:\n`,
   );
+const INLINE_DATA = loadChartDefinition(INLINE).chart.data;
+/** The columns and rows of `INLINE`, as a fixed copy keeps them. */
+export const COPY_COLUMNS = INLINE_DATA.columns.map(({ key, label, type }) => ({
+    key,
+    label,
+    type,
+    origin: "none",
+  })),
+  COPY_ROWS = INLINE_DATA.rows.map((row) => ({
+    cells: Object.fromEntries(
+      row.map((value, i) => [INLINE_DATA.columns[i].key, value]),
+    ),
+  }));
+/** The people by UUID, which the end of an approval asks for. */
+const PEOPLE = new Map(["alice", "dana"].map((name) => [name, randomUUID()]));
+/** Gives the people in `value`, its keys too, their UUID, in place. */
+function byUuid(value) {
+  for (const [key, inner] of Object.entries(value)) {
+    if (PEOPLE.has(inner)) value[key] = PEOPLE.get(inner);
+    else if (inner && typeof inner === "object" && !Buffer.isBuffer(inner))
+      byUuid(inner);
+    if (PEOPLE.has(key)) {
+      value[PEOPLE.get(key)] = value[key];
+      delete value[key];
+    }
+  }
+}
+/**
+ * DG-593: the fixed copies requests took, over the world of `world`: `list` holds them, `add` takes
+ * one, and `steps` keeps what an approval asked and did, in its order: `recheck`, `hold`, `look`
+ * (`waitingCopyOf`), `rows`, `move`, `insert` (a publication of a chart) and `drop`. `hooks` run as
+ * their step begins. `query` and `publishing` stand for the two SQL reads of review-services.mjs,
+ * that of `waitingCopyOf` and the table service (table-publishing.mjs); what they do on PostgreSQL
+ * is proven in scripts/integration/managed-published-chart-tables.test.mjs.
+ */
+function copyDouble(facts) {
+  const list = [],
+    steps = [],
+    hooks = { recheck: () => {}, hold: () => {}, move: () => {} },
+    of = (proposalId) => list.filter((copy) => copy.proposalId === proposalId);
+  return {
+    list,
+    steps,
+    hooks,
+    add({
+      proposalId,
+      chartId,
+      chartRevisionId,
+      columns = COPY_COLUMNS,
+      rows = COPY_ROWS,
+      code = null,
+    }) {
+      const copy = {
+        id: randomUUID(),
+        proposalId,
+        chartId,
+        chartRevisionId,
+        columns,
+        rows,
+        code,
+      };
+      list.push(copy);
+      return copy;
+    },
+    query: async (sql, values) => {
+      if (sql.includes('s.shown_in AS "chartId"'))
+        return {
+          rows: of(values[0]).map(({ id, chartId }) => ({
+            id,
+            chartId,
+            parentId: facts().documents[chartId]?.parentDocumentId ?? null,
+          })),
+        };
+      if (sql.startsWith("SELECT s.id, s.shown_columns, s.created_at")) {
+        const [proposalId, chartId, sourceDocumentId, , view] = values;
+        steps.push(["look", chartId]);
+        return {
+          rows: of(proposalId)
+            .filter(
+              (copy) =>
+                copy.chartId === chartId &&
+                sourceDocumentId === LIBRARY_TABLE &&
+                view === null,
+            )
+            .map(({ id, columns, chartRevisionId, taken }) => ({
+              id,
+              created_at: new Date(NOW),
+              shown_columns: {
+                title: "Secret table",
+                columns,
+                taken:
+                  taken === undefined
+                    ? {
+                        chartRevisionId,
+                        seqs: { [randomUUID()]: "1" },
+                        behind: {},
+                        erased: {},
+                        published: {},
+                        notes: [],
+                        used: columns.slice(0, 1).map(({ key }) => ({
+                          documentId: LIBRARY_TABLE,
+                          column: key,
+                          meaning: "a".repeat(64),
+                        })),
+                        readBack: false,
+                      }
+                    : taken,
+              },
+            })),
+        };
+      }
+      // No table of its own goes with a request here, so nobody answered about one.
+      if (sql.startsWith("SELECT answers FROM table_publication_answers"))
+        return { rows: [] };
+      // What the database has, and who uses what was published: nobody is told.
+      if (sql.startsWith("SELECT EXISTS(SELECT 1 FROM pg_attribute"))
+        return { rows: [{}] };
+      if (sql.startsWith("WITH used AS (")) return { rows: [] };
+      if (sql.startsWith("SELECT cells FROM table_rows")) {
+        steps.push(["rows"]);
+        return { rows: list.find(({ id }) => id === values[0])?.rows ?? [] };
+      }
+      throw new Unfaked(sql);
+    },
+    publishing: {
+      recheckCopies: async (_, { storeIds }) => {
+        steps.push(["recheck", ...storeIds]);
+        hooks.recheck();
+        return new Map(
+          storeIds.flatMap((id) => {
+            const code = list.find((copy) => copy.id === id)?.code;
+            return code === undefined ? [] : [[id, code]];
+          }),
+        );
+      },
+      holdCopies: async (_, { proposalId }) => {
+        steps.push(["hold", proposalId]);
+        hooks.hold();
+      },
+      moveFixedCopies: async (_, { proposalId, from, to, toProposalId }) => {
+        steps.push(["move", from, to, toProposalId]);
+        for (const copy of of(proposalId))
+          if (copy.chartId === from)
+            Object.assign(copy, { chartId: to, proposalId: toProposalId });
+        hooks.move();
+      },
+      drop: async (_, proposalId) => {
+        steps.push(["drop", proposalId]);
+      },
+    },
+  };
+}
 /**
  * A main document that names one part, over facts that are the rows too. `way` is how the part
  * goes along: `first` (Alice's Personal part, never published), `again` (the same, published
@@ -55,7 +209,9 @@ export const boardText = (asset) =>
  * `drafted`: the part is a draft of Dana's in Public, whatever `way` says of the main document.
  * `shows`: the main document's own charts, each `{ text, later, trashed, invalid }` as above, in
  * the order its text shows them. `board`: the main document is a whiteboard, whose text this
- * makes from its charts and the part.
+ * makes from its charts and the part. `sends`: the main document is a library chart with this text
+ * and names no part. `copies`: requests may have taken fixed copies (`copyDouble`, the world's
+ * `copies`), and a chart is approved to its end.
  */
 export function world(
   way,
@@ -70,14 +226,19 @@ export function world(
     drafted = false,
     shows = [],
     board = null,
+    sends = null,
+    copies: withCopies = false,
   } = {},
 ) {
+  const copies = withCopies ? copyDouble(() => facts) : null;
   // The order things were made in, for `atProposal`.
   const made = [],
     charts = [];
+  // Renamed with the facts, where `copies` needs it (`byUuid`).
+  let owner = way === "head" ? "dana" : "alice";
   const inPublic = way === "head",
     folderId = inPublic ? PUBLIC : PERSONAL,
-    owner = inPublic ? "dana" : "alice",
+    person = (name) => (copies ? PEOPLE.get(name) : name),
     tables = new Set(),
     hooks = {
       locked: () => {},
@@ -219,13 +380,14 @@ export function world(
     publications: { get: row("publications") },
     folderPublications: {
       area: async (id) => ({
-        personalOwnerId: id === PERSONAL ? "alice" : null,
+        personalOwnerId: id === PERSONAL ? person("alice") : null,
       }),
       copiesOf: async () => [],
       holdingTables: async (ids) => new Set(ids.filter((id) => tables.has(id))),
       sourceBytes: async (ids) =>
         new Map(ids.map((id) => [id, facts.revisions[id]])),
     },
+    ...(copies ? { query: copies.query } : {}),
     proposals: {
       insert: async (values) => {
         const row = propose({
@@ -241,6 +403,88 @@ export function world(
       lastReceived: async () => (received ? part.headRevisionId : earlier),
     },
   };
+  /** What an approval writes, kept in the facts: enough for it to run to its end. */
+  function finish() {
+    const next = (row) => String(Number(row.version) + 1);
+    hooks.create = async ({ revision: r, ...values }) => {
+      const d = document({ ...values, authorId: values.ownerId });
+      delete facts.documents[d.id];
+      d.id = values.id ?? d.id;
+      facts.documents[d.id] = d;
+      if (typeof r.dependencies === "function")
+        r = { ...r, dependencies: await r.dependencies() };
+      d.headRevisionId = revision(d.id, String(r.sourceBytes), [], {
+        ...r,
+        yaml: String(r.sourceBytes),
+        reviewBasePublicationId: null,
+      });
+      return d;
+    };
+    hooks.append = ({ documentId, revision: r }) => {
+      const d = facts.documents[documentId];
+      d.headRevisionId = revision(documentId, String(r.sourceBytes), [], {
+        ...r,
+        yaml: String(r.sourceBytes),
+      });
+      d.version = next(d);
+      return d;
+    };
+    Object.assign(members.publications, {
+      nextNumber: async () => "1",
+      insert: async (values) => {
+        if (facts.documents[values.documentId].kind === "chart")
+          copies.steps.push(["insert", values.documentId, values.proposalId]);
+        const id = randomUUID();
+        return (facts.publications[id] = {
+          ...Object.values(facts.publications)[0],
+          ...values,
+          id,
+          createdAt: new Date(NOW).toISOString(),
+          rendererVersion: values.rendererVersion ?? "1",
+          displayMetadata: {
+            status: "recorded",
+            title: "A",
+            summary: "",
+            kind: facts.documents[values.documentId].kind,
+          },
+          author: { id: values.authorId, displayName: "A" },
+          approver: { id: person(who), displayName: "B" },
+        });
+      },
+    });
+    Object.assign(members.proposals, {
+      decide: async ({ id, actorId, ...values }) => {
+        const p = facts.proposals[id];
+        return Object.assign(p, values, {
+          status: "approved",
+          decisionActorId: actorId,
+          version: next(p),
+        });
+      },
+    });
+    Object.assign(members, {
+      // The author is not found, so no other draft of theirs is rewritten.
+      comments: {
+        readerAnchorsBehind: async () => [],
+        subjects: async () => [],
+      },
+      idempotency: { putBounded: async () => ({ metadataBytes: 0 }) },
+      outbox: { enqueue() {} },
+      catalogs: { ...members.catalogs, projection: async () => null },
+    });
+    Object.assign(members.documents, {
+      advancePublication: async ({ documentId, publicationId }) => {
+        const d = facts.documents[documentId];
+        return Object.assign(d, { publicationId, version: next(d) });
+      },
+      carryDownloadSwitch: async () => null,
+      linkPublishedAs: async ({ id, publishedAs }) => {
+        const d = facts.documents[id];
+        return Object.assign(d, { publishedAs, version: next(d) });
+      },
+    });
+  }
+  if (copies) finish();
   const w = brandWorld({
     who,
     edit(f) {
@@ -295,7 +539,9 @@ export function world(
         copy ? { reviewTargetId: copy.id, reviewBasePublicationId: base } : {},
       );
       if (ownTable) tables.add(part.id);
-      whole = document(board ? { kind: "whiteboard" } : {});
+      whole = document(
+        sends ? { kind: "chart" } : board ? { kind: "whiteboard" } : {},
+      );
       for (const { text, later, trashed, invalid } of shows) {
         const d = document({ kind: "chart", parentDocumentId: whole.id }),
           shown = revision(
@@ -310,11 +556,14 @@ export function world(
       }
       whole.headRevisionId = revision(
         whole.id,
-        board
-          ? board({ charts: charts.map(({ d }) => d), part })
-          : `# Whole\n\n[Part](ws/${part.id})\n${charts.map(({ d }) => `\n![Chart](ws/${d.id})\n`).join("")}`,
+        sends ??
+          (board
+            ? board({ charts: charts.map(({ d }) => d), part })
+            : `# Whole\n\n[Part](ws/${part.id})\n${charts.map(({ d }) => `\n![Chart](ws/${d.id})\n`).join("")}`),
         // A whiteboard pins nothing of what it shows.
-        board ? [] : [[part], ...charts.map(({ d, shown }) => [d, shown])],
+        board || sends
+          ? []
+          : [[part], ...charts.map(({ d, shown }) => [d, shown])],
       );
       if (!inPublic)
         proposal = propose({
@@ -325,8 +574,14 @@ export function world(
     },
     members,
   });
+  if (copies) {
+    byUuid(facts);
+    byUuid(w.actor);
+    owner = person(owner);
+  }
   const review = createReviewServices({
     ...w.config,
+    tablePublishing: () => copies?.publishing ?? null,
     loadEngine: () => import("../../src/spec/dialect/ws-refs.ts"),
   });
   return {
@@ -340,6 +595,7 @@ export function world(
     charts,
     tables,
     hooks,
+    copies,
     // To add to this world: a document, a revision of one, a publication of its head.
     document,
     revision,

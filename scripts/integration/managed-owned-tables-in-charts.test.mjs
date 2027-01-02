@@ -7,6 +7,10 @@ import { pathToFileURL } from "node:url";
 import { call, templateWorld } from "./template-versions-fixture.mjs";
 import { personalFolders } from "./personal-folders.mjs";
 import { buildManagedEngine } from "../build-managed-engine.mjs";
+import {
+  chartCopies,
+  figuresChart,
+} from "./helpers/published-chart-tables.mjs";
 import { withRestoreWorld } from "./helpers/restore-world.mjs";
 import { tenantId } from "../tests/helpers/identity-harness.mjs";
 import { aggregateEtag } from "../../server/managed/preconditions.mjs";
@@ -2042,6 +2046,307 @@ test("DG-593: an approval that would publish a part without its table publishes 
         for (const path of [chart, table, `${table}/published`])
           ok(await send(rita, "GET", `/api/v1/documents/${path}`), 404);
         ok(await send(rita, "GET", `/api/v1/tables/${table}/rows`), 404);
+      }
+    },
+  );
+
+  /*
+   * The same approvals when the request holds the fixed copy of the rows a chart reads. No request
+   * takes one by itself yet: `takeFigures` takes it, as a submission will. The approver cannot open
+   * the table of the author's.
+   */
+  const copies = chartCopies(x);
+  const WAS = [
+    ["Alpha", 1],
+    ["Beta", 2],
+  ];
+  const publishedOf = async (id) => (await row(id)).published_as ?? id;
+  /** Everything that waits under a request. */
+  const waiting = async ({ id }) =>
+    (
+      await db.query(
+        "SELECT id, shown_in, source_document_id FROM table_stores WHERE proposal_id=$1 ORDER BY id",
+        [id],
+      )
+    ).rows;
+  /** The approval is refused for a changed table, names none of `words`, and leaves everything. */
+  const refusesRows = async (proposal, ...words) => {
+    const before = [await written(), await waiting(proposal)];
+    assert.ok(before[1].length);
+    const answer = await x.approve(owner, proposal);
+    assert.equal(answer.status, 409, answer.body);
+    assert.equal(answer.json.code, "conflict");
+    assert.equal(
+      answer.json.error,
+      "A table behind this request has changed since it was sent. Send it again.",
+    );
+    for (const word of words)
+      assert.ok(!answer.body.includes(word), `${word}: ${answer.body}`);
+    assert.deepEqual([await written(), await waiting(proposal)], before);
+  };
+  /** `made.chart` reads `figures` from now on, and the document that shows it is saved again. */
+  const readsFigures = async (who, made, title, figures) => {
+    await writeChart(who, made.chart, figuresChart(figures, title));
+    if (made.top)
+      await x.save(who, made.top, shows(`${title}, again`, made.chart));
+  };
+
+  /*
+   * Cases 31, 41, 42 and 43. Each way is approved once with rows that may still be shown, and once
+   * after their table went to the Trash.
+   *
+   * Fail-without-fix, in server/managed/review-services.mjs: let `requireSentCopy` ignore the
+   * answer of `recheckCopies`, and every second half answers 201. Leave `sentAs` out where
+   * `createOwned` publishes (31), or the `run.sent` branch out of `refuseTables` (41, 42, 43), and
+   * the first half of that case answers 409.
+   */
+  const WAYS = [
+    [
+      "Case 31: the chart of the document that was sent",
+      async (title, figures) => {
+        const made = await withChart(author, mine.id, title);
+        await readsFigures(author, made, title, figures);
+        return { ...made, send: () => ask(made.top, here) };
+      },
+    ],
+    [
+      "Case 41: the first Public copy of a part",
+      async (title, figures) => {
+        const made = await withChart(author, mine.id, title);
+        await readsFigures(author, made, title, figures);
+        const whole = await including(
+          author,
+          mine.id,
+          `${title} whole`,
+          made.top,
+        );
+        return { ...made, send: () => ask(whole, here) };
+      },
+    ],
+    [
+      "Case 42: a newer head of a part in Public",
+      async (title, figures) => {
+        const made = await withChart(author, mine.id, title);
+        await goes(await ask(made.top, here));
+        await readsFigures(author, made, title, figures);
+        const whole = await including(
+          author,
+          mine.id,
+          `${title} whole`,
+          made.top,
+        );
+        return { ...made, send: () => ask(whole, here) };
+      },
+    ],
+    [
+      "Case 43: a document drafted in Public",
+      async (title, figures) => {
+        const made = await withChart(owner, here, title);
+        await readsFigures(owner, made, title, figures);
+        const whole = await including(owner, here, `${title} whole`, made.top);
+        return { ...made, send: () => x.propose(owner, whole) };
+      },
+    ],
+    [
+      "Case 43: a library chart drafted in Public",
+      async (title, figures) => {
+        const chart = await x.create(owner, here, title, "chart", chartText);
+        await readsFigures(owner, { chart }, title, figures);
+        const whole = await x.create(
+          owner,
+          here,
+          `${title} whole`,
+          "doc",
+          `# ${title}\n`,
+        );
+        await x.save(owner, whole, shows(`${title} whole`, chart));
+        return { chart, send: () => x.propose(owner, whole) };
+      },
+    ],
+  ];
+  for (const [n, [name, make]] of WAYS.entries())
+    await t.test(
+      `${name} goes with the rows that were sent, or nothing goes`,
+      async () => {
+        for (const may of [true, false]) {
+          const title = `Rows ${n} ${may ? "shown" : "gone"}`,
+            who = name.startsWith("Case 43") ? owner : author;
+          const figures = await copies.createFigures(
+            who,
+            who === owner ? brand.id : mine.id,
+            `${title} figures`,
+            WAS,
+          );
+          const { chart, send: sends } = await make(title, figures);
+          const proposal = await sends();
+          await copies.takeFigures(who, proposal, chart, figures);
+          await copies.addFigures(who, figures, [["Gamma", 3]]);
+          const publishedBefore = await inPublic(await publishedOf(chart));
+          if (name.startsWith("Case 42"))
+            assert.equal(publishedBefore.text, chartText);
+
+          if (!may) {
+            ok(await x.trash(who, "document", figures), 204);
+            await refusesRows(proposal, figures, chart, title);
+            // What readers had, they still have.
+            assert.deepEqual(
+              await inPublic(await publishedOf(chart)),
+              publishedBefore,
+            );
+            continue;
+          }
+          await goes(proposal);
+          const shown = await publishedOf(chart);
+          assert.notEqual(
+            (await inPublic(shown)).id,
+            publishedBefore?.id ?? null,
+          );
+          assert.deepEqual(await copies.figuresIn(shown, figures), WAS);
+          assert.deepEqual(await copies.copiesOf(proposal.id), []);
+          const table = await row(figures);
+          assert.deepEqual(
+            [table.publication_id, table.published_as],
+            [null, null],
+          );
+        }
+      },
+    );
+
+  /*
+   * Case 34. Fail-without-fix: in `approveIn` (server/managed/review-services.mjs) ask
+   * `holdingTables` about the chart's head instead of the revision that was sent: refused then.
+   */
+  await t.test(
+    "Case 34: a table the chart gained after the request stays out, and what was sent goes",
+    async () => {
+      const figures = await copies.createFigures(
+        author,
+        mine.id,
+        "Late figures",
+        WAS,
+      );
+      const alone = await x.create(owner, here, "Late", "chart", chartText);
+      const reads = await x.create(owner, here, "Late too", "chart", chartText);
+      const { top, chart } = await withChart(author, mine.id, "Late shown");
+      const sent = [
+        await x.propose(owner, alone),
+        await x.propose(owner, reads),
+        await ask(top, here),
+      ];
+      const table = await x.inside(owner, alone, "Late data", "table");
+      await writeChart(owner, reads, figuresChart(figures, "Late too"));
+      await writeChart(author, chart, figuresChart(figures, "Late shown"));
+      for (const proposal of sent) await goes(proposal);
+      for (const id of [alone, reads, await publishedOf(chart)])
+        assert.equal((await inPublic(id)).text, chartText);
+      const ray = await x.employee("Ray");
+      for (const id of [table, figures]) {
+        const { publication_id, published_as } = await row(id);
+        assert.deepEqual([publication_id, published_as], [null, null]);
+        ok(await send(ray, "GET", `/api/v1/documents/${id}`), 404);
+        ok(await send(ray, "GET", `/api/v1/tables/${id}/rows`), 404);
+      }
+    },
+  );
+
+  /*
+   * Case 38. Fail-without-fix: let `mayOwnDocuments` (server/managed/owned-charts.mjs) answer true
+   * for a chart, so that `deliverTables` takes its table: the table is then published.
+   */
+  await t.test(
+    "Case 38: a chart's own table is not published with the chart or its document",
+    async () => {
+      const ray = await x.employee("Ray of charts");
+      const alone = await x.create(owner, here, "Has one", "chart", chartText);
+      const { top, chart } = await withChart(owner, here, "Shows one");
+      const tables = [];
+      for (const id of [alone, chart]) {
+        const table = await x.inside(owner, id, "One of its own", "table");
+        await createStore(db, { tenantId, documentId: table });
+        tables.push(table);
+      }
+      await goes(await x.propose(owner, alone));
+      await goes(await x.propose(owner, top));
+      for (const id of [alone, chart])
+        assert.equal((await inPublic(id)).text, chartText);
+      for (const id of tables) {
+        const { publication_id, published_as } = await row(id);
+        assert.deepEqual([publication_id, published_as], [null, null]);
+        for (const path of [
+          `documents/${id}`,
+          `documents/${id}/published`,
+          `tables/${id}/rows`,
+        ])
+          ok(await send(ray, "GET", `/api/v1/${path}`), 404);
+        ok(
+          await send(ray, "POST", `/api/v1/tables/${id}/download-plan`, {
+            format: "xlsx",
+            columns: "all",
+            audience: "customer",
+          }),
+          404,
+        );
+      }
+    },
+  );
+
+  /*
+   * Fail-without-fix: drop a request's copies as soon as the first publication is written (call
+   * `dropSent` in `bringRows`): the table of the document's own then has no rows to go with.
+   */
+  await t.test(
+    "a document's own table and the rows of its chart go together, each as itself",
+    async () => {
+      for (const may of [true, false]) {
+        const title = `Both ${may ? "shown" : "gone"}`;
+        const figures = await copies.createFigures(
+          author,
+          mine.id,
+          `${title} figures`,
+          WAS,
+        );
+        const made = await withChart(author, mine.id, title);
+        await addTable(made.top);
+        const own = (
+          await db.query(
+            "SELECT id FROM documents WHERE parent_document_id=$1 AND kind='table'",
+            [made.top],
+          )
+        ).rows[0].id;
+        ok(
+          await send(author, "POST", `/api/v1/tables/${own}/rows`, {
+            rows: [{ cells: { name: "Own" } }],
+          }),
+          201,
+        );
+        await readsFigures(author, made, title, figures);
+        const proposal = await ask(made.top, here, { rows: "copy" });
+        await copies.takeFigures(author, proposal, made.chart, figures);
+        // One copy for the chart, and the own table's beside it.
+        assert.equal((await copies.copiesOf(proposal.id)).length, 1);
+        assert.ok((await waiting(proposal)).length > 1);
+        if (!may) {
+          ok(await x.trash(author, "document", figures), 204);
+          await refusesRows(proposal, figures, title);
+          assert.equal((await row(own)).published_as, null);
+          continue;
+        }
+        await goes(proposal);
+        const shown = (await row(own)).published_as;
+        assert.ok((await row(shown)).publication_id);
+        const { rows } = ok(
+          await send(owner, "GET", `/api/v1/tables/${shown}/rows`),
+        );
+        assert.deepEqual(
+          rows.map(({ cells }) => cells.name),
+          ["Own"],
+        );
+        assert.deepEqual(
+          await copies.figuresIn(await publishedOf(made.chart), figures),
+          WAS,
+        );
+        assert.equal((await row(figures)).published_as, null);
+        assert.deepEqual(await copies.copiesOf(proposal.id), []);
       }
     },
   );

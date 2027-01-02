@@ -159,7 +159,13 @@ async function serving(t, w, { publishes, asToday = false } = {}) {
   // What a publication writes before the chart's own check refuses it.
   w.tx.publications.nextNumber = async () => "2";
   w.tx.proposals.decide = async ({ id }) => facts.proposals[id];
+  const { query } = w.tx;
   Object.assign(w.tx, {
+    // The writer looks for the fixed copy of the rows a chart reads; a save has none.
+    query: async (sql, values) =>
+      /FROM table_stores s\s+WHERE s\.proposal_id=/.test(sql)
+        ? { rows: [] }
+        : query(sql, values),
     async attempt(work) {
       const before = structuredClone(facts.proposals);
       try {

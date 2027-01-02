@@ -4,7 +4,14 @@
  * with their one action), Export (the DESIGN.md file, to download or copy) and For assistants
  * (the MCP lines that read this system). Read only; the bar's Edit is the page's one accent.
  */
-import { Badge, Card, IconButton, cn, toast } from "@elabs-ai/components-ui";
+import {
+  Badge,
+  Button,
+  Card,
+  IconButton,
+  cn,
+  toast,
+} from "@elabs-ai/components-ui";
 import {
   Code,
   Copy,
@@ -14,7 +21,7 @@ import {
   Network,
   Presentation,
 } from "lucide-react";
-import type { ComponentType } from "react";
+import { useEffect, useRef, useState, type ComponentType } from "react";
 import {
   managedErrorMessage,
   type DesignExportTextFormat,
@@ -29,8 +36,11 @@ import {
   healthBadge,
   kindRows,
   mcpLines,
+  OFF_BRAND_SHOWN,
+  offBrandView,
   usageHealthRows,
   usageSegments,
+  type OffBrandView,
   type UsageSegment,
 } from "./system-usage-model";
 
@@ -63,6 +73,8 @@ export const USAGE_LABELS = {
   copy: "Copy DESIGN.md",
   copyMcp: "Copy MCP lines",
   notUsed: "Not used yet",
+  showAll: "Show all",
+  showAllName: "Show all off-brand assets",
   copied: "DESIGN.md copied",
   copyFailed: "Could not copy",
   mcp: "For assistants (MCP)",
@@ -170,6 +182,57 @@ function UsageBar({ segments }: { segments: UsageSegment[] }) {
   );
 }
 
+/** DG-610: the assets that use the system and are off brand, each opening its page. */
+function OffBrandList({ view }: { view: OffBrandView }) {
+  const [all, setAll] = useState(false);
+  const list = useRef<HTMLUListElement>(null);
+  // The button goes away, so the focus moves to the first asset it brought.
+  useEffect(() => {
+    if (all) list.current?.querySelectorAll("a")[OFF_BRAND_SHOWN]?.focus();
+  }, [all]);
+  const shown = all ? view.assets : view.assets.slice(0, OFF_BRAND_SHOWN);
+  return (
+    <div className="flex flex-col gap-1" data-usage-off-brand="">
+      <p className="border-t border-border pt-2 text-body">{view.line}</p>
+      <ul className="flex flex-col" ref={list}>
+        {shown.map((asset) => {
+          const Icon = KIND_ICONS[asset.kind] ?? FileText;
+          return (
+            <li key={asset.id}>
+              <a
+                href={asset.href}
+                className="focus-ring flex items-center gap-2 rounded-sm py-2 text-body hover:bg-muted"
+                data-usage-asset={asset.id}
+              >
+                <Icon
+                  aria-hidden="true"
+                  className="size-4 shrink-0 text-muted-foreground"
+                />
+                <span className="min-w-0 flex-1 break-words">
+                  {asset.title}
+                </span>
+              </a>
+            </li>
+          );
+        })}
+      </ul>
+      {shown.length < view.assets.length ? (
+        <Button
+          type="button"
+          variant="secondary"
+          size="sm"
+          className="self-start"
+          aria-label={USAGE_LABELS.showAllName}
+          data-usage-off-brand-all=""
+          onClick={() => setAll(true)}
+        >
+          {USAGE_LABELS.showAll}
+        </Button>
+      ) : null}
+    </div>
+  );
+}
+
 export function SystemUsagePage({ system }: { system: ShownDesignSystem }) {
   const waiting = countsText(useSystemCounts());
   const { usage } = system;
@@ -178,6 +241,7 @@ export function SystemUsagePage({ system }: { system: ShownDesignSystem }) {
     usage?.total === 0 &&
     system.health.some((item) => item.id === "usage-partial");
   const rows = usage ? kindRows(usage) : [];
+  const offBrand = usage && !unknown ? offBrandView(usage) : null;
   const badge = healthBadge(system.health);
   const healthRows = usageHealthRows(system.id, system.health);
   const lines = mcpLines(system.id).join("\n");
@@ -270,6 +334,7 @@ export function SystemUsagePage({ system }: { system: ShownDesignSystem }) {
             );
           })}
         </ul>
+        {offBrand ? <OffBrandList key={system.id} view={offBrand} /> : null}
       </Card>
 
       <Card className="gap-3 p-4" data-usage-card="health">

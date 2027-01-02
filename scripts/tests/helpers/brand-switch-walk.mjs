@@ -396,6 +396,22 @@ async function fillPart(
   if (typeof publicationId !== "string") return;
   await drawnAt(`${origin}/#m/pub/${publicationId}`, "the published version");
 
+  // The design system's Usage page names this off-brand diagram (DG-610).
+  await admin.goto(`${origin}/#m/design/${system.id}/usage`, {
+    waitUntil: "domcontentloaded",
+  });
+  await admin.reload({ waitUntil: "domcontentloaded" });
+  await verify(`${who}: the Usage page names it off brand`, async () => {
+    const part = admin.locator("[data-usage-off-brand]");
+    await expect(part).toContainText(/\d+ off brand/, { timeout: 60000 });
+    // Earlier runs of this step leave diagrams behind, so this one may be past the first ten.
+    const all = part.locator("[data-usage-off-brand-all]");
+    if ((await all.count()) > 0) await all.click();
+    await expect(part.locator(`[data-usage-asset="${id}"]`)).toHaveText(
+      "Brand fills",
+    );
+  });
+
   // The element dialog's fill colour control, by keyboard (DG-610 B6).
   const modal = admin.locator('[data-slot="element-edit"]');
   const fill = modal.locator('[data-slot="element-edit-field-fill"]');

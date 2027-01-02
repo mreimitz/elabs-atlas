@@ -5,6 +5,7 @@
  */
 import type { DesignSystem } from "../managed/guards";
 import { healthRow, type HealthRow } from "./design-system-model";
+import { usageHref } from "./system-slides-model";
 
 export type UsageRead = DesignSystem["usage"];
 export type HealthRead = DesignSystem["health"][number];
@@ -58,6 +59,30 @@ export function kindRows(usage: UsageRead): KindRow[] {
     label: KIND_LABELS[k.kind] ?? k.kind,
     count: k.count,
   }));
+}
+
+/** DG-610: how many off-brand assets the card lists before "Show all". */
+export const OFF_BRAND_SHOWN = 10;
+
+export interface OffBrandView {
+  line: string;
+  assets: { id: string; kind: string; title: string; href: string }[];
+}
+
+/**
+ * DG-610: the off-brand line and its assets; null when there is nothing to say. A count that
+ * stopped early with none found does not know that there is none, so it says nothing either.
+ */
+export function offBrandView(usage: UsageRead): OffBrandView | null {
+  const part = usage.offBrand;
+  if (!part || part.total === 0) return null;
+  return {
+    line: `${part.complete ? "" : "At least "}${part.total} off brand`,
+    assets: part.assets.map((asset) => ({
+      ...asset,
+      href: usageHref(asset.id),
+    })),
+  };
 }
 
 /** The Health badge: "N to fix" for the items that are not ok; null when there are none. */

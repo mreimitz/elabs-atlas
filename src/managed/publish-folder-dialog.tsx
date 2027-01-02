@@ -73,6 +73,7 @@ import {
   fileProblem,
   fixInFile,
   reviewPlan,
+  reviewShows,
   reviewTree,
   runningPublication,
   findRunningPublication,
@@ -534,11 +535,12 @@ export function PublishFolderDialog({
         : only === "public-projects"
           ? L.titleProject
           : L.titleFolder;
+  const shows = plan ? reviewShows(plan) : null;
   const documents = lastPreview?.items.length ?? 0;
   const changedSince = lastPreview
     ? lastPreview.items.filter((item) => item.action !== "unchanged").length
     : 0;
-  const meta = !lastPreview
+  const meta = !(lastPreview && shows?.contents)
     ? null
     : earlier
       ? L.publishedOn(
@@ -575,7 +577,9 @@ export function PublishFolderDialog({
               )
           : L.everyoneSees
         : plan && plan.folderBlockers.length > 0
-          ? L.blockersFooter(plan.folderBlockers.length)
+          ? shows?.contents && !shows.counts
+            ? L.blockersFooterCut
+            : L.blockersFooter(plan.folderBlockers.length)
           : plan && plan.bad > 0 && (plan.ok === 0 || plan.nothing)
             ? plan.fix > 0
               ? L.noneFooter
@@ -1467,6 +1471,9 @@ function Review({
 
   const where = path.slice(0, -1);
   const direct = preview.mode === "direct";
+  const shows = reviewShows(plan);
+  // A folder blocker keeps the button disabled, so the others cannot be published "now".
+  const held = plan.folderBlockers.length > 0;
   const total = plan.ok + plan.bad;
   const noneGoes = plan.bad > 0 && (plan.ok === 0 || plan.nothing);
   const change = (label: string, to: PublishStepId) => (
@@ -1668,158 +1675,166 @@ function Review({
         checking={checking}
       />
 
-      <section
-        aria-live="polite"
-        aria-busy={checking}
-        aria-labelledby="managed-publish-folder-contents"
-        data-slot="managed-publish-folder-preview"
-        data-mode={preview.mode}
-        className={cn(
-          "relative flex shrink-0 flex-col gap-2.5 transition-opacity",
-          checking && "opacity-60",
-        )}
-      >
-        <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
-          <h3 id="managed-publish-folder-contents" className="font-semibold">
-            {S.whatGetsPublished}
-          </h3>
-          <span
-            data-slot="managed-publish-folder-counts"
-            className="text-meta tabular-nums text-muted-foreground"
-          >
-            {plan.bad > 0 ? (
-              <>
-                {L.filesOf(plan.ok, total)} ·{" "}
-                <span
-                  className={cn(
-                    "font-medium",
-                    plan.fix > 0 && "text-destructive-text",
-                  )}
-                >
-                  {L.leftOutCount(plan.bad)}
-                </span>
-              </>
-            ) : (
-              L.files(total)
-            )}
-          </span>
-        </div>
-        {plan.nothing && plan.bad === 0 ? (
-          <Alert
-            variant="info"
-            role="status"
-            data-slot="managed-publish-folder-nothing"
-          >
-            <CircleCheck aria-hidden="true" />
-            <AlertTitle>{L.nothingTitle}</AlertTitle>
-            <AlertDescription>{L.nothingDetail}</AlertDescription>
-          </Alert>
-        ) : plan.bad > 0 && plan.fix === 0 ? (
-          <Alert
-            variant="info"
-            role="status"
-            data-slot="managed-publish-folder-left-out"
-            data-tone="stays-out"
-          >
-            <CircleMinus aria-hidden="true" />
-            <AlertTitle>
-              {noneGoes
-                ? plan.ok === 0
-                  ? L.stayNoneTitle
-                  : L.nothingTitle
-                : L.stayTitle(plan.bad)}
-            </AlertTitle>
-            <AlertDescription>
-              {noneGoes
-                ? plan.ok === 0
-                  ? L.stayNoneDetail
-                  : L.stayNothingDetail
-                : L.stayDetail(plan.ok, direct)}
-            </AlertDescription>
-          </Alert>
-        ) : plan.bad > 0 ? (
-          <Alert
-            variant="destructive"
-            role="status"
-            data-slot="managed-publish-folder-left-out"
-            data-tone="fix"
-          >
-            <CircleAlert aria-hidden="true" />
-            <AlertTitle>
-              {noneGoes
-                ? plan.ok === 0
-                  ? L.noneTitle
-                  : L.nothingElseTitle
-                : L.someBadTitle(plan.fix)}
-            </AlertTitle>
-            <AlertDescription className="text-foreground">
-              {noneGoes ? L.noneDetail : L.someBadDetail(plan.ok, direct)}
-            </AlertDescription>
-          </Alert>
-        ) : null}
-        <div
-          data-slot="managed-publish-folder-tree"
-          className="rounded-md border border-border py-1"
+      {shows.contents ? (
+        <section
+          aria-live="polite"
+          aria-busy={checking}
+          aria-labelledby="managed-publish-folder-contents"
+          data-slot="managed-publish-folder-preview"
+          data-mode={preview.mode}
+          className={cn(
+            "relative flex shrink-0 flex-col gap-2.5 transition-opacity",
+            checking && "opacity-60",
+          )}
         >
-          <Tree
-            aria-labelledby="managed-publish-folder-contents"
-            nodes={nodes}
-            selectionMode="none"
-            expandOn="chevron"
-            expandedIds={folderIds.filter((id) => !collapsed.has(id))}
-            onExpandedChange={(ids) => {
-              const open = new Set(ids);
-              setCollapsed(new Set(folderIds.filter((id) => !open.has(id))));
-            }}
-            className={REVIEW_TREE_CLASS}
-          />
-          {along.length > 0 ? (
-            <div
-              data-slot="managed-publish-folder-along"
-              className="mt-1 border-t border-border pt-1"
-            >
-              <p
-                id="managed-publish-folder-along"
-                className="px-3 pb-0.5 pt-1.5 text-meta font-medium text-muted-foreground"
+          <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
+            <h3 id="managed-publish-folder-contents" className="font-semibold">
+              {S.whatGetsPublished}
+            </h3>
+            {shows.counts ? (
+              <span
+                data-slot="managed-publish-folder-counts"
+                className="text-meta tabular-nums text-muted-foreground"
               >
-                {L.along}
-              </p>
-              <Tree
-                aria-labelledby="managed-publish-folder-along"
-                nodes={along}
-                selectionMode="none"
-                className={REVIEW_TREE_CLASS}
-              />
-            </div>
-          ) : null}
-          {preview.removed.length > 0 ? (
-            <div
-              data-slot="managed-publish-folder-removed"
-              className="mt-1 border-t border-border pt-1"
-            >
-              <p className="px-3 pb-0.5 pt-1.5 text-meta font-medium text-muted-foreground">
-                {L.removed}
-              </p>
-              <ul className="m-0 list-none p-0">
-                {preview.removed.map((gone) => (
-                  <li
-                    key={gone.documentId}
-                    className="flex items-start gap-1.5 px-2 py-1.5 pl-8"
-                  >
-                    <FileText
-                      aria-hidden="true"
-                      className="mt-0.5 size-4 shrink-0 text-muted-foreground"
-                    />
-                    <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
-                      {gone.title}
+                {plan.bad > 0 ? (
+                  <>
+                    {L.filesOf(plan.ok, total)} ·{" "}
+                    <span
+                      className={cn(
+                        "font-medium",
+                        plan.fix > 0 && "text-destructive-text",
+                      )}
+                    >
+                      {L.leftOutCount(plan.bad)}
                     </span>
-                  </li>
-                ))}
-              </ul>
-            </div>
+                  </>
+                ) : (
+                  L.files(total)
+                )}
+              </span>
+            ) : null}
+          </div>
+          {plan.nothing && plan.bad === 0 ? (
+            <Alert
+              variant="info"
+              role="status"
+              data-slot="managed-publish-folder-nothing"
+            >
+              <CircleCheck aria-hidden="true" />
+              <AlertTitle>{L.nothingTitle}</AlertTitle>
+              <AlertDescription>{L.nothingDetail}</AlertDescription>
+            </Alert>
+          ) : shows.counts && plan.bad > 0 && plan.fix === 0 ? (
+            <Alert
+              variant="info"
+              role="status"
+              data-slot="managed-publish-folder-left-out"
+              data-tone="stays-out"
+            >
+              <CircleMinus aria-hidden="true" />
+              <AlertTitle>
+                {noneGoes
+                  ? plan.ok === 0
+                    ? L.stayNoneTitle
+                    : L.nothingTitle
+                  : L.stayTitle(plan.bad)}
+              </AlertTitle>
+              <AlertDescription>
+                {noneGoes
+                  ? plan.ok === 0
+                    ? L.stayNoneDetail
+                    : L.stayNothingDetail
+                  : held
+                    ? L.stayNoneDetail
+                    : L.stayDetail(plan.ok, direct)}
+              </AlertDescription>
+            </Alert>
+          ) : shows.counts && plan.bad > 0 ? (
+            <Alert
+              variant="destructive"
+              role="status"
+              data-slot="managed-publish-folder-left-out"
+              data-tone="fix"
+            >
+              <CircleAlert aria-hidden="true" />
+              <AlertTitle>
+                {noneGoes
+                  ? plan.ok === 0
+                    ? L.noneTitle
+                    : L.nothingElseTitle
+                  : L.someBadTitle(plan.fix)}
+              </AlertTitle>
+              <AlertDescription className="text-foreground">
+                {noneGoes || held
+                  ? L.noneDetail
+                  : L.someBadDetail(plan.ok, direct)}
+              </AlertDescription>
+            </Alert>
           ) : null}
-        </div>
-      </section>
+          <div
+            data-slot="managed-publish-folder-tree"
+            className="rounded-md border border-border py-1"
+          >
+            <Tree
+              aria-labelledby="managed-publish-folder-contents"
+              nodes={nodes}
+              selectionMode="none"
+              expandOn="chevron"
+              expandedIds={folderIds.filter((id) => !collapsed.has(id))}
+              onExpandedChange={(ids) => {
+                const open = new Set(ids);
+                setCollapsed(new Set(folderIds.filter((id) => !open.has(id))));
+              }}
+              className={REVIEW_TREE_CLASS}
+            />
+            {along.length > 0 ? (
+              <div
+                data-slot="managed-publish-folder-along"
+                className="mt-1 border-t border-border pt-1"
+              >
+                <p
+                  id="managed-publish-folder-along"
+                  className="px-3 pb-0.5 pt-1.5 text-meta font-medium text-muted-foreground"
+                >
+                  {L.along}
+                </p>
+                <Tree
+                  aria-labelledby="managed-publish-folder-along"
+                  nodes={along}
+                  selectionMode="none"
+                  className={REVIEW_TREE_CLASS}
+                />
+              </div>
+            ) : null}
+            {preview.removed.length > 0 ? (
+              <div
+                data-slot="managed-publish-folder-removed"
+                className="mt-1 border-t border-border pt-1"
+              >
+                <p className="px-3 pb-0.5 pt-1.5 text-meta font-medium text-muted-foreground">
+                  {L.removed}
+                </p>
+                <ul className="m-0 list-none p-0">
+                  {preview.removed.map((gone) => (
+                    <li
+                      key={gone.documentId}
+                      className="flex items-start gap-1.5 px-2 py-1.5 pl-8"
+                    >
+                      <FileText
+                        aria-hidden="true"
+                        className="mt-0.5 size-4 shrink-0 text-muted-foreground"
+                      />
+                      <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+                        {gone.title}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
+          </div>
+        </section>
+      ) : null}
 
       {preview.mode === "request" ? (
         <section className="flex shrink-0 flex-col gap-1.5">

@@ -29,6 +29,8 @@ import {
   createFolderPublicationServices,
 } from "../../server/managed/folder-publication-services.mjs";
 import { createGroupAdministratorEvidence } from "../../server/managed/facts.mjs";
+import { CONTENT_RENDERER } from "../../server/managed/source-selection.mjs";
+import { CHART_STARTERS } from "../../src/spec/chart-starters.mjs";
 import { aggregateEtag } from "../../server/managed/preconditions.mjs";
 import { validateManagedModel } from "../../server/managed/projections.mjs";
 import {
@@ -518,6 +520,40 @@ test("folder publications on PostgreSQL", async (t) => {
       ifMatch: await documentEtag(id),
       requestId: randomUUID(),
     });
+  /** A document that shows a chart of its own (DG-574): two files to publish. */
+  const withChart = async (who, folderId, title) => {
+    const text = `# ${title}\n`;
+    const document = await create(who, folderId, title, "doc", text);
+    const chart = await store.transaction((tx) =>
+      tx.documents.createWithRevision({
+        folderId,
+        ownerId: who.actor.id,
+        title: `${title} chart`,
+        kind: "chart",
+        visibility: "shared",
+        parentDocumentId: document.id,
+        revision: {
+          sourceBytes: Buffer.from(
+            `${CHART_STARTERS["chart-only"].trimEnd()}\n`,
+          ),
+          actorId: who.actor.id,
+          valid: true,
+          schemaVersion: "1",
+          rendererVersion: CONTENT_RENDERER,
+        },
+        audit: {
+          actorId: who.actor.id,
+          action: "document.create",
+          requestId: randomUUID(),
+        },
+      }),
+    );
+    await save(
+      who,
+      document.id,
+      `${text}\n::chart-asset{ref=ws/${chart.id}}\n`,
+    );
+  };
   const diagram = (title) =>
     `diagram: "1"\ntitle: ${title}\nnodes:\n  - id: a\n  - id: b\n`;
   const part = (id) => `::diagram{ref=ws/${id}}`;
@@ -1246,6 +1282,26 @@ test("folder publications on PostgreSQL", async (t) => {
         ).blockers.map((x) => x.code),
         ["too-many-documents"],
       );
+      // The limit reached through the documents' own charts: 501 documents
+      // that each show one are 1002 files, answered with no file listed.
+      const charted = await newFolder(
+        alice,
+        alicePersonal["personal-diagrams"],
+        "Charted",
+      );
+      for (let i = 0; i <= MAX_FOLDER_PUBLICATION_DOCUMENTS / 2; i += 1)
+        await withChart(alice, charted.id, `C${i}`);
+      const full = await preview(alice, charted.id, {
+        destinationFolderId: teamSpace.id,
+      });
+      assert.deepEqual(
+        full.blockers.map((x) => x.code),
+        ["too-many-documents"],
+      );
+      assert.deepEqual(full.items, []);
+      await rejectsWith(request_(alice, charted.id, teamSpace.id), [
+        "conflict",
+      ]);
       const wide = await newFolder(
         alice,
         alicePersonal["personal-diagrams"],

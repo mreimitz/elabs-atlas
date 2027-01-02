@@ -621,6 +621,170 @@ test("publishing a folder again: the people it is limited to, and the review's f
   assert.equal(lines.includes("Dana Example: Owner"), true, lines.join("; "));
 });
 
+/** The folder dialog on its Review step, for one preview of a folder published before. */
+function folderReview() {
+  const source = folder({ name: "Platform", ownerIds: [SUBJECT] });
+  const destination = uuid();
+  const old = {
+    code: "draft-errors",
+    documentId: uuid(),
+    title: "Old",
+    sourceFolderId: source.id,
+    kept: false,
+    count: 1,
+  };
+  const item = {
+    sourceDocumentId: uuid(),
+    sourceFolderId: source.id,
+    title: "A diagram",
+    kind: "diagram",
+    action: "update",
+    publicDocumentId: uuid(),
+  };
+  // The Review step of a folder published before, for one preview.
+  const review = async (blockers, items = [item]) => {
+    for (const unmount of [...mounted]) await unmount();
+    const preview = {
+      sourceFolderId: source.id,
+      destinationFolderId: destination,
+      publicFolderId: uuid(),
+      republish: true,
+      mode: "direct",
+      access: "everyone",
+      people: [],
+      accessChoice: false,
+      folders: [
+        {
+          sourceFolderId: source.id,
+          sourceParentId: null,
+          name: "Platform",
+          depth: 0,
+          action: "existing",
+          publicFolderId: uuid(),
+        },
+      ],
+      items,
+      removed: [],
+      blockers,
+    };
+    const fetcher = async (input) => {
+      const url = String(input);
+      if (url === "/api/auth/csrf") return respond(200, { token: CSRF });
+      if (url.includes("preview")) return respond(200, preview);
+      if (url.startsWith("/api/v1/folder-publications?"))
+        return respond(200, {
+          items: [
+            {
+              id: uuid(),
+              mode: "direct",
+              status: "approved",
+              requesterId: SUBJECT,
+              sourceFolderId: source.id,
+              destinationFolderId: destination,
+              publicFolderId: uuid(),
+              name: "Platform",
+              summary: "",
+              itemCount: 1,
+              createdAt: "2026-10-20T10:00:00.000Z",
+              decisionAt: "2026-10-20T10:00:00.000Z",
+            },
+          ],
+        });
+      return respond(404, { code: "not-found", error: "Not found." });
+    };
+    m.store.configureManaged({ client: m.client.createManagedClient(fetcher) });
+    await show(
+      h(m.publish.PublishFolderDialog, { folder: source, onOpenChange() {} }),
+    );
+    const dialog = document.querySelector(
+      '[data-slot="managed-publish-folder"]',
+    );
+    // The panel beside the Who step, once the check has answered and Next is on.
+    const next = await until(() => {
+      const button = dialog.querySelector('[data-slot="dialog-shell-primary"]');
+      return button && !button.disabled ? button : null;
+    }, "Next");
+    const side = dialog.querySelector('[data-slot="publish-side"]').textContent;
+    await click(next);
+    await until(
+      () => dialog.querySelector('[data-slot="managed-publish-folder-path"]'),
+      "the review",
+    );
+    const part = (name) =>
+      dialog.querySelector(`[data-slot="managed-publish-folder-${name}"]`);
+    return { part, side, text: dialog.textContent };
+  };
+
+  // `old` has an error in the file; `copy` is an editing copy, which never goes with a folder.
+  const copy = { ...old, code: "private-copy", title: "My copy" };
+  return { review, old, copy };
+}
+
+test("publishing a folder: an answer the server cut short says nothing untrue", async () => {
+  const { review, old } = folderReview();
+
+  // The control: files alone are in the way, so the rest can go now and is counted.
+  const whole = await review([old]);
+  assert.match(
+    whole.part("left-out").textContent,
+    /publish the other one now/i,
+  );
+  assert.match(whole.part("counts").textContent, /1 of 2 files/);
+  assert.match(whole.part("tree").textContent, /1 to fix/);
+  assert.match(whole.side, /changed since/);
+
+  // Another blocker of the whole folder: the button is off, so nothing is offered "now".
+  const held = await review([
+    { code: "folder-moved", folderId: uuid(), title: "Sub" },
+    old,
+  ]);
+  assert.match(held.part("left-out").textContent, /Open each file/);
+  assert.doesNotMatch(held.text, /the other one now/i);
+
+  // Past the file or folder limit the server sends no files.
+  for (const code of ["too-many-documents", "too-many-folders"]) {
+    const over = await review([{ code }, old], []);
+    assert.ok(over.part("blockers"), code);
+    for (const name of ["preview", "tree", "counts", "left-out"])
+      assert.ok(!over.part(name), `${code}: ${name}`);
+    assert.doesNotMatch(over.side, /document|changed since/, code);
+  }
+
+  // Past the blocker limit the list is cut off: the rows stay, nothing counts them.
+  const cut = await review([old, { code: "too-many-blockers" }]);
+  assert.match(cut.part("tree").textContent, /A diagram/);
+  assert.match(cut.part("tree").textContent, /Old/);
+  assert.ok(!cut.part("counts"), "no count of a cut list");
+  assert.ok(!cut.part("left-out"), "no alert of a cut list");
+  assert.doesNotMatch(cut.part("tree").textContent, /to fix|left out/);
+  assert.match(cut.text, /Fix the problems above to send\./);
+});
+
+test("publishing a folder: a file that stays out offers no publish while the folder is held", async () => {
+  const { review, copy } = folderReview();
+
+  // The control: the editing copy alone stays out, and the rest can go now.
+  const free = await review([copy]);
+  assert.match(free.part("left-out").textContent, /Publish the other one now/);
+
+  const held = await review([
+    { code: "folder-moved", folderId: uuid(), title: "Sub" },
+    copy,
+  ]);
+  assert.equal(held.part("left-out").getAttribute("data-tone"), "stays-out");
+  assert.match(held.part("left-out").textContent, /what to do with the file/);
+  assert.doesNotMatch(held.text, /the other one now/i);
+});
+
+test("publishing a folder: a cut list says nothing about the files that stay out", async () => {
+  const { review, copy } = folderReview();
+
+  const cut = await review([copy, { code: "too-many-blockers" }]);
+  assert.match(cut.part("tree").textContent, /My copy/);
+  assert.ok(!cut.part("left-out"), "no alert of a cut list");
+  assert.doesNotMatch(cut.text, /does not go with this folder/);
+});
+
 test("Users: the details panel's face says the email; an invited one keeps its mark; a table row's face is a picture", async () => {
   const panel = (user) =>
     h(m.panel.UserPanel, {

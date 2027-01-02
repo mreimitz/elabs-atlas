@@ -86,6 +86,8 @@ import {
  */
 export const MAX_FOLDER_PUBLICATION_DOCUMENTS = 1000;
 export const MAX_FOLDER_PUBLICATION_FOLDERS = 250;
+/** The most blockers one answer holds (`FolderPublicationPreview.blockers`). */
+export const MAX_FOLDER_PUBLICATION_BLOCKERS = 400;
 /**
  * DG-341 batch sizing. A batch holds `units`: a created folder weighs 1, a
  * kept one 0.25, a created or changed document 3 and an unchanged one 0.25
@@ -109,6 +111,29 @@ const BATCH_FAILURES = new Set([
   "project-slug-taken",
   "capacity-exceeded",
 ]);
+/**
+ * `blockers` within the answer's limit: past it, every blocker of the whole
+ * folder (no `documentId`) and the first of the others stay, in their order,
+ * and `too-many-blockers` says more were found. That one names no document, so
+ * `create` refuses also with `leaveOut`: nothing goes that was not listed.
+ * `designHolds` are the blockers only a `designsByPerson` caller has (DG-546):
+ * they stay and are not counted, so `create` meets the limit exactly where
+ * the preview does.
+ */
+function listedBlockers(blockers, designHolds) {
+  const counted = blockers.filter((b) => !designHolds.has(b));
+  if (counted.length <= MAX_FOLDER_PUBLICATION_BLOCKERS) return blockers;
+  let room =
+    MAX_FOLDER_PUBLICATION_BLOCKERS -
+    1 -
+    counted.filter((b) => !b.documentId).length;
+  return [
+    ...blockers.filter(
+      (b) => designHolds.has(b) || !b.documentId || room-- > 0,
+    ),
+    { code: "too-many-blockers" },
+  ];
+}
 const MAX_DEPTH = 24;
 const MAX_OUTSIDE = 200;
 // DG-610: how many texts one read takes for the Public brand check.
@@ -1328,6 +1353,7 @@ export function createFolderPublicationServices(config) {
     // `designsByPerson`: a story design that publishing at once would create
     // or update is left out like a refused kind, and counted.
     let heldDesigns = 0;
+    const designHolds = new Set();
     for (const d of documents) {
       const copy = copies.get(d.id) ?? null,
         folderRow = folderRows.get(d.folderId),
@@ -1394,6 +1420,7 @@ export function createFolderPublicationServices(config) {
       ) {
         blocker = { code: "refused-kind", ...named };
         heldDesigns += 1;
+        designHolds.add(blocker);
       }
       if (blocker) {
         blockers.push(blocker);
@@ -1537,10 +1564,21 @@ export function createFolderPublicationServices(config) {
     const docFolder = new Map(documents.map((d) => [d.id, d.folderId]));
     for (const [parentId, own] of charts)
       for (const d of own) docFolder.set(d.id, docFolder.get(parentId));
+    // With a design held, the preview has that design going: "nothing would
+    // go" comes from the hold too.
+    if (heldDesigns)
+      for (const b of blockers)
+        if (b.code === "nothing-to-publish") designHolds.add(b);
+    // Past a limit of the preview's files or folders, its answer names the limit and no file.
+    const answered = blockers.some((b) =>
+      ["too-many-documents", "too-many-folders"].includes(b.code),
+    )
+      ? []
+      : ordered;
     // Owner ruling 2026-11-09: a story with an unfinished slide may be sent, and its approval is
     // refused by name; the check says which before anyone sends it (N9). It refuses nothing.
     const unfinishedOf = new Map();
-    for (const i of ordered)
+    for (const i of answered)
       if (i.kind === "story" && i.action !== "unchanged") {
         const sentences = unfinishedSlides(
           await tx.revisions.get(i.sourceRevisionId),
@@ -1557,7 +1595,7 @@ export function createFolderPublicationServices(config) {
         action: f.action,
         publicFolderId: f.action === "existing" ? f.publicFolderId : null,
       })),
-      items: ordered.map((i) => ({
+      items: answered.map((i) => ({
         sourceDocumentId: i.sourceDocumentId,
         sourceFolderId: docFolder.get(i.sourceDocumentId) ?? null,
         title: i.title,
@@ -1569,7 +1607,7 @@ export function createFolderPublicationServices(config) {
           : {}),
       })),
       removed,
-      blockers: blockers.map((b) => {
+      blockers: listedBlockers(blockers, designHolds).map((b) => {
         if (!b.documentId) return b;
         const copy = copies.get(b.documentId);
         return {

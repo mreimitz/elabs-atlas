@@ -88,6 +88,7 @@ export const FOLDER_PUBLICATION_BLOCKERS = [
   "unpublished-reference",
   "uses-left-out",
   "too-many-references",
+  "too-many-blockers",
   "nothing-to-publish",
 ] as const;
 export type FolderPublicationBlockerCode =
@@ -748,6 +749,8 @@ export const FOLDER_PUBLISH_LABELS = {
   blockersFooter: (n: number) =>
     `Fix the ${n === 1 ? "problem" : `${n} problems`} above to send.`,
   blockersHint: "Publishing takes the whole folder or nothing.",
+  /** The list of problems is cut off, so no number of them is said. */
+  blockersFooterCut: "Fix the problems above to send.",
   nothingTitle: "Nothing to publish",
   nothingDetail:
     "Every document in this folder is the same as its Public copy. Change a document, then publish the folder again.",
@@ -847,7 +850,7 @@ export function blockerText(blocker: FolderPublicationBlocker): string {
     case "too-many-folders":
       return "This folder holds more than 250 folders, itself included.";
     case "too-many-documents":
-      return "This folder holds more than 1000 documents.";
+      return "This folder would publish more than 1000 files.";
     case "too-deep":
       return "The folders inside this folder are nested too deeply for Public.";
     case "folder-moved":
@@ -891,6 +894,8 @@ export function blockerText(blocker: FolderPublicationBlocker): string {
       return `${document} shows ${shownQuoted(blocker.uses) ?? "a file"}, which cannot go.`;
     case "too-many-references":
       return "The documents in this folder refer to too many documents outside it.";
+    case "too-many-blockers":
+      return "More than 400 things keep files of this folder out of Public. Only the first ones are listed.";
     case "nothing-to-publish":
       return "Nothing changed since this folder was last published.";
   }
@@ -912,7 +917,7 @@ export function blockerFix(blocker: FolderPublicationBlocker): string {
     case "too-many-folders":
       return "Move some folders out of it, or publish its folders one at a time.";
     case "too-many-documents":
-      return "Move some documents out of it, or publish its folders one at a time.";
+      return "Move some files out of it, or publish its folders one at a time.";
     case "too-deep":
       return "Move the deepest folders up a level, or publish a folder inside it on its own.";
     case "folder-moved":
@@ -955,6 +960,8 @@ export function blockerFix(blocker: FolderPublicationBlocker): string {
       return "Fix the file it shows, or remove it from this one.";
     case "too-many-references":
       return "Move the documents they refer to into this folder, or publish those first.";
+    case "too-many-blockers":
+      return "Fix the ones listed and check again, or publish its folders one at a time.";
     case "nothing-to-publish":
       return "Change a document, then publish the folder again.";
   }
@@ -1167,6 +1174,21 @@ export function reviewPlan(
 }
 
 /**
+ * What the Review step may say when the server did not answer in full. Past the file or folder
+ * limit it sends no files, so nothing is said about the contents. Past the blocker limit its
+ * list of problems is cut off, so the rows show but nothing counted from them does.
+ */
+export function reviewShows(plan: Pick<ReviewPlan, "folderBlockers">): {
+  contents: boolean;
+  counts: boolean;
+} {
+  const has = (code: FolderPublicationBlocker["code"]) =>
+    plan.folderBlockers.some((blocker) => blocker.code === code);
+  const contents = !has("too-many-documents") && !has("too-many-folders");
+  return { contents, counts: contents && !has("too-many-blockers") };
+}
+
+/**
  * Where a blocker's Open link goes: the document it names, or the Reviews page for a request
  * waiting there. `null` when there is nothing to open.
  */
@@ -1342,6 +1364,9 @@ export function reviewTree(
     return changes || node.state === "new-folder";
   };
   root.forEach(settle);
+  // A folder row's "2 to fix" would count a cut-off list.
+  if (!reviewShows(plan).counts)
+    for (const node of folders.values()) node.bad = node.fix = 0;
   along.sort(byName);
   return { root, along };
 }

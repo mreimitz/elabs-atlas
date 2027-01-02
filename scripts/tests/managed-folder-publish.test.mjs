@@ -461,6 +461,15 @@ test("every blocker is one plain sentence that names what it is about", () => {
     }),
     "The rows that “Vendors” shows cannot go to Public yet.",
   );
+  // A preview lists at most 400 blockers and says when it found more.
+  assert.equal(
+    fp.blockerText({ code: "too-many-blockers" }),
+    "More than 400 things keep files of this folder out of Public. Only the first ones are listed.",
+  );
+  assert.equal(
+    fp.blockerFix({ code: "too-many-blockers" }),
+    "Fix the ones listed and check again, or publish its folders one at a time.",
+  );
   // DG-525: the long title may be the Public copy's, so both are named.
   const tooLong = {
     code: "title-too-long",
@@ -1342,4 +1351,17 @@ test("the client sends the contract's folder publication requests", async () => 
   assert.equal(call.headers.get("If-Match"), '"fp-2"');
   assert.deepEqual(body(call), { decision: "withdraw" });
   assert.equal(managedValidator("FolderPublicationDecision")(body(call)), true);
+});
+
+test("an answer past a limit says only what the server sent", () => {
+  const shows = (...codes) =>
+    fp.reviewShows({ folderBlockers: codes.map((code) => ({ code })) });
+  assert.deepEqual(shows(), { contents: true, counts: true });
+  assert.deepEqual(shows("folder-moved"), { contents: true, counts: true });
+  assert.deepEqual(shows("too-many-blockers"), {
+    contents: true,
+    counts: false,
+  });
+  for (const code of ["too-many-documents", "too-many-folders"])
+    assert.deepEqual(shows(code), { contents: false, counts: false }, code);
 });

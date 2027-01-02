@@ -19,7 +19,13 @@ import {
   loadChart,
   loadChartDefinition,
 } from "../../src/spec/chart-source.mjs";
-import { brandWorld, bytes, idOf, outcome } from "./brand-public-fixtures.mjs";
+import {
+  brandWorld,
+  bytes,
+  idOf,
+  outcome,
+  Unfaked,
+} from "./brand-public-fixtures.mjs";
 
 const SOURCE = idOf("alice-projects"),
   PUBLIC = idOf("public-team"),
@@ -241,7 +247,8 @@ function world(texts, options = {}) {
   });
   const services = createFolderPublicationServices({
     ...run.config,
-    loadEngine: async () => ({}),
+    // `create` rewrites the `ws/` references of each text it snapshots.
+    loadEngine: async () => ({ rewriteWsRefs: (text) => ({ text }) }),
   });
   const input = docs.some((d) => d.copy) ? {} : { destinationFolderId: PUBLIC };
   return {
@@ -256,10 +263,11 @@ function world(texts, options = {}) {
         input,
         requestId: randomUUID(),
       }),
-    create: () =>
+    create: (more = {}, args = {}) =>
       services.create({
+        ...args,
         actor: run.actor,
-        input: { sourceFolderId: SOURCE, ...input },
+        input: { sourceFolderId: SOURCE, ...input, ...more },
         requestId: randomUUID(),
       }),
   };
@@ -654,4 +662,182 @@ test("with too many documents no chart is asked about, and a document that holds
     [502],
   );
   assert.deepEqual(w.read, []);
+});
+
+/*
+ * A preview past a limit of its answer names the limit; it is not refused as a whole
+ * (`capacity-exceeded`). `preview` checks its answer against the contract's schema.
+ */
+
+/** `count` files of someone else: each stays out with one blocker. */
+const theirs = (count) =>
+  Object.fromEntries(
+    Array.from({ length: count }, (_, i) => [
+      `Theirs ${String(i).padStart(3, "0")}`,
+      { ownerId: "bob" },
+    ]),
+  );
+const codes = (preview) => {
+  const found = {};
+  for (const b of preview.blockers) found[b.code] = (found[b.code] ?? 0) + 1;
+  return found;
+};
+
+test("more than 1,000 files, the documents' own charts counted, answers the blocker and no file", async () => {
+  const texts = { Theirs: { ownerId: "bob" } };
+  for (let i = 0; i < 501; i += 1) {
+    texts[`Note ${i}`] = {};
+    texts[`Chart ${i}`] = { kind: "chart", of: `Note ${i}` };
+  }
+  const w = world(texts),
+    preview = await w.preview();
+  assert.deepEqual(codes(preview), {
+    "not-owner": 1,
+    "too-many-documents": 1,
+  });
+  assert.deepEqual(preview.items, []);
+  assert.equal(preview.folders.length, 1);
+  for (const more of [{}, { leaveOut: true }])
+    assert.equal(
+      (await outcome(() => w.create(more))).error?.code,
+      "conflict",
+      JSON.stringify(more),
+    );
+});
+
+/** 1,000 files of the folder; the first of them uses `Part`, from outside it. */
+const fullWithPart = (part) => {
+  const texts = {
+    Part: { outside: true, ...part },
+    "Note 0": { uses: ["Part"] },
+  };
+  for (let i = 1; i < 1000; i += 1) texts[`Note ${i}`] = {};
+  return texts;
+};
+
+test("a new part from outside that has no room keeps the file that uses it out, and meets no limit", async () => {
+  const preview = await world(fullWithPart()).preview();
+  assert.deepEqual(codes(preview), { "unpublished-reference": 1 });
+  assert.equal(preview.blockers[0].title, "Note 0");
+  assert.equal(going(preview).length, 999);
+});
+
+test("a published part from outside that would be the 1,001st file answers the blocker and no file", async () => {
+  const preview = await world(fullWithPart({ copy: "older" })).preview();
+  assert.deepEqual(codes(preview), { "too-many-documents": 1 });
+  assert.deepEqual(preview.items, []);
+});
+
+test("exactly 400 blockers are all listed, and the rest can go without those files", async () => {
+  const w = world({ ...theirs(400), Mine: {} }),
+    preview = await w.preview();
+  assert.deepEqual(codes(preview), { "not-owner": 400 });
+  assert.deepEqual(going(preview), ["Mine"]);
+  // `leaveOut` passes the refusal: it comes as far as the double's missing insert.
+  const { error } = await outcome(() => w.create({ leaveOut: true }));
+  // `outcome` hands back the double's own error for a member it does not fake.
+  assert.ok(error instanceof Unfaked, String(error));
+  assert.match(error.message, /folderPublications\.insert/);
+});
+
+test("past 400 blockers the answer lists the first ones, says so, and nothing goes", async () => {
+  const w = world({ ...theirs(401), Mine: {} }),
+    preview = await w.preview();
+  assert.equal(preview.blockers.length, 400);
+  assert.deepEqual(codes(preview), {
+    "not-owner": 399,
+    "too-many-blockers": 1,
+  });
+  assert.deepEqual(preview.blockers.at(-1), { code: "too-many-blockers" });
+  assert.deepEqual(
+    preview.blockers.slice(0, -1).map((b) => b.title),
+    Object.keys(theirs(399)),
+  );
+  assert.deepEqual(going(preview), ["Mine"]);
+});
+
+test("a blocker of the whole folder is kept past 400, however late it was found", async () => {
+  // Nothing goes, so `nothing-to-publish` is found after every file's blocker.
+  const preview = await world(theirs(401)).preview();
+  assert.equal(preview.blockers.length, 400);
+  assert.deepEqual(codes(preview), {
+    "not-owner": 398,
+    "nothing-to-publish": 1,
+    "too-many-blockers": 1,
+  });
+});
+
+test("publishing with `leaveOut: true` is refused once the answer holds `too-many-blockers`", async () => {
+  const w = world({ ...theirs(401), Mine: {} });
+  assert.equal(codes(await w.preview())["too-many-blockers"], 1);
+  assert.equal(
+    (await outcome(() => w.create({ leaveOut: true }))).error?.code,
+    "conflict",
+  );
+});
+
+test("`too-many-blockers` and its refusal name no file, and an unlisted file is named nowhere", async () => {
+  // Private files of someone else: the caller may not open them.
+  const texts = { Mine: {} };
+  for (const title of Object.keys(theirs(401)))
+    texts[title] = { ownerId: "bob", visibility: "private" };
+  const w = world(texts),
+    preview = await w.preview();
+  // The new blocker is its code alone: no title, no ID, no folder.
+  assert.deepEqual(preview.blockers.at(-1), { code: "too-many-blockers" });
+  const { error } = await outcome(() => w.create({ leaveOut: true }));
+  assert.equal(error?.code, "conflict");
+  const said = `${JSON.stringify(preview)} ${error.message} ${JSON.stringify(error)}`;
+  for (const title of ["Theirs 399", "Theirs 400"])
+    assert.ok(!said.includes(title), title);
+});
+
+/** Three new story designs and one note, beside `count` files of someone else. */
+const withDesigns = (count, mine = { Mine: {} }) => ({
+  ...theirs(count),
+  ...Object.fromEntries(
+    [1, 2, 3].map((n) => [`Design ${n}`, { kind: "story-template" }]),
+  ),
+  ...mine,
+});
+/** As the /mcp tools publish a folder (DG-546), where publishing is at once. */
+const byAssistant = async (texts) => {
+  const w = world(texts, {
+    // Alice co-owns the destination: the owner list and the grant go together.
+    edit: (facts) => {
+      facts.folders[PUBLIC].ownerIds.push(
+        ...facts.folders[idOf("alice-personal")].ownerIds,
+      );
+      facts.grants[PUBLIC].push({
+        ...facts.grants[idOf("alice-personal")][0],
+      });
+    },
+  });
+  const preview = await w.preview();
+  assert.equal(preview.mode, "direct");
+  const { error } = await outcome(() =>
+    w.create({ leaveOut: true }, { designsByPerson: true }),
+  );
+  return { preview, error };
+};
+
+test("a held story design does not count towards the 400: `create` meets the limit where the preview does", async () => {
+  const { preview, error } = await byAssistant(withDesigns(398));
+  assert.deepEqual(codes(preview), { "not-owner": 398 });
+  // The rest goes without the designs: create comes to the double's missing insert.
+  assert.ok(error instanceof Unfaked, String(error));
+  assert.match(error.message, /folderPublications\.insert/);
+});
+
+test("past 400 without the designs, `create` still refuses an assistant", async () => {
+  const { preview, error } = await byAssistant(withDesigns(401));
+  assert.equal(codes(preview)["too-many-blockers"], 1);
+  assert.equal(error?.name, "StoreError", String(error));
+  assert.equal(error.code, "conflict");
+});
+
+test("when only held designs would go, `create` still says a person publishes them, at exactly 400", async () => {
+  const { preview, error } = await byAssistant(withDesigns(400, {}));
+  assert.deepEqual(codes(preview), { "not-owner": 400 });
+  assert.equal(error?.name, "DesignNeedsPersonError", String(error));
 });

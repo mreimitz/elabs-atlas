@@ -413,7 +413,7 @@ test("the batch states speak plain words; no text speaks of the old caps", () =>
   // Owner 2026-11-10: the 50-document and 25-folder caps are gone from every word shown.
   assert.equal(
     fp.blockerText({ code: "too-many-documents" }),
-    "This folder holds more than 1000 documents.",
+    "This folder would publish more than 1000 files.",
   );
   assert.equal(
     fp.blockerText({ code: "too-many-folders" }),

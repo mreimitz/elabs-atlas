@@ -64267,7 +64267,7 @@
               },
               "offBrand": {
                 "type": "object",
-                "description": "DG-610: of total, the assets that are off brand (front matter or top level brand: off), under the same readability rule and for the same version of each asset as the count: its published text where it has one, else its latest saved text. An asset whose brand line says neither on nor off is not among them. complete is false exactly when the count stopped at its bound or read budget (the usage-partial health item); total and assets then hold what was counted. assets is ordered by title, then id. MCP does not answer this field yet.",
+                "description": "Since API contract 1.174.0 (DG-610): of total, the assets that are off brand (front matter or top level brand: off), under the same readability rule and for the same version of each asset as the count: its published text where it has one, else its latest saved text. An asset whose brand line says neither on nor off is not among them. complete is false exactly when the count stopped at its bound or read budget (the usage-partial health item); total and assets then hold what was counted. assets is ordered by title, then id. MCP does not answer this field yet.",
                 "properties": {
                   "total": { "type": "integer", "minimum": 0, "maximum": 500 },
                   "complete": { "type": "boolean" },

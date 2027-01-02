@@ -1347,6 +1347,57 @@ test("personal API keys on PostgreSQL: storage, limits, authentication, revocati
     );
   });
 
+  // DG-592. Reverts: in api-keys.mjs, `if (!(actor.writableUntil - clock() < earlyMs)) return
+  // actor;` to `return actor;` (no second check is stored); in checkEarly, `await record(found,
+  // now, evidence)` to `{}` (refused, and the row keeps the old check); in askDirectory, the
+  // `store.transaction` of the loss (the key stays active).
+  await t.test(
+    "an early check is stored with the key and recognized by it; a loss it finds ends the key",
+    async () => {
+      catchUp();
+      const ivy = await employee("Ivy");
+      await folders.ensurePersonalRoot({
+        actor: await session(ivy),
+        requestId: randomUUID(),
+      });
+      const { key, secret } = await create(ivy, {
+        name: "Early",
+        validity: "30d",
+      });
+      const early = (actor, requestId = randomUUID()) =>
+        auth.refreshEarly(actor, { requestId });
+      now += 3 * MINUTE;
+      const before = await authenticate(secret);
+      const checks = inspections;
+      const both = await Promise.all([early(before), early(before)]);
+      assert.equal(inspections, checks + 1);
+      for (const actor of both)
+        assert.equal(actor.writableUntil, now + 5 * MINUTE);
+      assert.equal(+(await row(key.id)).eligibility_checked_at, now);
+      await reads.personal({ actor: both[0], position: null, limit: 5 });
+      // A request that began before it asks nobody either.
+      assert.equal((await early(before)).verifiedAt, now);
+      assert.equal(inspections, checks + 1);
+      now += 3 * MINUTE;
+      const last = await authenticate(secret);
+      leavers.add(ivy.objectId);
+      const requestId = randomUUID();
+      await refuses(early(last, requestId), "authentication-required");
+      assert.equal((await row(key.id)).revoke_reason, "eligibility-lost");
+      assert.equal(await activeSessions(ivy), 0);
+      assert.equal(
+        (
+          await db.query(
+            "SELECT count(*)::int AS n FROM event_outbox WHERE request_id=$1 AND type='access.revoked'",
+            [requestId],
+          )
+        ).rows[0].n,
+        1,
+      );
+      await refuses(authenticate(secret), "authentication-required");
+    },
+  );
+
   await t.test(
     "G-REVOCATION: outage grace is read-only, then refused; a positive loss revokes keys and sessions",
     async () => {

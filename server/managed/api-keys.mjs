@@ -76,9 +76,22 @@ export const API_KEY_LAST_USED_INTERVAL_MS = 60000;
  */
 export const API_KEY_EVIDENCE_REFRESH_MARGIN_MS = 60000;
 /**
+ * DG-592, the early sign-in check of work that outlives its call (`refreshEarly`): it is asked
+ * for when less than `maxMs`, or less than `share` of the evidence's lifetime when that is
+ * shorter, is left. After a check the directory did not answer, the next one waits `pauseMs`.
+ * No call waits longer than `waitMs` for one: an MCP call has 11 seconds in all
+ * (MCP_CALL_BUDGET_MS), a directory request up to 30 (`networkTimeoutMs`).
+ */
+export const API_KEY_EARLY_CHECK = Object.freeze({
+  maxMs: 600000,
+  share: 0.6,
+  waitMs: 3000,
+  pauseMs: 30000,
+});
+/**
  * How long a key's stored evidence of the last successful directory check
  * authorizes requests without a new check, for a validated identity
- * configuration: `{lifetimeMs, freshForMs}`.
+ * configuration: `{lifetimeMs, freshForMs, earlyMs}`.
  *
  * - `lifetimeMs`: the evidence authorizes (full access) until `checkedAt +
  *   lifetimeMs`, the configured evidence age (`evidenceMaxAgeMs`,
@@ -87,6 +100,9 @@ export const API_KEY_EVIDENCE_REFRESH_MARGIN_MS = 60000;
  * - `freshForMs`: stored evidence younger than this is used without asking
  *   the directory: the lifetime minus the refresh margin, or half the
  *   lifetime when that is longer. Older evidence is re-checked live.
+ * - `earlyMs`: only `refreshEarly` uses it; it asks when less than this is
+ *   left. For 5-minute evidence 3 minutes, so a check is asked for at most
+ *   once in 2 minutes; for 30-second evidence 18 seconds.
  *
  * A directory outage is different and follows the sessions: the stored
  * evidence keeps full access until the re-check window ends, then read-only
@@ -101,6 +117,31 @@ export function apiKeyEvidenceTiming(config) {
       lifetimeMs - API_KEY_EVIDENCE_REFRESH_MARGIN_MS,
       Math.ceil(lifetimeMs / 2),
     ),
+    earlyMs: Math.min(
+      API_KEY_EARLY_CHECK.maxMs,
+      Math.floor(lifetimeMs * API_KEY_EARLY_CHECK.share),
+    ),
+  });
+}
+/**
+ * DG-592: when somebody whose sign-in check holds `leftMs` more has to ask for the status of
+ * running work again, so that it does not end with the check: `{minutes, text}`. `minutes` are
+ * those left, one of them kept in reserve, and at least 1. With less than two minutes left no
+ * such promise holds, and the text says so. For an answer `leftMs` comes from the actor the call
+ * worked with (`writableUntil` minus now); a text that stands before any call takes `earlyMs`.
+ */
+export function statusCallAdvice(leftMs) {
+  const spare = Math.floor(
+    (leftMs - API_KEY_EVIDENCE_REFRESH_MARGIN_MS) / 60000,
+  );
+  const minutes = Math.max(1, spare);
+  const every = minutes === 1 ? "minute" : `${minutes} minutes`;
+  return Object.freeze({
+    minutes,
+    text:
+      spare >= 1
+        ? `Call status at least every ${every} until the import has ended, or it may stop.`
+        : "Little time is left before the import may stop. Call status again now, then at least every minute until it has ended.",
   });
 }
 /** Visible start of a secret: "atlas_" and six characters of the key ID. */
@@ -579,9 +620,9 @@ const validRequestId = (value) =>
  * composition follows it with the mcp.connect decision, mcp/connect.mjs):
  * `createApiKeyAuthentication({store,config,principals,pepper,
  * credentialRevocations,clock?})` returns
- * `{authenticateApiKey(secret,{requestId})}`, which resolves to an actor or
- * rejects with IdentityError `authentication-required` (401) or
- * `identity-unavailable` (503).
+ * `{authenticateApiKey(secret,{requestId}), refreshEarly(actor,{requestId})}`.
+ * The first resolves to an actor or rejects with IdentityError
+ * `authentication-required` (401) or `identity-unavailable` (503).
  *
  * - `config`: the validated identity configuration (tenant, eligibility
  *   groups, membership mode, `evidenceMaxAgeMs`, `recheckWindowMs`,
@@ -637,7 +678,7 @@ export function createApiKeyAuthentication({
     throw new Error("Invalid API key authentication configuration.");
   requireApiKeyRevocation(credentialRevocations);
   const ready = validPepper(pepper);
-  const { lifetimeMs, freshForMs } = apiKeyEvidenceTiming(config);
+  const { lifetimeMs, freshForMs, earlyMs } = apiKeyEvidenceTiming(config);
   const windowMs = config.recheckWindowMs;
   // Delegated access (owner decisions 2026-10-11 and 2026-10-20): Atlas can
   // ask the directory about a person only while this process holds their
@@ -729,6 +770,10 @@ export function createApiKeyAuthentication({
       ? Buffer.from(found.secretHash, "hex")
       : UNKNOWN_KEY_HASH;
     if (!timingSafeEqual(presented, expected) || !found) throw refused();
+    return usable(found, now);
+  }
+  // The rest of `examine`, for a key whose secret was compared before.
+  function usable(found, now) {
     const lostAt =
       found.subjectEligibilityRevokedAt == null
         ? -Infinity
@@ -822,6 +867,65 @@ export function createApiKeyAuthentication({
     };
   }
 
+  /** The directory's answer about the key's person, or null when it gives none (an outage). A
+   * definite loss ends every key and session of the person first, then refuses. */
+  async function askDirectory(found, requestId) {
+    let answer = null;
+    try {
+      answer = await principals.inspect(found.subjectObjectId, undefined, {
+        invited: found.subjectInvited === true,
+      });
+    } catch (error) {
+      if (error?.code === "authentication-required") {
+        await store.transaction(
+          async (tx) => {
+            const at = new Date(clock());
+            await tx.apiKeys.revokeAll({
+              subjectId: found.subjectId,
+              now: at,
+              reason: "eligibility-lost",
+            });
+            await tx.sessions.revokeSubject({
+              subjectId: found.subjectId,
+              now: at,
+            });
+            tx.outbox.enqueue({
+              type: "access.revoked",
+              resourceId: found.subjectId,
+              requestId,
+            });
+          },
+          { policyMutation: true },
+        );
+        throw refused();
+      }
+    }
+    // A basic profile (delegated access) never backs a key: no answer.
+    return answer?.profileOnly === true ? null : answer;
+  }
+  /** Records the use and, with `evidence`, a live check; refuses a key that ended meanwhile. */
+  async function record(found, now, evidence) {
+    const recorded = await store.transaction(async (tx) =>
+      tx.apiKeys.recordUse({
+        id: found.id,
+        version: found.version,
+        now: new Date(now),
+        minIntervalMs: API_KEY_LAST_USED_INTERVAL_MS,
+        ...(evidence
+          ? {
+              evidence: {
+                checkedAt: new Date(evidence.verifiedAt),
+                identityVersion: evidence.identityVersion,
+                groupIds: evidence.groupIds,
+              },
+            }
+          : {}),
+      }),
+    );
+    if (!recorded) throw refused();
+    return recorded;
+  }
+
   /**
    * `admit(tx, actor) -> actor`, optional: the endpoint's own admission of
    * the authenticated actor (the hosted MCP endpoint's `mcp.connect`
@@ -867,39 +971,8 @@ export function createApiKeyAuthentication({
       if (seen.fresh) {
         evidence = seen.fresh;
       } else {
-        let answer = null;
-        try {
-          answer = await principals.inspect(found.subjectObjectId, undefined, {
-            invited: found.subjectInvited === true,
-          });
-        } catch (error) {
-          if (error?.code === "authentication-required") {
-            await store.transaction(
-              async (tx) => {
-                const at = new Date(clock());
-                await tx.apiKeys.revokeAll({
-                  subjectId: found.subjectId,
-                  now: at,
-                  reason: "eligibility-lost",
-                });
-                await tx.sessions.revokeSubject({
-                  subjectId: found.subjectId,
-                  now: at,
-                });
-                tx.outbox.enqueue({
-                  type: "access.revoked",
-                  resourceId: found.subjectId,
-                  requestId,
-                });
-              },
-              { policyMutation: true },
-            );
-            throw refused();
-          }
-        }
+        const answer = await askDirectory(found, requestId);
         now = clock();
-        // A basic profile (delegated access) never backs a key: no answer.
-        if (answer?.profileOnly === true) answer = null;
         if (answer !== null) {
           evidence = liveEvidence(answer, found, now);
           live = true;
@@ -926,24 +999,7 @@ export function createApiKeyAuthentication({
         found.lastUsedAt === null ? -Infinity : Date.parse(found.lastUsedAt);
       let recorded = null;
       if (live || !(now - lastUsed < API_KEY_LAST_USED_INTERVAL_MS)) {
-        recorded = await store.transaction(async (tx) =>
-          tx.apiKeys.recordUse({
-            id: found.id,
-            version: found.version,
-            now: new Date(now),
-            minIntervalMs: API_KEY_LAST_USED_INTERVAL_MS,
-            ...(live
-              ? {
-                  evidence: {
-                    checkedAt: new Date(evidence.verifiedAt),
-                    identityVersion: evidence.identityVersion,
-                    groupIds: evidence.groupIds,
-                  },
-                }
-              : {}),
-          }),
-        );
-        if (!recorded) throw refused();
+        recorded = await record(found, now, live ? evidence : null);
       }
       // Directory reads later in this request act as the key's owner.
       setActingPerson(found.subjectObjectId);
@@ -958,7 +1014,88 @@ export function createApiKeyAuthentication({
       throw new IdentityError("identity-unavailable");
     }
   }
-  return Object.freeze({ authenticateApiKey });
+
+  /**
+   * Early checks by key id and version: `{ check }` while one runs, `{ until }` after one the
+   * directory did not answer. Kept by this process alone.
+   */
+  const early = new Map();
+  /** One early check: the key's actor with newer evidence, or null without an answer. */
+  async function checkEarly(actor, requestId) {
+    const found = await store.read((tx) =>
+      tx.apiKeys.find({ id: actor.sessionId }),
+    );
+    if (
+      !found ||
+      String(found.version) !== actor.sessionVersion ||
+      found.subjectId !== actor.id ||
+      found.subjectObjectId !== actor.objectId
+    )
+      throw refused();
+    // Somebody else's check may have been stored since this actor was made.
+    const { fresh } = usable(found, clock());
+    if (fresh && !(fresh.writableUntil - clock() < earlyMs))
+      return actorOf(found, fresh);
+    const answer = await askDirectory(found, requestId);
+    if (answer === null) return null;
+    const now = clock();
+    const evidence = liveEvidence(answer, found, now);
+    const recorded = await record(found, now, evidence);
+    return actorOf(found, storedEvidence(found, recorded, evidence));
+  }
+  /**
+   * DG-592: the actor of a call that starts or continues work which outlives it, with a newer
+   * directory check when less than `earlyMs` is left of its own (`apiKeyEvidenceTiming`); in
+   * every other case the actor given. No other call may use it: an ordinary one is checked by
+   * `authenticateApiKey` alone.
+   *
+   * One check runs for a key at a time, and the calls that come meanwhile share its answer. A
+   * directory that does not answer changes nothing: the actor stays with the end it had, and
+   * nobody asks early for that key for `API_KEY_EARLY_CHECK.pauseMs`. Every other answer counts
+   * as in `authenticateApiKey`: a loss ends the person's keys and sessions (401), an incomplete
+   * answer refuses the call (401), and neither falls back to the check there was.
+   *
+   * A call that waited `API_KEY_EARLY_CHECK.waitMs` goes on as without an answer. The check runs
+   * on without it: its answer is stored, its loss ends the keys, its failure starts the pause.
+   */
+  async function refreshEarly(actor, { requestId } = {}) {
+    if (actor?.credential !== API_KEY_CREDENTIAL) return actor;
+    if (!(actor.writableUntil - clock() < earlyMs)) return actor;
+    try {
+      if (!validRequestId(requestId))
+        throw new IdentityError("identity-unavailable");
+      const key = `${actor.sessionId} ${actor.sessionVersion}`;
+      let entry = early.get(key);
+      if (entry?.until > clock()) return actor;
+      if (!entry?.check) {
+        for (const [id, { until }] of early)
+          if (until <= clock()) early.delete(id);
+        entry = { check: checkEarly(actor, requestId) };
+        early.set(key, entry);
+        entry.check.then(
+          (fresh) =>
+            fresh
+              ? early.delete(key)
+              : early.set(key, {
+                  until: clock() + API_KEY_EARLY_CHECK.pauseMs,
+                }),
+          () => early.delete(key),
+        );
+      }
+      let timer;
+      const waited = new Promise((resolve) => {
+        timer = setTimeout(resolve, API_KEY_EARLY_CHECK.waitMs, null);
+      });
+      const fresh = await Promise.race([entry.check, waited]).finally(() =>
+        clearTimeout(timer),
+      );
+      return fresh ? { ...fresh, groupIds: [...fresh.groupIds] } : actor;
+    } catch (error) {
+      if (error instanceof IdentityError) throw error;
+      throw new IdentityError("identity-unavailable");
+    }
+  }
+  return Object.freeze({ authenticateApiKey, refreshEarly });
 }
 
 /**

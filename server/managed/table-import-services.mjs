@@ -153,6 +153,17 @@ const partsOf = (size) => Math.ceil(size / IMPORT_PART_BYTES);
 const partLength = (size, number) =>
   Math.min(IMPORT_PART_BYTES, size - (number - 1) * IMPORT_PART_BYTES);
 
+/**
+ * Whether running work goes on with `actor`, who just asked for its status, instead of `held`:
+ * when their check may write for longer. When the two found different groups (the identity
+ * version is made from them), the newer check decides, however long either lasts: the check of
+ * an outage is old and may still write for longer than a newer one, of another key for example.
+ */
+const brings = (actor, held) =>
+  actor.identityVersion === held.identityVersion
+    ? actor.writableUntil > held.writableUntil
+    : actor.verifiedAt > held.verifiedAt;
+
 /** What a limit of the row store says to the person who imports; `cause` has `limit` and `max`. */
 const LIMIT_WORDS = Object.freeze({
   rowsPerTable: (max) => `A table here has at most ${whole(max)} rows.`,
@@ -889,7 +900,7 @@ export function createTableImportServices(config) {
       };
     });
     const job = running.get(found.row.id);
-    if (job && actor.expiresAt > job.actor.expiresAt) job.actor = actor;
+    if (job && brings(actor, job.actor)) job.actor = actor;
     if (!found.lost) return view(found.row, found);
     job?.worker.stop();
     const ended = await c.store.transaction(async (tx) => {

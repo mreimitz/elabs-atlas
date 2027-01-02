@@ -988,10 +988,12 @@ test("evidence timing follows the configured evidence age, never the whole re-ch
   assert.deepEqual(apiKeyEvidenceTiming(config), {
     lifetimeMs: 10000,
     freshForMs: 5000,
+    earlyMs: 6000,
   });
   assert.deepEqual(apiKeyEvidenceTiming(config5), {
     lifetimeMs: 300000,
     freshForMs: 300000 - API_KEY_EVIDENCE_REFRESH_MARGIN_MS,
+    earlyMs: 180000,
   });
   // The evidence age may equal a shortened window; the window still caps it.
   const short = validateIdentityConfig({
@@ -1002,6 +1004,7 @@ test("evidence timing follows the configured evidence age, never the whole re-ch
   assert.deepEqual(apiKeyEvidenceTiming(short), {
     lifetimeMs: 120000,
     freshForMs: 60000,
+    earlyMs: 72000,
   });
   for (const cfg of [config, config5, short]) {
     const { lifetimeMs, freshForMs } = apiKeyEvidenceTiming(cfg);

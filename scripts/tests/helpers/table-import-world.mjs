@@ -491,6 +491,8 @@ export function importWorld({
     linkReads: 0,
     /** Personal API keys by id, as their rows are. */
     apiKeys: new Map(),
+    /** Events of the store: `access.revoked`. */
+    outbox: [],
     /** Runs once, when an import's row is locked next. */
     beforeLock: null,
     /** Waiting stores and those handed over: `{ id, importId, documentId, rows }`. */
@@ -537,6 +539,8 @@ export function importWorld({
         sessions: {
           getValid: async ({ id }) =>
             db.revoked.has(id) ? null : { id, subjectId: id },
+          revokeSubject: async ({ subjectId }) =>
+            void db.revoked.add(subjectId),
         },
         readModels: {
           withMetadataBudget: () => ({
@@ -560,7 +564,32 @@ export function importWorld({
               : null;
           },
           bindAudit: async () => {},
+          // What the key's own authentication reads and writes (managed-api-keys.test.mjs).
+          find: async ({ id }) => structuredClone(db.apiKeys.get(id) ?? null),
+          async recordUse({ id, version, now, evidence }) {
+            const key = db.apiKeys.get(id);
+            if (key?.version !== version || db.revoked.has(id)) return null;
+            key.lastUsedAt = iso(+now);
+            if (
+              evidence &&
+              iso(+evidence.checkedAt) >= key.eligibilityCheckedAt
+            )
+              Object.assign(key, {
+                eligibilityCheckedAt: iso(+evidence.checkedAt),
+                eligibilityIdentityVersion: evidence.identityVersion,
+                eligibilityGroupIds: [...evidence.groupIds],
+              });
+            return structuredClone(key);
+          },
+          async revokeAll({ subjectId, now }) {
+            for (const key of db.apiKeys.values())
+              if (key.subjectId === subjectId) {
+                key.revokedAt = iso(+now);
+                db.revoked.add(key.id);
+              }
+          },
         },
+        outbox: { enqueue: (event) => db.outbox.push(event) },
         subjects: {
           async get(id) {
             const one = Object.values(actors).find((a) => a.id === id);
@@ -596,8 +625,13 @@ export function importWorld({
           const { verifiedAt, expiresAt, writableUntil } = actor;
           for (const one of Object.values(now.subjects))
             Object.assign(one, { verifiedAt, expiresAt, writableUntil });
-          if (actor.credential)
-            now.subjects[actor.id].groupIds = actor.groupIds;
+          if (actor.credential) {
+            const { groupIds, identityVersion } = actor;
+            Object.assign(now.subjects[actor.id], {
+              groupIds,
+              identityVersion,
+            });
+          }
           return { ...now, readRemaining: {} };
         },
       },

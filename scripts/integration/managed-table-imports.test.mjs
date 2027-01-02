@@ -952,6 +952,51 @@ test("DG-592 imports: a file in parts, its plan, its end", async (t) => {
       },
     );
 
+    // Reverts: the last line of `brings` in table-import-services.mjs,
+    // `actor.verifiedAt > held.verifiedAt`, to `false` (the part is refused).
+    await scenario(
+      "a newer check with other groups, brought by a status call, is the one the work goes on with",
+      async () => {
+        // No tick of its own comes between the stored check and the status call.
+        const one = server({ times: { tickMs: 3_600_000 } });
+        const who = { actor: { ...(await withKey(author)) } };
+        const made = await planning(one, who);
+        const key = { id: who.actor.sessionId, version: "1" };
+        const evidence = {
+          checkedAt: new Date(),
+          identityVersion: "f".repeat(64),
+          groupIds: [randomUUID()],
+        };
+        // Its end is earlier than that of the check the import began with.
+        const newer = {
+          ...who.actor,
+          identityVersion: evidence.identityVersion,
+          groupIds: evidence.groupIds,
+          verifiedAt: +evidence.checkedAt,
+          expiresAt: Date.now() + 300_000,
+          writableUntil: Date.now() + 300_000,
+        };
+        const stored = await store.transaction((tx) =>
+          tx.apiKeys.recordUse({
+            ...key,
+            now: evidence.checkedAt,
+            minIntervalMs: 0,
+            evidence,
+          }),
+        );
+        assert.equal(
+          stored.eligibilityIdentityVersion,
+          evidence.identityVersion,
+        );
+        keys.delete(author);
+        await one.read(at(made, { actor: newer }));
+        const part = await one.workers[0].options.readPart(1);
+        assert.equal(part.length, bytesOf(1).length);
+        await one.stop(at(made, { actor: newer }));
+        await one.idle();
+      },
+    );
+
     // Reverts: the `lost` branch of `read`; `state='planning'` in the repository's `finish`; its
     // `lease_until`, and that of `progress` (an ended lease would be renewed).
     await scenario(

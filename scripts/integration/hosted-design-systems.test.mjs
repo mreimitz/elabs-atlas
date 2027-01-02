@@ -458,6 +458,13 @@ test("DG-603 design systems over HTTP and MCP on PostgreSQL", async (t) => {
   });
 
   await t.test("MCP read part overview answers the route's body", async () => {
+    // DG-610: the off-brand list is not in the tool's answer yet.
+    const told = async (who, id) => {
+      const body = await detail(who, id);
+      assert.ok(body.usage.offBrand);
+      delete body.usage.offBrand;
+      return body;
+    };
     for (const who of [w.owner, nick]) {
       const one = await design(who, {
         verb: "read",
@@ -467,7 +474,7 @@ test("DG-603 design systems over HTTP and MCP on PostgreSQL", async (t) => {
       assert.equal(one.ok, true, JSON.stringify(one.value));
       const { verb, ...overview } = one.value;
       assert.equal(verb, "read");
-      assert.deepEqual(overview, await detail(who, packageId));
+      assert.deepEqual(overview, await told(who, packageId));
       const all = await design(who, { verb: "read", part: "overview" });
       assert.equal(all.ok, true, JSON.stringify(all.value));
       const { verb: listVerb, ...systems } = all.value;
@@ -481,7 +488,7 @@ test("DG-603 design systems over HTTP and MCP on PostgreSQL", async (t) => {
     });
     assert.equal(base.ok, true, JSON.stringify(base.value));
     const { verb: _verb, ...baseBody } = base.value;
-    assert.deepEqual(baseBody, await detail(nick, "base"));
+    assert.deepEqual(baseBody, await told(nick, "base"));
     const unknown = await design(nick, {
       verb: "read",
       part: "overview",
@@ -558,7 +565,10 @@ test("DG-603 design systems over HTTP and MCP on PostgreSQL", async (t) => {
           documentId: packageId,
         });
         assert.equal(usage.ok, true, JSON.stringify(usage.value));
-        assert.deepEqual(usage.value.usage, body.usage);
+        // DG-610: the off-brand list is not in the tool's answer yet.
+        const { offBrand, ...counted } = body.usage;
+        assert.ok(offBrand);
+        assert.deepEqual(usage.value.usage, counted);
         assert.deepEqual(usage.value.health, body.health);
       }
       const base = await exportOf(nick, "base");
@@ -913,6 +923,39 @@ test("DG-603 design systems over HTTP and MCP on PostgreSQL", async (t) => {
       assert.ok(before < whole, `${before} of ${whole}`);
       for (let i = 1; i <= 4; i++) await d.story(`Uncounted ${i}`);
       assert.equal(await statements(), before);
+      // For the record of DG-625 and DG-610 (the list of off-brand assets adds none).
+      t.diagnostic(`statements: ${whole} counted, ${before} not counted`);
+    },
+  );
+
+  // After the case above, for the same reason.
+  await t.test(
+    "DG-610: usage.offBrand names the off-brand assets the caller may read",
+    async () => {
+      const offBrandOf = async (who) =>
+        (await detail(who, packageId)).usage.offBrand;
+      const none = { total: 0, complete: true, assets: [] };
+      // The system now lives in Nested, which the Stranger and Nick read and the Owner does not.
+      for (const who of [w.stranger, nick])
+        assert.deepEqual(await offBrandOf(who), none);
+      const text = d
+        .storyText("Off-brand story")
+        .replace("\ntemplate:", "\nbrand: off\ntemplate:");
+      assert.match(text, /^brand: off$/m);
+      const before = await detail(nick, packageId);
+      const made = await w.presentation(
+        w.stranger,
+        w.hidden.id,
+        "Off-brand story",
+        text,
+      );
+      assert.deepEqual(await offBrandOf(w.stranger), {
+        total: 1,
+        complete: true,
+        assets: [{ id: made.id, kind: "story", title: "Off-brand story" }],
+      });
+      // Nick may not open it: nothing at all in his answer changes.
+      assert.deepEqual(await detail(nick, packageId), before);
     },
   );
 });

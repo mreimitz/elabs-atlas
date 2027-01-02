@@ -19,6 +19,7 @@ import {
   lockSourceDocuments,
   storedHeadingIds,
 } from "./content-services.mjs";
+import { auditBrandSwitch } from "./brand-mode.mjs";
 import { diagnosticsInSent } from "./document-heading-ids.mjs";
 import { canonicalMetadata } from "./content-compatibility.mjs";
 import { ASSET_KINDS, assetKind } from "./asset-kinds.mjs";
@@ -1501,7 +1502,8 @@ export function createImportServices(config) {
             ),
             requestId,
           },
-          createOptions(item),
+          // DG-610: recorded below, for the last version alone.
+          { ...createOptions(item), brandAudit: false },
         )
       : null;
     const assignment = item.owner
@@ -1592,6 +1594,15 @@ export function createImportServices(config) {
             requestId,
           });
         }
+        // DG-610: one row for the whole chain, when the document ends off brand.
+        await auditBrandSwitch(tx, {
+          actor,
+          kind: r.kind,
+          before: null,
+          after: chain.at(-1).text,
+          document: d,
+          requestId,
+        });
         // Prove the finished document under ordinary authoring policy.
         await sources.load(tx, actor, state, "document.write", {
           kind: "document",
@@ -1768,6 +1779,14 @@ export function createImportServices(config) {
           assetIds: [],
         },
         audit: commandAudit(actor, "document.create", requestId),
+      });
+      await auditBrandSwitch(tx, {
+        actor,
+        kind: r.kind,
+        before: null,
+        after: item.local.text,
+        document: d,
+        requestId,
       });
       // Prove the inserted record under ordinary private authoring policy before commit.
       await sources.load(tx, actor, state, "document.write", {
@@ -1947,6 +1966,15 @@ export function createImportServices(config) {
                 requestId,
               });
           }
+          // DG-610: one row for all its versions, when the document ends off brand.
+          await auditBrandSwitch(tx, {
+            actor,
+            kind: l.kind,
+            before: null,
+            after: all.at(-1).text,
+            document: d,
+            requestId,
+          });
         };
         await write(0);
         // Prove every finished document under ordinary authoring policy.

@@ -331,3 +331,40 @@ test("DG-611-d: Start from sends basedOn only for an official system, copy names
   );
   assert.equal(model.followLine(null), null);
 });
+
+test("DG-610: the parser reads the off-brand assets of the usage, does without them, and refuses a malformed list", () => {
+  const asset = {
+    id: "00000000-0000-4000-8000-000000000001",
+    kind: "story",
+    title: "x".repeat(512),
+  };
+  const withOffBrand = (offBrand) => ({
+    ...FIXTURE_CORPORATE,
+    usage: { ...FIXTURE_CORPORATE.usage, offBrand },
+  });
+  const good = withOffBrand({ total: 1, complete: false, assets: [asset] });
+  assert.deepEqual(guards.parseDesignSystem(good), good);
+  // A server from before the field.
+  assert.equal(
+    "offBrand" in guards.parseDesignSystem(FIXTURE_CORPORATE).usage,
+    false,
+  );
+  for (const bad of [
+    null,
+    [],
+    { total: 1, assets: [asset] },
+    { total: -1, complete: true, assets: [] },
+    { total: 501, complete: true, assets: [] },
+    { total: 1, complete: "yes", assets: [asset] },
+    { total: 1, complete: true, assets: [asset], hidden: 3 },
+    { total: 501, complete: true, assets: Array(501).fill(asset) },
+    ...[{ kind: "table" }, { id: "x" }, { title: "" }, { owner: "a" }].map(
+      (over) => ({ total: 1, complete: true, assets: [{ ...asset, ...over }] }),
+    ),
+  ])
+    assert.throws(
+      () => guards.parseDesignSystem(withOffBrand(bad)),
+      undefined,
+      JSON.stringify(bad)?.slice(0, 120),
+    );
+});

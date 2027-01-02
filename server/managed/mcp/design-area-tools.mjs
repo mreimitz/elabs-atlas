@@ -283,6 +283,13 @@ const brandPackDownload = (system) => ({
   filename: "brand-pack.zip",
   note: "Download it in Atlas: the design system's Usage and export page, or this path in a signed-in browser.",
 });
+/** A system without `usage.offBrand`, as a new object; a null `usage` stays null. */
+function withoutOffBrand(system) {
+  if (!system?.usage || !("offBrand" in system.usage)) return system;
+  const usage = { ...system.usage };
+  delete usage.offBrand;
+  return { ...system, usage };
+}
 const partKeys = (part) => PART_KEYS[part] ?? [part];
 const PART = {
   type: "string",
@@ -1070,10 +1077,12 @@ export function designFacade({
     )
       throw new StoreError("unavailable");
     if (args.documentId === undefined) return personal.designSystems({ actor });
-    const system = await personal.designSystem({
+    const answer = await personal.designSystem({
       actor,
       system: args.documentId,
     });
+    // DG-610: the assistants' slice adds the off-brand list to part usage only; no part has it yet.
+    const system = withoutOffBrand(answer);
     if (!SYSTEM_PART_FIELDS.includes(args.part)) return system;
     const head = {
       id: system.id,

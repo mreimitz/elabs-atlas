@@ -275,6 +275,24 @@ export function usageSummary(uses, currentVersion) {
   };
 }
 
+const byCode = (a, b) => (a === b ? 0 : a < b ? -1 : 1);
+
+/**
+ * DG-610: the counted assets that are off brand, `{ total, complete, assets }`, by title and then
+ * id (code units, so the order never depends on a locale or on what the reader may not open).
+ * `complete` is the count's own: false exactly when `health` has `usage-partial`. The assets are
+ * at most `MAX_USAGE_CHECKS`, as many as a count authorizes.
+ */
+function offBrandPart({ offBrand = [], complete }) {
+  return {
+    total: offBrand.length,
+    complete: complete !== false,
+    assets: [...offBrand].sort(
+      (a, b) => byCode(a.title, b.title) || byCode(a.id, b.id),
+    ),
+  };
+}
+
 function compareVersions(a, b) {
   const parts = (v) =>
     String(v)
@@ -372,7 +390,8 @@ export function systemSummary(system, effective, usage) {
  * each null when the read was partial. Without it every layout answers `usage: null` and every
  * design `usage.documents: null`, never a made-up zero. DG-625: a null `usage` is a read that did
  * not count (`DesignSystemWithoutUsage`): `usage` answers null, every colour's `usedBy.count`
- * too, and `health` has no `adoption` or `usage-partial` item.
+ * too, and `health` has no `adoption` or `usage-partial` item. DG-610: `usage.offBrand`
+ * (`countUses` `offBrandOf`) is in the one-system answer alone, never in the list of systems.
  */
 export function systemDetail(
   system,
@@ -428,6 +447,7 @@ export function systemDetail(
           chosen: usage.chosen ?? 0,
           byVersion: usage.byVersion,
           byKind: usage.byKind,
+          offBrand: offBrandPart(usage),
         }
       : null,
     counts: {
@@ -633,6 +653,7 @@ export async function loadDesignHome(
   const usageOf = (id, version) =>
     uses && {
       ...usageSummary(uses.of(id), version),
+      offBrand: uses.offBrandOf(id),
       complete: uses.complete,
     };
   const placedOf = (id) => ({
@@ -978,6 +999,9 @@ export const systemLabel = (entry) =>
  * `designsOf(entry)` answers `{ layouts, documents }` (`systemDetail`'s `designUses`), both null
  * when the read was partial, and `layouts` null when a story had more slides than
  * `MAX_COUNTED_SLIDES` (never an undercount).
+ *
+ * DG-610: `offBrandOf(id)` is the counted assets of a system whose text is off brand, each
+ * `{ id, kind, title }`; a text whose brand line says neither on nor off is not among them.
  */
 export async function countUses({
   designs,
@@ -992,6 +1016,8 @@ export async function countUses({
   const found = new Map();
   // DG-605: per system, slug -> the readable documents placing it (`artRefs`).
   const placed = new Map();
+  // DG-610: per system, the readable assets that are off brand.
+  const offBrand = new Map();
   // DG-623: per system, `${kind}\u0000${name}` of a design -> its uses (see `designsOf`).
   const byDesign = new Map();
   // Systems with a story past `MAX_COUNTED_SLIDES`: their layouts are not counted.
@@ -1031,12 +1057,14 @@ export async function countUses({
     for (const { subject, use, design, chosen } of checks) {
       if (!(await readsContent(subject))) continue;
       const list = found.get(use.id) ?? [];
-      list.push({
-        version: use.version,
-        kind: USAGE_KIND[subject.group] ?? subject.kind,
-        chosen,
-      });
+      const kind = USAGE_KIND[subject.group] ?? subject.kind;
+      list.push({ version: use.version, kind, chosen });
       found.set(use.id, list);
+      if (subject.brand === "off") {
+        const assets = offBrand.get(use.id) ?? [];
+        assets.push({ id: subject.documentId, kind, title: subject.title });
+        offBrand.set(use.id, assets);
+      }
       if (subject.kind === "doc" && Array.isArray(subject.artRefs)) {
         const bySlug = placed.get(use.id) ?? new Map();
         for (const slug of subject.artRefs) {
@@ -1107,6 +1135,7 @@ export async function countUses({
   return {
     of: (id) => found.get(id) ?? [],
     piecesOf: (id) => placed.get(id) ?? new Map(),
+    offBrandOf: (id) => offBrand.get(id) ?? [],
     designsOf,
     complete,
   };

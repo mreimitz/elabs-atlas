@@ -347,6 +347,30 @@ function world({
           dependencySelections: [],
         },
       }),
+    /** The first version of an import's chain, whose brand mode the import records itself. */
+    createFirstOfChain: async (yaml, options) => {
+      const prepared = await services.preparedCommands.prepareCreate(
+        {
+          actor: people.alice,
+          requestId: "req",
+          input: {
+            folderId: id("alice-personal"),
+            title: "New",
+            kind,
+            yaml,
+            schemaVersion: "1",
+            dependencySelections: [],
+          },
+        },
+        options,
+      );
+      return undoing(() =>
+        services.preparedCommands.execute(tx, {
+          actor: people.alice,
+          prepared,
+        }),
+      );
+    },
     copy: () =>
       services.copy({
         actor: people.alice,
@@ -852,6 +876,18 @@ test("a new document or a copy written off brand is one audit row, and none on b
           revisionId: w.head(row.resourceId).id,
         });
       }
+  }
+});
+
+test("the first version of an imported chain leaves the brand row to the import", async () => {
+  for (const [options, expected] of [
+    [{ revisionKind: "import" }, ["document.brand-off"]],
+    [{ revisionKind: "import", brandAudit: false }, []],
+  ]) {
+    const w = world({ head: OFF });
+    await w.createFirstOfChain(OFF, options);
+    assert.deepEqual(w.written, [OFF]);
+    assert.deepEqual(actions(w), expected);
   }
 });
 

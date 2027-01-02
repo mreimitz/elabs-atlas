@@ -2823,6 +2823,15 @@ export interface DesignSystem extends DesignSystemSummary {
     chosen?: number;
     byVersion: { version: string; count: number; current: boolean }[];
     byKind: { kind: string; count: number }[];
+    /**
+     * DG-610 (optional: an older server does not send it): the counted assets that are off
+     * brand, by title and then id. `complete` is false when the count stopped early.
+     */
+    offBrand?: {
+      total: number;
+      complete: boolean;
+      assets: { id: string; kind: string; title: string }[];
+    };
   };
   counts: {
     slideLayouts: number;
@@ -4055,6 +4064,34 @@ function parseSystemBody(
   return { body, usage: v.usage };
 }
 
+/** DG-610: the kinds of a counted asset and the most one answer names (managed-api.v1.json). */
+const OFF_BRAND_KINDS = [
+  "story",
+  "document",
+  "diagram",
+  "illustration",
+] as const;
+const MAX_OFF_BRAND = 500;
+
+function parseOffBrand(
+  value: unknown,
+  where: string,
+): NonNullable<DesignSystem["usage"]["offBrand"]> {
+  const v = shape(value, where, ["total", "complete", "assets"]);
+  return {
+    total: integer(v.total, `${where}.total`, 0, MAX_OFF_BRAND),
+    complete: boolean(v.complete, `${where}.complete`),
+    assets: array(v.assets, `${where}.assets`, MAX_OFF_BRAND, (x, w) => {
+      const asset = shape(x, w, ["id", "kind", "title"]);
+      return {
+        id: uuid(asset.id, `${w}.id`),
+        kind: oneOf(asset.kind, `${w}.kind`, OFF_BRAND_KINDS),
+        title: string(asset.title, `${w}.title`, { min: 1, max: 512 }),
+      };
+    }),
+  };
+}
+
 export function parseDesignSystem(
   value: unknown,
   where = "DesignSystem",
@@ -4064,8 +4101,9 @@ export function parseDesignSystem(
     counts,
     `${where}.usage`,
     ["total", "byVersion", "byKind"],
-    // DG-611-c: the readable assets that name this system's design themselves.
-    ["chosen"],
+    // DG-611-c: the readable assets that name this system's design themselves. DG-610: those that
+    // are off brand.
+    ["chosen", "offBrand"],
   );
   return {
     ...body,
@@ -4094,6 +4132,9 @@ export function parseDesignSystem(
           count: count(b.count, `${w}.count`),
         };
       }),
+      ...("offBrand" in usage
+        ? { offBrand: parseOffBrand(usage.offBrand, `${where}.usage.offBrand`) }
+        : {}),
     },
   };
 }

@@ -670,4 +670,52 @@ test("import a Markdown folder on PostgreSQL", async (t) => {
   );
   // Note (edited in Atlas) and item (its link reverted) each got exactly one new revision.
   assert.equal(afterTrashRun.revisions, beforeTrashRun.revisions + 2);
+
+  // DG-610: an off-brand file writes one document.brand-off row with its document, shared or a
+  // private draft; an update writes one only when it changes the mode, a repeat none.
+  const OFF_FILE = "Brand/off.md",
+    DRAFT_FILE = "Brand/draft.md",
+    ON_FILE = "Brand/on.md";
+  const branded = {
+    [OFF_FILE]: "---\nbrand: off\n---\n\n# Off brand\n",
+    [DRAFT_FILE]:
+      "---\nbrand: off\n---\n\n# Draft\n\n::::columns\n\nNever closed.\n",
+    [ON_FILE]: "# On brand\n",
+  };
+  const brandRows = async () =>
+    (
+      await db.query(
+        "SELECT a.actor_id,a.resource_id,a.details,d.head_revision_id AS head FROM audit a JOIN documents d ON d.id=a.resource_id WHERE a.action='document.brand-off'",
+      )
+    ).rows;
+  assert.deepEqual(await brandRows(), []);
+  const broughtIn = await run(author, { files: branded });
+  const plannedAs = (path) => item(broughtIn.preview, path).visibility;
+  assert.equal(plannedAs(OFF_FILE), "shared");
+  assert.equal(plannedAs(DRAFT_FILE), "private-draft");
+  const idOf = (path) =>
+    broughtIn.applied.results.find((r) => r.path === path).documentId;
+  const first = await brandRows();
+  assert.deepEqual(
+    first.map((r) => r.resource_id).sort(),
+    [idOf(OFF_FILE), idOf(DRAFT_FILE)].sort(),
+  );
+  for (const row of first) {
+    assert.equal(row.actor_id, author.actor.id);
+    assert.deepEqual(row.details, { revisionId: row.head });
+  }
+  const settled = await counts();
+  await run(author, { files: branded });
+  assert.deepEqual(await counts(), settled);
+  // On brand until now: this version is the switch. The other off-brand file only changes.
+  await run(author, {
+    files: {
+      ...branded,
+      [OFF_FILE]: `${branded[OFF_FILE]}\nOne more line.\n`,
+      [ON_FILE]: `---\nbrand: off\n---\n\n${branded[ON_FILE]}`,
+    },
+  });
+  const then = await brandRows();
+  assert.equal(then.length, 3);
+  assert.equal(then.filter((r) => r.resource_id === idOf(ON_FILE)).length, 1);
 });

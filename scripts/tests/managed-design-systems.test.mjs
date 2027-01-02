@@ -1552,3 +1552,81 @@ test("DG-625: the one-system route passes its view on, and refuses any other val
   }
   assert.equal(calls.length, 2);
 });
+
+// DG-610: the off-brand assets of a system, over `countUses`.
+const offBrandSubject = (n, brand, over = {}) => ({
+  documentId: uid(n),
+  kind: "diagram",
+  group: "diagrams",
+  title: `Plan ${n}`,
+  brand,
+  data: {},
+  ...over,
+});
+/** `offBrandOf` the package and its summary, as one reader gets them. */
+const offBrandUses = async (subjects, readsContent = async () => true) => {
+  const uses = await countUses({
+    designs: { packages: [{ ...designPkg, members: [] }] },
+    loaded: null,
+    content: { truncated: new Set(), subjects },
+    wanted: new Set(["pkg"]),
+    readsContent,
+    resolve: async (subject) =>
+      subject.elsewhere ? null : { package: { publicationId: "pkg-1" } },
+  });
+  return {
+    offBrand: uses.offBrandOf("pkg"),
+    complete: uses.complete,
+    usage: usageSummary(uses.of("pkg"), "1.0.0"),
+  };
+};
+
+test("DG-610: the off-brand assets are the counted ones whose brand mode is off, by the kind the usage names", async () => {
+  const { offBrand, usage } = await offBrandUses([
+    offBrandSubject(1, "off"),
+    offBrandSubject(2, "on"),
+    // A line that says neither, and a text that cannot be read.
+    offBrandSubject(3, null),
+    offBrandSubject(4, "off", { kind: "doc", group: "documents" }),
+    offBrandSubject(5, "off", { kind: "story", group: "stories" }),
+    offBrandSubject(6, "off", { group: "illustrations" }),
+    offBrandSubject(7, "off", { elsewhere: true }),
+  ]);
+  assert.equal(usage.total, 6);
+  assert.deepEqual(offBrand, [
+    { id: uid(1), kind: "diagram", title: "Plan 1" },
+    { id: uid(4), kind: "document", title: "Plan 4" },
+    { id: uid(5), kind: "story", title: "Plan 5" },
+    { id: uid(6), kind: "illustration", title: "Plan 6" },
+  ]);
+});
+
+test("DG-610: an off-brand asset the reader may not open leaves the answer it would have without it", async () => {
+  const subjects = [1, 2, 3].map((n) => offBrandSubject(n, "off"));
+  const hidden = uid(2);
+  const all = await offBrandUses(subjects);
+  const some = await offBrandUses(
+    subjects,
+    async (subject) => subject.documentId !== hidden,
+  );
+  assert.deepEqual(
+    some,
+    await offBrandUses(subjects.filter((s) => s.documentId !== hidden)),
+    "as if it did not exist",
+  );
+  assert.deepEqual(
+    all.offBrand.filter((asset) => asset.id !== hidden),
+    some.offBrand,
+    "and nothing else differs",
+  );
+  assert.equal(all.offBrand.length, 3);
+});
+
+test("DG-610: past the check bound the off-brand list holds what was counted", async () => {
+  const subjects = Array.from({ length: MAX_USAGE_CHECKS + 1 }, (_, n) =>
+    offBrandSubject(n, "off"),
+  );
+  const { offBrand, complete } = await offBrandUses(subjects);
+  assert.equal(offBrand.length, MAX_USAGE_CHECKS);
+  assert.equal(complete, false);
+});

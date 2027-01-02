@@ -8,6 +8,7 @@ import {
   MAX_COLOUR_VALUES,
   MAX_COLOUR_VALUE_LENGTH,
   RULE_SETTING,
+  auditBrandSwitch,
   brandFacts,
   brandOf,
   brandReading,
@@ -20,6 +21,7 @@ import {
   brandSettingsEtag,
   effectiveBrandSettings,
 } from "../../server/managed/brand-settings-services.mjs";
+import { importedDocument } from "../../server/managed/convert-import.mjs";
 import { REFUSAL_RULES } from "../../server/managed/store-errors.mjs";
 import { compilePresentation } from "../../server/managed/story-compile.mjs";
 import { renderSlide } from "../../server/managed/story-render.mjs";
@@ -107,6 +109,59 @@ test("brand switch: a revision that changes the mode names its audit action", ()
     off: "document.brand-off",
     on: "document.brand-on",
   });
+});
+
+test("the audit row of a brand switch names the revision, and nothing of the text", async () => {
+  const on = "---\ntitle: Secret plan\n---\n",
+    off = "---\ntitle: Secret plan\nbrand: off\n---\n";
+  const rows = async (kind, before, after) => {
+    const written = [];
+    await auditBrandSwitch(
+      { audit: { append: async (row) => void written.push(row) } },
+      {
+        actor: { id: "importer" },
+        kind,
+        before,
+        after,
+        document: { id: "d", version: 3, headRevisionId: "r", title: "T" },
+        requestId: "req",
+      },
+    );
+    return written;
+  };
+  assert.deepEqual(await rows("doc", null, off), [
+    {
+      actorId: "importer",
+      action: "document.brand-off",
+      resourceId: "d",
+      resourceVersion: "3",
+      requestId: "req",
+      details: { revisionId: "r" },
+    },
+  ]);
+  // On brand, unreadable, unchanged, or a kind without a mode: no row.
+  for (const [kind, before, after] of [
+    ["doc", null, on],
+    ["doc", null, "---\nbrand: off\ntitle: [\n---\n"],
+    ["doc", off, off],
+    ["component", null, off],
+  ])
+    assert.deepEqual(await rows(kind, before, after), []);
+});
+
+test("a converted file is never off brand, whatever its own text says: its front matter is Atlas's", () => {
+  const { text } = importedDocument(
+    {
+      markdown: "---\nbrand: off\n---\n\n# Report\n",
+      pictures: [],
+      sourceSha256: "0".repeat(64),
+      engine: { name: "brand: off", version: "1\nbrand: off" },
+      report: { pages: 1, tables: 0, figures: 0, uncertainPages: [] },
+    },
+    { fileName: 'a"\nbrand: off\n.pdf', assetIds: new Map() },
+  );
+  assert.ok(text.includes("brand: off"));
+  assert.equal(brandOf("doc", text), "on");
 });
 
 test("the brand line of a stored text has four states", () => {

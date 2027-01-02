@@ -64264,9 +64264,49 @@
                   "required": ["kind", "count"],
                   "additionalProperties": false
                 }
+              },
+              "offBrand": {
+                "type": "object",
+                "description": "DG-610: of total, the assets that are off brand (front matter or top level brand: off), under the same readability rule and for the same version of each asset as the count: its published text where it has one, else its latest saved text. An asset whose brand line says neither on nor off is not among them. complete is false exactly when the count stopped at its bound or read budget (the usage-partial health item); total and assets then hold what was counted. assets is ordered by title, then id. MCP does not answer this field yet.",
+                "properties": {
+                  "total": { "type": "integer", "minimum": 0, "maximum": 500 },
+                  "complete": { "type": "boolean" },
+                  "assets": {
+                    "type": "array",
+                    "maxItems": 500,
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "format": "uuid",
+                          "maxLength": 36
+                        },
+                        "kind": {
+                          "type": "string",
+                          "enum": [
+                            "story",
+                            "document",
+                            "diagram",
+                            "illustration"
+                          ]
+                        },
+                        "title": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 512
+                        }
+                      },
+                      "required": ["id", "kind", "title"],
+                      "additionalProperties": false
+                    }
+                  }
+                },
+                "required": ["total", "complete", "assets"],
+                "additionalProperties": false
               }
             },
-            "required": ["total", "chosen", "byVersion", "byKind"],
+            "required": ["total", "chosen", "byVersion", "byKind", "offBrand"],
             "additionalProperties": false
           },
           "board": {

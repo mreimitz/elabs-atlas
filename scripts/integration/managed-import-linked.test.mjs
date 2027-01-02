@@ -329,6 +329,54 @@ test("an import from an export keeps a document's charts and the links between i
         path === "charts/Lost.yaml" ? "rejected" : "skip-identical",
       ]),
     );
+
+    // DG-610: a document off brand and the chart it owns are written together (one unit): the
+    // document has one document.brand-off row, the files on brand have none.
+    const PICTURE = randomUUID(),
+      PAPER = randomUUID(),
+      FIGURES = randomUUID();
+    const pair = {
+      "diagrams/Picture.yaml": [
+        'diagram: "1"\ntitle: Picture\nnodes:\n  - id: a\nedges: []\n',
+        { documentId: PICTURE, title: "Picture" },
+      ],
+      "documents/Paper.md": [
+        `---\nbrand: off\n---\n\n# Paper\n\n::diagram{ref=ws/${PICTURE}}\n\n::chart-asset{ref=ws/${FIGURES}}\n`,
+        { documentId: PAPER, title: "Paper" },
+      ],
+      "charts/Figures.yaml": [
+        chart,
+        { documentId: FIGURES, parentDocumentId: PAPER, title: "Figures" },
+      ],
+    };
+    const branded = await imports.apply(
+      run({
+        items: Object.entries(pair).map(([path, [text, exported]]) => ({
+          path,
+          bytes: bytes(text),
+          exported: { parentDocumentId: null, ...exported },
+        })),
+      }),
+    );
+    const byPath = Object.fromEntries(
+      branded.items.map((i) => [i.sourcePath, i]),
+    );
+    for (const path of Object.keys(pair))
+      assert.equal(
+        byPath[path].result,
+        "created",
+        JSON.stringify(byPath[path]),
+      );
+    const brandRows = (
+      await client.query(
+        "SELECT a.resource_id,a.details,d.head_revision_id AS head FROM audit a JOIN documents d ON d.id=a.resource_id WHERE a.action='document.brand-off'",
+      )
+    ).rows;
+    assert.deepEqual(
+      brandRows.map((r) => r.resource_id),
+      [byPath["documents/Paper.md"].documentId],
+    );
+    assert.deepEqual(brandRows[0].details, { revisionId: brandRows[0].head });
   } finally {
     await store?.close();
     await client?.end();

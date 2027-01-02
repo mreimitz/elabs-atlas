@@ -11,6 +11,7 @@ import {
   subjectData,
   withoutRecord,
 } from "./design-resolution.mjs";
+import { brandOf } from "./brand-mode.mjs";
 import { packageMembers } from "./design-packages.mjs";
 import { versionStep } from "./story-templates.mjs";
 import { StoreError, isRefusal } from "./store-errors.mjs";
@@ -97,6 +98,8 @@ export function followOutcome(chain, { kind, name, version }) {
  * places (`decorationSlugs`; empty for other kinds), so the Artwork page counts usage from it.
  * DG-623: a story's entry also has `slideLayouts` (`slideLayoutsOf`: its slides by the layout
  * they name), so the Slides page counts layout usage from it; null for other kinds.
+ * DG-610: `brand` is the text's brand mode (`brandOf`: "on", "off" or null), read from the whole
+ * text because a diagram's kept data does not hold it.
  */
 const DATA_CACHE_ENTRIES = 5000;
 const dataCache = new Map();
@@ -141,16 +144,16 @@ export async function contentSubjects(tx, kinds, { chosen = [] } = {}) {
     const texts = await tx.designRecords.revisionTexts(
       slice.map((row) => row.revisionId),
     );
-    for (const row of slice)
+    for (const row of slice) {
+      const text = texts.get(row.revisionId);
+      const data = subjectData(row.kind, text);
       remember(row.revisionId, {
-        data: lean(row.kind, subjectData(row.kind, texts.get(row.revisionId))),
-        artRefs:
-          row.kind === "doc" ? decorationSlugs(texts.get(row.revisionId)) : [],
-        slideLayouts:
-          row.kind === "story"
-            ? slideLayoutsOf(texts.get(row.revisionId))
-            : null,
+        data: lean(row.kind, data),
+        artRefs: row.kind === "doc" ? decorationSlugs(text) : [],
+        slideLayouts: row.kind === "story" ? slideLayoutsOf(text) : null,
+        brand: brandOf(row.kind, text, data),
       });
+    }
   }
   const published = rows.flatMap((row) =>
     row.publicationId ? [row.publicationId] : [],
@@ -171,6 +174,7 @@ export async function contentSubjects(tx, kinds, { chosen = [] } = {}) {
         data,
         artRefs: entry?.artRefs ?? [],
         slideLayouts: entry?.slideLayouts ?? null,
+        brand: entry?.brand ?? null,
         group: groupOf(row.kind, data),
         records: records.get(row.publicationId) ?? null,
       };

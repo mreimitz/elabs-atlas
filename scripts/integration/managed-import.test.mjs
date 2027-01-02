@@ -607,6 +607,84 @@ test("B7 dry-run-first import against actual PostgreSQL", async () => {
     const exactMatch = (await imports.preview(run(bob, {}, source))).items[0];
     assert.equal(exactMatch.action, "skip-identical");
     assert.equal(exactMatch.existing.revisionId, first.revisionId);
+
+    // DG-610: an import that brings an off-brand text writes one document.brand-off row with the
+    // document; on brand it writes none, and neither does a failed or a repeated import.
+    const brandRows = async () =>
+      (
+        await client.query(
+          "SELECT a.actor_id,a.resource_id,a.resource_version,a.details,a.creation_xid::text AS xid,d.creation_xid::text AS dxid,d.head_revision_id AS head,d.version FROM audit a JOIN documents d ON d.id=a.resource_id WHERE a.action='document.brand-off'",
+        )
+      ).rows;
+    assert.deepEqual(await brandRows(), []);
+    const branded = [
+      {
+        path: "brand/shared.yaml",
+        bytes: bytes(
+          'diagram: "1"\nbrand: off\ntitle: Off brand\nnodes:\n  - id: a\nedges: []\n',
+        ),
+      },
+      // Readable, and not valid: a private draft.
+      {
+        path: "brand/draft.yaml",
+        bytes: bytes(
+          'diagram: "1"\nbrand: off\ntitle: Off-brand draft\nnodes: 5\n',
+        ),
+      },
+      {
+        path: "brand/on.yaml",
+        bytes: bytes(
+          'diagram: "1"\ntitle: On brand\nnodes:\n  - id: a\nedges: []\n',
+        ),
+      },
+    ];
+    // The document is written, then its owner assignment fails: nothing stays, the row included.
+    const beforeFailure = await counts();
+    const refused = await imports.apply(
+      run(
+        alice,
+        {
+          ownerMapping: {
+            version: 1,
+            owners: {
+              "brand/shared.yaml": {
+                type: "user",
+                tenantId,
+                objectId: stranger.objectId,
+              },
+            },
+          },
+        },
+        [branded[0]],
+      ),
+    );
+    assert.equal(refused.items[0].result, "failed");
+    assert.deepEqual(await counts(), beforeFailure);
+    const brandedRun = await imports.apply(run(alice, {}, branded));
+    const disposition = Object.fromEntries(
+      brandedRun.items.map((i) => [i.sourcePath, [i.result, i.disposition]]),
+    );
+    assert.deepEqual(disposition, {
+      "brand/shared.yaml": ["created", "shared"],
+      "brand/draft.yaml": ["created", "private-draft"],
+      "brand/on.yaml": ["created", "shared"],
+    });
+    const rows = await brandRows();
+    assert.deepEqual(
+      rows.map((r) => r.resource_id).sort(),
+      brandedRun.items
+        .filter((i) => i.sourcePath !== "brand/on.yaml")
+        .map((i) => i.documentId)
+        .sort(),
+    );
+    for (const row of rows) {
+      assert.equal(row.actor_id, alice.id);
+      assert.deepEqual(row.details, { revisionId: row.head });
+      assert.equal(row.xid, row.dxid, "the document's own transaction");
+    }
+    const settled = await counts();
+    await imports.apply(run(alice, {}, branded));
+    assert.deepEqual(await counts(), settled);
   } finally {
     await store?.close();
     await client?.end();

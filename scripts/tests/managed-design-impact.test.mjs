@@ -26,6 +26,7 @@ import {
 import {
   loadDesignSystems,
   systemDetail,
+  systemSummary,
 } from "../../server/managed/design-systems.mjs";
 import { validateManagedModel } from "../../server/managed/projections.mjs";
 import { createManagedReadServices } from "../../server/managed/read-services.mjs";
@@ -1176,11 +1177,13 @@ test("DG-611 review (DG-603 carry-over 3): a one-system read draws no member des
 
 // DG-625: the design system's page draws from a read that leaves the usage counts out. That read
 // must do the same work however much content the workspace holds; the counting read does not.
-async function uncountedWorld(followers) {
+async function uncountedWorld(followers, { storyDesign = false } = {}) {
   clearDesignResolutionCache();
   const w = world();
   const corporate = w.publish("theme", themeAt("1.0.0"));
   const paper = w.publish("document-design", whitepaperAt("1.0.0"));
+  const house =
+    storyDesign && w.publish("story-template", await houseAt("1.0.0"));
   const member = (kind, name, row) => ({
     kind,
     name,
@@ -1201,8 +1204,10 @@ async function uncountedWorld(followers) {
       theme: "corporate",
       "theme-version": "1.0.0",
       "document-designs": { whitepaper: "1.0.0" },
+      ...(house ? { "story-designs": { house: "1.0.0" } } : {}),
     }),
     members: [
+      ...(house ? [member("story-template", "house", house)] : []),
       member("theme", "corporate", corporate),
       member("document-design", "whitepaper", paper),
     ],
@@ -1220,8 +1225,8 @@ async function uncountedWorld(followers) {
     work.texts += ids.length;
     return texts(ids);
   };
-  const read = async (options = {}) => {
-    clearDesignResolutionCache();
+  const read = async (options = {}, { kept = false } = {}) => {
+    if (!kept) clearDesignResolutionCache();
     w.calls.length = 0;
     work.texts = 0;
     work.decided = 0;
@@ -1245,7 +1250,7 @@ async function uncountedWorld(followers) {
     });
     return { found, calls: [...w.calls], work: { ...work } };
   };
-  return { pack, paper, read };
+  return { w, pack, paper, read };
 }
 const detailOf = ({
   system,
@@ -1392,4 +1397,182 @@ test("DG-625: the read service turns view=without-usage into no counting and ref
       (error) => error?.code === "invalid-input",
       String(view),
     );
+});
+
+// DG-610: the one-system answer names its off-brand assets.
+const offBrandText = "theme: corporate\nbrand: off\n";
+
+test("DG-610: usage.offBrand lists the off-brand assets by title, then id; the list of systems does not", async () => {
+  const { w, read } = await uncountedWorld(2);
+  const made = [
+    w.follower("diagram", offBrandText, { title: "b" }),
+    w.follower("doc", docText("design: whitepaper\nbrand: off\n"), {
+      title: "a",
+    }),
+    w.follower("diagram", `kind: illustration\n${offBrandText}`, {
+      title: "a",
+    }),
+    w.follower("diagram", offBrandText, { title: "B" }),
+  ];
+  // Counted, and in neither mode: a line that says neither.
+  w.follower("diagram", "theme: corporate\nbrand: nope\n", { title: "c" });
+  const entry = (row, kind) => ({
+    id: row.documentId,
+    kind,
+    title: row.title,
+  });
+  const [b, doc, picture, capital] = made;
+  const same = [entry(doc, "document"), entry(picture, "illustration")].sort(
+    (x, y) => (x.id < y.id ? -1 : 1),
+  );
+  const expected = {
+    total: 4,
+    complete: true,
+    assets: [entry(capital, "diagram"), ...same, entry(b, "diagram")],
+  };
+  const first = (await read()).found[0];
+  const answer = detailOf(first);
+  assert.equal(answer.usage.total, 9);
+  assert.deepEqual(answer.usage.offBrand, expected);
+  const valid = managedValidator("DesignSystem");
+  assert.ok(valid(answer), JSON.stringify(valid.errors?.slice(0, 3)));
+  // From the kept reading, with the content in another order: the same answer.
+  w.candidates.reverse();
+  assert.deepEqual(
+    detailOf((await read({}, { kept: true })).found[0]).usage.offBrand,
+    expected,
+  );
+  const listed = systemSummary(first.system, first.effective, first.usage);
+  assert.doesNotMatch(JSON.stringify(listed), /offBrand/);
+});
+
+test("DG-610: the brand mode is that of the version the usage counts, with no statement or text more", async () => {
+  const { w, read } = await uncountedWorld(0);
+  const row = w.follower("diagram", "theme: corporate\n", { title: "Plan" });
+  const onBrand = await read();
+  assert.deepEqual(onBrand.found[0].usage.offBrand, []);
+  // A newer saved version off brand, not published: the published one is counted.
+  const draft = w.follower("diagram", offBrandText, { title: "unused" });
+  w.candidates.pop();
+  row.headRevisionId = draft.revisionId;
+  const still = await read();
+  assert.deepEqual(still.found[0].usage.offBrand, []);
+  // Published, it is off brand; the work is the same.
+  row.revisionId = draft.revisionId;
+  const off = await read();
+  assert.deepEqual(
+    off.found[0].usage.offBrand.map((asset) => asset.id),
+    [row.documentId],
+  );
+  assert.deepEqual(off.calls, onBrand.calls);
+  assert.deepEqual(off.work, onBrand.work);
+});
+
+test("DG-610: a count that stops at the read budget says that its off-brand list is not complete", async () => {
+  const { w, read } = await uncountedWorld(0);
+  for (const title of ["a", "b", "c"])
+    w.follower("diagram", offBrandText, { title });
+  let asked = 0;
+  const answer = detailOf(
+    (
+      await read({
+        readsContent: async () => {
+          asked += 1;
+          if (asked > 2)
+            throw Object.assign(new Error("budget"), {
+              code: "read-budget-exceeded",
+            });
+          return true;
+        },
+      })
+    ).found[0],
+  );
+  assert.ok(answer.health.some((item) => item.id === "usage-partial"));
+  assert.equal(answer.usage.offBrand.complete, false);
+  assert.equal(answer.usage.offBrand.total, 2);
+  assert.equal(answer.usage.offBrand.assets.length, 2);
+});
+
+/**
+ * DG-625: what the usage count decides in a DesignSystem, as paths of the contract (`[]`: each
+ * item). `health` is compared by its items. Every other field is the same in both answers.
+ */
+const COUNTED = [
+  "usage",
+  "colours.families[].groups[].rows[].usedBy.count",
+  "artwork.kinds[].pieces[].usage",
+  "slides.designs[].layouts[].usage",
+  "slides.designs[].layouts[].stories",
+  "documents.designs[].usage.documents",
+  "documents.designs[].usage.assets",
+];
+/** Every field of `value` as `[path, value]`, a counted one whole. */
+function fieldsOf(value, path = "", out = []) {
+  const general = path.replace(/\[\d+\]/g, "[]");
+  if (COUNTED.includes(general) || value === null || typeof value !== "object")
+    out.push([path, general, value]);
+  else if (Array.isArray(value)) {
+    out.push([`${path}.length`, `${general}.length`, value.length]);
+    value.forEach((item, i) => fieldsOf(item, `${path}[${i}]`, out));
+  } else
+    for (const [key, item] of Object.entries(value))
+      fieldsOf(item, path ? `${path}.${key}` : key, out);
+  return out;
+}
+
+test("DG-625: the full answer and the count-free one differ in the counted fields alone, field by field", async () => {
+  const { w, read } = await uncountedWorld(2, { storyDesign: true });
+  w.follower("story", storyText(), { title: "Deck" });
+  w.follower("diagram", offBrandText, { title: "Off brand" });
+  const full = detailOf((await read()).found[0]),
+    plain = detailOf((await read({ countsUsage: false })).found[0]);
+  for (const [name, body] of [
+    ["DesignSystem", full],
+    ["DesignSystemWithoutUsage", plain],
+  ]) {
+    const valid = managedValidator(name);
+    assert.ok(valid(body), JSON.stringify(valid.errors?.slice(0, 3)));
+  }
+  assert.equal(full.usage.offBrand.total, 1);
+  // Both answers hold every field the contract names, and no other.
+  const { schemas } = JSON.parse(
+    readFileSync(
+      new URL("../../schema/managed-api.v1.json", import.meta.url),
+      "utf8",
+    ),
+  ).components;
+  for (const [name, body] of [
+    ["DesignSystem", full],
+    ["DesignSystemWithoutUsage", plain],
+  ])
+    assert.deepEqual(
+      Object.keys(body).sort(),
+      Object.keys(schemas[name].properties).sort(),
+      name,
+    );
+  const aboutUse = ["adoption", "usage-partial"];
+  const split = (body) => {
+    const health = body.health.filter((item) => !aboutUse.includes(item.id));
+    const fields = fieldsOf({ ...body, health });
+    return {
+      same: fields.filter(([, general]) => !COUNTED.includes(general)),
+      counted: fields.filter(([, general]) => COUNTED.includes(general)),
+    };
+  };
+  const a = split(full),
+    b = split(plain);
+  assert.ok(a.same.length > 100, String(a.same.length));
+  assert.deepEqual(b.same, a.same);
+  assert.deepEqual(
+    b.counted.map(([path]) => path),
+    a.counted.map(([path]) => path),
+  );
+  // The world has every counted field, so none of the paths above is idle.
+  assert.deepEqual(
+    [...new Set(a.counted.map(([, general]) => general))].sort(),
+    [...COUNTED].sort(),
+  );
+  // Without a count each is null, never 0; a design's list of assets is empty.
+  for (const [path, general, value] of b.counted)
+    assert.deepEqual(value, general.endsWith(".assets") ? [] : null, path);
 });

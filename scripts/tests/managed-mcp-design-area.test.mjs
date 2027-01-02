@@ -3276,3 +3276,33 @@ test("DG-608 C8: the saved text equals the editor's splice for the same edit", a
     assert.equal(applied.text, editor.text, role);
   }
 });
+
+// DG-610: the off-brand list of the service's answer is not in any part yet (the assistants' slice
+// adds it to part usage), so no answer of this tool grows with what is off brand.
+test("parts overview and usage leave the off-brand list out, and every part answers as without it", async () => {
+  const { DESIGN_SYSTEM_PARTS } = await facadeModule();
+  const plain = await adapters().personal.designSystem({ system: PUBLISHED });
+  const offBrand = {
+    total: 1,
+    complete: true,
+    assets: [{ id: DIAGRAM, kind: "diagram", title: "Off-brand plan" }],
+  };
+  const usage = { ...plain.usage, total: 1 };
+  const before = { ...plain, usage },
+    answer = { ...plain, usage: { ...usage, offBrand } };
+  const sent = structuredClone(answer);
+  const read = async (designSystem, part) => {
+    const { tool } = await facadeOf({ answers: { designSystem } });
+    return run(tool, { verb: "read", documentId: PUBLISHED, part });
+  };
+  for (const part of DESIGN_SYSTEM_PARTS) {
+    const result = await read(answer, part);
+    assert.deepEqual(result, await read(before, part), part);
+    assert.doesNotMatch(JSON.stringify(result), /offBrand|Off-brand/, part);
+  }
+  for (const part of ["overview", "usage"])
+    assert.deepEqual((await read(answer, part)).usage, usage, part);
+  assert.deepEqual(answer, sent, "the service's own object is not changed");
+  // A system that was not counted stays so.
+  assert.equal((await read({ ...plain, usage: null }, "usage")).usage, null);
+});

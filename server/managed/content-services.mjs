@@ -5,8 +5,8 @@ import {
 import { brandSettingsIn } from "./brand-settings-services.mjs";
 import {
   FOLDER_SYSTEM_PUBLIC_RULE,
+  auditBrandSwitch,
   brandReading,
-  brandSwitch,
   fillColourProblems,
   requireBrandLine,
   requireColoursGone,
@@ -609,26 +609,6 @@ export function createContentServices(config) {
     return { f, d, r: f.revisions[d.headRevisionId] };
   }
   /**
-   * DG-610: audits the revision just written as `document` when it switches the brand mode (front
-   * matter `brand: off` added or removed), by the actor, in this transaction. `before` is the text
-   * it follows, or null for a new document or copy: one written off brand is one such row.
-   */
-  async function auditBrandSwitch(
-    tx,
-    { actor, kind, before, after, document, requestId },
-  ) {
-    const action = brandSwitch(kind, before, after);
-    if (!action) return;
-    await tx.audit.append({
-      actorId: actor.id,
-      action,
-      resourceId: document.id,
-      resourceVersion: String(document.version),
-      requestId,
-      details: { revisionId: document.headRevisionId },
-    });
-  }
-  /**
    * DG-137: refused invalid content. A document's refusal carries its reference errors (the
    * server's fixed messages at the saver's own directives), as a refused catalog save carries
    * its catalog diagnostics; nothing else is attached. DG-294: a story's refusal also carries
@@ -873,6 +853,9 @@ export function createContentServices(config) {
       documentId: options.documentId,
       revisionKind: options.revisionKind ?? "edit",
       insertions: ids.insertions,
+      // DG-610: false for an import that writes later versions in the same transaction: it
+      // records the brand mode itself, once, as the last version leaves it.
+      brandAudit: options.brandAudit !== false,
       policyMutation: false,
       // A catalog entry may register its slot (claimCatalogSlot): the registry lock, no policy
       // change (DG-275).
@@ -2443,14 +2426,15 @@ export function createContentServices(config) {
           to: d,
           assetIds,
         });
-      await auditBrandSwitch(tx, {
-        actor,
-        kind: p.input.kind,
-        before: null,
-        after: p.input.yaml,
-        document: d,
-        requestId: p.requestId,
-      });
+      if (p.brandAudit !== false)
+        await auditBrandSwitch(tx, {
+          actor,
+          kind: p.input.kind,
+          before: null,
+          after: p.input.yaml,
+          document: d,
+          requestId: p.requestId,
+        });
       if (place === "catalog")
         await claimCatalogSlot(tx, {
           documentId: d.id,

@@ -12,6 +12,7 @@ import {
   CONTENT_RENDERER,
   exactSource,
 } from "./source-selection.mjs";
+import { auditBrandSwitch } from "./brand-mode.mjs";
 import { lockSourceDocuments, storedHeadingIds } from "./content-services.mjs";
 import { assetKind } from "./asset-kinds.mjs";
 import { kindsPlaceable, requireKindsPlaceable } from "./catalog-documents.mjs";
@@ -655,6 +656,15 @@ export function createMarkdownImportServices(config) {
           assetIds: [],
         },
         audit: commandAudit(actor, "document.create", rid),
+      });
+      // DG-610: a shared create and an update are recorded by the content services.
+      await auditBrandSwitch(tx, {
+        actor,
+        kind: DOC,
+        before: null,
+        after: text,
+        document: d,
+        requestId: rid,
       });
       // Prove the inserted record under ordinary private authoring policy before commit.
       await sources.load(tx, actor, state, "document.write", {

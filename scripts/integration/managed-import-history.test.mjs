@@ -506,6 +506,57 @@ test("import and export --include-history against actual PostgreSQL", async () =
       roundReceipts.map((p) => p.revisionId),
       exported.manifest.items[0].revisions.map((r) => r.revisionId),
     );
+
+    // DG-610: a chain has one document.brand-off row, for its last version, and none when the
+    // document ends on brand. A chain that fails on a version leaves nothing (the failure comes
+    // before the brand row is written).
+    const off = (text) => text.replace("title:", "brand: off\r\ntitle:");
+    const chainOf = (path, texts) => ({
+      path,
+      bytes: bytes(texts.at(-1)),
+      history: {
+        source: "git",
+        status: "read",
+        versions: texts.slice(0, -1).map((text, i) => gitVersion(i + 1, text)),
+      },
+    });
+    const brandRows = async () =>
+      (
+        await a.client.query(
+          "SELECT a.resource_id,a.details,d.head_revision_id AS head FROM audit a JOIN documents d ON d.id=a.resource_id WHERE a.action='document.brand-off'",
+        )
+      ).rows;
+    assert.deepEqual(await brandRows(), []);
+    const chains = [
+      chainOf("brand/ends-off.yaml", [
+        doc("Brand one"),
+        off(doc("Brand two")),
+        off(doc("Brand three")),
+      ]),
+      chainOf("brand/starts-off.yaml", [
+        off(doc("Brand four")),
+        doc("Brand five"),
+      ]),
+    ];
+    const beforeChains = await a.counts();
+    const broken = await createImportServices({
+      ...a.settings,
+      store: failingStore(a.store, 2),
+    }).apply(run(a.alice, [chains[0]]));
+    assert.equal(broken.items[0].result, "failed");
+    assert.deepEqual(await a.counts(), beforeChains);
+    const chained = await imports.apply(run(a.alice, chains));
+    assert.deepEqual(
+      chained.items.map((i) => [i.result, i.revisionCount]),
+      [
+        ["created", 3],
+        ["created", 2],
+      ],
+    );
+    const [brandRow, ...more] = await brandRows();
+    assert.deepEqual(more, []);
+    assert.equal(brandRow.resource_id, chained.items[0].documentId);
+    assert.deepEqual(brandRow.details, { revisionId: brandRow.head });
   } finally {
     for (const d of [a, b].filter(Boolean)) {
       await d.store.close();

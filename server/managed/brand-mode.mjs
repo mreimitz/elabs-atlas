@@ -29,7 +29,9 @@
  *     says what counts.
  *   Any one of them makes a redraw impossible (`redraw: false` on the refusal).
  *
- * Nothing here reads the store, decides a permission or writes; the services do.
+ * - `auditBrandSwitch(tx, …)`: appends the audit row of `brandSwitch`, for every writer alike.
+ *
+ * Nothing here reads the store or decides a permission, and that row is all it writes.
  */
 import { parseDocument } from "yaml";
 import { RESOLVER_KIND, subjectData } from "./design-resolution.mjs";
@@ -136,13 +138,16 @@ function brandData(kind, text, data = subjectData(kind, text)) {
 const carriesBrand = (kind, text) =>
   BRAND_KINDS.includes(kind) && typeof text === "string";
 
-/** `readBrand`'s answer for a stored text of `kind`, or null for a kind without a brand mode. */
-export const brandReading = (kind, text) =>
-  carriesBrand(kind, text) ? readBrand(brandData(kind, text)) : null;
+/**
+ * `readBrand`'s answer for a stored text of `kind`, or null for a kind without a brand mode. A
+ * caller that has `subjectData(kind, text)` in hand passes it as `data`, so it is read once.
+ */
+export const brandReading = (kind, text, data) =>
+  carriesBrand(kind, text) ? readBrand(brandData(kind, text, data)) : null;
 
 /** "on" or "off", or null: a kind without a brand mode, or a line that says neither. */
-export function brandOf(kind, text) {
-  const state = brandReading(kind, text)?.state;
+export function brandOf(kind, text, data) {
+  const state = brandReading(kind, text, data)?.state;
   return state === "on" || state === "off" ? state : null;
 }
 
@@ -157,6 +162,28 @@ export function brandSwitch(kind, before, after) {
   const was = before === null ? "on" : brandOf(kind, before);
   if (was === now || (was === null && now === "on")) return null;
   return BRAND_AUDIT[now];
+}
+
+/**
+ * Audits the revision just written as `document` when it switches the brand mode (front matter
+ * `brand: off` added or removed), by the actor, in this transaction. `before` is the text it
+ * follows, or null for a new document, copy or import: one written off brand is one such row. An
+ * import of several versions calls it once, with the last.
+ */
+export async function auditBrandSwitch(
+  tx,
+  { actor, kind, before, after, document, requestId },
+) {
+  const action = brandSwitch(kind, before, after);
+  if (!action) return;
+  await tx.audit.append({
+    actorId: actor.id,
+    action,
+    resourceId: document.id,
+    resourceVersion: String(document.version),
+    requestId,
+    details: { revisionId: document.headRevisionId },
+  });
 }
 
 /** Said after the colour sentence when the colours are not all that is wrong. */

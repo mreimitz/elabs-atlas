@@ -38,26 +38,89 @@ const TEXT_ATTRIBUTES = new Set([
 const FRONT_MATTER =
   /^\uFEFF?---[ \t]*\r?\n(?:[\s\S]*?\r?\n)?(?:---|\.\.\.)[ \t]*(?:\r?\n|$)/;
 const FENCE = /^ {0,3}(`{3,}|~{3,})/;
-const ATX = /^ {0,3}(#{1,6})(?:[ \t]+(.*?))?[ \t]*$/;
-const HEADING_ID_AT_END = /[ \t]*\{#([^{}\r\n]*)\}[ \t]*$/;
+// DG-SLOW: the patterns below look behind or ahead so that a long run of blanks is read once.
+const ATX = /^ {0,3}(#{1,6})(?:[ \t]+(?![ \t])(.*))?$/;
+const CLOSING_HASHES = /(?<![ \t])[ \t]+#+$/;
+const HEADING_ID_AT_END = /(?<![ \t])[ \t]*\{#([^{}\r\n]*)\}[ \t]*$/;
 const ID_TOKEN = /\{#[^{}\r\n]*\}/g;
 const DIRECTIVE =
   /^ {0,3}:{2,}(?:[A-Za-z][\w-]*)?(?:\[([^\]\r\n]*)\])?(?:\{([^}\r\n]*)\})?[ \t]*$/;
-const ATTRIBUTE = /([A-Za-z][\w-]*)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'}]+))/g;
+// DG-SLOW: the value is optional, so a word without one is taken whole and read once. No later
+// letter of it could have one.
+const ATTRIBUTE =
+  /([A-Za-z][\w-]*)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'}]+)))?/g;
 const THEMATIC_BREAK = /^ {0,3}(?:[-*_=][ \t]*){3,}$/;
 const TABLE_DIVIDER =
-  /^ {0,3}\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*\|?[ \t]*$/;
+  /^ {0,3}\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*(?:\|[ \t]*)?$/;
+
+/** The first match of `stop` at or after each index asked for, in rising order: one reading. */
+function finder(text: string, stop: RegExp) {
+  let found = -1;
+  return (from: number): number => {
+    if (found < from) {
+      stop.lastIndex = from;
+      found = stop.exec(text)?.index ?? text.length;
+    }
+    return found;
+  };
+}
+
+/**
+ * Each picture (`![text](…)`), or each link (`[text](…)`, `[text][…]`), as its text between two
+ * spaces. DG-SLOW: a pattern read on from every opener to the end of a line that never closed.
+ */
+function unlink(text: string, opener: "![" | "["): string {
+  const labelEnd = finder(text, /[\]\r\n]/g);
+  const addressEnd = finder(text, /[)\r\n]/g);
+  const referenceEnd = finder(text, /[\]\r\n]/g);
+  let out = "";
+  let done = 0;
+  let open = text.indexOf(opener);
+  while (open >= 0) {
+    const from = open + opener.length;
+    const close = labelEnd(from);
+    let end = -1;
+    if (text[close] === "]") {
+      const next = text[close + 1];
+      if (next === "(") {
+        const at = addressEnd(close + 2);
+        if (text[at] === ")") end = at;
+      } else if (next === "[" && opener === "[") {
+        const at = referenceEnd(close + 2);
+        if (text[at] === "]") end = at;
+      }
+    }
+    if (end >= 0) {
+      out += `${text.slice(done, open)} ${text.slice(from, close)} `;
+      done = end + 1;
+    }
+    // An opener before `close` ends at the same `]`, so it fails with this one.
+    open = text.indexOf(opener, end >= 0 ? done : close);
+  }
+  return out + text.slice(done);
+}
+
+/** `text` without the spaces and tabs at its end. */
+function trimBlanksEnd(text: string): string {
+  let end = text.length;
+  while (end && (text[end - 1] === " " || text[end - 1] === "\t")) end--;
+  return text.slice(0, end);
+}
 
 /** Inline Markdown reduced to its words, whitespace collapsed. */
 export function markdownInlineText(line: string): string {
   return (
-    line
-      // A picture keeps its alternative text, a link its text.
-      .replace(/!\[([^\]\r\n]*)\]\([^)\r\n]*\)/g, " $1 ")
-      .replace(/\[([^\]\r\n]*)\](?:\([^)\r\n]*\)|\[[^\]\r\n]*\])/g, " $1 ")
-      // An autolink keeps its address; any other HTML tag goes.
-      .replace(/<((?:https?|mailto):[^>\s]*)>/gi, " $1 ")
-      .replace(/<\/?[A-Za-z][^>\r\n]*>/g, " ")
+    // A picture keeps its alternative text, a link its text.
+    unlink(unlink(line, "!["), "[")
+      // An autolink keeps its address; any other HTML tag goes. DG-SLOW: each pattern also
+      // takes what never closes, and leaves it: no `<` inside it could close either, and reading
+      // on from each of them cost the square of the line.
+      .replace(/<((?:https?|mailto):[^>\s]*)(>?)/gi, (all, address, closed) =>
+        closed ? ` ${address} ` : all,
+      )
+      .replace(/<\/?[A-Za-z][^>\r\n]*(>?)/g, (all, closed) =>
+        closed ? " " : all,
+      )
       .replace(ID_TOKEN, " ")
       // A backslash escape keeps the character it escapes.
       .replace(/\\([!-/:-@[-`{-~])/g, "$1")
@@ -115,7 +178,7 @@ export function markdownSearchFields(text: string): IndexedBox[] {
     const heading = ATX.exec(line);
     if (heading) {
       flush();
-      let content = (heading[2] ?? "").replace(/[ \t]+#+[ \t]*$/, "");
+      let content = trimBlanksEnd(heading[2] ?? "").replace(CLOSING_HASHES, "");
       if (/^#+$/.test(content)) content = "";
       const id = HEADING_ID_AT_END.exec(content);
       if (id) content = content.slice(0, id.index);

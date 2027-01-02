@@ -157,6 +157,11 @@ export function presentationReferences(text: string): {
 /** What the references stage checks for: a save (and the preview) or an approval. */
 export type ReferencePurpose = "save" | "approve";
 export const REFERENCE_PURPOSES: readonly ReferencePurpose[];
+/** DG-SLOW: the findings one compile lists; one more then says how many it leaves out. */
+export const MAX_FINDINGS: number;
+/** The message of that one more finding, whose code is empty. */
+export const MORE_FINDINGS: RegExp;
+export function moreFindings(count: number): string;
 export interface CompileOptions {
   /** Internal template validation only: false checks syntax and declared sets without catalog names. All story/runtime calls remain strict by default. */
   iconNamesAvailable?: boolean;
@@ -164,6 +169,8 @@ export interface CompileOptions {
   defaultTemplate?: boolean;
   /** L-301 is `warn` for "save" and `error` for "approve" (the default). */
   purpose?: ReferencePurpose;
+  /** DG-SLOW: list every finding, for a caller that needs all of them. */
+  everyFinding?: boolean;
 }
 export function compilePresentation(
   text: string,

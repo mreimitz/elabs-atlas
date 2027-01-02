@@ -1156,6 +1156,17 @@ test("a story with no readable template reports L-001, and the diagnostics list 
     bounded.diagnosticCount,
   );
   assert.equal(bounded.diagnostics.length, STORY_DIAGNOSTICS);
+  // DG-SLOW: past the 1,000 a compile lists, the rest is counted too and a listed finding says so.
+  const past = await run(tools, "story", {
+    verb: "validate",
+    text: `${VALID}\n\n${'<font color="#f00">a</font>\n'.repeat(1200)}`,
+  });
+  assert.equal(past.diagnosticCount, 1200);
+  assert.equal(past.diagnostics.length, STORY_DIAGNOSTICS);
+  assert.match(
+    past.diagnostics.at(-1).message,
+    /^There are 200 more findings than are listed here/,
+  );
 });
 
 /** A save that stores: the revision with its text, as the revision route answers it. */

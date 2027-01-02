@@ -80,7 +80,11 @@ export interface PresentationSourceSlide {
   notes: { text: string; line: number } | null;
   unclosed: PresentationSourceNode[];
   strayCloses: number[];
+  /** The line of the first container nested deeper than `MAX_CONTAINER_DEPTH`. */
+  tooDeep?: number;
 }
+
+export const MAX_CONTAINER_DEPTH: number;
 
 export function parsePresentation(text: string): {
   frontMatter: {

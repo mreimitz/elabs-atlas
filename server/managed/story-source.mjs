@@ -69,14 +69,25 @@ const UNNAMED_DIRECTIVES = new Set([
   "incremental",
 ]);
 
+/**
+ * How deep containers nest (DG-SLOW). Every reader of the tree may walk it by calling itself,
+ * which a text nested thousands deep overflows. The deepest sample nests 6.
+ */
+export const MAX_CONTAINER_DEPTH = 64;
+/** What is not drawn for every reader. The outermost of each still holds its lines past that depth. */
+const HIDING = new Set(["internal", "guidance"]);
+
 const SEPARATOR = /^---(?:[ \t]*(\{.*\}))?[ \t]*$/;
 const FENCE = /^ {0,3}(`{3,}|~{3,})/;
-const CONTAINER = /^ {0,3}:::([A-Za-z][A-Za-z0-9-]*)[ \t]*(\{.*\})?[ \t]*$/;
-const LEAF = /^ {0,3}::([A-Za-z][A-Za-z0-9-]*)[ \t]*(\{.*\})?[ \t]*$/;
+// DG-SLOW: no pattern here lets one run of spaces be split in two ways, which cost its square.
+const CONTAINER = /^ {0,3}:::([A-Za-z][A-Za-z0-9-]*)(?:[ \t]*(\{.*\}))?[ \t]*$/;
+const LEAF = /^ {0,3}::([A-Za-z][A-Za-z0-9-]*)(?:[ \t]*(\{.*\}))?[ \t]*$/;
 const CLOSE = /^ {0,3}:::[ \t]*$/;
 const NOTES_END = /^ {0,3}::[ \t]*$/;
-const HEADING = /^ {0,3}(#{1,6})(?:[ \t]+(.*?))?[ \t]*$/;
-const HEADING_ID = /^(.*?)[ \t]+\{#([^}\s]*)\}$/;
+// The words keep the spaces after them; `headingNode` takes those off.
+const HEADING = /^ {0,3}(#{1,6})(?:[ \t]+(?![ \t])(.*))?$/;
+// From the first of the spaces before `{#id}`.
+const HEADING_ID = /(?<![ \t])[ \t]+\{#([^}\s]*)\}$/;
 const KEY = /^[A-Za-z][A-Za-z0-9_-]*$/;
 
 /** The lines of `text`: `{ text, start, end, number }`, `end` before the line break. */
@@ -259,6 +270,9 @@ function parseFrontMatter(lines, text) {
  * - nodes: `{ type: "directive", form: "leaf" | "container", name, line, attributes,
  *   braceRange, nameEnd, children, closed }`, `{ type: "text", lines: [{ text, line, start }],
  *   fenced }` and `{ type: "heading", depth, text, line, id, idRange, textEnd }`.
+ *   A container inside `MAX_CONTAINER_DEPTH` others takes no children: what it holds stays
+ *   with the deepest one, and `tooDeep` is the line of the slide's first such container. The
+ *   first `internal` and `guidance` there are the exception (`HIDING`).
  * - `notes` `{ text, line }` or null; `unclosed` the containers the slide end or a `::slot`
  *   closed, and `strayCloses` the lines of a `:::` with nothing open.
  */
@@ -318,18 +332,26 @@ function parseSlide(chunk, index) {
     strayCloses: [],
   };
   let region = slide.regions[0];
+  /** The named regions, so that a slide of many slots is not searched again at each. */
+  const named = new Map();
+  // Every open container, whatever its depth, so that each `:::` closes the one it belongs to.
+  // `holder` takes what stands in it: itself, or past the deepest level the one around it.
   const stack = [];
   let text = null;
   let fence = null;
   let notes = null;
+  const add = (node) =>
+    (stack.at(-1)?.holder.children ?? region.nodes).push(node);
   const flush = () => {
     if (!text) return;
-    (stack.at(-1)?.children ?? region.nodes).push(text);
+    add(text);
     text = null;
   };
-  const add = (node) => (stack.at(-1)?.children ?? region.nodes).push(node);
   const closeAll = () => {
-    while (stack.length) slide.unclosed.push(stack.pop());
+    while (stack.length) {
+      const { node, holder } = stack.pop();
+      if (holder === node) slide.unclosed.push(node);
+    }
   };
   for (const line of chunk.lines) {
     if (notes) {
@@ -383,29 +405,41 @@ function parseSlide(chunk, index) {
       const attributes = attributesOf(line, leaf, 2);
       const name =
         attributes.attributes.find((a) => a.key === "name")?.value ?? "";
-      region = slide.regions.find((r) => r.name === name && name) ?? {
-        name,
-        explicit: true,
-        line: line.number,
-        nodes: [],
-      };
-      if (!slide.regions.includes(region)) slide.regions.push(region);
+      region = named.get(name);
+      if (!region) {
+        region = { name, explicit: true, line: line.number, nodes: [] };
+        slide.regions.push(region);
+        // A `::slot` without a name starts a region of its own each time.
+        if (name) named.set(name, region);
+      }
       continue;
     }
     if (!code && CLOSE.test(line.text)) {
       flush();
       const closed = stack.pop();
-      if (closed) closed.closed = true;
+      if (closed) closed.node.closed = true;
       else slide.strayCloses.push(line.number);
       continue;
     }
     const container = !code && CONTAINER.exec(line.text);
     if (container) {
       flush();
-      if (stack.at(-1)?.name === container[1]) stack.pop().closed = true;
+      if (stack.at(-1)?.node.name === container[1])
+        stack.pop().node.closed = true;
       const node = directiveNode("container", container[1], line, container);
       add(node);
-      stack.push(node);
+      const outer = stack.at(-1);
+      const tooDeep = stack.length >= MAX_CONTAINER_DEPTH;
+      if (tooDeep) slide.tooDeep ??= line.number;
+      const hides = HIDING.has(node.name) && !outer?.hiding.includes(node.name);
+      // A stored story may hold such a block: what it hides stays hidden.
+      const holds = !tooDeep || hides;
+      if (!holds) node.closed = true;
+      stack.push({
+        node,
+        holder: holds ? node : outer.holder,
+        hiding: [...(outer?.hiding ?? []), ...(hides ? [node.name] : [])],
+      });
       continue;
     }
     if (leaf) {
@@ -450,9 +484,12 @@ function directiveNode(form, name, line, match) {
 }
 
 function headingNode(match, line) {
-  const raw = match[2] ?? "";
+  const words = match[2] ?? "";
+  let length = words.length;
+  while (words[length - 1] === " " || words[length - 1] === "\t") length--;
+  const raw = words.slice(0, length);
   const withId = HEADING_ID.exec(raw);
-  const body = withId ? withId[1] : raw;
+  const body = withId ? raw.slice(0, withId.index) : raw;
   const bodyAt = raw ? line.start + line.text.indexOf(raw) : line.end;
   const idAt = withId ? bodyAt + raw.lastIndexOf("{#") + 2 : null;
   return {
@@ -460,8 +497,8 @@ function headingNode(match, line) {
     depth: match[1].length,
     text: body,
     line: line.number,
-    id: withId ? withId[2] : null,
-    idRange: withId ? [idAt, idAt + withId[2].length] : null,
+    id: withId ? withId[1] : null,
+    idRange: withId ? [idAt, idAt + withId[1].length] : null,
     textEnd: bodyAt + body.length,
   };
 }

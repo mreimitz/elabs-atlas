@@ -14,6 +14,7 @@ import {
   createContentCompatibility,
 } from "./content-compatibility.mjs";
 import { createCatalogCompatibility } from "./catalog-compatibility.mjs";
+import { MAX_FINDINGS, MORE_FINDINGS, moreFindings } from "./story-compile.mjs";
 import { manifestFromCatalogInspection } from "./repositories/catalog.mjs";
 import {
   mapScopedDiagnostic,
@@ -120,14 +121,52 @@ export function inspectionDiagnostics(inspection) {
     else scoped.push(mapScopedDiagnostic(issue));
   return { scoped, own };
 }
+const isMoreFindings = (finding) =>
+  !finding.code && MORE_FINDINGS.test(finding.message);
+/**
+ * DG-SLOW: a story's findings as a save stores them, the one that says there are more included:
+ * at most `MAX_FINDINGS`, which is what the contract lets a revision hold. The compiler's list
+ * may be one longer, and the section and reference findings come after it. What the save decides
+ * is decided before this. Kept first are the first of each code, severity and stage, then every
+ * unfinished slide and section, which readiness names one by one; then the earliest.
+ */
+export function storedFindings(found) {
+  if (found.length <= MAX_FINDINGS) return found;
+  const own = found.filter((finding) => !isMoreFindings(finding));
+  const before = found
+    .filter(isMoreFindings)
+    .reduce((n, { message }) => n + Number(MORE_FINDINGS.exec(message)[1]), 0);
+  const kept = new Set();
+  const keep = (finding) => {
+    if (kept.size < MAX_FINDINGS - 1) kept.add(finding);
+  };
+  const seen = new Set();
+  for (const finding of own) {
+    const kind = `${finding.code} ${finding.severity} ${finding.stage}`;
+    if (!seen.has(kind)) keep(finding);
+    seen.add(kind);
+  }
+  own.filter((d) => isUnfinishedFinding(d) || d.code === "L-502").forEach(keep);
+  own.forEach(keep);
+  return [
+    ...own.filter((finding) => kept.has(finding)),
+    projectDiagnostic({
+      severity: "warning",
+      stage: "structure",
+      message: moreFindings(before + own.length - kept.size),
+    }),
+  ];
+}
 /**
  * A diagnostic as a revision stores and shows it: the fixed scoped sentence, except an unfinished
  * slide's, which names only the slide of the text a reader of the revision reads anyway and is
- * what the story's author, an approver and an MCP client act on (owner ruling 2026-11-09).
+ * what the story's author, an approver and an MCP client act on (owner ruling 2026-11-09). So
+ * does DG-SLOW's "there are more findings", which is the compiler's own sentence and a number.
  */
 function storedDiagnostic(issue) {
   const scoped = mapScopedDiagnostic(issue);
-  return isUnfinishedFinding(issue) && typeof issue.message === "string"
+  return typeof issue.message === "string" &&
+    (isUnfinishedFinding(issue) || isMoreFindings(issue))
     ? projectDiagnostic({ ...scoped, message: issue.message.slice(0, 2000) })
     : scoped;
 }
@@ -2779,6 +2818,7 @@ export function createSourceSelection(config) {
       )
     )
       p.valid = false;
+    if (kind === "story") p.diagnostics = storedFindings(p.diagnostics);
     if (p.diagnostics.length > 1000) throw new StoreError("capacity-exceeded");
     p.fingerprint = hashMetadata({
       version: 1,

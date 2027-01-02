@@ -114,8 +114,9 @@ function lastRunStarts(source) {
  * DG-SLOW: a tag that never closes was read to the end of the text, and so again was each later
  * `<a` that the first had passed over as an attribute. What may follow a tag's name or a whole
  * attribute depends on that position alone, and the attributes from there can be taken in one way
- * only. So when a tag does not close, no tag that comes to one of these positions does: each is
- * kept, for this text, and none is read from twice.
+ * only (`x=y/>` has a second reading, which never decides whether the tag closes). So when a tag
+ * does not close, no tag that comes to one of these positions does: each is kept, for this text,
+ * and none is read from twice.
  */
 function tagReader(source) {
   const endOf = (pattern, at) => {
@@ -295,6 +296,8 @@ export function sanitizeHtml(
   const problems = [];
   const elements = [];
   const open = [];
+  // Where each name stands in `open`: a close tag finds its own without a search (DG-SLOW).
+  const positions = new Map();
   const openIndex = [];
   let html = "";
   // DG-610: whether `html` ends with a backtick. Asking `html` itself would copy it each time.
@@ -358,10 +361,12 @@ export function sanitizeHtml(
     at += whole.length;
     if (closing) {
       if (!ALLOWED.has(name) || VOID.has(name)) continue;
-      const index = open.lastIndexOf(name);
-      if (index === -1) continue;
-      for (let pop = open.length - 1; pop >= index; pop--)
+      const index = positions.get(name)?.at(-1);
+      if (index === undefined) continue;
+      for (let pop = open.length - 1; pop >= index; pop--) {
         html += `</${open[pop]}>`;
+        positions.get(open[pop]).pop();
+      }
       ticked = false;
       open.length = index;
       openIndex.length = index;
@@ -500,6 +505,8 @@ export function sanitizeHtml(
       ...(style ? { style } : {}),
     });
     if (!VOID.has(name)) {
+      if (!positions.has(name)) positions.set(name, []);
+      positions.get(name).push(open.length);
       open.push(name);
       openIndex.push(elements.length - 1);
     }

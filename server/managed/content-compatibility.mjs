@@ -629,7 +629,8 @@ function inspectPresentation(
     const located = offsets ? { range: offsets } : {};
     (fromSections.has(d) ? sectionIssues : issues).push({
       stage: d.stage,
-      code: d.code,
+      // DG-SLOW: the finding that says there are more has no code.
+      ...(d.code ? { code: d.code } : {}),
       severity: SEVERITY[d.severity] ?? "error",
       path: "",
       message: isUnfinishedFinding(d)

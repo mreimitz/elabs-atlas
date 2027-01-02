@@ -17,6 +17,7 @@ import { RENDER_SETUP_REASONS, renderReasonOf } from "../render-reasons.mjs";
 import { StoreError } from "../store-errors.mjs";
 import { assetKind } from "../asset-kinds.mjs";
 import { presentationFront } from "../story-templates.mjs";
+import { MORE_FINDINGS } from "../story-compile.mjs";
 import {
   fromStoreDiagnostic,
   sectionFindings,
@@ -310,11 +311,20 @@ function writeArguments(args) {
   if (args.text !== undefined) checkSize(args.text);
 }
 
-/** At most STORY_DIAGNOSTICS diagnostics, with the full count. */
-const listed = (diagnostics) => ({
-  diagnosticCount: diagnostics.length,
-  diagnostics: diagnostics.slice(0, STORY_DIAGNOSTICS),
-});
+/** At most STORY_DIAGNOSTICS diagnostics, with the count of all of them, unlisted ones too. */
+const listed = (diagnostics) => {
+  // DG-SLOW: the finding that says the compiler left some out is among those shown.
+  const more = diagnostics.find(
+    (d) => !d.code && MORE_FINDINGS.test(d.message),
+  );
+  const shown = diagnostics.slice(0, STORY_DIAGNOSTICS);
+  if (more && !shown.includes(more)) shown[shown.length - 1] = more;
+  const unlisted = more ? Number(MORE_FINDINGS.exec(more.message)[1]) - 1 : 0;
+  return {
+    diagnosticCount: diagnostics.length + unlisted,
+    diagnostics: shown,
+  };
+};
 
 /** The readiness report's bound on a route title and a stop id (the manifest's text limit). */
 const REACHABILITY_TEXT = 400;

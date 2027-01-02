@@ -94,6 +94,11 @@ function codeMask(text) {
 
 /** Marks the code spans of one line (a backtick run closes at a run of the same length). */
 function codeSpans(line, offset, mask) {
+  // Where the last run of each length starts: a run with none after it closes nowhere, and
+  // looking for its close would read to the end of the line (DG-SLOW).
+  const lastRun = new Map();
+  for (const found of line.matchAll(/`+/g))
+    lastRun.set(found[0].length, found.index);
   let i = 0;
   while (i < line.length) {
     if (line[i] === "\\") {
@@ -109,7 +114,7 @@ function codeSpans(line, offset, mask) {
     const length = run - i;
     let j = run;
     let closed = -1;
-    while (j < line.length) {
+    while (lastRun.get(length) >= run && j < line.length) {
       if (line[j] !== "`") {
         j += 1;
         continue;
@@ -148,22 +153,75 @@ export function escapeLabel(label) {
 /** `key=value` and `key="value"` pairs from the inside of `{…}`. */
 function readAttributes(inside) {
   const attrs = {};
-  const pair =
-    /([A-Za-z][\w-]*)\s*=\s*(?:"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)'|([^\s"'}]+))/gy;
+  const name = /[A-Za-z][\w-]*/y;
+  const equals = /\s*=\s*/y;
+  const bare = /[^\s"'}]+/y;
+  const quoted = {
+    '"': /[^"\\]*(?:\\.[^"\\]*)*/y,
+    "'": /[^'\\]*(?:\\.[^'\\]*)*/y,
+  };
+  // DG-SLOW: a quoted value that never closes is read once. Every quote of its kind up to where
+  // that reading stopped stays open too.
+  const open = { '"': 0, "'": 0 };
+  const match = (pattern, from) => {
+    pattern.lastIndex = from;
+    return pattern.exec(inside);
+  };
   let at = 0;
   while (at < inside.length) {
     while (at < inside.length && /\s/.test(inside[at])) at += 1;
-    pair.lastIndex = at;
-    const m = pair.exec(inside);
-    if (!m) {
+    const key = match(name, at);
+    if (!key) {
       at += 1;
       continue;
     }
-    const raw = m[2] ?? m[3] ?? m[4] ?? "";
-    attrs[m[1]] = raw.replace(/\\(["'\\])/g, "$1");
-    at = pair.lastIndex;
+    // Without a value no later start inside this name has one either: go on after the name.
+    const after = at + key[0].length;
+    at = after;
+    if (!match(equals, after)) continue;
+    let from = equals.lastIndex;
+    const quote = inside[from];
+    let raw;
+    if (quote === '"' || quote === "'") {
+      if (from < open[quote]) continue;
+      from += 1;
+      raw = match(quoted[quote], from)[0];
+      const end = from + raw.length;
+      if (inside[end] !== quote) {
+        open[quote] = end + 1;
+        continue;
+      }
+      at = end + 1;
+    } else {
+      const value = match(bare, from);
+      if (!value) continue;
+      raw = value[0];
+      at = from + raw.length;
+    }
+    attrs[key[0]] = raw.replace(/\\(["'\\])/g, "$1");
   }
   return attrs;
+}
+
+/**
+ * For each `[` of `text`, where its `]` stands on the same line (escapes and inner brackets
+ * counted), or 0 when the line has none. One pass for all of them (DG-SLOW).
+ */
+function closingBrackets(text) {
+  const closes = new Uint32Array(text.length);
+  const open = [];
+  let escaped = false;
+  for (let at = 0; at < text.length; at += 1) {
+    const c = text[at];
+    if (c === "\n") {
+      open.length = 0;
+      escaped = false;
+    } else if (escaped) escaped = false;
+    else if (c === "\\") escaped = true;
+    else if (c === "[") open.push(at);
+    else if (c === "]" && open.length) closes[open.pop()] = at;
+  }
+  return closes;
 }
 
 /**
@@ -179,35 +237,27 @@ export function findDirectives(markdown) {
   try {
     const mask = codeMask(text);
     const open = /:(value|calc)\[/g;
+    let closes = null;
+    // The next `}` and line break after a label, each looked for once (DG-SLOW).
+    let brace = 0;
+    let eol = 0;
+    const next = (found, char, from) => {
+      if (found === -1 || found >= from) return found;
+      return text.indexOf(char, from);
+    };
     let m;
     while ((m = open.exec(text))) {
       const from = m.index;
       if (mask[from]) continue;
       if (from > 0 && text[from - 1] === "\\") continue;
-      let i = from + m[0].length;
-      let depth = 0;
-      let escaped = false;
-      let close = -1;
-      for (; i < text.length; i += 1) {
-        const c = text[i];
-        if (c === "\n") break;
-        if (escaped) escaped = false;
-        else if (c === "\\") escaped = true;
-        else if (c === "[") depth += 1;
-        else if (c === "]") {
-          if (depth === 0) {
-            close = i;
-            break;
-          }
-          depth -= 1;
-        }
-      }
-      if (close === -1) continue;
+      closes ??= closingBrackets(text);
+      const close = closes[from + m[0].length - 1];
+      if (!close) continue;
       let to = close + 1;
       let attrs = {};
       if (text[to] === "{") {
-        const end = text.indexOf("}", to);
-        const eol = text.indexOf("\n", to);
+        const end = (brace = next(brace, "}", to));
+        eol = next(eol, "\n", to);
         if (end !== -1 && (eol === -1 || end < eol)) {
           attrs = readAttributes(text.slice(to + 1, end));
           to = end + 1;

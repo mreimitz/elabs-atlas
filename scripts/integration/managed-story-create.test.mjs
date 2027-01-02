@@ -1550,6 +1550,90 @@ The first slide.
     },
   );
 
+  // DG-SLOW: at most 1,000 findings are kept. What refuses a save or a publication still does.
+  const pastTheList = (text) => {
+    const missing = `::diagram{ref=ws/${randomUUID()}}`;
+    return text.replace(
+      "The s-open slide.",
+      `The s-open slide.\n\n${Array(1200).fill(missing).join("\n")}`,
+    );
+  };
+
+  await t.test(
+    "an error after more than 1,000 warnings still refuses the save of a shared story",
+    async () => {
+      const WARNED = pastTheList(filledOf(slidesStory("Many warnings")));
+      const made = await post(editor, "/api/v1/stories", {
+        folderId: team.id,
+        title: "Many warnings",
+        yaml: WARNED,
+      });
+      assert.equal(made.status, 201, made.body);
+      const id = made.json.id;
+      created.push(id);
+      const read = await get(editor, `/api/v1/documents/${id}`);
+      assert.equal(read.status, 200, read.body);
+      const base = await headOf(id);
+      const refused = await post(
+        editor,
+        `/api/v1/documents/${id}/revisions`,
+        {
+          expectedRevisionId: base,
+          yaml: WARNED.replace(
+            "It has content now.",
+            "It has content now.\n\n<script>x</script>",
+          ),
+          schemaVersion: "1",
+          summary: "",
+        },
+        { "If-Match": read.headers.etag, "Idempotency-Key": randomUUID() },
+      );
+      assert.equal(refused.status, 422, refused.body);
+      assert.equal(refused.json.code, "validation-failed");
+      assert.equal(await headOf(id), base);
+    },
+  );
+
+  await t.test(
+    "an unfinished slide after more than 1,000 findings still refuses the publication",
+    async () => {
+      const made = await post(editor, "/api/v1/stories", {
+        folderId: team.id,
+        title: "Many and unfinished",
+        yaml: pastTheList(slidesStory("Many and unfinished")),
+      });
+      assert.equal(made.status, 201, made.body);
+      const id = made.json.id;
+      created.push(id);
+      const submitted = await post(owner, "/api/v1/proposals", {
+        targetDocumentId: id,
+        submittedDocumentId: id,
+        submittedRevisionId: await headOf(id),
+        expectedPublicationId: null,
+        summary: "Publish",
+      });
+      assert.equal(submitted.status, 201, submitted.body);
+      const proposal = submitted.json;
+      const read = await get(owner, `/api/v1/proposals/${proposal.id}`);
+      const refused = await post(
+        owner,
+        `/api/v1/proposals/${proposal.id}/approve`,
+        {
+          expectedPublicationId: proposal.expectedPublicationId,
+          submittedRevisionId: proposal.submittedRevisionId,
+          comment: "Approved",
+        },
+        { "If-Match": read.headers.etag, "Idempotency-Key": randomUUID() },
+      );
+      assert.equal(refused.status, 422, refused.body);
+      assert.equal(
+        refused.json.error,
+        "This story cannot be published. Stop 2, “New slide”: the content area is empty.",
+      );
+      assert.equal((await stateOfDocument(id)).publication_id, null);
+    },
+  );
+
   // DG-504 milestone 2: the optional Idempotency-Key of the story create.
   await t.test(
     "DG-504: a keyed REST story create answers a repeat with the first story and another request with idempotency-conflict",

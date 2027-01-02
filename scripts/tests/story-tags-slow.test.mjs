@@ -211,6 +211,7 @@ const OPEN_TAGS = [
   ["<a and 20 spaces", (count) => `<a${" ".repeat(20)}`.repeat(count)],
   ["<a after a quote", (count) => `<a x="${"<a ".repeat(count)}`],
   ["<a with quotes in turn", (count) => `<a x=" <a y=' `.repeat(count)],
+  ["<a before an equals sign", (count) => `${"<a ".repeat(count)}= >`],
 ];
 
 for (const [name, make] of OPEN_TAGS)

@@ -138,7 +138,7 @@ interface Line {
 
 const SEPARATOR = /^---(?:[ \t]*(\{.*\}))?[ \t]*$/;
 const FENCE = /^ {0,3}(`{3,}|~{3,})/;
-const LEAF = /^ {0,3}::([A-Za-z][A-Za-z0-9-]*)[ \t]*(\{.*\})?[ \t]*$/;
+const LEAF = /^ {0,3}::([A-Za-z][A-Za-z0-9-]*)(?:[ \t]*(\{.*\}))?[ \t]*$/;
 const NOTES_END = /^ {0,3}::[ \t]*$/;
 const HEADING_ONE = /^ {0,3}#[ \t]/;
 const HEADING_TWO = /^ {0,3}##[ \t]/;
@@ -606,6 +606,8 @@ export function setLayout(
   const diagnostics = compilePresentation(result.text, contract, undefined, {
     purpose: "save",
     defaultTemplate: true,
+    // DG-SLOW: every orphan of the slide is needed, so the list is not limited.
+    everyFinding: true,
   }).diagnostics.filter((d) => d.code === "L-003" && d.slide === slideId);
   const orphans = diagnostics
     .filter((d) => d.region === null || !names.has(d.region))

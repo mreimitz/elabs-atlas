@@ -45,6 +45,7 @@ import {
   EMBED_LEAVES,
   ID_PREFIXES,
   PRESENTATION_ID,
+  MAX_CONTAINER_DEPTH,
   parsePresentation,
 } from "./story-source.mjs";
 import {
@@ -66,6 +67,8 @@ import {
   storyDuration,
   storyLinkTarget,
 } from "./story-envelope.mjs";
+import { sceneLinkMatches } from "./story-links.mjs";
+import { linkText } from "./story-linktext.mjs";
 import { pairDescriptors } from "../../src/spec/story-pairing.mjs";
 import {
   findDirectives,
@@ -140,6 +143,14 @@ export const STAGES = Object.freeze({
   4: "story",
 });
 
+/** The findings one compile lists; one more, without a code, then says how many it leaves out. */
+export const MAX_FINDINGS = 1000;
+/** The message of that one more finding, whose code is empty; its number is what was left out. */
+export const MORE_FINDINGS =
+  /^There (?:is|are) (\d+) more findings? than (?:is|are) listed here\./;
+export const moreFindings = (count) =>
+  `There ${count === 1 ? "is 1 more finding than is" : `are ${count} more findings than are`} listed here. Correct these and check again.`;
+
 const EMBEDS = new Set([...EMBED_LEAVES, ...EMBED_CONTAINERS]);
 const TRANSPARENT = new Set(["internal", "guidance"]);
 const BUILD_KEYS = new Set(["reveal", "only", "animate"]);
@@ -153,9 +164,6 @@ const elementKey = (node, key) =>
 const DELAY = /^\d{1,2}$/;
 const MAX_DELAY = 30;
 const WEB_LINK = /^https?:\/\/\S+$/i;
-// A Markdown link to a scene, `[words](#scene-id)`, not an image `![alt](#…)` and not an empty
-// `(#)`; code spans are blanked before the scan.
-const SCENE_LINK = /(?<!!)\[[^\]\n]*\]\(#([^\s)]+)\)/g;
 const HEADER_BOOLEANS = [
   "hidden",
   "uncounted",
@@ -182,56 +190,119 @@ const HTML_CHUNK = /^\s*<[A-Za-z/!]/;
 const CONTAINER_TAGS = new Set(
   HTML_TAGS.filter((name) => name !== "br" && name !== "img"),
 );
-const HTML_TAG =
-  /<(\/?)([A-Za-z][A-Za-z0-9-]*)\b(?:"[^"]*"|'[^']*'|[^'">])*?(\/?)>/y;
+/** A tag's head, `<`, an optional `/` and the name, read off the run of `HEAD_CHAR` after `<`. */
+const TAG_HEAD = /^<(\/?)([A-Za-z][A-Za-z0-9-]*)\b/;
+const HEAD_CHAR = /[\w/-]/;
 
 /**
- * The tags of `source` as `HTML_TAG` matches them, from left to right.
+ * Counts the allowed container tags a text leaves open, comments skipped. `read` takes the text
+ * piece by piece and answers for everything read so far, as one reading of it from left to right
+ * would: a tag runs from `<` and its name to the first `>` outside quotes.
  *
- * DG-SLOW: a `<` is tried only when a `>` outside quotes follows it; else each `<` of a text
- * without one is read to the end of the text. One pass from the end finds that: at a quote,
- * reading goes on after the next quote of its kind, and with none left no tag closes.
+ * DG-SLOW: every character is read once, whatever never closes, so a wrapper joined chunk by
+ * chunk is not read again at each chunk. A `<` still waiting for its `>` is outside quotes,
+ * inside a `"…"` or inside a `'…'`; of those waiting alike the earliest stands for all, since
+ * they end at the same `>`. A tag that ends later and starts earlier takes the tags counted
+ * inside it back.
  */
-function* htmlTags(source) {
-  const closes = new Uint8Array(source.length);
-  let outside = 0;
-  // What holds after the next double and after the next single quote.
-  let afterDouble = 0;
-  let afterSingle = 0;
-  for (let at = source.length - 1; at >= 0; at--) {
-    const char = source[at];
-    if (char === ">") outside = 1;
-    else if (char === '"') [outside, afterDouble] = [afterDouble, outside];
-    else if (char === "'") [outside, afterSingle] = [afterSingle, outside];
-    closes[at] = outside;
-  }
-  for (let at = source.indexOf("<"); at !== -1; at = source.indexOf("<", at)) {
-    HTML_TAG.lastIndex = at;
-    const tag = closes[at] ? HTML_TAG.exec(source) : null;
-    if (tag) yield tag;
-    at += tag ? tag[0].length : 1;
-  }
+function openTagCounter() {
+  const open = [];
+  /** Where each name stands in `open`. */
+  const positions = new Map();
+  /** What each counted tag did, for taking it back. */
+  const changes = [];
+  let at = 0;
+  let previous = "";
+  let comment = false;
+  let head = null;
+  let outside = null;
+  let inDouble = null;
+  let inSingle = null;
+
+  const push = (name) => {
+    if (!positions.has(name)) positions.set(name, []);
+    positions.get(name).push(open.length);
+    open.push(name);
+  };
+  const pop = () => {
+    const name = open.pop();
+    positions.get(name).pop();
+    return name;
+  };
+  const endHead = () => {
+    const found = TAG_HEAD.exec(head.text);
+    if (found && !outside)
+      outside = {
+        at: head.at,
+        closing: found[1] === "/",
+        name: found[2].toLowerCase(),
+      };
+    head = null;
+  };
+  const closeTag = () => {
+    const tag = outside;
+    if (!tag) return;
+    outside = null;
+    // Whatever was counted or still waits inside this tag is part of it.
+    while (changes.length && changes[changes.length - 1].at > tag.at) {
+      const { removed } = changes.pop();
+      if (!removed) pop();
+      else for (let i = removed.length - 1; i >= 0; i--) push(removed[i]);
+    }
+    if (inDouble?.at > tag.at) inDouble = null;
+    if (inSingle?.at > tag.at) inSingle = null;
+    if (!CONTAINER_TAGS.has(tag.name) || previous === "/") return;
+    if (!tag.closing) {
+      push(tag.name);
+      changes.push({ at: tag.at });
+      return;
+    }
+    const index = positions.get(tag.name)?.at(-1);
+    if (index === undefined) return;
+    const removed = [];
+    while (open.length > index) removed.push(pop());
+    changes.push({ at: tag.at, removed });
+  };
+  const scan = (text) => {
+    for (const char of text) {
+      if (head && HEAD_CHAR.test(char)) head.text += char;
+      else {
+        if (head) endHead();
+        if (char === "<") head = { at, text: char };
+        else if (char === ">") closeTag();
+        else if (char === '"') [outside, inDouble] = [inDouble, outside];
+        else if (char === "'") [outside, inSingle] = [inSingle, outside];
+      }
+      previous = char;
+      at++;
+    }
+  };
+
+  return {
+    read(text) {
+      let from = 0;
+      while (from < text.length) {
+        const mark = text.indexOf(comment ? "-->" : "<!--", from);
+        const end = mark === -1 ? text.length : mark;
+        if (!comment) scan(text.slice(from, end));
+        if (mark === -1) break;
+        from = mark + (comment ? 3 : 4);
+        comment = !comment;
+      }
+      return open.length;
+    },
+  };
 }
 
-/** How many allowed container tags `source` leaves open (comments skipped). */
-function openTags(source) {
-  const open = [];
-  for (const [, closing, raw, self] of htmlTags(
-    source.replace(/<!--[\s\S]*?(?:-->|$)/g, ""),
-  )) {
-    const name = raw.toLowerCase();
-    if (!CONTAINER_TAGS.has(name) || self) continue;
-    if (!closing) open.push(name);
-    else if (open.lastIndexOf(name) !== -1)
-      open.length = open.lastIndexOf(name);
-  }
-  return open.length;
-}
+/** `items` at the end of `list`; spread as arguments, very many overflow the stack. */
+const append = (list, items) => {
+  for (const item of items) list.push(item);
+};
+
+const textOf = (node) => node.lines.map((l) => l.text).join("\n");
 
 const htmlChunk = (node) =>
-  node?.type === "text" &&
-  !node.fenced &&
-  HTML_CHUNK.test(node.lines.map((l) => l.text).join("\n"));
+  node?.type === "text" && !node.fenced && HTML_CHUNK.test(textOf(node));
 
 /**
  * DG-421 (RS-36 B11): the slide's text chunks with an HTML chunk that leaves a tag open joined
@@ -243,31 +314,31 @@ const htmlChunk = (node) =>
  */
 function joinOpenHtml(nodes) {
   const out = [];
-  let open = 0;
+  // The count of the HTML chunk at the end of `out`, while it leaves a tag open.
+  let counter = null;
+  let joined = null;
   for (const node of nodes) {
-    const last = out[out.length - 1];
-    if (open > 0 && htmlChunk(node) && htmlChunk(last)) {
-      const end = last.lines[last.lines.length - 1];
-      const joined = {
-        ...last,
-        lines: [
-          ...last.lines,
-          {
-            text: "",
-            line: end.line + 1,
-            start: end.start + end.text.length + 1,
-          },
-          ...node.lines,
-        ],
-      };
-      out[out.length - 1] = joined;
-      open = openTags(joined.lines.map((l) => l.text).join("\n"));
+    const html = htmlChunk(node);
+    if (counter && html) {
+      if (!joined) {
+        const last = out[out.length - 1];
+        joined = { ...last, lines: [...last.lines] };
+        out[out.length - 1] = joined;
+      }
+      const end = joined.lines[joined.lines.length - 1];
+      joined.lines.push({
+        text: "",
+        line: end.line + 1,
+        start: end.start + end.text.length + 1,
+      });
+      for (const line of node.lines) joined.lines.push(line);
+      if (!counter.read(`\n\n${textOf(node)}`)) counter = null;
       continue;
     }
     out.push(node);
-    open = htmlChunk(node)
-      ? openTags(node.lines.map((l) => l.text).join("\n"))
-      : 0;
+    joined = null;
+    counter = html ? openTagCounter() : null;
+    if (counter && !counter.read(textOf(node))) counter = null;
   }
   return out;
 }
@@ -536,9 +607,7 @@ function sceneDescriptors(slide) {
 
 /** Plain text of inline Markdown for budgets: marks, emphasis, code ticks and link targets go. */
 export function plainText(markdown) {
-  return markdown
-    .replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1")
-    .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
+  return linkText(linkText(markdown, "!["), "[")
     .replace(/\{\.fragment\}/g, "")
     .replace(/==|\*\*|__|`/g, "")
     .replace(/(^|\s)[*_](\S)/g, "$1$2")
@@ -709,7 +778,8 @@ export function compilePresentation(text, contract, resolver, options = {}) {
         waitingScreenDocument(meta.waitingScreen.source, contract),
         contract,
         null,
-        { purpose },
+        // The story's own list is the one that is limited.
+        { purpose, everyFinding: true },
       );
       // DG-610: its document is made here without a brand line, so it is always on brand.
       for (const issue of waiting.diagnostics)
@@ -975,6 +1045,13 @@ export function compilePresentation(text, contract, resolver, options = {}) {
       null;
     const surfaceRoles = (c && contract.surfaces?.[surface]) || null;
 
+    if (slide.tooDeep)
+      report(
+        "L-006",
+        "error",
+        `Containers nest at most ${MAX_CONTAINER_DEPTH} deep.`,
+        { ...where, line: slide.tooDeep },
+      );
     for (const line of slide.strayCloses)
       report("L-006", "error", "A ::: closes nothing.", { ...where, line });
     for (const node of slide.unclosed)
@@ -1012,7 +1089,7 @@ export function compilePresentation(text, contract, resolver, options = {}) {
           );
           continue;
         }
-        into(layout?.main ?? "content").push(...nodes);
+        append(into(layout?.main ?? "content"), nodes);
         continue;
       }
       if (layout && !defs.has(region.name))
@@ -1022,7 +1099,7 @@ export function compilePresentation(text, contract, resolver, options = {}) {
           `Layout ${layoutId} has no region ${region.name || "(unnamed)"}.`,
           { ...where, region: region.name, line: region.line },
         );
-      into(region.name).push(...region.nodes);
+      append(into(region.name), region.nodes);
     }
 
     const regions = [];
@@ -1170,7 +1247,7 @@ export function compilePresentation(text, contract, resolver, options = {}) {
           const compiled = compileText(node, ctx);
           out.nodes.push(compiled.node);
           texts.push(compiled.plain);
-          out.lines.push(...compiled.lines);
+          append(out.lines, compiled.lines);
           out.listItems += compiled.listItems;
           continue;
         }
@@ -1183,7 +1260,7 @@ export function compilePresentation(text, contract, resolver, options = {}) {
           texts.push(compiled.inner.plain);
           out.listItems += compiled.inner.listItems;
           out.boxes += compiled.inner.boxes;
-          out.directives.push(...compiled.inner.directives);
+          append(out.directives, compiled.inner.directives);
         }
       }
       out.plain = texts.filter(Boolean).join(" ");
@@ -1215,7 +1292,7 @@ export function compilePresentation(text, contract, resolver, options = {}) {
         const scan = source.replace(/`[^`\n]*`/g, (code) =>
           " ".repeat(code.length),
         );
-        for (const match of scan.matchAll(SCENE_LINK))
+        for (const match of sceneLinkMatches(scan))
           links.push({
             ...at(match.index),
             element: null,
@@ -2557,6 +2634,10 @@ export function compilePresentation(text, contract, resolver, options = {}) {
     return copy;
   }
 
+  const listed = options?.everyFinding
+    ? diagnostics
+    : limitFindings(diagnostics, new Set(sectionDiagnostics));
+  const listedSet = new Set(listed);
   return {
     tree: {
       type: "presentation",
@@ -2588,8 +2669,8 @@ export function compilePresentation(text, contract, resolver, options = {}) {
       target,
       ...(words ? { words: true } : {}),
     })),
-    diagnostics,
-    sectionDiagnostics,
+    diagnostics: listed,
+    sectionDiagnostics: sectionDiagnostics.filter((d) => listedSet.has(d)),
     references: references.map(({ ref, directive, slide, line }) => ({
       ref,
       directive,
@@ -2628,6 +2709,64 @@ function fromStoryDiagnostic(found, slideIds) {
 
 const firstLine = (nodes) =>
   nodes.map((n) => n.line ?? n.lines?.[0]?.line).find((line) => line) ?? null;
+
+const inTextOrder = (a, b) =>
+  (a.range?.line ?? 0) - (b.range?.line ?? 0) ||
+  (a.range?.column ?? 0) - (b.range?.column ?? 0);
+
+/** What of a finding a reader of the list decides or lists by, past its code and severity. */
+const subjectOf = ({ code, severity, slide, region, element, range }) => {
+  // An unfinished scene: a warning of L-003 on a save, per area, and L-502 of a section.
+  if (code === "L-502") return slide;
+  if (code === "L-003" && severity === "warn")
+    return `${slide ?? range?.line} ${region}`;
+  // content-compatibility.mjs leaves out a section that links to itself, by its element.
+  return code === "L-312" ? element : null;
+};
+
+/**
+ * DG-SLOW: at most `MAX_FINDINGS` findings in text order, then one that says there are more.
+ * The limit is on what is listed, never on what is decided: a refusal of a save, an approval or a
+ * publication asks whether a finding of a code and severity exists, so the first of each is
+ * listed wherever it stands, then the first of each unfinished area; the rest of the places go
+ * to the earliest findings.
+ */
+function limitFindings(found, fromSections) {
+  if (found.length <= MAX_FINDINGS) return found;
+  const ordered = [...found].sort(inTextOrder);
+  const kept = new Set();
+  const seen = new Set();
+  const keepFirst = (finding, key) => {
+    if (kept.size >= MAX_FINDINGS || seen.has(key)) return;
+    seen.add(key);
+    kept.add(finding);
+  };
+  const kindOf = (d) => `${d.code} ${d.severity} ${fromSections.has(d)}`;
+  for (const finding of ordered) keepFirst(finding, kindOf(finding));
+  for (const finding of ordered) {
+    const subject = subjectOf(finding);
+    if (subject) keepFirst(finding, `${kindOf(finding)} ${subject}`);
+  }
+  for (const finding of ordered) {
+    if (kept.size >= MAX_FINDINGS) break;
+    kept.add(finding);
+  }
+  return [
+    ...ordered.filter((finding) => kept.has(finding)),
+    {
+      // The API's `Diagnostic.code` is a closed list and a finding may have none, so this one
+      // has none: "" here, left out where the save stores it (content-compatibility.mjs).
+      code: "",
+      severity: "warn",
+      stage: "structure",
+      slide: null,
+      region: null,
+      element: null,
+      range: null,
+      message: moreFindings(found.length - kept.size),
+    },
+  ];
+}
 
 /**
  * The design name of `compilePresentation` (DG-221: `compile(text, contract, resolver?)`;

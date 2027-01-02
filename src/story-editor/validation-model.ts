@@ -26,6 +26,7 @@
 import type { Diagnostic } from "../managed/guards";
 import {
   compilePresentation,
+  MORE_FINDINGS,
   type PresentationDiagnostic,
 } from "../../server/managed/story-compile.mjs";
 import { readBrand } from "../spec/brand-rules.mjs";
@@ -496,6 +497,8 @@ export const hasProblemSentence = (code: string): boolean =>
  * and none of the compiler's words. A code without a sentence of its own gets the generic one.
  */
 export function problemSentence(d: WordedProblem): string {
+  // DG-SLOW: that there are more findings than listed is said as the compiler says it.
+  if (!d.code && MORE_FINDINGS.test(d.message)) return d.message;
   const own = SENTENCES[d.code];
   if (own) return own(d);
   return d.severity === "error" ? GENERIC_PROBLEM.error : GENERIC_PROBLEM.warn;

@@ -19,8 +19,40 @@
  */
 import { PRESENTATION_ID } from "./story-source.mjs";
 
-// The compiler's pattern (story-compile.mjs SCENE_LINK): not an image, not an empty target.
-const SCENE_LINK = /(?<!!)\[[^\]\n]*\]\(#([^\s)]+)\)/g;
+/**
+ * The Markdown links to a scene in `text`, `[words](#scene-id)`: not an image `![alt](#…)` and
+ * not an empty `(#)`. Each as `matchAll` of `(?<!!)\[[^\]\n]*\]\(#([^\s)]+)\)` gives it: `index`
+ * and the target at `[1]`. Code spans are blanked by the caller.
+ *
+ * DG-SLOW: every character is read once. The pattern itself read to the end of the text from
+ * each `[` that no link follows.
+ */
+export function sceneLinkMatches(text) {
+  const out = [];
+  const stops = /[\]\n]/g;
+  const targetEnds = /[\s)]/g;
+  let targetEnd = -1;
+  let consumed = 0;
+  let previous = -1;
+  for (let stop = stops.exec(text); stop; stop = stops.exec(text)) {
+    const close = stop.index;
+    let from = Math.max(consumed, previous + 1);
+    previous = close;
+    if (!text.startsWith("](#", close)) continue;
+    const target = close + 3;
+    if (targetEnd < target) {
+      targetEnds.lastIndex = target;
+      targetEnd = targetEnds.exec(text)?.index ?? text.length;
+    }
+    if (targetEnd === target || text[targetEnd] !== ")") continue;
+    while (from < close && (text[from] !== "[" || text[from - 1] === "!"))
+      from++;
+    if (from >= close) continue;
+    out.push({ index: from, 1: text.slice(target, targetEnd) });
+    consumed = targetEnd + 1;
+  }
+  return out;
+}
 
 /** Every scene link of the parsed slides (`parsePresentation(text).slides`). */
 export function sceneLinksOf(slides) {
@@ -42,7 +74,7 @@ function walk(nodes, slide, out) {
       const scan = source.replace(/`[^`\n]*`/g, (code) =>
         " ".repeat(code.length),
       );
-      for (const match of scan.matchAll(SCENE_LINK))
+      for (const match of sceneLinkMatches(scan))
         out.push({ slide, element: null, scene: match[1], words: true });
       continue;
     }

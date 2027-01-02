@@ -4,8 +4,11 @@
  * 2026-11-09). Its first text, then its layout's display name; never its id, and never a position
  * number, because the row or sentence holding the name has its own.
  *
- * React free and without imports: the server's manifest and the client's studio read the same rule.
+ * React free, and its one import imports nothing: the server's manifest and the client's studio read
+ * the same rule.
  */
+import { linkText } from "./story-linktext.mjs";
+
 export const UNTITLED_SLIDE = "Untitled slide";
 
 const TEMPLATE_TOKEN = /\{\{[^{}]*\}\}/;
@@ -30,12 +33,16 @@ export function layoutDisplayName(id) {
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
+/** `<…>` out, up to the last `>`: after it no tag closes, and each `<` would read to the end. */
+function withoutTags(text) {
+  const end = text.lastIndexOf(">") + 1;
+  return text.slice(0, end).replace(/<[^>]*>/g, " ") + text.slice(end);
+}
+
 /** Markdown and HTML marks out of a line of slide text. */
 export function plainSlideText(text) {
-  return String(text ?? "")
-    .replace(/==(.+?)==/g, "$1")
-    .replace(/<[^>]*>/g, " ")
-    .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
+  const marked = String(text ?? "").replace(/==(.+?)==/g, "$1");
+  return linkText(withoutTags(marked), "[")
     .replace(/(\*\*|__|`)/g, "")
     .replace(/^\s*(?:[-*+]\s+|#+\s+|>\s*)/, "")
     .replace(/\s+/g, " ")

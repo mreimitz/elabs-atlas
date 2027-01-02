@@ -39,6 +39,8 @@ function saysItIsMissing(issue, { kind, name }) {
  * The outcome of an inspection, `{valid, diagnostics}`, without the errors that say the text's
  * design is missing: it is valid when nothing else was wrong. `issues` are the inspection's own
  * findings, in the order of the first entries of `diagnostics`, which carry no text of theirs.
+ * Past 1,000 findings `diagnostics` is shortened (`storedFindings`): these errors stand first in
+ * both, so they still match.
  */
 export function withReturningDesign(design, { valid, diagnostics, issues }) {
   const kept = diagnostics.filter(

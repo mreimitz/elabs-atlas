@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Atlas managed platform target API",
-    "version": "1.173.0",
+    "version": "1.174.0",
     "description": "Internal V1 target contract. An operation is an implemented capability only when its x-status is \"implemented\"; every other domain route is target-only and refused by the managed server. Foundation health/version/anonymous-session refusal can be implemented independently; managed readiness must fail until identity, policy and store are configured and healthy. Existing local API/session v1 is unchanged."
   },
   "jsonSchemaDialect": "https://json-schema.org/draft/2020-12/schema",
@@ -44996,7 +44996,7 @@
             "additionalProperties": false
           },
           "allTables": {
-            "description": "Since API contract API-NEXT, missing in a plan kept before it: every table of tables in the same order, in short, also when tables holds fewer in a very large plan. Its key can be left out like any other. Titles and sheet names are cut to 200 characters.",
+            "description": "Since API contract 1.174.0, missing in a plan kept before it: every table of tables in the same order, in short, also when tables holds fewer in a very large plan. Its key can be left out like any other. Titles and sheet names are cut to 200 characters.",
             "type": "object",
             "properties": {
               "count": { "type": "integer", "minimum": 0 },
@@ -76536,7 +76536,7 @@
     "serverInfo": {
       "name": "atlas-managed",
       "title": "Atlas",
-      "version": "5.76.0"
+      "version": "5.77.0"
     },
     "limits": {
       "bodyBytes": 4259840,

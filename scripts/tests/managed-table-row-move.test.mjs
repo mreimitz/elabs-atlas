@@ -133,7 +133,7 @@ function fakeStore(rows) {
         if (at < 0 || all[at].private) return { rows: [] };
         return { rows: [{ before: at === 0 ? null : all[at - 1].id }] };
       }
-      if (/NOT private_answer/.test(text))
+      if (/r\.position::text AS position .*NOT r\.private_answer/.test(text))
         return {
           rows: rows
             .filter((r) => values[1].includes(r.id) && !r.private)

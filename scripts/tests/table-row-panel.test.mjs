@@ -2080,3 +2080,145 @@ test("DG-585 (row move): a change of the row's place reads Moved the row, never 
     await p.unmount();
   }
 });
+
+// --- DG-590: a form answer, and a form that does not show who answered --------------------------
+
+const THROUGH = { form: { id: "f-1", name: "Team lunch" } };
+
+// Revert notes: read `actor` as a plain text again in `readAuthor` (table-client.ts) and both
+// readers refuse the page; leave `answer` out of `readPage` and the opened row says nothing.
+test("DG-590: the readers take a form in a person's place, and refuse a change that names neither", async () => {
+  const answering = (body) => ({
+    read: async () => body,
+    command: async () => body,
+  });
+  const gone = { ...DELETED.rows[0], actor: null };
+  const read = async (row) =>
+    (
+      await client.listDeletedRows("t-1", {
+        transport: answering({ rows: [row], nextBefore: null }),
+      })
+    ).rows[0];
+  const named = await read({ ...gone, through: THROUGH });
+  assert.deepEqual([named.actor, named.through], [null, THROUGH]);
+  // A form this reader may not open: the server sends no id and no name.
+  assert.deepEqual((await read({ ...gone, through: { form: null } })).through, {
+    form: null,
+  });
+  assert.equal("through" in (await read(DELETED.rows[0])), false);
+  await assert.rejects(read(gone), /invalid-deleted-rows/);
+
+  const change = { ...CHANGES.changes[0], actor: null };
+  const readChange = async (item) =>
+    (
+      await client.fetchRowChanges("t-1", "r-2", {
+        transport: answering({ ...CHANGES, changes: [item] }),
+      })
+    ).changes[0];
+  const changed = await readChange({ ...change, through: THROUGH });
+  assert.deepEqual([changed.actor, changed.through], [null, THROUGH]);
+  await assert.rejects(readChange(change), /invalid-changes/);
+});
+
+test("DG-590: a page of rows keeps who sent an answer and through which form", async () => {
+  const answer = {
+    form: THROUGH.form,
+    by: null,
+    at: "2026-12-18T09:30:00.000Z",
+  };
+  const row = { id: "r-1", version: 1, position: "1", cells: {} };
+  const page = await client.fetchRowsPage("t-1", {
+    view: null,
+    after: null,
+    transport: {
+      read: async () => ({
+        rows: [
+          { ...row, answer },
+          { ...row, id: "r-2" },
+        ],
+        nextCursor: null,
+      }),
+    },
+  });
+  assert.deepEqual(page.rows[0].answer, answer);
+  assert.equal("answer" in page.rows[1], false);
+});
+
+test("DG-590: the opened answer says who sent it and through which form, or the form alone", async () => {
+  const at = "2026-12-18T09:30:00.000Z";
+  const by = { id: ANN, displayName: "Ann Example" };
+  const line = async (answer) => {
+    const p = await mountPanel({
+      canEdit: false,
+      server: fakeServer(),
+      rows: [{ ...ROWS[1], ...(answer ? { answer } : {}) }],
+    });
+    try {
+      return q("[data-slot='table-row-answer']")?.textContent ?? null;
+    } finally {
+      await p.unmount();
+    }
+  };
+  const when = panel.changeTime(at);
+  assert.equal(
+    await line({ ...THROUGH, by, at }),
+    `Sent by Ann Example through the form “Team lunch”, ${when}`,
+  );
+  assert.equal(
+    await line({ ...THROUGH, by: null, at }),
+    `Sent through the form “Team lunch”, ${when}`,
+  );
+  assert.equal(
+    await line({ form: null, by: null, at }),
+    `Sent through a form, ${when}`,
+  );
+  assert.equal(await line(null), null, "an ordinary row has no such line");
+});
+
+test("DG-590: the row's changes and the deleted rows name the form where a person would stand, never Someone", async () => {
+  const at = "2026-12-20T09:30:00.000Z";
+  const fetcher = async (path) =>
+    /\/changes\?/.test(path)
+      ? reply(200, {
+          ...CHANGES,
+          changes: [
+            { ...CHANGES.changes[1], at, actor: null, through: THROUGH },
+          ],
+        })
+      : reply(404, { code: "not-found", error: "Not found." });
+  const p = await mountPanel({
+    canEdit: false,
+    server: { transport: client.createTableTransport(fetcher) },
+  });
+  try {
+    const [entry] = qa("[data-slot='table-row-change']");
+    assert.match(entry.textContent, /Through the form “Team lunch”, /);
+    assert.doesNotMatch(entry.textContent, /Someone|anonymous|by an import/i);
+  } finally {
+    await p.unmount();
+  }
+  const server = fakeServer({
+    deleted: () => [
+      200,
+      {
+        documentId: "t-1",
+        rows: [
+          { ...DELETED.rows[0], actor: null, through: THROUGH },
+          { ...DELETED.rows[1], actor: null, through: { form: null } },
+        ],
+        nextBefore: null,
+      },
+    ],
+  });
+  const view = await mountRestoreTable(server);
+  try {
+    await pickTab("Deleted rows");
+    await settle();
+    const [known, unknown] = deletedItems().map((li) => li.textContent);
+    assert.match(known, /Through the form “Team lunch”, /);
+    assert.match(unknown, /Through a form, /);
+    assert.doesNotMatch(known + unknown, /Someone/);
+  } finally {
+    await view.unmount();
+  }
+});

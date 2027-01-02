@@ -385,7 +385,7 @@ export function contentRepositories(tx) {
         parentRevisionId,
         bytes.toString("utf8"),
       );
-    // DG-590: no form is stored whose text is not one, or that hides who answered.
+    // DG-590: no form is stored whose text is not one.
     refuseFormSource(doc.kind, bytes.toString("utf8"));
     // DG-590: nor one that points at a table its writer did not prove the right to.
     refuseUnprovenTable(

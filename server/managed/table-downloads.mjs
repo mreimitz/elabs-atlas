@@ -35,6 +35,12 @@ import {
 } from "./table-rows.mjs";
 import { rowsCause } from "./table-row-services.mjs";
 import {
+  answersFor,
+  movedSql,
+  openedAsDraft,
+  showsAnswers,
+} from "./table-answer-scope.mjs";
+import {
   draftsOf,
   leftOutInPublic,
   publicationAnswers,
@@ -313,6 +319,8 @@ export function createTableDownloadServices(config) {
         revisionId: d.headRevisionId,
         revisionDocumentId: d.id,
         publicationId: null,
+        // Only for how many answers stay out (`privateAnswers`), never for rows.
+        draft: openedAsDraft(tx, d),
       };
     }
     if (!d.publicationId) throw notFound();
@@ -756,14 +764,23 @@ export function createTableDownloadServices(config) {
     };
   }
 
-  /** How many private answers stay out; someone who reads only what is published learns of none. */
+  /**
+   * How many private answers stay out, for who is shown them in the table.
+   * Anyone else learns of none: who reads only what is published, and who opens
+   * the document in Public itself (`answersFor`).
+   */
   async function privateAnswers(tx, { read, storeId }) {
-    if (!storeId || read.publicationId) return 0;
+    if (!storeId || !read.draft) return 0;
     const { rows } = await tx.query(
-      "SELECT count(*)::int AS private_answers FROM table_rows WHERE store_id=$1::uuid AND private_answer",
+      `SELECT s.kind, s.document_id AS "documentId", ${movedSql("s")} AS moved,
+              (SELECT count(*)::int FROM table_rows r WHERE r.store_id=s.id AND r.private_answer) AS private_answers
+         FROM table_stores s WHERE s.id=$1::uuid`,
       [storeId],
     );
-    return Number(rows[0]?.private_answers ?? 0);
+    if (!rows.length) return 0;
+    const { kind, documentId, moved, private_answers: n } = rows[0];
+    const answers = answersFor(tx, read, { id: storeId, kind, documentId });
+    return showsAnswers(tx, storeId, answers, moved) ? Number(n) : 0;
   }
 
   // --- one request ------------------------------------------------------------------------

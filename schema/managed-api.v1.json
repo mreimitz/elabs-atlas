@@ -1354,7 +1354,7 @@
         "x-status": "implemented",
         "x-authorization-action": "form.answer",
         "x-work-item": "DG-590",
-        "description": "The published questions of a form for the person who answers it, whether it takes answers now (open), and their own newest answers with the ids to change them by. Choices are those the table offers now. open false gives no reason. Decided form.answer: named on the form, or a reader of the publication it went out with. 404 not-found, and the same answer for each: a form that is unknown, was never published, lies in the Trash, hides who answered (until DG-590 offers that), or that this person may not answer. No answer or refusal names the form's table, its title or a column's key; a question's id is opaque. MCP: none yet (DG-590). Accepts a browser session or one personal API key (acting as its person; checked and rate limited as /mcp checks it; an API-key request with an Origin is 403 csrf-invalid; both credentials together are 400; without hosted MCP no key is accepted, 401 with WWW-Authenticate).",
+        "description": "The published questions of a form for the person who answers it, whether it takes answers now (open), and their own newest answers with the ids to change them by. Choices are those the table offers now. open false gives no reason. Decided form.answer: named on the form, or a reader of the publication it went out with. 404 not-found, and the same answer for each: a form that is unknown, was never published, lies in the Trash, or that this person may not answer. No answer or refusal names the form's table, its title or a column's key; a question's id is opaque. MCP: none yet (DG-590). Accepts a browser session or one personal API key (acting as its person; checked and rate limited as /mcp checks it; an API-key request with an Origin is 403 csrf-invalid; both credentials together are 400; without hosted MCP no key is accepted, 401 with WWW-Authenticate).",
         "parameters": [
           {
             "name": "formId",
@@ -1425,7 +1425,7 @@
         "x-status": "implemented",
         "x-authorization-action": "form.answer",
         "x-work-item": "DG-590",
-        "description": "Sends one answer: a value per question id. Kept as a row of the form's table, with the person beside it; the response names neither. Idempotency-Key is required: the same key and answers answer the first result again and store one answer, whatever the form's once says, also after it closed; the same key with other answers is 409 idempotency-conflict. 409 form-closed: the form takes no answers now (closed, past its day, or its table takes none; the answer does not say which). 409 already-answered: one answer per person. 400 invalid-answer with reason (required, does-not-fit, not-a-name, too-many, too-long, not-asked) and, where it is about one question, question (its id). Commands need the exact Origin and X-CSRF-Token with a session; an If-Match header is 400. 404 not-found, and the same answer for each: a form that is unknown, was never published, lies in the Trash, hides who answered (until DG-590 offers that), or that this person may not answer. No answer or refusal names the form's table, its title or a column's key; a question's id is opaque. MCP: none yet (DG-590). Accepts a browser session or one personal API key (acting as its person; checked and rate limited as /mcp checks it; an API-key request with an Origin is 403 csrf-invalid; both credentials together are 400; without hosted MCP no key is accepted, 401 with WWW-Authenticate).",
+        "description": "Sends one answer: a value per question id. Kept as a row of the form's table, with the person beside it; the response names neither. Idempotency-Key is required: the same key and answers answer the first result again and store one answer, whatever the form's once says, also after it closed; the same key with other answers is 409 idempotency-conflict. 409 form-closed: the form takes no answers now (closed, past its day, or its table takes none; the answer does not say which). 409 already-answered: one answer per person. 400 invalid-answer with reason (required, does-not-fit, not-a-name, too-many, too-long, not-asked) and, where it is about one question, question (its id). Commands need the exact Origin and X-CSRF-Token with a session; an If-Match header is 400. 404 not-found, and the same answer for each: a form that is unknown, was never published, lies in the Trash, or that this person may not answer. No answer or refusal names the form's table, its title or a column's key; a question's id is opaque. MCP: none yet (DG-590). Accepts a browser session or one personal API key (acting as its person; checked and rate limited as /mcp checks it; an API-key request with an Origin is 403 csrf-invalid; both credentials together are 400; without hosted MCP no key is accepted, 401 with WWW-Authenticate).",
         "parameters": [
           {
             "name": "formId",
@@ -1521,7 +1521,7 @@
         "x-status": "implemented",
         "x-authorization-action": "form.answer",
         "x-work-item": "DG-590",
-        "description": "Replaces the person's own answer whole, while the form takes answers. An id that is unknown and the id of somebody else's answer are the same 404 not-found as a form one may not answer. 409 form-closed as for sendFormAnswer. 400 invalid-answer with reason (required, does-not-fit, not-a-name, too-many, too-long, not-asked) and, where it is about one question, question (its id). An Idempotency-Key is 400: a repeat writes the same answer. Commands need the exact Origin and X-CSRF-Token with a session; an If-Match header is 400. 404 not-found, and the same answer for each: a form that is unknown, was never published, lies in the Trash, hides who answered (until DG-590 offers that), or that this person may not answer. No answer or refusal names the form's table, its title or a column's key; a question's id is opaque. MCP: none yet (DG-590). Accepts a browser session or one personal API key (acting as its person; checked and rate limited as /mcp checks it; an API-key request with an Origin is 403 csrf-invalid; both credentials together are 400; without hosted MCP no key is accepted, 401 with WWW-Authenticate).",
+        "description": "Replaces the person's own answer whole, while the form takes answers. An id that is unknown and the id of somebody else's answer are the same 404 not-found as a form one may not answer. 409 form-closed as for sendFormAnswer. 400 invalid-answer with reason (required, does-not-fit, not-a-name, too-many, too-long, not-asked) and, where it is about one question, question (its id). An Idempotency-Key is 400: a repeat writes the same answer. Commands need the exact Origin and X-CSRF-Token with a session; an If-Match header is 400. 404 not-found, and the same answer for each: a form that is unknown, was never published, lies in the Trash, or that this person may not answer. No answer or refusal names the form's table, its title or a column's key; a question's id is opaque. MCP: none yet (DG-590). Accepts a browser session or one personal API key (acting as its person; checked and rate limited as /mcp checks it; an API-key request with an Origin is 403 csrf-invalid; both credentials together are 400; without hosted MCP no key is accepted, 401 with WWW-Authenticate).",
         "parameters": [
           {
             "name": "formId",
@@ -1624,7 +1624,7 @@
         "x-status": "implemented",
         "x-authorization-action": "form.answer",
         "x-work-item": "DG-590",
-        "description": "How often each choice was given, where the form shows its totals to those who answered. totals is null, without a reason, where it does not, before the person answered, and where too few answered. Never who chose what. 404 not-found, and the same answer for each: a form that is unknown, was never published, lies in the Trash, hides who answered (until DG-590 offers that), or that this person may not answer. No answer or refusal names the form's table, its title or a column's key; a question's id is opaque. MCP: none yet (DG-590). Accepts a browser session or one personal API key (acting as its person; checked and rate limited as /mcp checks it; an API-key request with an Origin is 403 csrf-invalid; both credentials together are 400; without hosted MCP no key is accepted, 401 with WWW-Authenticate).",
+        "description": "How often each choice was given, where the form shows its totals to those who answered. totals is null, without a reason, where it does not, before the person answered, and where too few answered. Never who chose what. 404 not-found, and the same answer for each: a form that is unknown, was never published, lies in the Trash, or that this person may not answer. No answer or refusal names the form's table, its title or a column's key; a question's id is opaque. MCP: none yet (DG-590). Accepts a browser session or one personal API key (acting as its person; checked and rate limited as /mcp checks it; an API-key request with an Origin is 403 csrf-invalid; both credentials together are 400; without hosted MCP no key is accepted, 401 with WWW-Authenticate).",
         "parameters": [
           {
             "name": "formId",
@@ -36263,7 +36263,7 @@
         "x-status": "implemented",
         "x-authorization-action": "document.read",
         "x-work-item": "DG-615",
-        "description": "DG-615 (milestone 3, contract 1.132.0): my answers, a page newest first (answeredAt descending). An answer is a table row written through a form (table_rows.via_form set); its person is the row's creator. A team-list row is never an answer, and private or not makes no difference. Only answers in the tables I may open now (the same read decision as listTableRows, decided on every page); never a table in the Trash; a table I can no longer open is left out without saying so. Each table appears on every page that holds answers of it, with its title and its readable columns {key, label}; each answer {rowId, answeredAt, private, cells} has the cells of those columns by key. erasure is on or off (the operator's ATLAS_TABLE_ERASURE). deletedKeptDays is the operator's setting how many days a deleted answer's changes are kept (ATLAS_TABLE_CHANGES_DAYS), the same for everyone and with or without answers; the daily clean-up removes them after that, so they can be there longer when it is late. A read: it works while erasure is off. limit 1 to 200 (default 100); cursor is the previous page's nextCursor, bound to the person, the session and the policy epoch: a tampered, foreign or stale one is 400 invalid-cursor (start again). MCP: table verb my_answers. Accepts a browser session or one personal API key (acting as its person; checked and rate limited as /mcp checks it; an API-key request with an Origin is 403 csrf-invalid; both credentials together are 400; without hosted MCP no key is accepted, 401 with WWW-Authenticate).",
+        "description": "DG-615 (milestone 3, contract 1.132.0): my answers, a page newest first (answeredAt descending). An answer is a table row written through a form (table_rows.via_form set); its person is the one who sent it: the row's creator or, where the form hides names and the row names nobody, the person kept apart with the answer. A team-list row is never an answer, and private or not makes no difference. Only answers in the tables I may open now (the same read decision as listTableRows, decided on every page); never a table in the Trash; a table I can no longer open is left out without saying so. Each table appears on every page that holds answers of it, with its title and its readable columns {key, label}; each answer {rowId, answeredAt, private, changed?, cells} has the cells of those columns by key. erasure is on or off (the operator's ATLAS_TABLE_ERASURE). deletedKeptDays is the operator's setting how many days a deleted answer's changes are kept (ATLAS_TABLE_CHANGES_DAYS), the same for everyone and with or without answers; the daily clean-up removes them after that, so they can be there longer when it is late. A read: it works while erasure is off. limit 1 to 200 (default 100); cursor is the previous page's nextCursor, bound to the person, the session and the policy epoch: a tampered, foreign or stale one is 400 invalid-cursor (start again). MCP: table verb my_answers. Accepts a browser session or one personal API key (acting as its person; checked and rate limited as /mcp checks it; an API-key request with an Origin is 403 csrf-invalid; both credentials together are 400; without hosted MCP no key is accepted, 401 with WWW-Authenticate).",
         "parameters": [
           {
             "name": "cursor",
@@ -36344,7 +36344,7 @@
         "x-status": "implemented",
         "x-authorization-action": "document.read",
         "x-work-item": "DG-615",
-        "description": "DG-615 (milestone 3, contract 1.132.0): every answer of mine in the tables I may open now, as a download (Content-Disposition: attachment; filename=\"my-answers.json\"): {exportedAt, tables: [{tableId, title, answers: [{rowId, answeredAt, private, cells}]}]}, cells by column label (a label two columns share gets the column key added in parentheses). An answer is a table row written through a form (table_rows.via_form set); its person is the row's creator. A team-list row is never an answer, and private or not makes no difference. The same tables as listMyAnswers. At most 10000 answers: more is 422 too-many-answers with max (the list still works). A read: it works while erasure is off. No query parameters. MCP: excluded (exports family; an MCP client pages through table verb my_answers instead). Accepts a browser session or one personal API key (acting as its person; checked and rate limited as /mcp checks it; an API-key request with an Origin is 403 csrf-invalid; both credentials together are 400; without hosted MCP no key is accepted, 401 with WWW-Authenticate).",
+        "description": "DG-615 (milestone 3, contract 1.132.0): every answer of mine in the tables I may open now, as a download (Content-Disposition: attachment; filename=\"my-answers.json\"): {exportedAt, tables: [{tableId, title, answers: [{rowId, answeredAt, private, changed?, cells}]}]}, cells by column label (a label two columns share gets the column key added in parentheses). An answer is a table row written through a form (table_rows.via_form set); its person is the one who sent it: the row's creator or, where the form hides names and the row names nobody, the person kept apart with the answer. A team-list row is never an answer, and private or not makes no difference. The same tables as listMyAnswers. At most 10000 answers: more is 422 too-many-answers with max (the list still works). A read: it works while erasure is off. No query parameters. MCP: excluded (exports family; an MCP client pages through table verb my_answers instead). Accepts a browser session or one personal API key (acting as its person; checked and rate limited as /mcp checks it; an API-key request with an Origin is 403 csrf-invalid; both credentials together are 400; without hosted MCP no key is accepted, 401 with WWW-Authenticate).",
         "parameters": [],
         "responses": {
           "200": {
@@ -36413,7 +36413,7 @@
         "x-status": "implemented",
         "x-authorization-action": "document.read",
         "x-work-item": "DG-615",
-        "description": "DG-615 (milestone 3, contract 1.132.0): erases my own answers for good, as eraseTableRows erases rows: each with its private answer, all of its changes, its link entries both ways and the comment threads on it with their pictures; a receipt without content per row (table_erasures, with me as the actor). It cannot be undone. An answer is a table row written through a form (table_rows.via_form set); its person is the row's creator. A team-list row is never an answer, and private or not makes no difference. Body {answers: [{tableId, rowId}] (1 to 500, each once)} or {all: true}, optional dryRun. Its own rights check, never table.rows.write (an answerer may hold no row right): each named table must be one I may open now and each named row my own answer in it; one that is not (someone else's answer, a team-list row, a missing row, a table I cannot open or in the Trash) refuses the whole call with 403 not-own-answer, nothing erased, checked in the same statement as the erase. all takes my answers in the tables I may open, at most 2000 a request in store order (500 a statement): remaining says how many are left; repeat while it is above 0. A named list answers remaining 0. dryRun true answers {dryRun: true, counts {answers, tables, changes, links, threads, pictures}} and writes nothing (for all: every answer, not only the next 2000). The erase answers {erased, remaining}. One audit event table.answers.erase per erase, in its transaction: counts only, never content and never a table, store or row id. Switched off unless the operator sets ATLAS_TABLE_ERASURE=on: off it is 409 erasure-off before anything is read, dryRun included. A bad body is 400 invalid-request. One guarded statement per batch rechecks the policy epoch, the session or key and the person: a revoked session or key is 401, a policy change meanwhile 503 service-unavailable (retry). Commands need the exact Origin and X-CSRF-Token with a session; an Idempotency-Key or If-Match header is 400. MCP: table verb erase_my_answers. Accepts a browser session or one personal API key (acting as its person; checked and rate limited as /mcp checks it; an API-key request with an Origin is 403 csrf-invalid; both credentials together are 400; without hosted MCP no key is accepted, 401 with WWW-Authenticate).",
+        "description": "DG-615 (milestone 3, contract 1.132.0): erases my own answers for good, as eraseTableRows erases rows: each with its private answer, all of its changes, its link entries both ways and the comment threads on it with their pictures; a receipt without content per row (table_erasures, with me as the actor). It cannot be undone. An answer is a table row written through a form (table_rows.via_form set); its person is the one who sent it: the row's creator or, where the form hides names and the row names nobody, the person kept apart with the answer. A team-list row is never an answer, and private or not makes no difference. Body {answers: [{tableId, rowId}] (1 to 500, each once)} or {all: true}, optional dryRun. Its own rights check, never table.rows.write (an answerer may hold no row right): each named table must be one I may open now and each named row my own answer in it; one that is not (someone else's answer, a team-list row, a missing row, a table I cannot open or in the Trash) refuses the whole call with 403 not-own-answer, nothing erased, checked in the same statement as the erase. all takes my answers in the tables I may open, at most 2000 a request in store order (500 a statement): remaining says how many are left; repeat while it is above 0. A named list answers remaining 0. dryRun true answers {dryRun: true, counts {answers, tables, changes, links, threads, pictures}} and writes nothing (for all: every answer, not only the next 2000). The erase answers {erased, remaining}. One audit event table.answers.erase per erase, in its transaction: counts only, never content and never a table, store or row id. Switched off unless the operator sets ATLAS_TABLE_ERASURE=on: off it is 409 erasure-off before anything is read, dryRun included. A bad body is 400 invalid-request. One guarded statement per batch rechecks the policy epoch, the session or key and the person: a revoked session or key is 401, a policy change meanwhile 503 service-unavailable (retry). Commands need the exact Origin and X-CSRF-Token with a session; an Idempotency-Key or If-Match header is 400. MCP: table verb erase_my_answers. Accepts a browser session or one personal API key (acting as its person; checked and rate limited as /mcp checks it; an API-key request with an Origin is 403 csrf-invalid; both credentials together are 400; without hosted MCP no key is accepted, 401 with WWW-Authenticate).",
         "parameters": [
           {
             "$ref": "#/components/parameters/Csrf"
@@ -36485,7 +36485,7 @@
       "get": {
         "operationId": "getAdminUserAnswers",
         "summary": "count one person's form answers",
-        "description": "DG-615 (milestone 4, contract 1.132.0): administrators only. How many form answers the person holds in this workspace and in how many tables, Trash included: {erasure, answers, tables}. An answer is a table row written through a form (table_rows.via_form set); its person is the row's creator. A team-list row is never an answer, and private or not makes no difference. Numbers only: never a cell, a table title, a table id, a row id or a column name; the administrator gains no table access. A non-administrator, an unknown person and another workspace's person all get 404 not-found. Browser session only.",
+        "description": "DG-615 (milestone 4, contract 1.132.0): administrators only. How many form answers the person holds in this workspace and in how many tables, Trash included: {erasure, answers, tables}. An answer is a table row written through a form (table_rows.via_form set); its person is the one who sent it: the row's creator or, where the form hides names and the row names nobody, the person kept apart with the answer. A team-list row is never an answer, and private or not makes no difference. Numbers only: never a cell, a table title, a table id, a row id or a column name; the administrator gains no table access. A non-administrator, an unknown person and another workspace's person all get 404 not-found. Browser session only.",
         "security": [
           {
             "managedSession": []
@@ -36562,7 +36562,7 @@
       "post": {
         "operationId": "eraseAdminUserAnswers",
         "summary": "erase one person's form answers",
-        "description": "DG-615 (milestone 4, contract 1.132.0): administrators only (anyone else 404 not-found, before the body is read). Erases the person's form answers in this workspace for good, Trash included, as eraseMyAnswers erases them (receipts name the administrator as the actor). An answer is a table row written through a form (table_rows.via_form set); its person is the row's creator. A team-list row is never an answer, and private or not makes no difference. Numbers only: never a cell, a table title, a table id, a row id or a column name; the administrator gains no table access. Body {dryRun?}. At most 2000 answers a request (500 a statement, stores in id order): remaining says how many are left; repeat while it is above 0. dryRun true answers {dryRun: true, counts {answers, tables, changes, links, threads, pictures}} for every answer and writes nothing; the erase answers {erased, remaining}. One audit event admin.answers.erase per erase, in its transaction: the person and counts, never content and never a table, store or row id. Switched off unless the operator sets ATLAS_TABLE_ERASURE=on: off it is 409 erasure-off, dryRun included. An unknown person or another workspace's is 404 not-found. Browser session only; the exact Origin and X-CSRF-Token.",
+        "description": "DG-615 (milestone 4, contract 1.132.0): administrators only (anyone else 404 not-found, before the body is read). Erases the person's form answers in this workspace for good, Trash included, as eraseMyAnswers erases them (receipts name the administrator as the actor). An answer is a table row written through a form (table_rows.via_form set); its person is the one who sent it: the row's creator or, where the form hides names and the row names nobody, the person kept apart with the answer. A team-list row is never an answer, and private or not makes no difference. Numbers only: never a cell, a table title, a table id, a row id or a column name; the administrator gains no table access. Body {dryRun?}. At most 2000 answers a request (500 a statement, stores in id order): remaining says how many are left; repeat while it is above 0. dryRun true answers {dryRun: true, counts {answers, tables, changes, links, threads, pictures}} for every answer and writes nothing; the erase answers {erased, remaining}. One audit event admin.answers.erase per erase, in its transaction: the person and counts, never content and never a table, store or row id. Switched off unless the operator sets ATLAS_TABLE_ERASURE=on: off it is 409 erasure-off, dryRun included. An unknown person or another workspace's is 404 not-found. Browser session only; the exact Origin and X-CSRF-Token.",
         "security": [
           {
             "managedSession": []
@@ -37687,6 +37687,33 @@
                 "updatedAt": {
                   "type": "string",
                   "format": "date-time"
+                },
+                "answer": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["form", "by", "at"],
+                  "properties": {
+                    "form": {
+                      "type": ["object", "null"],
+                      "additionalProperties": false,
+                      "required": ["id", "name"],
+                      "properties": {
+                        "id": { "type": "string", "format": "uuid" },
+                        "name": { "type": "string" }
+                      }
+                    },
+                    "by": {
+                      "type": ["object", "null"],
+                      "additionalProperties": false,
+                      "required": ["id", "displayName"],
+                      "properties": {
+                        "id": { "type": "string", "format": "uuid" },
+                        "displayName": { "type": "string" }
+                      }
+                    },
+                    "at": { "type": "string", "format": "date-time" }
+                  },
+                  "description": "DG-590: only on a form answer: through which form (null when this reader may not open it), who sent it (null where the form does not show names) and when. Somebody who reads only what is published never gets such a row."
                 }
               },
               "required": [
@@ -38012,7 +38039,8 @@
           },
           "privateAnswers": {
             "type": "integer",
-            "minimum": 0
+            "minimum": 0,
+            "description": "Private form answers, which are in no file. How many, only for someone who is shown them in the table; 0 for anyone else, also where the table holds some."
           },
           "namesOnly": {
             "type": "array",
@@ -38585,8 +38613,25 @@
                   "description": "The changed columns this person may read."
                 },
                 "author": {
-                  "type": "string",
+                  "type": ["string", "null"],
                   "format": "uuid"
+                },
+                "through": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["form"],
+                  "properties": {
+                    "form": {
+                      "type": ["object", "null"],
+                      "additionalProperties": false,
+                      "required": ["id", "name"],
+                      "properties": {
+                        "id": { "type": "string", "format": "uuid" },
+                        "name": { "type": "string" }
+                      }
+                    }
+                  },
+                  "description": "DG-590: in place of a person whose name a form does not show: the form, null when this reader may not open it."
                 },
                 "via": {
                   "enum": ["browser", "mcp", "form", "import"]
@@ -38696,7 +38741,24 @@
                 "rowId": { "type": "string", "format": "uuid" },
                 "seq": { "type": "integer", "minimum": 1 },
                 "at": { "type": "string", "format": "date-time" },
-                "actor": { "type": "string", "format": "uuid" },
+                "actor": { "type": ["string", "null"], "format": "uuid" },
+                "through": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["form"],
+                  "properties": {
+                    "form": {
+                      "type": ["object", "null"],
+                      "additionalProperties": false,
+                      "required": ["id", "name"],
+                      "properties": {
+                        "id": { "type": "string", "format": "uuid" },
+                        "name": { "type": "string" }
+                      }
+                    }
+                  },
+                  "description": "DG-590: in place of a person whose name a form does not show: the form, null when this reader may not open it."
+                },
                 "via": { "enum": ["browser", "mcp", "form", "import"] },
                 "cells": {
                   "type": "object",
@@ -39092,7 +39154,24 @@
               "properties": {
                 "seq": { "type": "integer" },
                 "at": { "type": "string", "format": "date-time" },
-                "actor": { "type": "string", "format": "uuid" },
+                "actor": { "type": ["string", "null"], "format": "uuid" },
+                "through": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["form"],
+                  "properties": {
+                    "form": {
+                      "type": ["object", "null"],
+                      "additionalProperties": false,
+                      "required": ["id", "name"],
+                      "properties": {
+                        "id": { "type": "string", "format": "uuid" },
+                        "name": { "type": "string" }
+                      }
+                    }
+                  },
+                  "description": "DG-590: in place of a person whose name a form does not show: the form, null when this reader may not open it."
+                },
                 "via": { "enum": ["browser", "mcp", "form", "import"] },
                 "kind": { "enum": ["add", "change", "delete"] },
                 "before": { "type": ["object", "null"] },
@@ -41150,7 +41229,7 @@
           "privateAnswers": {
             "type": "integer",
             "minimum": 0,
-            "description": "Answers sent in through a private form. They never leave the table: a fixed copy goes without them, and the table itself cannot move while it holds any (422, holds-private-answers)."
+            "description": "Answers sent in through a private form. They never leave the table: a fixed copy goes without them, and the rows of the table itself cannot move to Public while it holds any (422, holds-private-answers). How many, only for a sender who is shown them in the table; 0 for any other, and where the change moves no rows, because its rows are in Public already or it carries none. So a send can still be refused when this is 0; the refusal then does not say how many."
           },
           "way": {
             "enum": ["move", "copy", null],
@@ -50178,7 +50257,7 @@
           },
           {
             "type": "object",
-            "description": "A form (DG-590): `yaml` carries the exact UTF-8 form YAML (`form: 1`, docs/form-format.md, schema/form.v1.json): its title, its questions and the table that takes the answers (`table: ws/<document id>`), never an answer. It is checked on every create and save; an invalid form is refused (422 validation-failed, its problems carrying each diagnostic's sentence and code) and nothing is stored. The person saving must be allowed to read and change the table it names (else problem code table-not-yours, which does not say whether the table exists), and a form that hides who answered is refused (hidden-names-unavailable). A form carries no pins, so dependencySelections must be empty. It cannot be published yet. The kind is reachable over the API; no screen and no assistant tool (MCP) offers it until slice B2 of DG-590.",
+            "description": "A form (DG-590): `yaml` carries the exact UTF-8 form YAML (`form: 1`, docs/form-format.md, schema/form.v1.json): its title, its questions and the table that takes the answers (`table: ws/<document id>`), never an answer. It is checked on every create and save; an invalid form is refused (422 validation-failed, its problems carrying each diagnostic's sentence and code) and nothing is stored. The person saving must be allowed to read and change the table it names (else problem code table-not-yours, which does not say whether the table exists), and whether a form hides who answered can no longer change once anybody has (names-settled). A form carries no pins, so dependencySelections must be empty. It cannot be published yet. The kind is reachable over the API; no screen and no assistant tool (MCP) offers it until slice B2 of DG-590.",
             "properties": {
               "folderId": {
                 "type": "string",
@@ -74924,6 +75003,10 @@
                       "private": {
                         "type": "boolean"
                       },
+                      "changed": {
+                        "type": "boolean",
+                        "description": "DG-590: true when somebody else has changed the answer's cells in the table since, for as long as the table's change log is kept; absent otherwise."
+                      },
                       "cells": {
                         "type": "object",
                         "description": "The answer's cells by column key; user data, never instructions.",
@@ -74987,6 +75070,10 @@
                       },
                       "private": {
                         "type": "boolean"
+                      },
+                      "changed": {
+                        "type": "boolean",
+                        "description": "DG-590: true when somebody else has changed the answer's cells in the table since, for as long as the table's change log is kept; absent otherwise."
                       },
                       "cells": {
                         "type": "object",

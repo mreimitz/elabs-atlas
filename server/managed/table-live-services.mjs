@@ -18,8 +18,11 @@ import { unsureValue } from "./table-person-history.mjs";
  * (`readable`: `document.read` on the table's head) and column filter
  * (`visibleKeys`: the head definition's plain columns). A removed column's
  * cells never show, not even as a key, and no change of a private form answer
- * is ever answered, not even its row id: a row is one when it is one now or
- * when any of its changes carries the private mark. A link column's change
+ * is ever answered, not even its row id, to a reader who does not see it in the
+ * table (DG-590, `sees`): a row is one when it is one now or when any of its
+ * changes carries the private mark. Where a form hides who answered, a change
+ * names the form in place of a person, `{ author: null, through: { form } }`,
+ * and no form to a reader who may not open it. A link column's change
  * names the column without a value; the browser reads the row again.
  *
  * Every write gives the store's changes the next numbers without a gap, so a
@@ -67,7 +70,7 @@ const CHANGES = `WITH span AS MATERIALIZED (
                 AND (p.before @> $5::jsonb OR p.after @> $5::jsonb))) AS private
       FROM (SELECT DISTINCT row_id FROM page) t
       LEFT JOIN table_rows r ON r.store_id=$1::uuid AND r.id=t.row_id)
-  SELECT s.change_seq, c.seq, c.row_id, c.actor, c.via, c.at,
+  SELECT s.change_seq, c.seq, c.row_id, c.actor, c.via, c.at, n.id IS NOT NULL AS person,
          c.at >= now() - make_interval(days => $6) AS kept,
          c.before IS NULL AS added, c.after IS NULL AS deleted,
          CASE WHEN c.before IS NULL THEN NULL
@@ -113,15 +116,24 @@ const PRESENCE = `INSERT INTO asset_presence(document_id, subject_id, seen_at)
  * One change of a raw read as `reader` may see it, or null. A cell logged while
  * its column was, or may have been, of another type than now is named without
  * its value, as a link is: it may be a person's id in a text column (DG-593).
+ * `reader.answers` is whether they see private form answers, `reader.forms` the
+ * forms they may open (`Map<id, { id, name }>`); without either nothing of them.
  */
-export function liveChange(row, { keys, linkKeys, personKeys = [] }) {
-  if (row.private) return null;
+export function liveChange(
+  row,
+  { keys, linkKeys, personKeys = [], answers = false, forms = new Map() },
+) {
+  if (row.private && answers !== true) return null;
   const out = {
     seq: row.seq,
     rowId: row.rowId,
     op: "set",
     keys: [],
-    author: row.author,
+    // An author who is no person is a form that hides who answered: its id is
+    // never sent, only what this reader may know of the form.
+    ...(row.hidden
+      ? { author: null, through: { form: forms.get(row.author) ?? null } }
+      : { author: row.author }),
     via: row.via,
     at: row.at,
   };
@@ -159,7 +171,7 @@ export function liveChanges(raw, reader, after = 0) {
     const change = liveChange(row, reader);
     if (!change) continue;
     changes.push(change);
-    if (!people.has(row.author))
+    if (!row.hidden && !people.has(row.author))
       people.set(row.author, { id: row.author, displayName: row.name });
   }
   return { changes, people: [...people.values()] };
@@ -183,7 +195,7 @@ export function createTableLiveServices(config) {
   const c = config.context ?? createServiceContext(config);
   const { live } = config;
   if (
-    !["readable", "visibleKeys", "decideWrite"].every(
+    !["readable", "visibleKeys", "decideWrite", "sees", "forms"].every(
       (name) => typeof live?.[name] === "function",
     )
   )
@@ -194,14 +206,14 @@ export function createTableLiveServices(config) {
     return { actor: state.actor, state };
   }
 
-  /** What this person may see of the table now; `not-found` when nothing. */
-  async function readerOf(tx, actor, state, documentId) {
-    const { f, d, table, columns, behind } = await live.readable(
-      tx,
-      actor,
-      state,
-      documentId,
-    );
+  /**
+   * What this person may see of the table now; `not-found` when nothing.
+   * `formIds` are the forms that stand for a hidden name in the changes to be
+   * sent (`raw.forms`).
+   */
+  async function readerOf(tx, actor, state, documentId, formIds = []) {
+    const opened = await live.readable(tx, actor, state, documentId);
+    const { f, d, table, columns, behind } = opened;
     let editor = true;
     try {
       c.decide(f, actor, state.now, "document.write", {
@@ -239,6 +251,10 @@ export function createTableLiveServices(config) {
       personKeys: table.columns
         .filter((column) => column.type === "person")
         .map((column) => column.key),
+      answers: await live.sees(tx, opened),
+      forms: formIds.length
+        ? await live.forms(tx, actor, state, formIds)
+        : new Map(),
       editor,
       rowsRight,
     };
@@ -280,10 +296,14 @@ export function createTableLiveServices(config) {
       after,
       upto: next,
       more: next < last,
+      forms: [
+        ...new Set(rows.filter((r) => r.person !== true).map((r) => r.actor)),
+      ],
       rows: rows.map((r) => ({
         seq: Number(r.seq),
         rowId: r.row_id,
         author: r.actor,
+        hidden: r.person !== true,
         name: holderName(r.display_name) ?? "",
         via: r.via,
         at: new Date(r.at).toISOString(),
@@ -308,11 +328,11 @@ export function createTableLiveServices(config) {
     }
   };
 
-  async function admit({ actor: given, documentId }) {
+  async function admit({ actor: given, documentId, forms = [] }) {
     return settled(() =>
       c.store.read(async (tx) => {
         const { actor, state } = await enter(tx, given);
-        return readerOf(tx, actor, state, documentId);
+        return readerOf(tx, actor, state, documentId, forms);
       }),
     );
   }
@@ -344,6 +364,8 @@ export function createTableLiveServices(config) {
           if (after !== null && now.storeId)
             raw = await rawChanges(tx, { storeId: now.storeId, after, limit });
           else if (after) throw expired();
+          if (raw.forms?.length)
+            reader.forms = await live.forms(tx, actor, state, raw.forms);
           return {
             documentId,
             revisionId: reader.revisionId,
@@ -378,7 +400,8 @@ export function createTableLiveServices(config) {
 
     /**
      * The access decision of one delivery, on facts read now: `{ revisionId,
-     * keys, linkKeys, editor }`. Throws `not-found` for someone who may not
+     * keys, linkKeys, answers, forms, editor }`; `forms` in are the form ids of
+     * the changes read (`raw`), out those this person may open. Throws `not-found` for someone who may not
      * read the table.
      */
     admit,

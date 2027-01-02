@@ -178,13 +178,16 @@ export function world(tables, { switches = {} } = {}) {
     ["AS names_private", () => [{ names_private: false }]],
     [
       "AS private_answers",
-      ([store]) => [
-        {
-          private_answers: (byStore(store)?.rows ?? []).filter(
-            (row) => row.private,
-          ).length,
-        },
-      ],
+      ([store]) =>
+        Object.entries(docs)
+          .filter(([, one]) => one.store === store)
+          .map(([id, one]) => ({
+            kind: "table",
+            documentId: id,
+            moved: false,
+            private_answers: (one.rows ?? []).filter((row) => row.private)
+              .length,
+          })),
     ],
     [
       "SELECT id, published_as FROM documents",

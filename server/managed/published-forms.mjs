@@ -7,14 +7,13 @@ const plain = (value) =>
   value !== null && typeof value === "object" && !Array.isArray(value);
 
 /**
- * Whether a stored form may be answered and its answers read. A form that
- * hides who answered gives nobody anything until DG-590's hidden names are
- * built (590-B2): no save stores one, but the restore of a whole history can
- * bring one back. Anything but a plain "no" counts as hidden.
+ * Whether a stored form may be answered and its answers read: only one of the
+ * shape it is written in. Whether it hides who answered must be a plain yes or
+ * no: what the people who answer are told rests on it, so nothing is guessed.
  */
 const answerable = ({ form, questions, fixed_names: names }) =>
   plain(form) &&
-  (form.hideNames === undefined || form.hideNames === false) &&
+  (form.hideNames === undefined || typeof form.hideNames === "boolean") &&
   Array.isArray(questions) &&
   questions.every((q) => plain(q) && typeof q.key === "string") &&
   plain(names);
@@ -22,7 +21,7 @@ const answerable = ({ form, questions, fixed_names: names }) =>
 /**
  * The form `formId` as published: `{ formId, publicationId, tableId, form,
  * questions, fixedNames, closed }`, or null for one that was never published,
- * lies in the Trash, hides who answered, or is no form. It decides no right:
+ * lies in the Trash, or is no form. It decides no right:
  * `publicationId` is the evidence `form.answer` is decided on (policy.mjs).
  */
 export async function publishedForm(tx, { formId, tenantId }) {

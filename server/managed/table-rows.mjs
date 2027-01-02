@@ -1,4 +1,5 @@
 import { prepared } from "./statement-names.mjs";
+import { movedSql, shownSql } from "./table-answer-scope.mjs";
 import { randomUUID } from "node:crypto";
 import { serialToDateSql, toSql } from "../../src/spec/formula/to-sql.mjs";
 import { dateToSerial } from "../../src/spec/formula/values.mjs";
@@ -40,6 +41,8 @@ import { dateToSerial } from "../../src/spec/formula/values.mjs";
  * current epoch and retry; `details.epoch` is a hint only, see `refused`),
  * `credential-revoked`, `table-gone`, `unknown-column`, `invalid-input`,
  * `already-answered` (DG-590: this person has answered this form),
+ * `own-hidden-answer` (DG-590: the rows hold the actor's own answer of a form
+ * that hides names; `details.rows` counts them, and only the actor is told),
  * `position-exhausted` (no position fits between two neighbours any more;
  * renumber the table's positions), `transaction-retry-required` (a lock
  * wait or statement timed out, or a serialization failure; `cause` holds
@@ -780,7 +783,7 @@ export function formulaSql(
  * about 28 times a row). `notFit` stays over `r.cells`: the count of marked
  * rows reads it in a scan without these joins.
  */
-function formulaSqlOf(formulas, columns, { values, bind, scope, s }) {
+function formulaSqlOf(db, formulas, columns, { values, bind, scope, s }) {
   const ctes = [];
   const joins = [];
   const cells = new Map();
@@ -805,7 +808,7 @@ function formulaSqlOf(formulas, columns, { values, bind, scope, s }) {
     if (map.has(k)) throw invalid("duplicate column");
     const alias = `fx${i++}`;
     if (source.via) {
-      const each = viaSql(alias, source, { bind, scope, s });
+      const each = viaSql(db, alias, source, { bind, scope, s });
       ctes.push(each.cte);
       joins.push(`LEFT JOIN ${alias} ON ${alias}.id=r.id`);
       cells.set(k, {
@@ -980,11 +983,14 @@ function whereIs(c, column, value, bind) {
  *   `{ type: "rollup", sourceStoreId, linkKey, agg, column, where }`, `where`
  *   `{ column, value }` or null, `column` null for a plain count.
  * Every `column` is `{ key, type }` of a plain type. Values that do not fit
- * their column are skipped; private form answers are never read. A rollup no
+ * their column are skipped; private form answers of the other table are read
+ * only with `via.answers`, its scope (table-answer-scope.mjs). A rollup no
  * row points to is empty, a count is 0. The caller decided the rights.
  */
-function viaSql(alias, source, { bind, scope, s, ids = null }) {
+function viaSql(db, alias, source, { bind, scope, s, ids = null }) {
   const { via } = source;
+  // DG-590: the scope of the OTHER table, as its own opening made it.
+  const answers = via.answers ?? null;
   const link = lit(via.linkKey);
   const only = (id) => (ids ? ` AND ${id} = ANY(${bind(ids)}::uuid[])` : "");
   const least = (v) =>
@@ -1006,7 +1012,7 @@ function viaSql(alias, source, { bind, scope, s, ids = null }) {
       ? ` AND ${whereIs(`x.cells->${lit(via.where.column.key)}`, via.where.column, via.where.value, bind)}`
       : "";
     return {
-      cte: `${alias} AS MATERIALIZED (SELECT k.target_row_id AS id, ${v} AS v FROM table_links k JOIN table_rows x ON x.store_id=k.store_id AND x.id=k.row_id WHERE k.target_store_id=${s} AND k.store_id=${from} AND k.column_key=${link} AND NOT x.private_answer${where}${only("k.target_row_id")} GROUP BY k.target_row_id)`,
+      cte: `${alias} AS MATERIALIZED (SELECT k.target_row_id AS id, ${v} AS v FROM table_links k JOIN table_rows x ON x.store_id=k.store_id AND x.id=k.row_id WHERE k.target_store_id=${s} AND k.store_id=${from} AND k.column_key=${link} AND ${shownSql(db, via.sourceStoreId, answers, "x")}${where}${only("k.target_row_id")} GROUP BY k.target_row_id)`,
       v: via.agg === "count" ? `COALESCE(${alias}.v, 0::float8)` : `${alias}.v`,
     };
   }
@@ -1017,7 +1023,7 @@ function viaSql(alias, source, { bind, scope, s, ids = null }) {
   if (via.type === "lookup") {
     const v = kindSql(`t.cells->${lit(via.column.key)}`, via.column.type);
     return {
-      cte: `${alias} AS MATERIALIZED (SELECT k.row_id AS id, ${least(v)} AS v${all(v)} FROM table_links k JOIN table_rows t ON t.store_id=k.target_store_id AND t.id=k.target_row_id WHERE k.store_id=${s} AND k.column_key=${link} AND k.target_store_id=${target ?? "NULL::uuid"} AND NOT t.private_answer${only("k.row_id")} GROUP BY k.row_id)`,
+      cte: `${alias} AS MATERIALIZED (SELECT k.row_id AS id, ${least(v)} AS v${all(v)} FROM table_links k JOIN table_rows t ON t.store_id=k.target_store_id AND t.id=k.target_row_id WHERE k.store_id=${s} AND k.column_key=${link} AND k.target_store_id=${target ?? "NULL::uuid"} AND ${shownSql(db, via.targetStoreId, answers, "t")}${only("k.row_id")} GROUP BY k.row_id)`,
       v: `${alias}.v`,
     };
   }
@@ -1029,7 +1035,7 @@ function viaSql(alias, source, { bind, scope, s, ids = null }) {
     : `CASE WHEN ${takenSql("n")} THEN NULL ELSE n->>'t' END`;
   const v = `NULLIF(${target ? `CASE WHEN t.id IS NOT NULL THEN ${name} ELSE ${keptTextSql("n")} END` : keptTextSql("n")}, '')`;
   return {
-    cte: `${alias} AS MATERIALIZED (SELECT r.id, ${least(v)} AS v${all(v)} FROM table_rows r CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(r.cells->${link})='array' THEN r.cells->${link} ELSE '[]'::jsonb END) n${target ? ` LEFT JOIN table_rows t ON t.store_id=${target} AND t.id=(n->>'id')::uuid AND NOT t.private_answer` : ""} WHERE ${scope}${only("r.id")} GROUP BY r.id)`,
+    cte: `${alias} AS MATERIALIZED (SELECT r.id, ${least(v)} AS v${all(v)} FROM table_rows r CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(r.cells->${link})='array' THEN r.cells->${link} ELSE '[]'::jsonb END) n${target ? ` LEFT JOIN table_rows t ON t.store_id=${target} AND t.id=(n->>'id')::uuid AND ${shownSql(db, via.targetStoreId, answers, "t")}` : ""} WHERE ${scope}${only("r.id")} GROUP BY r.id)`,
     v: `(${alias}.v COLLATE "default")`,
   };
 }
@@ -1039,17 +1045,20 @@ function viaSql(alias, source, { bind, scope, s, ids = null }) {
  * `rowIds` alone: `Map<rowId, { [key]: value }>`, a value left out when empty
  * (a list for a source with `many`), a date as its serial.
  */
-export async function viaRows(db, { storeId, formulas, rowIds }) {
+export async function viaRows(
+  db,
+  { storeId, formulas, rowIds, answers = null },
+) {
   const store = uuid(storeId, "store");
   const ids = rowIds.map((id) => uuid(id, "row"));
   const out = new Map();
   if (!ids.length || !formulas?.size) return out;
   const { values, bind } = binder();
   const s = `${bind(store)}::uuid`;
-  const scope = `r.store_id=${s} AND NOT r.private_answer`;
+  const scope = `r.store_id=${s} AND ${shownSql(db, store, answers)}`;
   const keys = [...formulas.keys()];
   const parts = [...formulas.values()].map((source, i) =>
-    viaSql(`fx${i}`, source, { bind, scope, s, ids }),
+    viaSql(db, `fx${i}`, source, { bind, scope, s, ids }),
   );
   const { rows } = await runStatement(
     db,
@@ -1126,16 +1135,16 @@ function formulaFilter(item, f, bind) {
 
 /**
  * DG-583: whether the table holds more than `max` rows (private form answers
- * left out, as every formula read leaves them out). The store's row counter,
+ * left out without `answers`, as every formula read does). The store's row counter,
  * which counts private answers too, settles it for a table within `max`; only
  * past it are the rows counted, at most `max + 1` of them.
  */
-export async function rowsOver(db, { storeId, max }) {
+export async function rowsOver(db, { storeId, max, answers = null }) {
   const store = uuid(storeId, "store");
   if (!Number.isSafeInteger(max) || max < 0) throw invalid("max");
   const { rows } = await runStatement(
     db,
-    "SELECT CASE WHEN (SELECT st.row_count FROM table_stores st WHERE st.id=$1::uuid) < $2::bigint THEN 0 ELSE (SELECT count(*) FROM (SELECT 1 FROM table_rows r WHERE r.store_id=$1::uuid AND NOT r.private_answer LIMIT $2::bigint) x) END::int AS n",
+    `SELECT CASE WHEN (SELECT st.row_count FROM table_stores st WHERE st.id=$1::uuid) < $2::bigint THEN 0 ELSE (SELECT count(*) FROM (SELECT 1 FROM table_rows r WHERE r.store_id=$1::uuid AND ${shownSql(db, store, answers)} LIMIT $2::bigint) x) END::int AS n`,
     [store, max + 1],
   );
   return rows[0].n > max;
@@ -1148,7 +1157,10 @@ export async function rowsOver(db, { storeId, max }) {
  * out on a read). Answers `Map<rowId, { [key]: { v, e } }>`, a date kind's
  * value as its serial.
  */
-export async function formulaRows(db, { storeId, columns, formulas, rowIds }) {
+export async function formulaRows(
+  db,
+  { storeId, columns, formulas, rowIds, answers = null },
+) {
   const store = uuid(storeId, "store");
   if (!Array.isArray(rowIds)) throw invalid("rowIds");
   const ids = rowIds.map((id) => uuid(id, "row"));
@@ -1156,8 +1168,8 @@ export async function formulaRows(db, { storeId, columns, formulas, rowIds }) {
   if (!ids.length || !formulas?.size) return out;
   const { values, bind } = binder();
   const s = `${bind(store)}::uuid`;
-  const scope = `r.store_id=${s} AND NOT r.private_answer`;
-  const fx = formulaSqlOf(formulas, columns, { values, bind, scope, s });
+  const scope = `r.store_id=${s} AND ${shownSql(db, store, answers)}`;
+  const fx = formulaSqlOf(db, formulas, columns, { values, bind, scope, s });
   const keys = [...formulas.keys()];
   const selects = keys.map((k, i) => {
     const c = fx.cell(k);
@@ -1224,6 +1236,22 @@ export async function wholeTableRead(db, text, values) {
   return result;
 }
 
+/**
+ * DG-590: what a row read says of an answer. A form that hides who answered has its own id where
+ * the row names people (`addRows`), so the person is not in the row at all; `by` says it with null.
+ */
+const ANSWER_SQL = "r.via_form, r.created_by, r.created_at";
+const answerPart = (row) =>
+  row.via_form
+    ? {
+        answer: {
+          formId: row.via_form,
+          by: row.created_by === row.via_form ? null : row.created_by,
+          at: row.created_at,
+        },
+      }
+    : {};
+
 // --- reads --------------------------------------------------------------------------
 
 function cursorOf(after, sorted, ranked = false) {
@@ -1251,7 +1279,10 @@ function cursorOf(after, sorted, ranked = false) {
  * `after` (never an offset), filtered by `filter`. A sort value that does
  * not fit sorts last, as an empty one; equal values keep their order by
  * position, in either direction. `omitKeys` leaves cells out (hidden columns);
- * private answers are left out unless `includePrivate`. DG-585 (gap G1):
+ * private answers are left out without `answers`, the scope of this store
+ * (table-answer-scope.mjs, DG-590). With it each row that came through a form
+ * carries `answer`: `{ formId, by, at }`, `by` null when its form hides who
+ * answered. DG-585 (gap G1):
  * `ids` (1 to ROWS_BY_ID_MAX row ids) keeps only those rows, in position
  * order; an id the table does not hold (or a private answer) is left out
  * without saying so. The caller gives it alone, never with a filter, sort
@@ -1283,7 +1314,7 @@ export async function readPage(
     after = null,
     limit = PAGE_DEFAULT,
     omitKeys = [],
-    includePrivate = false,
+    answers = null,
     formulas = null,
     ids = null,
   },
@@ -1308,9 +1339,8 @@ export async function readPage(
   omitKeys.forEach(key);
   const { values, bind } = binder();
   const s = `${bind(store)}::uuid`;
-  const scope = [`r.store_id=${s}`];
-  if (!includePrivate) scope.push("NOT r.private_answer");
-  const fx = formulaSqlOf(formulas, columns, {
+  const scope = [`r.store_id=${s}`, shownSql(db, store, answers)];
+  const fx = formulaSqlOf(db, formulas, columns, {
     values,
     bind,
     scope: scope.join(" AND "),
@@ -1414,7 +1444,7 @@ export async function readPage(
   const whole = Boolean(filter?.length || sort);
   const sql = `WITH ${[
     ...ctes,
-    `p AS (SELECT ${inner} r.id, r.position, r.version, r.cells - ${omit} AS cells, r.updated_by, r.updated_at FROM table_rows r ${join} WHERE ${where.join(" AND ")} ORDER BY ${innerOrder} LIMIT ${bind(limit + 1)})`,
+    `p AS (SELECT ${inner} r.id, r.position, r.version, r.cells - ${omit} AS cells, CASE WHEN r.updated_by=r.via_form THEN NULL ELSE r.updated_by END AS updated_by, r.updated_at${answers ? `, ${ANSWER_SQL}` : ""} FROM table_rows r ${join} WHERE ${where.join(" AND ")} ORDER BY ${innerOrder} LIMIT ${bind(limit + 1)})`,
   ].join(", ")}
 SELECT x.change_seq, x.marked, ${SETTINGS_IN_FORCE} AS settings_on, p.* FROM (SELECT (SELECT change_seq FROM table_stores WHERE id=${s}) AS change_seq, ${markedSql} AS marked) x LEFT JOIN LATERAL (SELECT * FROM p) p ON true ORDER BY ${order.map((o) => `p.${o}`).join(", ")}`;
   const result = whole
@@ -1444,6 +1474,7 @@ SELECT x.change_seq, x.marked, ${SETTINGS_IN_FORCE} AS settings_on, p.* FROM (SE
       cells: row.cells,
       updatedBy: row.updated_by,
       updatedAt: row.updated_at,
+      ...(answers ? answerPart(row) : {}),
     })),
   };
 }
@@ -1451,11 +1482,11 @@ SELECT x.change_seq, x.marked, ${SETTINGS_IN_FORCE} AS settings_on, p.* FROM (SE
 /**
  * DG-583: every row of the table with only the cells `keys`, in position
  * order (a formula with ALLROWS is worked out over the whole table once per
- * read), private form answers left out. At most `max` rows: `{ rows, more }`,
+ * read), private form answers left out without `answers`. At most `max` rows: `{ rows, more }`,
  * `more` true when the table holds more than `max` (no rows are answered
  * then, the caller answers the formula as too large to work out here).
  */
-export async function columnRows(db, { storeId, keys, max }) {
+export async function columnRows(db, { storeId, keys, max, answers = null }) {
   const store = uuid(storeId, "store");
   if (!Array.isArray(keys)) throw invalid("keys");
   keys.forEach(key);
@@ -1466,7 +1497,7 @@ export async function columnRows(db, { storeId, keys, max }) {
             (SELECT jsonb_object_agg(k, r.cells->k) FROM unnest($2::text[]) AS k
               WHERE r.cells ? k) AS cells
        FROM table_rows r
-      WHERE r.store_id=$1::uuid AND NOT r.private_answer
+      WHERE r.store_id=$1::uuid AND ${shownSql(db, store, answers)}
       ORDER BY r.position, r.id
       LIMIT $3`,
     [store, keys, max + 1],
@@ -1501,14 +1532,17 @@ function havingSql({ of, op, value } = {}, bind, kept, summed, match) {
  * frequent; a column without one is left out. A name Atlas took that holds an
  * id is none (`keptTextSql`).
  */
-export async function unmatchedNames(db, { storeId, keys, max }) {
+export async function unmatchedNames(
+  db,
+  { storeId, keys, max, answers = null },
+) {
   const store = uuid(storeId, "store");
   const out = {};
   for (const k of keys) {
     const cell = `r.cells->${lit(key(k))}`;
     const { rows } = await runStatement(
       db,
-      `SELECT ${keptTextSql("e")} AS name, count(*)::int AS n, (sum(count(*)) OVER ())::int AS total FROM table_rows r CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(${cell})='array' THEN ${cell} ELSE '[]'::jsonb END) e WHERE r.store_id=$1::uuid AND NOT r.private_answer AND jsonb_typeof(e)='object' AND NOT e ? 'id' AND ${keptTextSql("e")} IS NOT NULL GROUP BY 1 ORDER BY 2 DESC, 1 LIMIT $2`,
+      `SELECT ${keptTextSql("e")} AS name, count(*)::int AS n, (sum(count(*)) OVER ())::int AS total FROM table_rows r CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(${cell})='array' THEN ${cell} ELSE '[]'::jsonb END) e WHERE r.store_id=$1::uuid AND ${shownSql(db, store, answers)} AND jsonb_typeof(e)='object' AND NOT e ? 'id' AND ${keptTextSql("e")} IS NOT NULL GROUP BY 1 ORDER BY 2 DESC, 1 LIMIT $2`,
       [store, max],
     );
     if (rows.length)
@@ -1546,7 +1580,7 @@ export async function sumColumn(
     filter = null,
     groupBy = null,
     having = [],
-    includePrivate = false,
+    answers = null,
     formulas = null,
   },
 ) {
@@ -1561,9 +1595,8 @@ export async function sumColumn(
   const map = columnMap(columns);
   const { values, bind } = binder();
   const s = `${bind(store)}::uuid`;
-  const where = [`r.store_id=${s}`];
-  if (!includePrivate) where.push("NOT r.private_answer");
-  const fx = formulaSqlOf(formulas, columns, {
+  const where = [`r.store_id=${s}`, shownSql(db, store, answers)];
+  const fx = formulaSqlOf(db, formulas, columns, {
     values,
     bind,
     scope: where.join(" AND "),
@@ -1641,7 +1674,7 @@ export async function sumColumn(
  */
 export async function columnRanges(
   db,
-  { storeId, columns, filter = null, includePrivate = false, formulas = null },
+  { storeId, columns, filter = null, answers = null, formulas = null },
 ) {
   const store = uuid(storeId, "store");
   const map = columnMap(columns);
@@ -1651,9 +1684,8 @@ export async function columnRanges(
   if (!ranged.length) return {};
   const { values, bind } = binder();
   const s = `${bind(store)}::uuid`;
-  const where = [`r.store_id=${s}`];
-  if (!includePrivate) where.push("NOT r.private_answer");
-  const fx = formulaSqlOf(formulas, columns, {
+  const where = [`r.store_id=${s}`, shownSql(db, store, answers)];
+  const fx = formulaSqlOf(db, formulas, columns, {
     values,
     bind,
     scope: where.join(" AND "),
@@ -1691,10 +1723,13 @@ export async function columnRanges(
  * `text`, case-insensitively (ILIKE with `%`, `_` and `\` escaped), in
  * position order: `[{ rowId, key, text }]`, at most `limit`, each with its
  * first matching column in `keys` order. A marked value matches on the text
- * it was typed as. Private form answers never match. One statement; the
+ * it was typed as. Private form answers match only with `answers`. One statement; the
  * caller bounds its time.
  */
-export async function findInRows(db, { storeId, keys, text, limit }) {
+export async function findInRows(
+  db,
+  { storeId, keys, text, limit, answers = null },
+) {
   const store = uuid(storeId, "store");
   if (!Array.isArray(keys) || !keys.length) return [];
   for (const k of keys) key(k);
@@ -1715,7 +1750,7 @@ export async function findInRows(db, { storeId, keys, text, limit }) {
           ORDER BY u.o
           LIMIT 1
        ) m
-      WHERE r.store_id=$1::uuid AND NOT r.private_answer
+      WHERE r.store_id=$1::uuid AND ${shownSql(db, store, answers)}
       ORDER BY r.position, r.id
       LIMIT $4`,
     [store, keys, pattern, limit],
@@ -1734,15 +1769,14 @@ export async function findInRows(db, { storeId, keys, text, limit }) {
  */
 export async function countRows(
   db,
-  { storeId, columns, filter = null, includePrivate = false, formulas = null },
+  { storeId, columns, filter = null, answers = null, formulas = null },
 ) {
   const store = uuid(storeId, "store");
   const map = columnMap(columns);
   const { values, bind } = binder();
   const s = `${bind(store)}::uuid`;
-  const where = [`r.store_id=${s}`];
-  if (!includePrivate) where.push("NOT r.private_answer");
-  const fx = formulaSqlOf(formulas, columns, {
+  const where = [`r.store_id=${s}`, shownSql(db, store, answers)];
+  const fx = formulaSqlOf(db, formulas, columns, {
     values,
     bind,
     scope: where.join(" AND "),
@@ -1991,6 +2025,18 @@ function foreignRows(bind, G, ownOnly) {
 }
 
 /**
+ * DG-590: the count of locked rows (`l`, with `via_form` and `created_by`)
+ * that are an answer of this very actor whose form hides who answered, among
+ * those `of` names. In the table nobody may change or delete such a row of
+ * their own: with their name on the change, or with the form's where anybody
+ * else's name stood, it would say whose answer it is. The write applies
+ * nothing unless it is 0, and the refusal (`ownHidden`) goes to this person
+ * alone: nothing is written that anyone else could read.
+ */
+const ownHiddenRows = (G, from, of = "true") =>
+  `(SELECT count(*) FROM ${from} WHERE l.via_form IS NOT NULL AND l.created_by=l.via_form AND ${of} AND ${answeredBy(G.s, "l.id", G.actor)})::int`;
+
+/**
  * DG-586: the SQL that keeps `table_links` in step with the link cells one
  * write touches, or null when it touches none (the statement then stays the
  * one a table without links has). `inp` is the statement's input: `id`,
@@ -2067,6 +2113,14 @@ function notOwn(chk) {
   if (chk && Number(chk.foreign_rows) > 0)
     throw new TableRowsError("not-own-row", {
       rows: Number(chk.foreign_rows),
+    });
+}
+
+/** A write that would change, delete or bring back the actor's own hidden answer: `own-hidden-answer`. */
+function ownHidden(chk) {
+  if (chk && Number(chk.own_hidden) > 0)
+    throw new TableRowsError("own-hidden-answer", {
+      rows: Number(chk.own_hidden),
     });
 }
 
@@ -2237,13 +2291,23 @@ SELECT ${G.checks}, (SELECT row_to_json(chk) FROM chk) AS chk, (SELECT count(*) 
  * (at most 500), all or none. A row whose version is not `version` (or that
  * is gone) applies nothing: `cell-changed`, naming for each such row its
  * current version, the current values of the cells the caller sent, and the
- * author of each. A private form answer is absent here, as in readPage: it
+ * author of each. A private form answer is absent without `answers`: it
  * answers as a row id that does not exist, never its cells. A row with
  * `stay: true` (DG-585: a move onto its own spot; no cells, no position)
  * passes every check of the write, its version and own-row ones included,
  * and then is not written: no new version, no change entry; it answers its
  * current version, and a call of only such rows answers the store's current
  * change number. Answers `{ seq, rows: [{ id, version }], marked }`.
+ *
+ * DG-590: with `answers`, the scope of this store (table-answer-scope.mjs),
+ * private form answers are rows like any other. A change of a private answer
+ * is marked so on both sides, whoever makes it. The actor's own answer of a
+ * form that hides names is refused (`ownHidden`) unless the row only moves,
+ * which names the actor as every other move does, or `structural` is true: a
+ * change of the table that reaches every row, as the rename of a choice, says
+ * nothing about one of them, and reaches the answers the actor does not see
+ * too: a clash there would answer them, so its caller holds the store's lock
+ * and sends the versions it read under it.
  *
  * DG-590: with `answer` (`answerOf`) the one row must be this form's answer of
  * the person writing (`answeredBy`), private or not; any other row answers as
@@ -2262,7 +2326,9 @@ export async function setRows(
     limits = TABLE_LIMIT_DEFAULTS,
     ownOnly = false,
     relink = false,
+    structural = false,
     answer = null,
+    answers = null,
     check = null,
   },
 ) {
@@ -2307,7 +2373,9 @@ export async function setRows(
   const form = answerOf(answer, input, via, []);
   const readable = form
     ? `r.via_form=${bind(form.formId)}::uuid AND ${answeredBy("r.store_id", "r.id", G.actor)}`
-    : "NOT r.private_answer";
+    : structural === true
+      ? "true"
+      : shownSql(db, store, answers);
   const own = form !== null || ownOnly;
   const author = own ? "nw.author" : G.actor;
   const keys = `${bind(personKeys([...map.values()]))}::text[]`;
@@ -2315,18 +2383,26 @@ export async function setRows(
     peopleIn(keys, "nw.old->pk.k IS DISTINCT FROM nw.cells->pk.k"),
   );
   const changed = (side) =>
-    `COALESCE((SELECT jsonb_object_agg(k, nw.${side}->k) FROM jsonb_object_keys(nw.old || nw.cells) k WHERE nw.old->k IS DISTINCT FROM nw.cells->k), '{}'::jsonb) || CASE WHEN nw.old_position IS DISTINCT FROM nw.position THEN jsonb_build_object('${POSITION_KEY}', nw.${side === "old" ? "old_position" : "position"}::text) ELSE '{}'::jsonb END || ${people}${form ? ` || ${privateMark("nw")}` : ""}`;
+    `COALESCE((SELECT jsonb_object_agg(k, nw.${side}->k) FROM jsonb_object_keys(nw.old || nw.cells) k WHERE nw.old->k IS DISTINCT FROM nw.cells->k), '{}'::jsonb) || CASE WHEN nw.old_position IS DISTINCT FROM nw.position THEN jsonb_build_object('${POSITION_KEY}', nw.${side === "old" ? "old_position" : "position"}::text) ELSE '{}'::jsonb END || ${people} || ${privateMark("nw")}`;
+  const mine =
+    form || structural === true
+      ? "0"
+      : ownHiddenRows(
+          G,
+          "l JOIN inp ON inp.id=l.id",
+          "(inp.cells <> '{}'::jsonb OR inp.clear <> '[]'::jsonb)",
+        );
   const fits = unchangedSql(bind, check);
   const sql = `WITH ${[
     ...G.ctes,
     ...(fits ? [fits.cte] : []),
     `inp AS (SELECT x.* FROM ROWS FROM (jsonb_to_recordset(${bind(JSON.stringify(input))}::jsonb) AS (id uuid, version integer, stay boolean, position numeric, cells jsonb, clear jsonb)) WITH ORDINALITY AS x(id, version, stay, position, cells, clear, ord))`,
-    `l AS (SELECT r.id, r.cells, r.version, r.position, r.created_by, r.updated_by, r.updated_at${form ? ", r.private_answer AS private" : ""}${own ? `, ${ownAuthor(G)}` : ""} FROM table_rows r WHERE r.store_id=${G.s} AND r.id IN (SELECT id FROM inp) AND ${readable} AND EXISTS (SELECT 1 FROM s) ORDER BY r.id FOR UPDATE OF r)`,
+    `l AS (SELECT r.id, r.cells, r.version, r.position, r.created_by, r.updated_by, r.updated_at, r.via_form, r.private_answer AS private${own ? `, ${ownAuthor(G)}` : ""} FROM table_rows r WHERE r.store_id=${G.s} AND r.id IN (SELECT id FROM inp) AND ${readable} AND EXISTS (SELECT 1 FROM s) ORDER BY r.id FOR UPDATE OF r)`,
     `bad AS (SELECT inp.id FROM inp LEFT JOIN l ON l.id=inp.id WHERE l.id IS NULL OR l.version<>inp.version)`,
-    `nw AS (SELECT l.id, l.cells AS old, (l.cells || inp.cells) - ARRAY(SELECT jsonb_array_elements_text(inp.clear)) AS cells, l.position AS old_position, COALESCE(inp.position, l.position) AS position, inp.ord${form ? ", l.private" : ""}${own ? ", l.author" : ""} FROM l JOIN inp ON inp.id=l.id WHERE NOT inp.stay)`,
+    `nw AS (SELECT l.id, l.cells AS old, (l.cells || inp.cells) - ARRAY(SELECT jsonb_array_elements_text(inp.clear)) AS cells, l.position AS old_position, COALESCE(inp.position, l.position) AS position, inp.ord, l.private${own ? ", l.author" : ""} FROM l JOIN inp ON inp.id=l.id WHERE NOT inp.stay)`,
     ...(links?.ctes ?? []),
-    `chk AS (SELECT s.id, s.change_seq, s.row_count, s.bytes, GREATEST(s.tail, (SELECT max(position) FROM nw)) AS tail, (SELECT count(*) FROM bad)::int AS clashes, ${foreign} AS foreign_rows, (SELECT COALESCE(max(octet_length(cells::text)), 0) FROM nw)${form ? ` + ${bind(form.padding)}::int` : ""} AS widest, s.bytes + (SELECT COALESCE(sum(octet_length(cells::text) - octet_length(old::text)), 0) FROM nw) AS bytes_after${links ? `, ${links.lost} AS lost_links` : ""} FROM s)`,
-    `go AS (SELECT * FROM chk WHERE ${links ? "lost_links=0 AND " : ""}clashes=0 AND foreign_rows=0 AND widest <= ${bind(limits.bytesPerRow)} AND bytes_after <= ${bind(limits.bytesPerTable)})`,
+    `chk AS (SELECT s.id, s.change_seq, s.row_count, s.bytes, GREATEST(s.tail, (SELECT max(position) FROM nw)) AS tail, (SELECT count(*) FROM bad)::int AS clashes, ${foreign} AS foreign_rows, ${mine} AS own_hidden, (SELECT COALESCE(max(octet_length(cells::text)), 0) FROM nw)${form ? ` + ${bind(form.padding)}::int` : ""} AS widest, s.bytes + (SELECT COALESCE(sum(octet_length(cells::text) - octet_length(old::text)), 0) FROM nw) AS bytes_after${links ? `, ${links.lost} AS lost_links` : ""} FROM s)`,
+    `go AS (SELECT * FROM chk WHERE ${links ? "lost_links=0 AND " : ""}clashes=0 AND foreign_rows=0 AND own_hidden=0 AND widest <= ${bind(limits.bytesPerRow)} AND bytes_after <= ${bind(limits.bytesPerTable)})`,
     `w AS (UPDATE table_rows SET cells=nw.cells, position=nw.position, version=table_rows.version + 1, updated_by=${author}, updated_at=clock_timestamp() FROM nw, go WHERE table_rows.store_id=${G.s} AND table_rows.id=nw.id RETURNING table_rows.id, table_rows.version)`,
     `c AS (INSERT INTO table_row_changes(store_id, seq, row_id, actor, via, before, after) SELECT ${G.s}, go.change_seq + row_number() OVER (ORDER BY nw.ord), nw.id, ${author}, ${bind(viaOf(via))}, ${changed("old")}, ${changed("cells")} FROM nw, go RETURNING seq)`,
     ...(links?.writes ?? []),
@@ -2337,6 +2413,7 @@ SELECT ${G.checks}, (SELECT row_to_json(chk) FROM chk) AS chk, (SELECT count(*) 
   refused(row);
   await checkTypes(check, input, row.unchanged);
   notOwn(row.chk);
+  ownHidden(row.chk);
   if (row.clashes?.length) {
     const sent = new Map(
       input.map((r) => [r.id, [...Object.keys(r.cells), ...r.clear]]),
@@ -2387,14 +2464,14 @@ function comparePositions(a, b) {
  * the transaction's policy lock, the guarded statements' own order), so no
  * other write lands between this read and the `setRows` that writes the
  * answer. An `after` that is the row itself, not a row of this store, or a
- * private form answer is `invalid-input` (reason `after`), a hidden row
+ * private form answer (without `answers`) is `invalid-input` (reason `after`), a hidden row
  * answered as a missing one. Answers a Map of row id to position; a full
  * gap is `position-exhausted`. A row already right after its anchor (or
  * already first for null), before any other move of the call, maps to null:
  * it stays where it is, and the caller writes nothing for it. Run it inside
  * a store transaction.
  */
-export async function movePositions(db, { storeId, moves }) {
+export async function movePositions(db, { storeId, moves, answers = null }) {
   const store = uuid(storeId, "store");
   const list = batch(moves).map((move) => {
     const id = uuid(move?.id, "row");
@@ -2413,7 +2490,7 @@ export async function movePositions(db, { storeId, moves }) {
     for (const row of (
       await runStatement(
         db,
-        "SELECT id, position::text AS position FROM table_rows WHERE store_id=$1::uuid AND id = ANY($2::uuid[]) AND NOT private_answer",
+        `SELECT r.id, r.position::text AS position FROM table_rows r WHERE r.store_id=$1::uuid AND r.id = ANY($2::uuid[]) AND ${shownSql(db, store, answers)}`,
         [store, anchors],
       )
     ).rows)
@@ -2435,7 +2512,7 @@ export async function movePositions(db, { storeId, moves }) {
       const here = (
         await runStatement(
           db,
-          "SELECT (SELECT p.id FROM table_rows p WHERE p.store_id=r.store_id AND p.id<>r.id AND (p.position, p.id) < (r.position, r.id) ORDER BY p.position DESC, p.id DESC LIMIT 1) AS before FROM table_rows r WHERE r.store_id=$1::uuid AND r.id=$2::uuid AND NOT r.private_answer",
+          `SELECT (SELECT p.id FROM table_rows p WHERE p.store_id=r.store_id AND p.id<>r.id AND (p.position, p.id) < (r.position, r.id) ORDER BY p.position DESC, p.id DESC LIMIT 1) AS before FROM table_rows r WHERE r.store_id=$1::uuid AND r.id=$2::uuid AND ${shownSql(db, store, answers)}`,
           [store, move.id],
         )
       ).rows[0];
@@ -2509,8 +2586,9 @@ export async function emptyCopiedCells(db, { storeId, rowIds }) {
  * version is given and differs applies nothing (`cell-changed`); a row
  * already gone is skipped. The change keeps the whole row in `before`; the
  * row's own link entries go with it. A private form answer is absent here,
- * as in readPage: skipped as gone, unless `includePrivate` (a caller that may
- * delete answers). A private answer's change is marked `"@private": true` on
+ * as in readPage: skipped as gone, unless `answers` is the scope of this store
+ * (table-answer-scope.mjs). The actor's own answer of a form that hides names
+ * is refused (`ownHidden`, DG-590). A private answer's change is marked `"@private": true` on
  * its `before` side (DG-615), so a table restore never adds it back. The
  * `before` side also names who added the row (`"@by"`, `CREATOR_KEY`,
  * DG-585), for an undelete: of an answer that hides who sent it, the form's
@@ -2538,7 +2616,7 @@ export async function deleteRows(
     via,
     columns = null,
     ownOnly = false,
-    includePrivate = false,
+    answers = null,
   },
 ) {
   const store = uuid(storeId, "store");
@@ -2559,11 +2637,11 @@ export async function deleteRows(
   const sql = `WITH ${[
     ...G.ctes,
     `inp AS (SELECT x.* FROM ROWS FROM (jsonb_to_recordset(${bind(JSON.stringify(input))}::jsonb) AS (id uuid, version integer)) WITH ORDINALITY AS x(id, version, ord))`,
-    `l AS (SELECT r.id, r.cells, r.version, r.position, r.created_by, r.updated_by, r.updated_at, r.private_answer AS private${ownOnly ? `, ${ownAuthor(G)}` : ""} FROM table_rows r WHERE r.store_id=${G.s} AND r.id IN (SELECT id FROM inp)${includePrivate ? "" : " AND NOT r.private_answer"} AND EXISTS (SELECT 1 FROM s) ORDER BY r.id FOR UPDATE OF r)`,
+    `l AS (SELECT r.id, r.cells, r.version, r.position, r.created_by, r.updated_by, r.updated_at, r.via_form, r.private_answer AS private${ownOnly ? `, ${ownAuthor(G)}` : ""} FROM table_rows r WHERE r.store_id=${G.s} AND r.id IN (SELECT id FROM inp) AND ${shownSql(db, store, answers)} AND EXISTS (SELECT 1 FROM s) ORDER BY r.id FOR UPDATE OF r)`,
     `bad AS (SELECT inp.id FROM inp JOIN l ON l.id=inp.id WHERE inp.version IS NOT NULL AND l.version<>inp.version)`,
     `nw AS (SELECT l.id, l.cells, l.position, l.private, l.created_by${ownOnly ? ", l.author" : ""}, inp.ord FROM l JOIN inp ON inp.id=l.id)`,
-    `chk AS (SELECT s.id, s.change_seq, s.row_count, s.bytes, (SELECT count(*) FROM bad)::int AS clashes, ${foreign} AS foreign_rows, (SELECT jsonb_agg(DISTINCT k.target_row_id) FROM table_links k JOIN table_stores cp ON cp.id=k.store_id AND ${holdsOrigins("cp")} WHERE k.target_store_id=${G.s} AND k.target_row_id IN (SELECT id FROM l)) AS origins FROM s)`,
-    `go AS (SELECT * FROM chk WHERE clashes=0 AND foreign_rows=0 AND origins IS NULL)`,
+    `chk AS (SELECT s.id, s.change_seq, s.row_count, s.bytes, (SELECT count(*) FROM bad)::int AS clashes, ${foreign} AS foreign_rows, ${ownHiddenRows(G, "l")} AS own_hidden, (SELECT jsonb_agg(DISTINCT k.target_row_id) FROM table_links k JOIN table_stores cp ON cp.id=k.store_id AND ${holdsOrigins("cp")} WHERE k.target_store_id=${G.s} AND k.target_row_id IN (SELECT id FROM l)) AS origins FROM s)`,
+    `go AS (SELECT * FROM chk WHERE clashes=0 AND foreign_rows=0 AND own_hidden=0 AND origins IS NULL)`,
     `w AS (DELETE FROM table_rows r USING nw, go WHERE r.store_id=${G.s} AND r.id=nw.id RETURNING r.id, octet_length(r.cells::text) AS size)`,
     `lk AS (DELETE FROM table_links k USING nw, go WHERE k.store_id=${G.s} AND k.row_id=nw.id)`,
     // DG-588: a deleted row leaves every copy taken of the table at once.
@@ -2579,6 +2657,7 @@ SELECT ${G.checks}, (SELECT row_to_json(chk) FROM chk) AS chk, (SELECT count(*) 
     const row = (await runStatement(db, prepared(sql), values)).rows[0];
     refused(row);
     notOwn(row.chk);
+    ownHidden(row.chk);
     if (row.clashes?.length)
       throw new TableRowsError("cell-changed", {
         rows: row.clashes.map((c) => ({ ...c, cells: {}, authors: {} })),
@@ -2814,7 +2893,8 @@ export async function answerStores(
 /**
  * One page of the answers of `subjectId` in `storeIds`, newest first
  * (`answeredAt`, then store and row id, descending): `{ rows: [{ storeId,
- * rowId, answeredAt, private, cells }], next }`. `after` is the previous
+ * rowId, answeredAt, private, changed, cells }], next }`, `changed` whether
+ * somebody else changed a cell of it since. `after` is the previous
  * page's `next` (`{ at, store, row }`, `at` with microseconds); `next` is
  * null on the last page.
  */
@@ -2839,6 +2919,10 @@ export async function answerPage(
   const { rows } = await runStatement(
     db,
     `SELECT r.store_id, r.id, r.cells, r.private_answer,
+            EXISTS (SELECT 1 FROM public.table_row_changes c
+                     WHERE c.store_id=r.store_id AND c.row_id=r.id AND c.actor<>r.created_by
+                       AND c.before IS NOT NULL AND c.after IS NOT NULL
+                       AND EXISTS (SELECT 1 FROM jsonb_object_keys(c.before || c.after) k WHERE left(k, 1) <> '@')) AS changed,
             to_char(r.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS at
        FROM ${ANSWERS_OF_PERSON} o
        JOIN public.table_rows r ON r.store_id=o.store_id AND r.id=o.id
@@ -2852,6 +2936,7 @@ export async function answerPage(
     rowId: row.id,
     answeredAt: new Date(row.at).toISOString(),
     private: row.private_answer === true,
+    changed: row.changed === true,
     cells: row.cells ?? {},
     at: row.at,
   }));
@@ -2920,9 +3005,9 @@ SELECT ${G.checks}, (SELECT max(seq) FROM c) AS seq, (SELECT count(*) FROM w)::i
 
 /**
  * DG-586: the rows `rowIds` of a store with only the cells `keys`, a private
- * form answer left out: `Map<rowId, cells>`. The caller decided the rights.
+ * form answer left out without `answers`: `Map<rowId, cells>`. The caller decided the rights.
  */
-export async function rowsById(db, { storeId, keys, rowIds }) {
+export async function rowsById(db, { storeId, keys, rowIds, answers = null }) {
   const store = uuid(storeId, "store");
   keys.forEach(key);
   const ids = [...new Set(rowIds.map((id) => uuid(id, "row")))];
@@ -2933,7 +3018,7 @@ export async function rowsById(db, { storeId, keys, rowIds }) {
             (SELECT jsonb_object_agg(k, r.cells->k) FROM unnest($2::text[]) AS k
               WHERE r.cells ? k) AS cells
        FROM table_rows r
-      WHERE r.store_id=$1::uuid AND r.id = ANY($3::uuid[]) AND NOT r.private_answer`,
+      WHERE r.store_id=$1::uuid AND r.id = ANY($3::uuid[]) AND ${shownSql(db, store, answers)}`,
     [store, keys, ids],
   );
   return new Map(rows.map((row) => [row.id, row.cells ?? {}]));
@@ -2943,11 +3028,12 @@ export async function rowsById(db, { storeId, keys, rowIds }) {
  * DG-586: the rows of `sourceStoreId` whose link column `linkKey` points to a
  * row of `storeId` (to one of `rowIds`, or any when null), with only the cells
  * `keys`: `{ rows: [{ to, id, cells }], more }`, `more` true (and no rows) past
- * `max`. Private form answers are left out. The caller decided the rights.
+ * `max`. Private form answers are left out without `answers`, the scope of
+ * `sourceStoreId`. The caller decided the rights.
  */
 export async function linkingRows(
   db,
-  { storeId, sourceStoreId, linkKey, rowIds = null, keys, max },
+  { storeId, sourceStoreId, linkKey, rowIds = null, keys, max, answers = null },
 ) {
   key(linkKey);
   keys.forEach(key);
@@ -2962,7 +3048,7 @@ export async function linkingRows(
        JOIN table_rows x ON x.store_id=l.store_id AND x.id=l.row_id
       WHERE l.target_store_id=$1::uuid AND l.store_id=$2::uuid AND l.column_key=$3
         AND ($5::uuid[] IS NULL OR l.target_row_id = ANY($5::uuid[]))
-        AND NOT x.private_answer
+        AND ${shownSql(db, sourceStoreId, answers, "x")}
       ORDER BY l.target_row_id, x.position, x.id
       LIMIT $6`,
     [
@@ -2988,12 +3074,13 @@ export async function linkingRows(
 /**
  * DG-586: the rows whose link column `linkKey` names `rowId`, in their table's
  * order: `{ count, rows: [{ id, cells }] }`, `count` all of them, `rows` at
- * most `limit`. Private answers are neither counted nor answered. The caller
+ * most `limit`. Private answers are neither counted nor answered without
+ * `answers`, the scope of `sourceStoreId`. The caller
  * decided the rights.
  */
 export async function rowsLinkingTo(
   db,
-  { storeId, sourceStoreId, linkKey, rowId, keys, limit },
+  { storeId, sourceStoreId, linkKey, rowId, keys, limit, answers = null },
 ) {
   key(linkKey);
   keys.forEach(key);
@@ -3004,7 +3091,7 @@ export async function rowsLinkingTo(
          FROM table_links l
          JOIN table_rows x ON x.store_id=l.store_id AND x.id=l.row_id
         WHERE l.target_store_id=$1::uuid AND l.store_id=$2::uuid AND l.column_key=$3
-          AND l.target_row_id=$4::uuid AND NOT x.private_answer)
+          AND l.target_row_id=$4::uuid AND ${shownSql(db, sourceStoreId, answers, "x")})
      SELECT (SELECT count(*)::int FROM n) AS count, n.id,
             (SELECT jsonb_object_agg(k, n.cells->k) FROM unnest($5::text[]) AS k
               WHERE n.cells ? k) AS cells
@@ -3027,7 +3114,9 @@ export async function rowsLinkingTo(
 /**
  * DG-586: how many rows of each table still name one of `rowIds` (rows of
  * `storeId`): `[{ documentId, keys, count }]` (`keys` the link columns),
- * the most first, at most `limit` tables. Private answers are not counted. The caller decides which
+ * the most first, at most `limit` tables. Private answers are not in `count`
+ * but apart in `answers`, for a caller that sees them (`showsAnswers` with
+ * `storeId` and `moved`). The caller decides which
  * of the tables may be mentioned. DG-593: a copy of plain values links
  * nothing (`holdsOrigins`): its entries say where its cells came from, so it is
  * no such table.
@@ -3035,9 +3124,9 @@ export async function rowsLinkingTo(
 export async function rowsNaming(db, { storeId, rowIds, limit }) {
   const { rows } = await runStatement(
     db,
-    `SELECT l.store_id AS store, ts.document_id AS document, array_agg(DISTINCT l.column_key) AS keys, count(DISTINCT l.row_id)::int AS count
+    `SELECT l.store_id AS store, ts.document_id AS document, array_agg(DISTINCT l.column_key) AS keys, count(DISTINCT l.row_id) FILTER (WHERE NOT x.private_answer)::int AS count, count(DISTINCT l.row_id) FILTER (WHERE x.private_answer)::int AS answers, bool_or(${movedSql("ts")}) AS moved
        FROM table_links l
-       JOIN table_rows x ON x.store_id=l.store_id AND x.id=l.row_id AND NOT x.private_answer
+       JOIN table_rows x ON x.store_id=l.store_id AND x.id=l.row_id
        JOIN table_stores ts ON ts.id=l.store_id AND NOT (${holdsOrigins("ts")})
       WHERE l.target_store_id=$1::uuid AND l.target_row_id=ANY($2::uuid[])
       GROUP BY l.store_id, ts.document_id
@@ -3048,6 +3137,9 @@ export async function rowsNaming(db, { storeId, rowIds, limit }) {
     documentId: row.document,
     keys: row.keys,
     count: row.count,
+    answers: row.answers,
+    storeId: row.store,
+    moved: row.moved,
   }));
 }
 
@@ -3574,6 +3666,12 @@ export async function handOverStores(
  * the mark), and where nothing says who added it, the form does, never the
  * restorer. With `ownOnly` the restorer is its own person, so a row that hides
  * who answered keeps their name out of its change too (as `ownAuthor`).
+ *
+ * DG-590 (590-B2): an answer that was private comes back private, and its
+ * change says so: the statement reads that from the row's own delete, never
+ * from the caller, and an answer whose delete is not there any more comes back
+ * private. The actor's own answer of a form that hides names is refused
+ * (`ownHidden`), as in `deleteRows`.
  */
 export async function restoreRows(
   db,
@@ -3621,13 +3719,13 @@ export async function restoreRows(
   const sql = `WITH ${[
     ...G.ctes,
     ...(fits ? [fits.cte] : []),
-    `inp AS (SELECT x.id, x.position, x.cells, COALESCE(x.created_by, fe.form_id, ${G.actor}) AS created_by, fe.form_id, x.ord FROM ROWS FROM (jsonb_to_recordset(${bind(JSON.stringify(input))}::jsonb) AS (id uuid, position numeric, cells jsonb, created_by uuid)) WITH ORDINALITY AS x(id, position, cells, created_by, ord) LEFT JOIN form_answers fe ON fe.store_id=${G.s} AND fe.row_id=x.id AND fe.gone_at IS NOT NULL)`,
+    `inp AS (SELECT x.id, x.position, x.cells, COALESCE(x.created_by, fe.form_id, ${G.actor}) AS created_by, fe.form_id, COALESCE((SELECT h.before ? '${PRIVATE_KEY}' FROM table_row_changes h WHERE h.store_id=${G.s} AND h.row_id=x.id AND h.before IS NOT NULL AND h.after IS NULL ORDER BY h.seq DESC LIMIT 1), fe.form_id IS NOT NULL) AS private, COALESCE(fe.respondent=${G.actor} AND COALESCE(x.created_by, fe.form_id)=fe.form_id, false) AS mine, x.ord FROM ROWS FROM (jsonb_to_recordset(${bind(JSON.stringify(input))}::jsonb) AS (id uuid, position numeric, cells jsonb, created_by uuid)) WITH ORDINALITY AS x(id, position, cells, created_by, ord) LEFT JOIN form_answers fe ON fe.store_id=${G.s} AND fe.row_id=x.id AND fe.gone_at IS NOT NULL)`,
     `taken AS (SELECT r.id FROM table_rows r WHERE r.store_id=${G.s} AND r.id IN (SELECT id FROM inp))`,
     ...(links?.ctes ?? []),
-    `chk AS (SELECT s.id, s.change_seq, s.row_count, s.bytes, GREATEST(s.tail, (SELECT max(position) FROM inp)) AS tail, (SELECT count(*) FROM taken)::int AS clashes, (SELECT COALESCE(max(octet_length(cells::text)), 0) FROM inp) AS widest, s.bytes + (SELECT COALESCE(sum(octet_length(cells::text)), 0) FROM inp) AS bytes_after, (SELECT COALESCE(sum(row_count), 0) FROM table_stores w WHERE w.tenant_id=s.tenant_id) AS workspace_rows FROM s)`,
-    `go AS (SELECT * FROM chk WHERE clashes=0 AND widest <= ${bind(limits.bytesPerRow)} AND row_count + ${bind(n)} <= ${bind(limits.rowsPerTable)} AND bytes_after <= ${bind(limits.bytesPerTable)} AND workspace_rows + ${bind(n)} <= ${bind(limits.rowsPerWorkspace)})`,
-    `w AS (INSERT INTO table_rows(store_id, id, position, cells, created_by, updated_by, via_form) SELECT ${G.s}, inp.id, inp.position, inp.cells, inp.created_by, ${author}, inp.form_id FROM inp, go RETURNING id, version, position)`,
-    `c AS (INSERT INTO table_row_changes(store_id, seq, row_id, actor, via, before, after) SELECT ${G.s}, go.change_seq + inp.ord, inp.id, ${author}, ${bind(viaOf(via))}, NULL, inp.cells || jsonb_build_object('${POSITION_KEY}', inp.position::text) || ${people} FROM inp, go RETURNING seq)`,
+    `chk AS (SELECT s.id, s.change_seq, s.row_count, s.bytes, GREATEST(s.tail, (SELECT max(position) FROM inp)) AS tail, (SELECT count(*) FROM taken)::int AS clashes, (SELECT count(*) FROM inp WHERE mine)::int AS own_hidden, (SELECT COALESCE(max(octet_length(cells::text)), 0) FROM inp) AS widest, s.bytes + (SELECT COALESCE(sum(octet_length(cells::text)), 0) FROM inp) AS bytes_after, (SELECT COALESCE(sum(row_count), 0) FROM table_stores w WHERE w.tenant_id=s.tenant_id) AS workspace_rows FROM s)`,
+    `go AS (SELECT * FROM chk WHERE clashes=0 AND own_hidden=0 AND widest <= ${bind(limits.bytesPerRow)} AND row_count + ${bind(n)} <= ${bind(limits.rowsPerTable)} AND bytes_after <= ${bind(limits.bytesPerTable)} AND workspace_rows + ${bind(n)} <= ${bind(limits.rowsPerWorkspace)})`,
+    `w AS (INSERT INTO table_rows(store_id, id, position, cells, created_by, updated_by, via_form, private_answer) SELECT ${G.s}, inp.id, inp.position, inp.cells, inp.created_by, ${author}, inp.form_id, inp.private FROM inp, go RETURNING id, version, position)`,
+    `c AS (INSERT INTO table_row_changes(store_id, seq, row_id, actor, via, before, after) SELECT ${G.s}, go.change_seq + inp.ord, inp.id, ${author}, ${bind(viaOf(via))}, NULL, inp.cells || jsonb_build_object('${POSITION_KEY}', inp.position::text) || ${people} || ${privateMark("inp")} FROM inp, go RETURNING seq)`,
     ...(links?.writes ?? []),
     `n AS (UPDATE table_stores SET change_seq=go.change_seq + ${bind(n)}, row_count=go.row_count + ${bind(n)}, bytes=go.bytes_after, tail=go.tail FROM go WHERE table_stores.id=go.id RETURNING table_stores.change_seq)`,
   ].join(",\n")}
@@ -3635,6 +3733,7 @@ SELECT ${G.checks}, (SELECT row_to_json(chk) FROM chk) AS chk, (SELECT count(*) 
   const row = (await runStatement(db, prepared(sql), values)).rows[0];
   refused(row);
   await checkTypes(check, input, row.unchanged);
+  ownHidden(row.chk);
   if (row.taken?.length)
     throw new TableRowsError("cell-changed", {
       rows: row.taken.map((id) => ({

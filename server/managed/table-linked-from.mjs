@@ -1,5 +1,6 @@
 import { tableRef } from "./table-links.mjs";
 import { StoreError } from "./store-errors.mjs";
+import { showsAnswers } from "./table-answer-scope.mjs";
 import { rowsLinkingTo, rowsNaming } from "./table-rows.mjs";
 
 /**
@@ -185,6 +186,7 @@ export async function findLinkedFrom(
                   rowId,
                   keys: await graph.nameCells(source),
                   limit: LINKED_FROM_LIMITS.rows,
+                  answers: source.answers,
                 })
               : { count: 0, rows: [] };
         out.push({
@@ -210,7 +212,8 @@ export async function findLinkedFrom(
 /**
  * How many rows still name one of the rows just deleted (`rowIds`), in the
  * tables this person can open: what a delete says, so the person knows whose
- * cells now read "…, deleted". 0 also when counting ran out of time: the
+ * cells now read "…, deleted". DG-590: a private form answer counts only for
+ * somebody who sees it there. 0 also when counting ran out of time: the
  * delete is done and is never refused for the count. `graphOf()` answers the
  * table's graph; it is not asked when no row names them.
  */
@@ -235,7 +238,14 @@ export async function countRowsNaming(
         naming.keys.includes(column.key) &&
         tableRef(column) === documentId,
     );
-    if (linking) count += naming.count;
+    if (!linking) continue;
+    count += naming.count;
+    // DG-590: form answers only for somebody who sees them in that table.
+    if (
+      source.storeId === naming.storeId &&
+      showsAnswers(tx, naming.storeId, source.answers, naming.moved)
+    )
+      count += naming.answers;
   }
   return count;
 }

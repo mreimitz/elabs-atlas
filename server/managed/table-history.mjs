@@ -22,6 +22,13 @@ import {
 } from "./table-type-check.mjs";
 import { NOT_KNOWN, asColumnsNow } from "./table-person-history.mjs";
 import {
+  answersFor,
+  movedSql,
+  openedAsDraft,
+  showsAnswers,
+} from "./table-answer-scope.mjs";
+import { actorPart, authorsFor, openForms } from "./table-answer-author.mjs";
+import {
   PLAIN_COLUMN_TYPES,
   POSITION_KEY,
   PRIVATE_KEY,
@@ -49,9 +56,11 @@ import {
  * the cells of the head definition's plain and link columns (`cellsOf`; a
  * link into a table the reader cannot open shows only typed text), so a
  * removed column's cells, which removing it keeps in the log
- * (`removeColumnCells`), never show; and a private form answer has no
- * history at all (`not-found`, as the rows API answers it: a row that does
- * not exist), its removed cells included.
+ * (`removeColumnCells`), never show; and a private form answer has a history
+ * only for somebody who sees it in the table (DG-590), for anyone else none at
+ * all (`not-found`, as the rows API answers it: a row that does not exist),
+ * its removed cells included. Where a form hides who answered, a change says
+ * through which form in place of the person (table-answer-author.mjs).
  *
  * Restore. Back to the table's state right after change number `seq` (the
  * store's change sequence), or at a moment `at` (the state after the last
@@ -73,8 +82,11 @@ import {
  *   then, with who added it as its creator, read as undelete reads it (its
  *   last delete's `"@by"`, else its first add), the restorer only when the
  *   log names no one;
- * - a private form answer: never touched and never listed, and one deleted
- *   since stays deleted. A row is a private answer when it is one now
+ * - a private form answer this person does not see in the table (DG-590,
+ *   `seesIn`): never touched and never listed, and one deleted since stays
+ *   deleted. For everybody who reads the draft it is a row like any other,
+ *   except the respondent's own answer of a form that hides names, which the
+ *   row store refuses them (`own-hidden-answer`). A row is a private answer when it is one now
  *   (`private_answer`) or when any of its changes read carries
  *   `"@private": true` (`PRIVATE_KEY`) on either side: whatever writes a
  *   private answer's change (a form's answer, its deletion) marks it so, as
@@ -85,7 +97,8 @@ import {
  * whose last change is a delete within the 90 days, newest delete first, in
  * pages by the delete's change number, each with the plain cells it had
  * (`cellsOf`). Rights as a history (`document.read`); a private form
- * answer is never listed (a mark on any of its changes). Only deletes a row
+ * answer (a mark on any of its changes) is listed only for somebody who sees
+ * it in the table. Only deletes a row
  * restore can still reach are listed: the last `changesPerRestore` changes,
  * a range of the log's primary key `(store_id, seq)`, never a scan of the
  * store's whole log. A row restore to the delete's change number minus 1
@@ -124,8 +137,8 @@ import {
  * `not-deleted` with a reason per refused id: `live` (the row exists now),
  * `expired` (its delete is older than the 90 days the log keeps) or
  * `unknown` (never in this table, erased, its last change no delete, or a
- * private form answer, which is never told apart from a row that does not
- * exist). Rights as deleting rows: `table.rows.write`, a reader is
+ * private form answer this person does not see, which is never told apart from
+ * a row that does not exist). Rights as deleting rows: `table.rows.write`, a reader is
  * `forbidden`; with `rows.own` only rows the person added (`not-own-row`,
  * failing closed when the log names no creator). Who added a row is the
  * creator its delete recorded (`"@by"`, `CREATOR_KEY`), else the first add
@@ -135,7 +148,7 @@ import {
  * learns whether another person's row is live, expired or unknown. Limits: at most `rowsPerRestore` ids and `bytesPerRestore` bytes of the
  * deletes' recorded cells (summed in the database before any is read), and
  * the table's own capacity (`restoreRows`). Not brought back: cells of
- * columns removed since and the row's form origin. Its links come back with
+ * columns removed since. An answer stays the answer it was (`restoreRows`). Its links come back with
  * it (DG-586); one to a row deleted since shows as deleted.
  */
 
@@ -263,9 +276,9 @@ export function rowsThen(changes, current) {
  * What restoring the rows of `ids` to `then` changes, in the row store's
  * words, and the list a person is shown. `current` as in `rowsThen` (plus
  * `version` and `private`), `keys` the plain and link columns' keys of the head
- * definition, `position` whether positions are restored too. A private
- * answer (one now, one in `privateIds`, or one whose state then says so) is
- * never touched, listed or added back. A cell whose value then is `NOT_KNOWN`
+ * definition, `position` whether positions are restored too. Without `sees`
+ * a private answer (one now, one in `privateIds`, or one whose state then says
+ * so) is never touched, listed or added back. A cell whose value then is `NOT_KNOWN`
  * keeps the one it has. Answers `{ list, change, remove, add }`.
  */
 export function restorePlan({
@@ -275,6 +288,7 @@ export function restorePlan({
   keys,
   position = true,
   privateIds = new Set(),
+  sees = false,
 }) {
   const list = [];
   const change = [];
@@ -283,7 +297,10 @@ export function restorePlan({
   for (const id of ids) {
     const now = current.get(id) ?? null;
     const was = then.get(id) ?? { exists: false, cells: {} };
-    if (now?.private || privateIds.has(id) || was.cells?.[PRIVATE_KEY] === true)
+    if (
+      !sees &&
+      (now?.private || privateIds.has(id) || was.cells?.[PRIVATE_KEY] === true)
+    )
       continue;
     if (now && was.exists) {
       const cells = {};
@@ -340,15 +357,18 @@ export function restorePlan({
   return { list, change, remove, add };
 }
 
-/** A change as history answers it: only `keys`, the position apart. */
-export function shownChange(row, keys) {
+/**
+ * A change as history answers it: only `keys`, the position apart. `who` is
+ * whom its author names for this reader (`actorPart`).
+ */
+export function shownChange(row, keys, who = { actor: row.actor }) {
   const kind =
     row.before == null ? "add" : row.after == null ? "delete" : "change";
   const side = (cells) => (cells == null ? null : pick(cells, keys));
   const out = {
     seq: Number(row.seq),
     at: new Date(row.at).toISOString(),
-    actor: row.actor,
+    ...who,
     via: row.via,
     kind,
     before: side(row.before),
@@ -485,14 +505,17 @@ export async function restoreTarget(
  * row's changes. `row` is the row now (`rowsNow`), or undefined. Answers
  * `{ absent }`: false for a present row a restore may read, true for a row
  * absent now that a row restore may bring back. Not-found for a private
- * answer, for a cell restore of a row absent now, and for a row with no change
+ * answer (without `sees`), for a cell restore of a row absent now, and for a row with no change
  * since `seq` or any change marked a private answer. A row restore of a
  * present private answer runs the same query as one of a row never seen
  * before its not-found, so the two take the same path, not only the same
  * answer; a cell restore of either ends before any query.
  */
-export async function restoreRow(tx, { store, rowId, seq, scope, row }) {
-  if (row && !row.private) return { absent: false };
+export async function restoreRow(
+  tx,
+  { store, rowId, seq, scope, row, sees = false },
+) {
+  if (row && (!row.private || sees)) return { absent: false };
   if (scope === "cell") throw notFound();
   const { rows: seen } = await tx.query(
     `SELECT count(*) FILTER (WHERE seq > $3::bigint)::int AS since,
@@ -500,7 +523,8 @@ export async function restoreRow(tx, { store, rowId, seq, scope, row }) {
        FROM table_row_changes WHERE store_id=$1::uuid AND row_id=$2::uuid`,
     [store, rowId, seq, PRIVATE_MARK],
   );
-  if (row?.private || !seen[0].since || seen[0].private) throw notFound();
+  if (row?.private || !seen[0].since || (seen[0].private && !sees))
+    throw notFound();
   return { absent: true };
 }
 
@@ -510,12 +534,14 @@ export async function restoreRow(tx, { store, rowId, seq, scope, row }) {
  * Why an id cannot be undeleted, else null. `live` is the row now (`{
  * private }`) or null; `last` its last change in the log, described without
  * its values (`{ deleted, private, placed, kept }`: a delete, a private
- * answer's, its position recorded, within the 90 days), or null.
+ * answer's, its position recorded, within the 90 days), or null. A private
+ * answer is like any row with `sees`, and like none without it.
  */
-export function undeleteRefusal({ live, last }) {
-  if (live?.private) return "unknown";
+export function undeleteRefusal({ live, last, sees = false }) {
+  if (live?.private && !sees) return "unknown";
   if (live) return "live";
-  if (!last?.deleted || last.private || !last.placed) return "unknown";
+  if (!last?.deleted || (last.private && !sees) || !last.placed)
+    return "unknown";
   if (!last.kept) return "expired";
   return null;
 }
@@ -571,8 +597,9 @@ export function createTableHistoryServices(config) {
 
   /**
    * The table, read as `actor` on its head (the rows API's rule):
-   * `{ f, d, table, columns }`; `not-found` for anyone who may not read its
-   * rows.
+   * `{ f, d, table, columns, draft }`; `not-found` for anyone who may not read
+   * its rows. It opens drafts only, so `draft` (table-answer-scope.mjs) is
+   * always there.
    */
   async function readable(tx, actor, state, documentId) {
     const resource = { kind: "document", id: documentId };
@@ -594,7 +621,13 @@ export function createTableHistoryServices(config) {
     if (!definition) throw new TableRowsError("table-unreadable");
     return withPublicTypes(
       tx,
-      { f, d, ...definition, revisionId: d.headRevisionId },
+      {
+        f,
+        d,
+        ...definition,
+        revisionId: d.headRevisionId,
+        draft: openedAsDraft(tx, d),
+      },
       (headRevisionId, id) => definitionOf(tx, { headRevisionId, id }),
     );
   }
@@ -637,13 +670,9 @@ export function createTableHistoryServices(config) {
    * table they cannot open, only the words someone typed), `closed` the link
    * columns into such a table. A table without a link opens no other table.
    */
-  async function cellsOf(
-    tx,
-    actor,
-    state,
-    { d, table, columns, behind = null },
-    storeId,
-  ) {
+  async function cellsOf(tx, actor, state, opened, at) {
+    const { d, table, columns, behind = null } = opened;
+    const storeId = at?.id ?? null;
     const keys = columns.map((column) => column.key);
     const links = table.columns.filter((column) => column.type === "link");
     if (!links.length)
@@ -655,7 +684,14 @@ export function createTableHistoryServices(config) {
       icuReady: async () => false,
       open: opener(
         (documentId) => readable(tx, actor, state, documentId),
-        async (_, other) => (await storeAt(tx, other))?.id ?? null,
+        async (_, other, open) => {
+          const held = await storeAt(tx, other);
+          return {
+            storeId: held?.id ?? null,
+            answers: answersIn(tx, open, held),
+            asDraft: true,
+          };
+        },
       ),
       peopleNames: namesIn(tx),
     });
@@ -665,6 +701,8 @@ export function createTableHistoryServices(config) {
       behind,
       storeId,
       title: d.title,
+      answers: answersIn(tx, opened, at),
+      asDraft: true,
     });
     const access = await graph.access(node);
     return {
@@ -758,8 +796,9 @@ export function createTableHistoryServices(config) {
   }
 
   /**
-   * The store whose changes the table `d` shows: `{ id, from, documentId,
-   * ownerId }` or null; `ownerId` is the document that holds it. DG-588: a table that moved to Public has one history. In Public
+   * The store whose changes the table `d` shows: `{ id, from, moved,
+   * documentId, ownerId }` or null; `ownerId` is the document that holds it and
+   * `moved` whether that one is in Public (`movedSql`). DG-588: a table that moved to Public has one history. In Public
    * it starts after change `from`, the move; its draft shows all of it. A
    * fixed copy has none. `found` is its own store as `withPublicTypes` read
    * it, null for none.
@@ -769,6 +808,7 @@ export function createTableHistoryServices(config) {
       return {
         id: found.id,
         from: Number(found.from ?? 0),
+        moved: found.moved,
         documentId: d.id,
         ownerId: d.id,
       };
@@ -776,13 +816,14 @@ export function createTableHistoryServices(config) {
       found === null
         ? { rows: [] }
         : await tx.query(
-            "SELECT id, history_from FROM table_stores WHERE document_id=$1::uuid AND tenant_id=$2::uuid",
+            `SELECT id, history_from, ${movedSql("table_stores")} AS moved FROM table_stores WHERE document_id=$1::uuid AND tenant_id=$2::uuid`,
             [d.id, tenantId],
           );
     if (rows.length)
       return {
         id: rows[0].id,
         from: Number(rows[0].history_from ?? 0),
+        moved: rows[0].moved,
         documentId: d.id,
         ownerId: d.id,
       };
@@ -792,6 +833,7 @@ export function createTableHistoryServices(config) {
       ? {
           id: moved.id,
           from: 0,
+          moved: true,
           documentId: moved.documentId,
           ownerId: moved.ownerId,
         }
@@ -799,18 +841,49 @@ export function createTableHistoryServices(config) {
   }
 
   /**
-   * What a restore may change, `{ ownOnly, store, from, heldBy }`, `heldBy`
+   * DG-590: the scope of the private form answers in the store `at` (what
+   * `storeAt` answered for `opened`) and whether this reader sees them: in a
+   * table that moved to Public, those who read its draft do, not its keepers
+   * there (table-answer-scope.mjs).
+   */
+  const answersIn = (tx, opened, at) =>
+    at
+      ? answersFor(tx, opened, {
+          id: at.id,
+          kind: "table",
+          documentId: at.ownerId,
+        })
+      : null;
+  const seesIn = (tx, opened, at) =>
+    at !== null && showsAnswers(tx, at.id, answersIn(tx, opened, at), at.moved);
+
+  /** Each of `rows`' authors as this person may know them (`actorPart`), in order. */
+  async function namedAuthors(tx, actor, state, rows) {
+    const authors = await authorsFor(
+      tx,
+      { c, tenantId, actor, state },
+      rows.map((row) => row.actor),
+    );
+    return rows.map((row) => actorPart(authors, row.actor));
+  }
+
+  /**
+   * What a restore may change, `{ ownOnly, at, store, from, heldBy }`, `heldBy`
    * the document `typeCheck` has to find the store with. The rows of a
    * table in Public are changed from its draft only by who may change them
    * there: its owner, or someone who keeps the Public document.
    */
-  async function restorable(tx, actor, state, { f, d, table, ownStore }) {
+  async function restorable(tx, actor, state, opened) {
+    const { f, d, table, ownStore } = opened;
     const right = decideWrite(f, actor, state, d, table);
     const store = await storeAt(tx, d, ownStore);
     if (store && store.documentId !== d.id && d.ownerId !== actor.id)
       throw new StoreError("forbidden");
     return {
       ...right,
+      at: store,
+      answers: answersIn(tx, opened, store),
+      sees: seesIn(tx, opened, store),
       store: store?.id ?? null,
       from: store?.from ?? 0,
       heldBy: store?.ownerId ?? d.id,
@@ -874,7 +947,16 @@ export function createTableHistoryServices(config) {
      * the table's live changes (table-live-services.mjs), so a history and a
      * live change can never show different things to one reader.
      */
-    live: Object.freeze({ readable, visibleKeys, decideWrite }),
+    live: Object.freeze({
+      readable,
+      visibleKeys,
+      decideWrite,
+      /** DG-590: whether this reader sees the table's private form answers. */
+      sees: async (tx, opened) =>
+        seesIn(tx, opened, await storeAt(tx, opened.d, opened.ownStore)),
+      /** DG-590: the forms `ids` this reader may open: `Map<id, { id, name }>`. */
+      forms: (tx, actor, state, ids) => openForms(tx, { c, actor, state }, ids),
+    }),
     /**
      * One row's changes: `{ actor, documentId, rowId, before?, limit? }`,
      * `before` the `nextBefore` of the previous page. Answers `{
@@ -898,16 +980,17 @@ export function createTableHistoryServices(config) {
           if (!at) throw notFound();
           const store = at.id;
           const now = await rowsNow(tx, store, [rowId]);
-          // A row that does not exist now, or a private form answer, has no
-          // history to show (the rows API answers neither).
+          // A row that does not exist now has no history to show, nor has a
+          // private form answer for somebody who does not see it (the rows API
+          // answers them neither).
           const row = now.get(rowId);
-          if (!row || row.private) throw notFound();
+          if (!row || (row.private && !seesIn(tx, found, at))) throw notFound();
           const { keys, closed, shown } = await cellsOf(
             tx,
             actor,
             state,
             found,
-            store,
+            at,
           );
           const { rows } = await tx.query(
             `SELECT seq, row_id, actor, via, before, after, at FROM table_row_changes
@@ -920,7 +1003,8 @@ export function createTableHistoryServices(config) {
             [store, rowId, HISTORY_DAYS, before, keys, limit + 1, at.from],
           );
           const page = await readNow(tx, found, store, rows.slice(0, limit));
-          const changes = page.map((r) => shownChange(r, keys));
+          const who = await namedAuthors(tx, actor, state, page);
+          const changes = page.map((r, i) => shownChange(r, keys, who[i]));
           const sides = loggedInDraft(
             found.behind,
             await shown(changes.flatMap((r) => [r.before, r.after])),
@@ -952,7 +1036,8 @@ export function createTableHistoryServices(config) {
      * restore to `seq - 1` brings the row back), `cells` its plain cells
      * then. Listed: a row absent now whose last change is a delete within
      * the 90 days and within the last `changesPerRestore` changes (the
-     * reach of a restore), never a private answer.
+     * reach of a restore), a private answer only for somebody who sees it in
+     * the table.
      */
     async deletedRows(input) {
       const documentId = requireUuid(input.documentId);
@@ -970,6 +1055,7 @@ export function createTableHistoryServices(config) {
           const at = await storeAt(tx, found.d);
           if (!at) return empty;
           const store = at.id;
+          const sees = seesIn(tx, found, at);
           const { rows: stores } = await tx.query(
             "SELECT change_seq FROM table_stores WHERE id=$1::uuid",
             [store],
@@ -995,21 +1081,22 @@ export function createTableHistoryServices(config) {
                   WHERE r.store_id=d.store_id AND r.id=d.row_id)
                 AND NOT EXISTS (SELECT 1 FROM table_row_changes l
                   WHERE l.store_id=d.store_id AND l.row_id=d.row_id AND l.seq > d.seq)
-                AND NOT EXISTS (SELECT 1 FROM table_row_changes p
+                AND ($7::boolean OR NOT EXISTS (SELECT 1 FROM table_row_changes p
                   WHERE p.store_id=d.store_id AND p.row_id=d.row_id
-                    AND (p.before @> $5::jsonb OR p.after @> $5::jsonb))
+                    AND (p.before @> $5::jsonb OR p.after @> $5::jsonb)))
               ORDER BY d.seq DESC LIMIT $6`,
-            [store, from, before, HISTORY_DAYS, PRIVATE_MARK, limit + 1],
+            [store, from, before, HISTORY_DAYS, PRIVATE_MARK, limit + 1, sees],
           );
           const page = rows.slice(0, limit);
-          const { keys, shown } = await cellsOf(tx, actor, state, found, store);
+          const { keys, shown } = await cellsOf(tx, actor, state, found, at);
           // The query's mark check, again on what it read.
           const open = await readNow(
             tx,
             found,
             store,
-            page.filter((r) => r.before?.[PRIVATE_KEY] !== true),
+            page.filter((r) => sees || r.before?.[PRIVATE_KEY] !== true),
           );
+          const who = await namedAuthors(tx, actor, state, open);
           const cells = loggedInDraft(
             found.behind,
             await shown(open.map((r) => only(r.before, keys))),
@@ -1020,7 +1107,7 @@ export function createTableHistoryServices(config) {
               rowId: r.row_id,
               seq: Number(r.seq),
               at: new Date(r.at).toISOString(),
-              actor: r.actor,
+              ...who[i],
               via: r.via,
               cells: only(cells[i], keys),
             })),
@@ -1078,12 +1165,8 @@ export function createTableHistoryServices(config) {
           c.store.transaction(async (tx) => {
             const { actor, state } = await enter(tx, input.actor);
             const opened = await readable(tx, actor, state, documentId);
-            const { ownOnly, store, from, heldBy } = await restorable(
-              tx,
-              actor,
-              state,
-              opened,
-            );
+            const { ownOnly, at, store, from, heldBy, answers, sees } =
+              await restorable(tx, actor, state, opened);
             // A table restore touches anyone's rows: not for someone limited
             // to their own.
             if (scope === "table" && ownOnly) throw new StoreError("forbidden");
@@ -1092,7 +1175,7 @@ export function createTableHistoryServices(config) {
               actor,
               state,
               opened,
-              store,
+              at,
             );
             if (scope === "cell" && !keys.includes(key))
               throw new TableRowsError("unknown-column", { key });
@@ -1149,14 +1232,16 @@ export function createTableHistoryServices(config) {
             if (rowId) {
               current = await rowsNow(tx, store, [rowId]);
               // DG-585: a row restore may bring back a deleted row; a cell
-              // restore needs the row now. A private answer, present or not,
-              // answers as a row never seen, on the same path.
+              // restore needs the row now. A private answer this person does
+              // not see, present or not, answers as a row never seen, on the
+              // same path.
               ({ absent } = await restoreRow(tx, {
                 store,
                 rowId,
                 seq,
                 scope,
                 row: current.get(rowId),
+                sees,
               }));
             }
             // The bytes a restore reads, summed in the database before any is
@@ -1197,8 +1282,9 @@ export function createTableHistoryServices(config) {
               const was = then.get(rowId);
               if (
                 !was?.exists ||
-                was.cells?.[PRIVATE_KEY] === true ||
-                privateRows(log).has(rowId)
+                (!sees &&
+                  (was.cells?.[PRIVATE_KEY] === true ||
+                    privateRows(log).has(rowId)))
               )
                 throw notFound();
             } else if (rowId && !(then.get(rowId)?.exists ?? true))
@@ -1216,6 +1302,7 @@ export function createTableHistoryServices(config) {
               keys: scope === "cell" ? [key] : keys,
               position: scope !== "cell",
               privateIds: privateRows(log),
+              sees,
             });
             refuseRetyped(
               opened.behind,
@@ -1268,6 +1355,7 @@ export function createTableHistoryServices(config) {
                 via,
                 columns: opened.table.columns,
                 ownOnly,
+                answers,
               },
               wrote,
             );
@@ -1282,6 +1370,7 @@ export function createTableHistoryServices(config) {
                     via,
                     limits,
                     ownOnly,
+                    answers,
                     relink: true,
                   })
                 ).seq,
@@ -1349,7 +1438,7 @@ export function createTableHistoryServices(config) {
             // refused whatever they send, and someone limited to their own
             // rows learns nothing about anyone else's (live, expired or
             // unknown) before not-own-row refuses them.
-            const { ownOnly, store, from, heldBy } = await restorable(
+            const { ownOnly, at, store, from, heldBy, sees } = await restorable(
               tx,
               actor,
               state,
@@ -1422,6 +1511,7 @@ export function createTableHistoryServices(config) {
               const reason = undeleteRefusal({
                 live: live.get(rowId) ?? null,
                 last: last.get(rowId) ?? null,
+                sees,
               });
               if (reason) refusedRows.push({ rowId, reason });
             }
@@ -1449,7 +1539,7 @@ export function createTableHistoryServices(config) {
               actor,
               state,
               opened,
-              store,
+              at,
             );
             const back = ids.map((id) => {
               const before = recorded.get(id);

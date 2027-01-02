@@ -8,8 +8,7 @@ small YAML text of the same family as the [table format](table-format.md).
 rules below), `src/spec/form-start.mjs` (what a new form starts from) and
 `src/spec/form-json-schema.mjs` (published as `schema/form.v1.json`). The server can store a form
 and take answers to a published one ([managed-platform-contract.md](managed-platform-contract.md#answering-a-form-dg-590-api-contract-11710)),
-but nothing offers or publishes one yet: that is the work of roadmap item DG-590. Until names can
-be kept hidden, the server refuses `hideNames: true`.
+but nothing offers or publishes one yet: that is the work of roadmap item DG-590.
 
 ```yaml
 form: 1

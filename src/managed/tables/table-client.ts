@@ -93,6 +93,20 @@ export interface TableRow {
    * below another goes between it and the next; absent on servers that do not send it.
    */
   readonly position?: string;
+  /** DG-590: only on a form answer, for somebody who sees the answers of this table. */
+  readonly answer?: RowAnswer;
+}
+
+/** The form of an answer; null when this person may not open it. */
+export type AnswerForm = { readonly id: string; readonly name: string } | null;
+
+/** DG-590: who sent a form answer, when and through which form. */
+export interface RowAnswer {
+  readonly form: AnswerForm;
+  /** Null where the form does not show names. */
+  readonly by: { readonly id: string; readonly displayName: string } | null;
+  /** When it was sent, as an ISO time. */
+  readonly at: string;
 }
 
 export interface TableRowsPage {
@@ -299,6 +313,41 @@ export function rowsPageAddress(
   return `/api/v1/tables/${encodeURIComponent(tableId)}/rows?${query}`;
 }
 
+function readForm(value: unknown): AnswerForm {
+  const form = record(value);
+  return form && typeof form.id === "string" && typeof form.name === "string"
+    ? { id: form.id, name: form.name }
+    : null;
+}
+
+function readAnswer(value: unknown): RowAnswer | null {
+  const answer = record(value);
+  if (!answer || typeof answer.at !== "string") return null;
+  const by = record(answer.by);
+  return {
+    form: readForm(answer.form),
+    by:
+      by && typeof by.id === "string" && typeof by.displayName === "string"
+        ? { id: by.id, displayName: by.displayName }
+        : null,
+    at: answer.at,
+  };
+}
+
+/**
+ * Who made a change, as the history answers it: a person, or (DG-590) the form whose answers do
+ * not show names. Null when the answer names neither.
+ */
+function readAuthor(
+  entry: Record<string, unknown>,
+): Pick<RowChange, "actor" | "through"> | null {
+  if (typeof entry.actor === "string") return { actor: entry.actor };
+  const through = record(entry.through);
+  return entry.actor === null && through
+    ? { actor: null, through: { form: readForm(through.form) } }
+    : null;
+}
+
 function readPage(body: unknown): TableRowsPage {
   const page = record(body);
   if (!page || !Array.isArray(page.rows)) throw new Error("invalid-page");
@@ -308,11 +357,13 @@ function readPage(body: unknown): TableRowsPage {
     const cells = record(r?.cells);
     if (!r || typeof r.id !== "string" || !cells)
       throw new Error("invalid-page");
+    const answer = readAnswer(r.answer);
     rows.push({
       id: r.id,
       version: typeof r.version === "number" ? r.version : 1,
       cells,
       ...(typeof r.position === "string" ? { position: r.position } : {}),
+      ...(answer ? { answer } : {}),
     });
   }
   return {
@@ -1444,8 +1495,9 @@ export interface RowChange {
   readonly seq: number;
   /** When, as an ISO time. */
   readonly at: string;
-  /** Who: a subject id. */
-  readonly actor: string;
+  /** Who: a subject id. Null for an answer whose form does not show names (`through`). */
+  readonly actor: string | null;
+  readonly through?: { readonly form: AnswerForm };
   readonly via: ChangeVia;
   /** `add` made the row, `delete` removed it, `change` changed cells or its place. */
   readonly kind: "add" | "change" | "delete";
@@ -1494,18 +1546,19 @@ export async function fetchRowChanges(
     const c = record(item);
     const via = VIA.find((v) => v === c?.via) ?? "browser";
     const kind = KINDS.find((k) => k === c?.kind);
+    const author = c && readAuthor(c);
     if (
       !c ||
       typeof c.seq !== "number" ||
       typeof c.at !== "string" ||
-      typeof c.actor !== "string" ||
+      !author ||
       !kind
     )
       throw new Error("invalid-changes");
     return {
       seq: c.seq,
       at: c.at,
-      actor: c.actor,
+      ...author,
       via,
       kind,
       before: record(c.before),
@@ -1527,8 +1580,9 @@ export interface DeletedRow {
   readonly seq: number;
   /** When it was deleted, as an ISO time. */
   readonly at: string;
-  /** Who deleted it: a subject id. */
-  readonly actor: string;
+  /** Who deleted it: a subject id. Null where a form does not show names (`through`). */
+  readonly actor: string | null;
+  readonly through?: { readonly form: AnswerForm };
   readonly via: ChangeVia;
   /** The row's cells as they were when it was deleted. */
   readonly cells: Readonly<Record<string, unknown>>;
@@ -1567,12 +1621,13 @@ export async function listDeletedRows(
   const rows = (answer.rows as unknown[]).map((item): DeletedRow => {
     const r = record(item);
     const cells = record(r?.cells);
+    const author = r && readAuthor(r);
     if (
       !r ||
       typeof r.rowId !== "string" ||
       typeof r.seq !== "number" ||
       typeof r.at !== "string" ||
-      typeof r.actor !== "string" ||
+      !author ||
       !cells
     )
       throw new Error("invalid-deleted-rows");
@@ -1580,7 +1635,7 @@ export async function listDeletedRows(
       rowId: r.rowId,
       seq: r.seq,
       at: r.at,
-      actor: r.actor,
+      ...author,
       via: VIA.find((v) => v === r.via) ?? "browser",
       cells,
     };

@@ -60,15 +60,19 @@ const keptText = ({ t, p }) => (p === true && ID_IN_TEXT.test(t) ? "" : t);
 
 /**
  * How a graph opens another table: `readable(documentId)` decides
- * `document.read` and answers `{ d, table }`, `storeOf(documentId, d)` its
- * store's id or null, or what `nodeOf` takes about its rows (DG-588). A table this person may not read, one that is missing
- * or in the Trash and one that no longer loads are all null. `behind` says
- * which of its columns are stored otherwise (DG-593, table-in-public.mjs).
+ * `document.read` and answers `{ d, table }`, `storeOf(documentId, d, opened)`
+ * its store's id or null, or what `nodeOf` takes about its rows (DG-588),
+ * `opened` being the whole answer of `readable` (DG-590: what makes the scope
+ * of its form answers, table-answer-scope.mjs). A table this person may not
+ * read, one that is missing or in the Trash and one that no longer loads are
+ * all null. `behind` says which of its columns are stored otherwise (DG-593,
+ * table-in-public.mjs).
  */
 export const opener = (readable, storeOf) => async (documentId) => {
   try {
-    const { d, table, behind = null } = await readable(documentId);
-    const store = await storeOf(documentId, d);
+    const opened = await readable(documentId);
+    const { d, table, behind = null } = opened;
+    const store = await storeOf(documentId, d, opened);
     return {
       documentId,
       table,
@@ -214,7 +218,7 @@ export const textKey = (text) => text.trim().toLowerCase();
 /**
  * @param {{
  *   tx: { query: Function },
- *   open: (documentId: string, from: { inPublic: boolean }) => Promise<{
+ *   open: (documentId: string, from: { inPublic: boolean, answers: boolean }) => Promise<{
  *     documentId: string, table: object, storeId: string|null,
  *     title?: string }|null>,
  *   today: number,
@@ -233,6 +237,7 @@ export function createTableGraph({
   peopleNames = async () => ({}),
 }) {
   const nodes = new Map();
+  let topAsDraft = false;
 
   /**
    * A table of the graph from what `open` (or the caller, for its own) answered.
@@ -253,6 +258,12 @@ export function createTableGraph({
    * `named` those of them this node reads as names (`asSeen`), with the type
    * the reader's own definition has. `head` is the newest version of the
    * document when it was read, null where nobody says (`tablesRead`).
+   *
+   * DG-590: `answers` is the scope of the private form answers among its rows
+   * (table-answer-scope.mjs), null for none, and `asDraft` whether the caller's
+   * own table was opened as a draft and this one is read from there: only then
+   * the tables its columns name show their answers too. A table read both ways
+   * is two nodes (`nodeAt`), so neither ever has the values of the other.
    */
   function nodeOf({
     documentId,
@@ -270,6 +281,8 @@ export function createTableGraph({
     shown = null,
     leaves = null,
     given = false,
+    answers = null,
+    asDraft = false,
   }) {
     const columns = table.columns;
     return {
@@ -288,6 +301,8 @@ export function createTableGraph({
       shown,
       leaves,
       given,
+      answers,
+      asDraft,
       columns,
       byKey: new Map(columns.map((column) => [column.key, column])),
       plain: columns.filter((column) => !computed(column)),
@@ -300,7 +315,8 @@ export function createTableGraph({
   /** The caller's own table, already read; links back to it find this node. */
   function top(given) {
     const node = nodeOf(given);
-    nodes.set(node.documentId, node);
+    topAsDraft = node.asDraft;
+    nodes.set(nodeKey(node.documentId, node), node);
     return node;
   }
 
@@ -354,6 +370,23 @@ export function createTableGraph({
         )
       : rows;
 
+  /** Under what a table is kept: apart when its form answers are asked for. */
+  const nodeKey = (documentId, { asDraft = false, inPublic = false }) =>
+    `${inPublic ? "public:" : asDraft ? "draft:" : ""}${documentId}`;
+
+  const bare = new Map();
+  /**
+   * DG-590: `node` without form answers, its own and those its values are
+   * worked out from. What a write keeps of another table, a row's name in a
+   * link cell, is read from here: others read it who do not see them.
+   */
+  function withoutAnswers(node) {
+    if (!node?.asDraft) return node;
+    if (!bare.has(node))
+      bare.set(node, nodeOf({ ...node, answers: null, asDraft: false }));
+    return bare.get(node);
+  }
+
   const isTable = (node, documentId) =>
     node.documentId === documentId || node.aliases.includes(documentId);
 
@@ -361,31 +394,36 @@ export function createTableGraph({
    * The table `documentId` as `from` (a node, or none) reads it. A draft and
    * its place in Public are one table, so the one met first answers for both;
    * with `itself` only the document asked for does, or the place of a draft
-   * the person cannot open.
+   * the person cannot open. What a publication shows never asks for form
+   * answers, whoever reads it, nor does anything read from there.
    */
   async function nodeAt(documentId, from = null, { itself = false } = {}) {
     if (!documentId) return null;
     const inPublic = from?.shown != null;
-    const at = itself
-      ? `itself:${documentId}`
-      : inPublic
-        ? `public:${documentId}`
-        : documentId;
+    const asDraft = !inPublic && (from ? from.asDraft : topAsDraft);
+    const at = `${itself ? "itself:" : ""}${nodeKey(documentId, { asDraft, inPublic })}`;
     if (nodes.has(at)) return asSeen(nodes.get(at));
     const met = [...nodes.values()].find(
       (node) =>
         node &&
+        node.asDraft === asDraft &&
         (itself
           ? node.documentId === documentId
           : (node.shown != null) === inPublic && isTable(node, documentId)),
     );
     let node = met ?? null;
     if (!node) {
-      const found = await open(documentId, { inPublic });
+      const found = await open(documentId, { inPublic, answers: asDraft });
       node = found
         ? ([...nodes.values()].find(
-            (one) => one?.documentId === found.documentId,
-          ) ?? nodeOf(found))
+            (one) =>
+              one?.documentId === found.documentId && one.asDraft === asDraft,
+          ) ??
+          nodeOf({
+            ...found,
+            asDraft,
+            answers: asDraft ? (found.answers ?? null) : null,
+          }))
         : null;
     }
     nodes.set(at, node);
@@ -660,6 +698,7 @@ export function createTableGraph({
       storeId: target.storeId,
       keys: cellsFor(target, keys),
       rowIds: ids,
+      answers: target.answers,
     });
     const rows = await asRead(
       target,
@@ -811,6 +850,7 @@ export function createTableGraph({
             storeId: node.storeId,
             formulas: simple,
             rowIds: rows.map((row) => row.id),
+            answers: node.answers,
           })
         : new Map();
       rows.forEach((row, i) => {
@@ -855,6 +895,7 @@ export function createTableGraph({
             [column.column, column.where?.key].filter(Boolean),
           ),
           max,
+          answers: target.answers,
         })
       : { rows: [], more: false };
     if (every.more) return null;
@@ -1024,6 +1065,7 @@ export function createTableGraph({
           storeId: node.storeId,
           keys: cellsFor(node, keys),
           rowIds: ids,
+          answers: node.answers,
         })),
       ].map(([id, cells]) => ({ id, cells })),
     );
@@ -1140,6 +1182,7 @@ export function createTableGraph({
         type: "name",
         linkKey: column.key,
         targetStoreId: target.storeId,
+        answers: target.answers,
         column: name ? { key: name.key, type: name.type } : null,
       };
     }
@@ -1150,6 +1193,7 @@ export function createTableGraph({
             type: "lookup",
             linkKey: column.via,
             targetStoreId: target.storeId,
+            answers: target.answers,
             column: from,
           }
         : null;
@@ -1161,6 +1205,7 @@ export function createTableGraph({
     return {
       type: "rollup",
       sourceStoreId: target.storeId ?? NO_STORE,
+      answers: target.storeId ? target.answers : null,
       linkKey: column.link,
       agg: column.agg,
       column: from,
@@ -1235,6 +1280,7 @@ export function createTableGraph({
       storeId,
       keys: cellsFor(node, whole),
       max: ALLROWS_ROWS_MAX,
+      answers: node.answers,
     });
     if (!every.more) {
       const all = await asRead(node, every.rows);
@@ -1268,6 +1314,7 @@ export function createTableGraph({
           columns: node.plain,
           formulas: inDb,
           rowIds: rows.map((row) => row.id),
+          answers: node.answers,
         })
       : new Map();
     rows.forEach((row, i) => {
@@ -1401,6 +1448,7 @@ export function createTableGraph({
         storeId: node.storeId,
         keys: cellsFor(node, [key]),
         max: FORMULA_SORT_ROWS_MAX,
+        answers: node.answers,
       });
       if (every.more) throw new TableRowsError("too-large-to-sort", { key });
       const worked = await valuesOf(
@@ -1457,6 +1505,7 @@ export function createTableGraph({
       large ??= await rowsOver(tx, {
         storeId: node.storeId,
         max: FORMULA_SORT_ROWS_MAX,
+        answers: node.answers,
       });
       if (large) out.push(key);
     }
@@ -1595,8 +1644,13 @@ export function createTableGraph({
     );
   }
 
-  /** Every row of a table whose names are worked out, by its name: `Map<name as compared, [{ id, name }]>`. */
-  async function allNames(target) {
+  /**
+   * Every row of a table whose names are worked out, by its name:
+   * `Map<name as compared, [{ id, name }]>`. Never a private form answer: no
+   * link may name one (`linkSql` in table-rows.mjs).
+   */
+  async function allNames(of) {
+    const target = withoutAnswers(of);
     const name = await nameKeyOf(target);
     const every = await columnRows(tx, {
       storeId: target.storeId,
@@ -1687,7 +1741,11 @@ export function createTableGraph({
       }
       const named = await rowsNamed(target, [...texts], 6);
       const name = await nameKeyOf(target);
-      const known = await linkedRows(target, [...ids], name ? [name] : []);
+      const known = await linkedRows(
+        withoutAnswers(target),
+        [...ids],
+        name ? [name] : [],
+      );
       for (const { at, row, entries, parts } of cells) {
         const stored = entriesOf(held(row.id, key));
         const before = new Map(stored.map((entry) => [entry.id, entry]));

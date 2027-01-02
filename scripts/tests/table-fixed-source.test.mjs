@@ -198,6 +198,9 @@ test("only what a fixed copy does not hold itself counts as from elsewhere", asy
 
 const actor = { id: id(9) };
 const COUNTS = { orders: 5, jobs: 40, copy: 12, held: 2, later: 3 };
+/** A statement that takes the private answers of the store `s` off its row count. */
+const LESS_ANSWERS =
+  /s\.row_count - \(SELECT count\(\*\) FROM table_rows r WHERE r\.store_id=s\.id AND r\.via_form IS NOT NULL AND r\.private_answer\)/;
 /** The workbook in Public. */
 const BOOK = "b0000000-1111-4000-8000-000000000000";
 /** Of the three rows that are named, how many a copy holds. */
@@ -226,7 +229,8 @@ const SENT = { ...WRITES, "SELECT DISTINCT k.target_row_id": [] };
  * in `says` may be a function of the statements so far. `defined` are the tables a definition is
  * asked for by their id: their columns, or null for one that cannot be read. `origins` are the
  * stores that the cells of a copy were worked out with, by the copy's store. `aliases` are the
- * other documents that are Orders.
+ * other documents that are Orders. `counts` is how many rows each store has, `privates` how many
+ * of them are private answers, and `shown` whether the person is shown those.
  */
 function service(
   columns,
@@ -247,10 +251,16 @@ function service(
     defined = {},
     origins = {},
     aliases = [],
+    counts = COUNTS,
+    privates = {},
+    shown = true,
   } = {},
 ) {
   const log = [];
-  const facts = (documentId) => ({
+  /** How many rows `sql` counts in the store `of`, as the database would. */
+  const counted = (of, sql) =>
+    counts[of] - (LESS_ANSWERS.test(sql) ? (privates[of] ?? 0) : 0);
+  const facts = (documentId, sql) => ({
     id: documentId,
     owner_id: foreign.includes(documentId) ? id(6) : actor.id,
     title: TABLES[documentId]?.title ?? "Orders",
@@ -260,8 +270,8 @@ function service(
     // A copy moved out of Public is its author's own shared table, so it can be sent again.
     sendable: true,
     // As the database counts: a table that only has a copy has no store of its own.
-    row_count: documentId === JOBS && !jobs?.copied ? COUNTS.jobs : 0,
-    private_answers: false,
+    row_count: documentId === JOBS && !jobs?.copied ? counted("jobs", sql) : 0,
+    private_answers: documentId === JOBS && privates.jobs > 0,
   });
   const answers = [
     [
@@ -285,7 +295,10 @@ function service(
           : [],
     ],
     [/in_trash/, () => [{ id: "copy", kind: "copy", created_at: DAY }]],
-    [/^SELECT d\.id, d\.owner_id/, ([ids]) => ids.map(facts)],
+    [
+      /^SELECT d\.id, d\.owner_id/,
+      ([ids], sql) => ids.map((one) => facts(one, sql)),
+    ],
     [/FROM documents WHERE published_as/, () => []],
     [
       /FROM table_erasures/,
@@ -309,8 +322,14 @@ function service(
       () => leaving.map((one) => ({ id: one })),
     ],
     [/^WITH RECURSIVE up/, () => [{ personal: false, shared: false }]],
-    [/^SELECT count\(\*\)::int AS n FROM table_rows/, () => [{ n: 0 }]],
-    [/^SELECT row_count::int AS n/, ([of]) => [{ n: COUNTS[of] }]],
+    [
+      /^SELECT count\(\*\)::int AS n FROM table_rows/,
+      ([of]) => [{ n: privates[of] ?? 0 }],
+    ],
+    [
+      /^SELECT .*row_count.* AS n FROM table_stores/,
+      ([of], sql) => [{ n: counted(of, sql) }],
+    ],
     [/^SELECT head_revision_id AS id/, () => [{ id: id(8) }]],
     // A fixed copy was taken by the text Orders have now.
     [
@@ -384,6 +403,11 @@ function service(
     storeOf: async () => store,
     readAs: async (_tx, read) => read,
     keepsCopy: async () => false,
+    readsAnswers: async (_tx, who, _state, documentId) => {
+      assert.equal(who, actor);
+      assert.match(documentId, /^[0-9a-f]{8}-/);
+      return shown;
+    },
     liveGraph: async (_tx, _actor, _state, of, _storeId, held) =>
       read(
         of.table.columns,
@@ -484,6 +508,175 @@ test("the plan names the day of the copy and counts what it holds", async () => 
     [Object.hasOwn(live, "asOf"), live.usedRows, live.rowCount, live.answers],
     [false, 3, COUNTS.jobs, ["show", "leave-out", "publish"]],
   );
+});
+
+// DG-590. Each count falls on its own: in table-publishing.mjs take `unseenSql` out of `rowsIn`
+// (the plan's rows, the size of a copy) or of `factsOf` (a source's rows).
+test("no count of the plan has private answers in it, not for their owner either", async () => {
+  const privates = { orders: 2, jobs: 3 };
+  const planned = async (options) => {
+    const { publishing, tx, d, state } = service(
+      through("twice"),
+      {},
+      {},
+      {
+        privates,
+        ...options,
+      },
+    );
+    return publishing.plan(tx, actor, state, { d, revisionId: id(8) });
+  };
+  const alone = await planned();
+  assert.deepEqual([alone.rowCount, alone.privateAnswers], [3, 2]);
+  assert.deepEqual(
+    alone.sources.map(({ rowCount }) => rowCount),
+    [37],
+  );
+  // Each table of this workbook reads the store of Orders: twice its rows.
+  const book = await planned({
+    parts: [{ columns: through("twice") }, { columns: [text("no")] }],
+  });
+  assert.deepEqual(
+    [book.tables, book.rowCount, book.privateAnswers],
+    [2, 6, 4],
+  );
+  assert.deepEqual(
+    book.sources.map(({ rowCount }) => rowCount),
+    [37],
+  );
+});
+
+/** Orders hold private answers, `n` of them, and are sent as the table itself: why not. */
+const whyNotMoved = async (n, shown) => {
+  const { publishing, tx, d, state } = service([text("no")], {}, WRITES, {
+    privates: { orders: n },
+    shown,
+  });
+  let problems;
+  await assert.rejects(
+    publishing.submitted(tx, actor, state, {
+      d,
+      target: null,
+      folderId: d.folderId,
+      revisionId: id(8),
+      proposalId: id(4),
+      rows: "move",
+    }),
+    (error) => {
+      problems = error.storyProblems;
+      if (!Array.isArray(problems)) throw error;
+      return true;
+    },
+  );
+  assert.equal(problems.length, 1);
+  assert.equal(problems[0].code, "holds-private-answers");
+  return problems[0].message;
+};
+
+// Red with `n` in place of `readsAnswers(…) ? n : null` in `takeTable`.
+test("who sends a table with private answers reads how many only when they are shown them", async () => {
+  assert.deepEqual(
+    [await whyNotMoved(2, true), await whyNotMoved(1, true)],
+    [
+      "rows: Orders holds 2 private answers sent only to its owner. Delete them first, or publish a fixed copy, which leaves them out.",
+      "rows: Orders holds 1 private answer sent only to its owner. Delete it first, or publish a fixed copy, which leaves it out.",
+    ],
+  );
+  for (const n of [1, 2])
+    assert.equal(
+      await whyNotMoved(n, false),
+      "rows: Orders holds private answers sent only to its owner. Delete them first, or publish a fixed copy, which leaves them out.",
+    );
+});
+
+// Red with `privateAnswers(tx, store?.id)` for `answersInPlan(…)` in `planTable`.
+test("the plan counts private answers only for who is shown them, and only where the rows would move", async () => {
+  const planned = async (options, lineage, own = []) => {
+    const says = { ...WRITES, "SELECT 1 FROM table_stores": own };
+    const { publishing, tx, d, state } = service([text("no")], {}, says, {
+      privates: { orders: 2 },
+      ...options,
+    });
+    return publishing.plan(tx, actor, state, {
+      d: { ...d, ...(lineage === undefined ? {} : { lineage }) },
+      revisionId: id(8),
+    });
+  };
+  assert.equal((await planned({})).privateAnswers, 2);
+  assert.equal((await planned({ shown: false })).privateAnswers, 0);
+  // Changed in Public itself: its rows are there, and the server asks nothing of its answers.
+  const keeper = await planned({}, null, [{}]);
+  assert.deepEqual([keeper.ways, keeper.privateAnswers], [["move"], 0]);
+  // It shows a fixed copy there: the change carries no rows at all.
+  const copied = await planned({}, null);
+  assert.deepEqual([copied.ways, copied.privateAnswers], [[], 0]);
+  const book = { parts: [{ columns: [text("no")] }] };
+  assert.equal((await planned(book)).privateAnswers, 2);
+  assert.equal((await planned({ ...book, shown: false })).privateAnswers, 0);
+});
+
+/**
+ * Orders are published as `BOOK` and hold two private answers. With `there` their rows are that
+ * document's already (an answer came while it was in the Trash); else they are still the draft's.
+ */
+const nextVersion = (there) => {
+  const holder = there ? BOOK : ORDERS;
+  const says = {
+    ...WRITES,
+    "SELECT 1 FROM table_stores": there ? [{}] : [],
+    in_trash: [],
+    // What it shows in Public was sent without answers.
+    "JOIN table_publication_answers a": [],
+  };
+  const made = service([text("no")], {}, says, {
+    privates: { orders: 2 },
+    store: {
+      id: "orders",
+      kind: "table",
+      sourceId: "orders",
+      documentId: holder,
+      ownerId: holder,
+    },
+  });
+  return { ...made, d: { ...made.d, publishedAs: BOOK } };
+};
+
+// Red with `target?.id === d.id` for `rowsStay(…)` in `answersInPlan`.
+test("the plan of a next version asks nothing of answers that are in Public already", async () => {
+  const planned = async (there) => {
+    const { publishing, tx, d, state } = nextVersion(there);
+    return publishing.plan(tx, actor, state, { d, revisionId: id(8) });
+  };
+  const next = await planned(true);
+  assert.deepEqual([next.ways, next.privateAnswers], [["move"], 0]);
+  assert.equal(next.rowCount, 3, "none of them is counted as public");
+  // Published, but its rows never moved there: they would now.
+  assert.equal((await planned(false)).privateAnswers, 2);
+});
+
+// The first half is red with `target?.id !== d.id` for `!rowsStay(…)` in `takeTable`, the second
+// with `!target` there.
+test("a next version is sent with answers that are in Public already, and refused while its rows would move", async () => {
+  const sending = ({ publishing, tx, d, state }) =>
+    publishing.submitted(tx, actor, state, {
+      d,
+      target: { id: BOOK, title: "Orders", publicationId: AGAIN },
+      folderId: d.folderId,
+      revisionId: id(8),
+      proposalId: id(4),
+      rows: "move",
+    });
+  const made = nextVersion(true);
+  await sending(made);
+  assert.equal(made.written().answers.rows, "move");
+  await assert.rejects(sending(nextVersion(false)), (error) => {
+    assert.deepEqual(
+      error.storyProblems?.map(({ code }) => code),
+      ["holds-private-answers"],
+      error.message,
+    );
+    return true;
+  });
 });
 
 test("what the copy would have to work out from another table can only be left out", async () => {
@@ -1206,6 +1399,41 @@ test("the day of each source is kept with the answers and said when the copies a
   assert.deepEqual(made.written().answers.days, { [JOBS]: DAY });
 });
 
+// DG-590. In table-publishing.mjs `requested`, each alone: `unseenSql` (the rows), the condition on
+// the mark of a change (`rowsChanged`).
+test("what a request shows counts no private answer and no change of one", async () => {
+  const MARKED = "NOT (COALESCE(h.after, h.before) ? '@private')";
+  const asked = async (answers) => {
+    const { publishing, tx } = service([], COPY, {
+      "FROM table_publication_answers": [{ answers }],
+      "kind<>'table'": [],
+      // Five rows, two of them answers; four rows changed, three of them answers.
+      "s.kind='table'": (log) => {
+        const [sql] = log.at(-1);
+        return [
+          {
+            id: "orders",
+            n: LESS_ANSWERS.test(sql) ? 3 : 5,
+            changed: sql.includes(MARKED) ? 1 : 4,
+          },
+        ];
+      },
+    });
+    return publishing.requested(tx, {
+      id: id(4),
+      submittedDocumentId: ORDERS,
+    });
+  };
+  const move = { rows: "move", seq: 1, sources: {} };
+  const alone = await asked(move);
+  assert.deepEqual([alone.rowCount, alone.rowsChanged], [3, 1]);
+  const book = await asked({
+    rows: "move",
+    tables: { [ORDERS]: move, [JOBS]: move },
+  });
+  assert.deepEqual([book.tables, book.rowCount, book.rowsChanged], [2, 6, 2]);
+});
+
 /** The copy a document takes of `columns` of the table `of`: what it says it holds, and its `reads`. */
 async function taken(of, columns, jobs, options) {
   const made = service([], jobs, WRITES, options);
@@ -1353,6 +1581,26 @@ async function notFitting(made, revisionId) {
   assert.deepEqual(wrote, []);
 }
 const kindsOf = (made) => made.written().stores.map(({ kind }) => kind);
+
+// DG-590. In table-publishing.mjs `takeTable`: its `rowsIn`, which leaves private answers out.
+test("a fixed copy is too large by the rows it would hold, without private answers", async () => {
+  const sized = (orders) =>
+    sendAsCopy(
+      service([text("no")], {}, WRITES, {
+        counts: { ...COUNTS, orders },
+        privates: { orders: 2 },
+      }),
+      NOW,
+    );
+  await sized(100_002);
+  await assert.rejects(sized(100_003), (error) => {
+    if (!error.storyProblems) throw error;
+    const [{ code, message }] = error.storyProblems;
+    assert.equal(code, "too-large-to-copy");
+    assert.ok(message.includes("Orders has 100,001."), message);
+    return true;
+  });
+});
 
 test("an older text that reads people as words takes no fixed copy", async () => {
   for (const [older, newest] of [
@@ -2223,7 +2471,7 @@ async function copyWithRows(of, columns, rows) {
       "SELECT id FROM table_rows": Object.keys(rows[of]).map((row) => ({
         id: row,
       })),
-      "FROM table_rows r": (log) => {
+      " AND r.id = ANY(": (log) => {
         const [store, , ids] = log.at(-1)[1];
         return ids.flatMap((row) => {
           const cells = stored.get(store)[row];
@@ -2962,7 +3210,7 @@ function publishing(columns, rows, { linking = [], says, ...options } = {}) {
         (row) => ({ id: row }),
       ),
       'l.target_row_id AS "to"': linking,
-      "FROM table_rows r": (log) => {
+      " AND r.id = ANY(": (log) => {
         const [store, , ids] = log.at(-1)[1];
         return ids.flatMap((row) => {
           const cells = store === OWN ? {} : stored.get(store)?.[row];

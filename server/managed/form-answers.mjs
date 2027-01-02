@@ -401,9 +401,9 @@ function refusal(error) {
  * caller's to prove (`checkValue`).
  *
  * A form that hides names (`hideNames`) is refused `hidden-names-unavailable`
- * unless `hiddenNames` is exactly true. Only the tests pass it: no answer may
- * hide its name before every read of the table says "through the form" where a
- * person stood. The slice that builds those reads (590-B2) removes this.
+ * unless `hiddenNames` is exactly true: a caller says that it knows the answer
+ * hides its name, and so writes, logs and answers nothing that gives it away.
+ * form-services.mjs is the one that does.
  *
  * Answers `{ answer: { id }, seq }`.
  */

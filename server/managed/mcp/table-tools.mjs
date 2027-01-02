@@ -685,8 +685,10 @@ const ROW = {
     position: {},
     version: { type: "integer" },
     cells: { type: "object" },
+    // DG-590: null for a form answer whose name is not shown.
     updatedBy: {},
     updatedAt: { type: "string" },
+    answer: { type: "object" },
   },
 };
 
@@ -782,7 +784,8 @@ const LIVE_CHANGE = {
     rowId: { type: "string" },
     op: { enum: ["add", "set", "move", "delete"] },
     keys: { type: "array" },
-    author: { type: "string" },
+    author: { type: ["string", "null"] },
+    through: { type: "object" },
     via: { enum: ["browser", "mcp", "form", "import"] },
     at: { type: "string" },
     version: { type: "integer" },
@@ -824,7 +827,8 @@ const CHANGE = {
   properties: {
     seq: { type: "integer" },
     at: { type: "string" },
-    actor: { type: "string" },
+    actor: { type: ["string", "null"] },
+    through: { type: "object" },
     via: { enum: ["browser", "mcp", "form", "import"] },
     kind: { enum: ["add", "change", "delete"] },
     before: { type: ["object", "null"] },
@@ -863,7 +867,8 @@ const DELETED_ROW = {
     rowId: { type: "string" },
     seq: { type: "integer" },
     at: { type: "string" },
-    actor: { type: "string" },
+    actor: { type: ["string", "null"] },
+    through: { type: "object" },
     via: { enum: ["browser", "mcp", "form", "import"] },
     cells: { type: "object" },
   },
@@ -1379,7 +1384,8 @@ export function tableTools({
   /**
    * DG-585: a define dry run's renames, each with the rows holding its old
    * word now (`query`'s count, as this person reads the table; the save
-   * rewrites every row holding it, private form answers left as they are).
+   * rewrites every row holding it, form answers this person does not see
+   * among them).
    */
   async function renamedRows(actor, documentId, renamed) {
     const answer = [];
@@ -2424,7 +2430,7 @@ export function tableTools({
       },
       history: {
         hint: "read",
-        summary: `One row's changes of the last 90 days, newest first: seq, at, actor, via (browser, mcp, form, import), kind (add, change, delete), before and after (the changed cells you may see), position when moved. A page is ${HISTORY_PAGE_DEFAULT} (at most ${HISTORY_PAGE_MAX}); follow nextBefore as before.`,
+        summary: `One row's changes of the last 90 days, newest first: seq, at, actor (null for a form answer whose name is not shown, then through.form), via (browser, mcp, form, import), kind (add, change, delete), before and after (the changed cells you may see), position when moved. A page is ${HISTORY_PAGE_DEFAULT} (at most ${HISTORY_PAGE_MAX}); follow nextBefore as before.`,
         properties: {
           table: tableArgument,
           rowId: rowIdArgument,
@@ -2486,7 +2492,7 @@ export function tableTools({
       // DG-589: what others changed since a read, and who is in the table.
       changes: {
         hint: "read",
-        summary: `What changed in the table after change number after, oldest first: seq, rowId, op (add, set, move, delete), keys, author (named in people), via, at, version (the row's then) and values (the cells it set; a link's is left out: read the row by ids); here, who has the table open now. A page is ${TABLE_PAGE_MAX}; while more is true, ask again with its changeSeq. changes-expired: too old, read the table again.`,
+        summary: `What changed in the table after change number after, oldest first: seq, rowId, op (add, set, move, delete), keys, author (named in people; null for a form answer whose name is not shown, then through.form), via, at, version (the row's then) and values (the cells it set; a link's is left out: read the row by ids); here, who has the table open now. A page is ${TABLE_PAGE_MAX}; while more is true, ask again with its changeSeq. changes-expired: too old, read the table again.`,
         properties: {
           table: tableArgument,
           after: afterArgument,

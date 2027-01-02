@@ -35,6 +35,7 @@ import * as tableRows from "../../server/managed/table-rows.mjs";
 import { sendAnswer } from "../../server/managed/form-answers.mjs";
 import { pruneTableChanges } from "../../server/managed/table-changes-prune.mjs";
 import { tenantId } from "../tests/helpers/identity-harness.mjs";
+import { answersIn } from "../tests/helpers/answers-scope.mjs";
 
 const tableText = (rows, { days = true } = {}) => `table: 1
 title: Orders
@@ -488,8 +489,14 @@ test("DG-594 table history and restore over HTTP", async (t) => {
     },
   );
 
+  // The store as the move to Public leaves it, the move having come after the first change:
+  // whoever opens the document there, its keepers included, gets no private answer of it (DG-590).
+  // What somebody sees who reads the draft is in managed-forms.test.mjs.
+  const keptBack = (storeId) =>
+    w.db.query("UPDATE table_stores SET history_from=1 WHERE id=$1", [storeId]);
+
   await t.test(
-    "a history never shows a private answer or a removed column; a restore brings neither back",
+    "a history never shows a private answer one does not see, or a removed column; a restore brings neither back",
     async () => {
       const doc = await table("Answers", { change: "contributors" });
       await assetReader(doc, reader);
@@ -542,12 +549,10 @@ test("DG-594 table history and restore over HTTP", async (t) => {
         ],
       );
 
-      for (const who of [owner, reader]) {
-        const hidden = await history(who, doc, secret);
-        refused(hidden, 404, "not-found");
-        assert.ok(!hidden.body.includes("SECRET"), hidden.body);
-        assert.ok(!hidden.body.includes("999"), hidden.body);
-      }
+      const answered = await history(owner, doc, secret);
+      assert.equal(answered.status, 200, answered.body);
+      for (const text of ['"days"', "999", "@private"])
+        assert.ok(!answered.body.includes(text), answered.body);
       const seen = await history(reader, doc, open);
       assert.equal(seen.status, 200, seen.body);
       assert.ok(!seen.body.includes('"days"'), seen.body);
@@ -555,6 +560,13 @@ test("DG-594 table history and restore over HTTP", async (t) => {
         seen.json.changes.map((c) => [c.kind, c.before, c.after]),
         [["add", null, { no: "open" }]],
       );
+      await keptBack(store.id);
+      for (const who of [owner, reader]) {
+        const hidden = await history(who, doc, secret);
+        refused(hidden, 404, "not-found");
+        assert.ok(!hidden.body.includes("SECRET"), hidden.body);
+        assert.ok(!hidden.body.includes("999"), hidden.body);
+      }
 
       // Back to before the removal: nothing a reader may see differs, so
       // nothing changes, and neither the column nor the answer is listed.
@@ -645,7 +657,7 @@ test("DG-594 table history and restore over HTTP", async (t) => {
   });
 
   await t.test(
-    "a private answer deleted since stays deleted: a table restore never lists or adds it",
+    "a private answer one does not see, deleted since, stays deleted: a table restore never lists or adds it",
     async () => {
       const doc = await table("Gone answers", { change: "contributors" });
       const [open] = await add(owner, doc, [{ no: "open", days: 1 }]);
@@ -676,6 +688,7 @@ test("DG-594 table history and restore over HTTP", async (t) => {
         store.id,
       ]);
       await patch(author, doc, open, { days: 2 });
+      await keptBack(store.id);
 
       // Back to change 2, when the answer existed: only the open row changes.
       const listed = await restore(owner, doc, {
@@ -716,7 +729,7 @@ test("DG-594 table history and restore over HTTP", async (t) => {
   );
 
   await t.test(
-    "a private answer deleted by the server keeps its mark: a table restore never adds it back (DG-615)",
+    "a private answer deleted by the server keeps its mark: a table restore never adds it back for who does not see it (DG-615)",
     async () => {
       const doc = await table("Deleted answers", { change: "contributors" });
       const [open, gone] = await add(owner, doc, [
@@ -765,7 +778,7 @@ test("DG-594 table history and restore over HTTP", async (t) => {
         guard,
         rows: [{ id: gone }, { id: secret }],
         via: "browser",
-        includePrivate: true,
+        answers: answersIn(w.db, store.id),
       });
       assert.equal(deleted.deleted, 2);
       const written = (await log(store.id)).slice(beforeDeletion);
@@ -777,6 +790,7 @@ test("DG-594 table history and restore over HTTP", async (t) => {
         ],
       );
 
+      await keptBack(store.id);
       // Back to before the deletion: only the open row comes back.
       const listed = await restore(owner, doc, {
         scope: "table",
@@ -993,7 +1007,7 @@ test("DG-594 table history and restore over HTTP", async (t) => {
   );
 
   await t.test(
-    "a deleted private answer is never listed and its row restore answers as an unknown row (DG-585)",
+    "a deleted private answer one does not see is never listed and its row restore answers as an unknown row (DG-585)",
     async () => {
       const doc = await table("Deleted answers list", {
         change: "contributors",
@@ -1031,7 +1045,7 @@ test("DG-594 table history and restore over HTTP", async (t) => {
         },
         rows: [{ id: secret }],
         via: "browser",
-        includePrivate: true,
+        answers: answersIn(w.db, store.id),
       });
       assert.equal(deleted.deleted, 1);
       // A private answer whose add alone carries the mark: its delete,
@@ -1070,6 +1084,14 @@ test("DG-594 table history and restore over HTTP", async (t) => {
         [store.id],
       );
 
+      // Who reads the draft finds both answers among the deleted rows, never the mark.
+      const all = await deletedRows(owner, doc);
+      assert.deepEqual(
+        all.json.rows.map((r) => r.rowId),
+        [plainGone, marked, secret],
+      );
+      assert.ok(!all.body.includes("@private"), all.body);
+      await keptBack(store.id);
       const listed = await deletedRows(owner, doc);
       assert.equal(listed.status, 200, listed.body);
       assert.deepEqual(
@@ -2458,7 +2480,7 @@ test("DG-594 table history and restore over HTTP", async (t) => {
   );
 
   await t.test(
-    "undelete is all or nothing: an expired delete or a private answer refuses the whole set, reasons only for the refused ids, nothing written",
+    "undelete is all or nothing: an expired delete or a private answer one does not see refuses the whole set, reasons only for the refused ids, nothing written",
     async () => {
       const doc = await table("Undelete refusals", { change: "contributors" });
       const [fresh] = await add(owner, doc, [{ no: "FRESH", days: 1 }]);
@@ -2515,6 +2537,8 @@ test("DG-594 table history and restore over HTTP", async (t) => {
         store.id,
         seq,
       ]);
+
+      await keptBack(store.id);
 
       const res = await undelete(owner, doc, { ids: [fresh, old, gone, kept] });
       refused(res, 409, "not-deleted");

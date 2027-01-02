@@ -2426,8 +2426,26 @@ test("DG-593 the fixed copies of tables a published document shows", async (t) =
       });
       const before = await said();
       assert.deepEqual(before.naming, [
-        [{ documentId: jobs, keys: ["firm"], count: 1 }],
-        [{ documentId: firms, keys: ["area"], count: 1 }],
+        [
+          {
+            documentId: jobs,
+            keys: ["firm"],
+            count: 1,
+            answers: 0,
+            storeId: stores[jobs],
+            moved: false,
+          },
+        ],
+        [
+          {
+            documentId: firms,
+            keys: ["area"],
+            count: 1,
+            answers: 0,
+            storeId: stores[firms],
+            moved: false,
+          },
+        ],
       ]);
       assert.equal(before.erasure.links, 1);
       const asked = [

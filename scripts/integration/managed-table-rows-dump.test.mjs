@@ -45,6 +45,7 @@ import {
   runTableRowsRestore,
 } from "../restore-table-rows.mjs";
 import { tenantId } from "../tests/helpers/identity-harness.mjs";
+import { answersIn } from "../tests/helpers/answers-scope.mjs";
 
 const adminUrl = process.env.ATLAS_DB_TEST_URL,
   container = process.env.ATLAS_DB_TEST_CONTAINER;
@@ -162,6 +163,8 @@ test("the nightly row dump, restored into a fresh database, gives the same rows,
   try {
     const fixture = await node.seed({ people: 1, documents: 6 });
     const [alice] = fixture.typists;
+    // Who sent a hidden answer cannot delete it in the table; somebody else does.
+    const { owner } = fixture;
     await node.close();
     const grants = (
       await readFile(
@@ -202,16 +205,16 @@ test("the nightly row dump, restored into a fresh database, gives the same rows,
     const foreignPool = openPool(foreign);
     const emptyPool = openPool(empty.url);
 
-    const guard = async () => ({
-      actorId: alice.id,
+    const guard = async (by = alice) => ({
+      actorId: by.id,
       epoch: Number(
         (await pool.query("SELECT epoch FROM policy_state WHERE singleton"))
           .rows[0].epoch,
       ),
       credential: {
         kind: "session",
-        id: alice.sessionId,
-        version: alice.sessionVersion,
+        id: by.sessionId,
+        version: by.sessionVersion,
       },
     });
     const [docA, docB, docC, docD, docOther] = tables;
@@ -281,10 +284,10 @@ test("the nightly row dump, restored into a fresh database, gives the same rows,
     });
     await deleteRows(pool, {
       storeId: a,
-      guard: await guard(),
+      guard: await guard(owner),
       via: "browser",
       rows: [{ id: deletedAnswer }],
-      includePrivate: true,
+      answers: answersIn(pool, a),
     });
 
     const before = await everything(pool);
@@ -1457,6 +1460,8 @@ test("an erased row stays erased after a row dump restore and after a restore to
   try {
     const fixture = await node.seed({ people: 1, documents: 3 });
     const [alice] = fixture.typists;
+    // Who sent a hidden answer cannot delete it in the table; somebody else does.
+    const { owner } = fixture;
     await node.close();
     const grants = (
       await readFile(
@@ -1481,16 +1486,16 @@ test("an erased row stays erased after a row dump restore and after a restore to
     const runtime = (url) => as(url, runtimeRole, runtimePassword);
 
     let pool = openPool(source.url, 4);
-    const guard = async () => ({
-      actorId: alice.id,
+    const guard = async (by = alice) => ({
+      actorId: by.id,
       epoch: Number(
         (await pool.query("SELECT epoch FROM policy_state WHERE singleton"))
           .rows[0].epoch,
       ),
       credential: {
         kind: "session",
-        id: alice.sessionId,
-        version: alice.sessionVersion,
+        id: by.sessionId,
+        version: by.sessionVersion,
       },
     });
     const a = (await createStore(pool, { tenantId, documentId: docA })).storeId;
@@ -1542,10 +1547,10 @@ test("an erased row stays erased after a row dump restore and after a restore to
       );
     await deleteRows(pool, {
       storeId: a,
-      guard: await guard(),
+      guard: await guard(owner),
       via: "browser",
       rows: [{ id: answers[1] }],
-      includePrivate: true,
+      answers: answersIn(pool, a),
     });
     const beforeErasure = await everything(pool);
     assert.equal(beforeErasure.form_answers.length, 3);

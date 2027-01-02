@@ -167,6 +167,30 @@ test("a page without the days deleted answers are kept is refused", () => {
     assert.throws(() => m.parseMyAnswers({ ...sent, ...bad }));
 });
 
+// Revert note: drop the `answer.changed` line in my-answers-page.tsx, or the key in
+// `parseMyAnswers`, and this fails.
+test("DG-590: an answer changed in the table says so, and never who changed it", () => {
+  const page = (answer) =>
+    m.parseMyAnswers({
+      erasure: "on",
+      deletedKeptDays: 90,
+      tables: [{ ...table, answers: [{ ...table.answers[0], ...answer }] }],
+      nextCursor: null,
+    }).tables;
+  assert.match(
+    view(ready("on", page({ changed: true }))),
+    /Changed in the table/,
+  );
+  for (const answer of [{}, { changed: false }, { changed: "yes" }])
+    assert.doesNotMatch(
+      view(ready("on", page(answer))),
+      /Changed in the table/,
+      JSON.stringify(answer),
+    );
+  const [read] = page({ changed: true, changedBy: "Ann Example" });
+  assert.doesNotMatch(JSON.stringify(read), /Ann Example/);
+});
+
 test("the erase dialog shows the dry-run counts and the three warnings", () => {
   const html = renderToStaticMarkup(
     h(m.ErasureSummary, { counts, error: null }),

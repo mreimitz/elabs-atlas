@@ -25,6 +25,7 @@ import {
   sumColumn,
 } from "../../server/managed/table-rows.mjs";
 import { tenantId } from "../tests/helpers/identity-harness.mjs";
+import { answersIn } from "../tests/helpers/answers-scope.mjs";
 
 const adminUrl = process.env.ATLAS_DB_TEST_URL,
   container = process.env.ATLAS_DB_TEST_CONTAINER;
@@ -746,7 +747,10 @@ test("the row store of tables", async (t) => {
           "d5",
         ]);
         assert.deepEqual(
-          await all({ key: "Contact" }, { formulas, includePrivate: true }),
+          await all(
+            { key: "Contact" },
+            { formulas, answers: answersIn(pool, deals) },
+          ),
           ["d2", "d3", "d1", "d4", "d5"],
         );
       },

@@ -2106,8 +2106,17 @@ views:
     },
   );
 
+  /**
+   * The store as the move to Public leaves it: whoever opens the document there, its keepers
+   * included, does not get the private answers in it (DG-590).
+   */
+  const keptBack = (documentId) =>
+    w.db.query("UPDATE table_stores SET history_from=1 WHERE document_id=$1", [
+      documentId,
+    ]);
+
   await t.test(
-    "a private form answer is absent to change and delete: answered as a row that does not exist, never its cells",
+    "a private form answer one does not see is absent to change and delete: answered as a row that does not exist, never its cells",
     async () => {
       const answers = await table("Answers", { change: "contributors" });
       created(await add(owner, answers, [{ no: "open" }]));
@@ -2124,6 +2133,7 @@ views:
          VALUES ($1, $2, 1000, '{"no":"SECRET-ANSWER"}'::jsonb, $3, $3, true)`,
         [store, secret, owner.actor.id],
       );
+      await keptBack(answers);
       const missing = randomUUID();
       const patch = (rowId, version) =>
         send(owner, "PATCH", path(answers), {
@@ -2219,7 +2229,7 @@ views:
   };
 
   await t.test(
-    "query ranges: lowest and highest number and date, unmarked and non-empty, never a private answer",
+    "query ranges: lowest and highest number and date, unmarked and non-empty, a private answer only for who sees it",
     async () => {
       const stock = await table(
         "Ranged",
@@ -2236,6 +2246,13 @@ views:
         ]),
       );
       await putRow(stock, { no: "p", days: 999, due: "2030-01-01" }, true);
+      const withIt = await rangesOf(owner, stock);
+      assert.equal(withIt.count, 6);
+      assert.deepEqual(withIt.ranges, {
+        days: { min: -2, max: 999 },
+        due: { min: "2026-01-15", max: "2030-01-01" },
+      });
+      await keptBack(stock);
       const all = await rangesOf(owner, stock);
       assert.equal(all.count, 5);
       assert.deepEqual(all.ranges, {
@@ -2418,7 +2435,7 @@ views:
   );
 
   await t.test(
-    "findRows: never a private answer, never a hidden column",
+    "findRows: a private answer only for who sees it, never a hidden column",
     async () => {
       const shared = await table(
         "Find shared",
@@ -2433,6 +2450,11 @@ views:
         { no: "plain", calc: "ORCA-calc" },
         false,
       );
+      assert.deepEqual(
+        (await find(owner, "orca")).rows.map((row) => row.snippet).sort(),
+        ["ORCA-open", "ORCA-secret"],
+      );
+      await keptBack(shared);
       const answer = await find(owner, "orca");
       assert.deepEqual(
         answer.rows.map((row) => [row.documentId, row.title, row.snippet]),
@@ -2735,7 +2757,7 @@ views:
   // holds every row; without the row services' `ids` the list ignores it and
   // answers all rows and unsortableColumns.
   await t.test(
-    "rows by id: exactly the rows named, their formula cells after a write; private answers and unknown ids left out; rows.own reads as a page reads; alone and at most 100",
+    "rows by id: exactly the rows named, their formula cells after a write; private answers one does not see and unknown ids left out; rows.own reads as a page reads; alone and at most 100",
     async () => {
       const doc = await table(
         "By id",
@@ -2781,7 +2803,10 @@ views:
         [[one.id, patched.json.rows[0].version, 7, 14]],
       );
 
-      // A private answer and an id the table does not hold are left out
+      // Whoever reads the draft sees the answer, by its id too.
+      assert.deepEqual(idsOf(await byIds(reader, doc, [secret])), [secret]);
+      await keptBack(doc);
+      // A private answer they do not see and an id the table does not hold are left out
       // without saying so, for a reader and for the owner, as a page does.
       for (const who of [reader, owner]) {
         const some = await byIds(who, doc, [secret, randomUUID(), two.id]);

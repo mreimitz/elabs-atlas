@@ -354,11 +354,11 @@ test("a question's id is no column and cannot be worked out without the table", 
 });
 
 // Reverts: in `enter` answer another code for a missing form, or in `decide` let `forbidden` pass.
-test("a form one may not answer, an unknown one and a hidden one are one refusal", async () => {
+test("a form one may not answer, an unknown one and a damaged one are one refusal", async () => {
   const states = {
     forbidden: { allowed: false },
     unknown: { published: null },
-    hidden: { published: row({ form: { ...row().form, hideNames: true } }) },
+    damaged: { published: row({ form: { ...row().form, hideNames: "no" } }) },
   };
   for (const [name, given] of Object.entries(states)) {
     const w = world(given);
@@ -374,8 +374,8 @@ test("a form one may not answer, an unknown one and a hidden one are one refusal
   }
 });
 
-// Reverts: in published-forms.mjs `answerable` drop the `hideNames` line.
-test("the reader gives nobody a stored form that hides names, or one of no known shape", async () => {
+// Reverts: in published-forms.mjs `answerable` drop the `hideNames` line, or take only `false`.
+test("the reader gives a stored form that hides names, and nobody one of no known shape", async () => {
   const read = (given) =>
     publishedForm(
       { query: async () => ({ rows: given ? [given] : [] }) },
@@ -383,8 +383,14 @@ test("the reader gives nobody a stored form that hides names, or one of no known
     );
   assert.equal((await read(row())).formId, FORM);
   assert.equal(await read(null), null);
+  for (const hideNames of [true, false])
+    assert.equal(
+      (await read(row({ form: { ...row().form, hideNames } }))).form.hideNames,
+      hideNames,
+    );
   for (const form of [
-    { ...row().form, hideNames: true },
+    { ...row().form, hideNames: null },
+    { ...row().form, hideNames: 1 },
     { ...row().form, hideNames: "no" },
     null,
     [],
@@ -432,6 +438,32 @@ test("a repeated send is one answer, and what is kept names no row", async () =>
   const [record] = w.kept.values();
   assert.deepEqual(record.result, { sent: true });
   assert.ok(!JSON.stringify(record).includes(ROW));
+});
+
+// Reverts: in `send` leave out `hiddenNames`; in form-answers.mjs `sendAnswer` `hidden: hideNames`.
+test("an answer that hides its name is written as the form's own", async () => {
+  const sent = async (hideNames) => {
+    const w = world({
+      published: row({ form: { ...row().form, hideNames } }),
+    });
+    const done = await w.forms.send({
+      actor: w.actor,
+      formId: FORM,
+      key: KEY,
+      answers: answer({ wish_col: "Tea" }),
+    });
+    assert.deepEqual(done, { sent: true });
+    // The row and its change take the form's id when the bound `hidden` is true.
+    const { text, values } = w.written[0];
+    const [, when, form, person] = text.match(
+      /CASE WHEN \$(\d+)::boolean THEN \$(\d+)::uuid ELSE \$(\d+)::uuid END/,
+    );
+    assert.equal(values[form - 1], FORM);
+    assert.equal(values[person - 1], w.actor.id);
+    return values[when - 1];
+  };
+  assert.equal(await sent(false), false);
+  assert.equal(await sent(true), true);
 });
 
 // Reverts: in `underLock` return `who.published` instead of the form read again.
@@ -853,25 +885,29 @@ const problemsIn = (run) => {
   return null;
 };
 
-// Reverts: in `checkFormSource` drop the HIDDEN_NAMES line: every way in goes through it.
-test("no form that hides who answered is stored, previewed or published", async () => {
-  const hiding = formText("hideNames: true\n");
-  const words = /not available yet/;
+// Reverts: in `checkFormSource` start `found` empty: every way in goes through it.
+test("no form whose text is refused is stored, previewed or published; one that hides names is", async () => {
+  const broken = formText("hideNames: 1\n");
+  for (const more of ["", "hideNames: true\n"]) {
+    const text = formText(more);
+    assert.equal(
+      problemsIn(() => refuseFormSource("form", text)),
+      null,
+    );
+    const seen = await inspectContent({ kind: "form", yamlText: text });
+    assert.equal(seen.ok, true, JSON.stringify(seen));
+  }
+  assert.ok(problemsIn(() => refuseFormSource("form", broken)));
   assert.equal(
-    problemsIn(() => refuseFormSource("form", formText())),
-    null,
+    formPublishProblems(broken, { columns: [] })[0].path,
+    "hideNames",
   );
-  assert.match(
-    problemsIn(() => refuseFormSource("form", hiding)),
-    words,
-  );
-  assert.match(formPublishProblems(hiding, { columns: [] })[0].message, words);
-  const seen = await inspectContent({ kind: "form", yamlText: hiding });
+  const seen = await inspectContent({ kind: "form", yamlText: broken });
   assert.equal(seen.ok, false);
-  assert.match(JSON.stringify(seen), words);
+  assert.match(JSON.stringify(seen), /hideNames/);
   // Another kind's text is nobody's business here.
   assert.equal(
-    problemsIn(() => refuseFormSource("diagram", hiding)),
+    problemsIn(() => refuseFormSource("diagram", broken)),
     null,
   );
   // The stores every writer ends in ask it themselves.
@@ -885,7 +921,7 @@ test("no form that hides who answered is stored, previewed or published", async 
 });
 
 // Reverts: in repositories/platform.mjs `publications.insert` drop the `kind === "form"` block.
-test("the store publishes no form that hides who answered, whoever asks it to", async () => {
+test("the store publishes no form whose text is refused, whoever asks it to", async () => {
   const publish = async (kind, text) => {
     const wrote = [];
     let read = 0;
@@ -921,15 +957,15 @@ test("the store publishes no form that hides who answered, whoever asks it to", 
       .catch((error) => error);
     return { made, wrote, read };
   };
-  const hiding = formText("hideNames: true\n");
-  const refused = await publish("form", hiding);
+  const broken = formText("hideNames: 1\n");
+  const refused = await publish("form", broken);
   assert.equal(refused.made.code, "invalid-content", refused.made.stack);
-  assert.match(refused.made.storyProblems[0].message, /not available yet/);
   assert.deepEqual(refused.wrote, []);
-  // A form that hides nothing passes this guard, and no other kind is read for it.
+  // A right form passes this guard, and no other kind is read for it.
   for (const [kind, text, read] of [
     ["form", formText(), 1],
-    ["diagram", hiding, 0],
+    ["form", formText("hideNames: true\n"), 1],
+    ["diagram", broken, 0],
   ]) {
     const passed = await publish(kind, text);
     assert.deepEqual(passed.wrote, [passed.made.id, "publication.created"]);

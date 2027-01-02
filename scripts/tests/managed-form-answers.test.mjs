@@ -622,7 +622,17 @@ test("an answer comes back as the answer it was, never as the restorer's", async
   );
   assert.match(
     text,
-    /updated_by, via_form\) SELECT [^)]*inp\.created_by, \$2::uuid, inp\.form_id FROM inp, go/,
+    /updated_by, via_form, private_answer\) SELECT [^)]*inp\.created_by, \$2::uuid, inp\.form_id, inp\.private FROM inp, go/,
+  );
+  // Private again when its own delete says it was, and when nothing says so any more: a delete
+  // that is gone must not open an answer (590-B2). Its change carries the mark.
+  assert.match(
+    text,
+    /COALESCE\(\(SELECT h\.before \? '@private' FROM table_row_changes h WHERE h\.store_id=\S+ AND h\.row_id=x\.id AND h\.before IS NOT NULL AND h\.after IS NULL ORDER BY h\.seq DESC LIMIT 1\), fe\.form_id IS NOT NULL\) AS private/,
+  );
+  assert.match(
+    text,
+    /c AS \(INSERT INTO table_row_changes[^]*?CASE WHEN inp\.private THEN [^]*?'@private'[^]*? FROM inp, go RETURNING seq/,
   );
   // Bringing back only one's own rows would say whose a hidden name is.
   const author =
@@ -1189,8 +1199,11 @@ test("every other write sends the statement it always sent", async () => {
     });
     return tx.sent.map((s) => s.text);
   };
-  for (const text of await texts({ via: "browser" }))
-    assert.doesNotMatch(text, /form_answers|via_form|@private|passed/);
+  const [added, set] = await texts({ via: "browser" });
+  assert.doesNotMatch(added, /form_answers|via_form|@private|passed/);
+  // A change reads who answered only to refuse the actor's own hidden answer (590-B2).
+  assert.equal(set.split("form_answers").length - 1, 1);
+  assert.doesNotMatch(set, /passed/);
   // An answer is one row by way of a form, and no flag of it is guessed.
   const answer = {
     formId: FORM,

@@ -23,6 +23,8 @@ import { personalFolders } from "./personal-folders.mjs";
 import { createFolderServices } from "../../server/managed/folder-services.mjs";
 import { lockAnswerStore } from "../../server/managed/form-answers.mjs";
 import { createFormServices } from "../../server/managed/form-services.mjs";
+import { createServiceContext } from "../../server/managed/service-context.mjs";
+import { createTableRowServices } from "../../server/managed/table-row-services.mjs";
 import { aggregateEtag } from "../../server/managed/preconditions.mjs";
 import { backfillSearchText } from "../../server/managed/search-text.mjs";
 import { runTrashPurge } from "../../server/managed/trash-purge.mjs";
@@ -61,8 +63,16 @@ test("DG-590 the document kind form", async (t) => {
   // Runs inside an answer's transaction, once it found its table without rows
   // and before it makes the store for them.
   let beforeStore = null;
+  /** The tables' services as the server made them: `overview` is asked inside a transaction. */
+  let tables = null;
   const w = await templateWorld(t, {
     seams: {
+      createTableRowServices: (config) => {
+        const context = config.context ?? createServiceContext(config);
+        const services = createTableRowServices({ ...config, context });
+        tables = { context, services };
+        return services;
+      },
       createFormServices: (config) => {
         const transaction = (fn, options) =>
           config.store.transaction((tx) => {
@@ -183,18 +193,18 @@ test("DG-590 the document kind form", async (t) => {
     );
     return aggregateEtag({ tenantId, kind: "document", id, version });
   };
-  const toTrash = async (id) =>
+  const toTrash = async (id, who = author) =>
     ok(
-      await send(author, "DELETE", `/api/v1/documents/${id}`, undefined, {
+      await send(who, "DELETE", `/api/v1/documents/${id}`, undefined, {
         "If-Match": await tagOf(id),
       }),
       204,
     );
-  const fromTrash = async (id) =>
+  const fromTrash = async (id, who = author) =>
     assert.ok(
       (
         await send(
-          author,
+          who,
           "POST",
           `/api/v1/documents/${id}/restore-deleted`,
           {},
@@ -872,75 +882,53 @@ test("DG-590 the document kind form", async (t) => {
     },
   );
 
-  // Revert: in form-source-check.mjs `checkFormSource`, the line that pushes `HIDDEN_NAMES`.
-  await t.test("no way in stores a form that hides who answered", async () => {
-    const { id, tableId } = await pair("Secret vote");
-    const hiding = formText("Secret vote", tableId, HIDDEN);
-    const before = await stored();
-    for (const res of [
-      await create("form", "Secret vote", hiding, mine),
-      await save(id, hiding),
-    ])
-      refusedFor(res, "hidden-names-unavailable");
-    assert.deepEqual(await stored(), before);
-
-    // A whole history that came back from a backup stores what was there: the one exception.
-    const { headRevisionId } = await head(id);
-    const old = await restoredRevision(id, hiding);
-    // Bringing that one version back is an ordinary way in.
-    const back = await send(
-      author,
-      "POST",
-      `/api/v1/documents/${id}/restore`,
-      {
-        revisionId: old,
-        expectedRevisionId: headRevisionId,
-        summary: "Back",
-      },
-      { "If-Match": (await head(id)).etag },
-    );
-    assert.equal(back.status, 422, back.body);
-    assert.ok(back.body.includes("hidden-names-unavailable"), back.body);
-
-    // As the head, and stored as published: nobody answers it or reads an answer.
-    const wish = await wishOf(id);
-    ok(await answer(named, id, { [wish]: "before" }), 201);
-    await fixture(
-      ["UPDATE documents SET head_revision_id=$2 WHERE id=$1", [id, old]],
-      ["DELETE FROM published_forms WHERE form_id=$1", [id]],
-      formOut(id, tableId, { text: hiding }),
-    );
-    const unknown = await fill(named, randomUUID());
-    // published-forms.mjs `publishedForm`, its `hidesNames`.
-    for (const who of [named, author]) {
-      asUnknown(await fill(who, id), unknown, "fill");
-      asUnknown(await answer(who, id, { [wish]: "no" }), unknown, "send");
-      asUnknown(
-        await send(who, "GET", `/api/v1/forms/${id}/totals`),
-        unknown,
-        "totals",
-      );
-    }
-    assert.equal((await rowsOf(tableId)).length, 1);
-    const again = await save(id, `${hiding}after: own\n`);
-    assert.equal(again.status, 422, again.body);
-    assert.ok(again.body.includes("hidden-names-unavailable"), again.body);
-  });
-
-  // content-services.mjs `prepareCopy` asks `provenFormTable`; form-source-check.mjs
-  // `HIDDEN_NAMES` in `checkFormSource`. The author may read the publication and change its
-  // table, so nothing but the hidden names refuses the copy.
   await t.test(
-    "no copy is made of a form that hides who answered",
+    "every way in stores a form that hides who answered",
+    async () => {
+      const { id, tableId } = await pair("Secret vote");
+      const hiding = formText("Secret vote", tableId, HIDDEN);
+      ok(await create("form", "Secret vote", hiding, mine), 201);
+      ok(await save(id, hiding), 201);
+      await fixture(
+        ["DELETE FROM published_forms WHERE form_id=$1", [id]],
+        formOut(id, tableId, { text: hiding }),
+      );
+      const wish = await wishOf(id);
+      ok(await answer(named, id, { [wish]: "no" }), 201);
+      // form-services.mjs `send`, its `hiddenNames`: the row names the form, not the person.
+      const [row] = await all(
+        "SELECT r.created_by, r.updated_by, r.via_form FROM table_rows r JOIN table_stores s ON s.id=r.store_id WHERE s.document_id=$1",
+        [tableId],
+      );
+      assert.deepEqual(row, { created_by: id, updated_by: id, via_form: id });
+
+      // published-forms.mjs `answerable`, its `hideNames`: neither yes nor no is no form.
+      await fixture([
+        `UPDATE published_forms SET form=jsonb_set(form, '{hideNames}', '"no"') WHERE form_id=$1`,
+        [id],
+      ]);
+      const unknown = await fill(named, randomUUID());
+      for (const who of [named, author]) {
+        asUnknown(await fill(who, id), unknown, "fill");
+        asUnknown(await answer(who, id, { [wish]: "no" }), unknown, "send");
+        asUnknown(
+          await send(who, "GET", `/api/v1/forms/${id}/totals`),
+          unknown,
+          "totals",
+        );
+      }
+      assert.equal((await rowsOf(tableId)).length, 1);
+    },
+  );
+
+  await t.test(
+    "a form that hides who answered is copied like any other",
     async () => {
       const { sourcePublicationId } = await hiddenInTeam("Secret copy");
-      const before = await stored();
-      const res = await send(author, "POST", "/api/v1/copies", {
-        sourcePublicationId,
-      });
-      assert.equal(res.status, 422, res.body);
-      assert.ok(res.body.includes("hidden-names-unavailable"), res.body);
-      assert.deepEqual(await stored(), before);
+      ok(
+        await send(author, "POST", "/api/v1/copies", { sourcePublicationId }),
+        201,
+      );
     },
   );
 
@@ -1470,6 +1458,699 @@ test("DG-590 the document kind form", async (t) => {
       silent(
         await send(author, "GET", `/api/v1/deleted-documents/${id}`),
         tableId,
+      );
+    },
+  );
+
+  // ---- the answers in the table (590-B2) ----------------------------------------------------
+
+  /**
+   * A table in the team folder, published in place before anybody answered, and two forms on it:
+   * `open` shows who answered and lies in that folder, `hidden` does not and lies in the author's
+   * own area, where only the author opens it. `named` was named on both. `mate` reads and changes
+   * the draft, `plain` reads the publication, `guest` reads another table that looks into it.
+   */
+  const answered = async (title) => {
+    const tableId = ok(
+      await create("table", title, TABLE_TEXT, brand.id),
+      201,
+    ).id;
+    const published = await w.publish(tableId);
+    assert.ok([200, 201].includes(published.status), published.body);
+    const form = async (name, folderId, extra) => {
+      const text = formText(name, tableId, extra);
+      const id = ok(await create("form", name, text, folderId), 201).id;
+      await nameOn(id, named);
+      await fixture(formOut(id, tableId, { text }));
+      return id;
+    };
+    const open = await form(`${title} open`, brand.id, "");
+    const hidden = await form(`${title} hidden`, mine, HIDDEN);
+    for (const [id, text] of [
+      [open, "By Nora"],
+      [hidden, "By nobody"],
+    ])
+      ok(await answer(named, id, { [await wishOf(id)]: text }), 201);
+    const [shownRow, hiddenRow] = (await rowsOf(tableId)).map(({ id }) => id);
+    return { title, tableId, open, hidden, shownRow, hiddenRow };
+  };
+  const DOWNLOAD = { format: "xlsx", columns: "all", audience: "internal" };
+  const rowsAt = (id, rest = "") => `/api/v1/tables/${id}/rows${rest}`;
+  const pageOf = async (who, id) => ok(await send(who, "GET", rowsAt(id))).rows;
+  const wishes = (rows) => rows.map(({ cells }) => cells.zz_wish);
+  /** The change `set` of one row, at the version it has now. */
+  const patchRow = async (who, id, rowId, set) => {
+    const [{ version }] = await all(
+      "SELECT version FROM table_rows WHERE id=$1",
+      [rowId],
+    );
+    return send(who, "PATCH", rowsAt(id), {
+      rows: [{ rowId, version: Number(version), cells: set }],
+    });
+  };
+  /** `res` names neither the person who answered nor their sign-in, in body or headers. */
+  const unnamed = (res, what) => {
+    const raw = `${res.body} ${JSON.stringify(res.headers)}`;
+    for (const word of [named.actor.id, named.actor.objectId, "Nora"])
+      assert.ok(!raw.includes(word), `${what} names them: ${res.body}`);
+    return res;
+  };
+
+  // table-row-services.mjs `readable`, its `draft: openedAsDraft(tx, d)`; then, for each read, the
+  // `answers` it hands on (a history in table-history.mjs `readable`).
+  await t.test(
+    "whoever reads the draft sees the answers: rows, one row, ranges, groups, history",
+    async () => {
+      const at = await answered("Seen");
+      for (const who of [author, mate]) {
+        const rows = await pageOf(who, at.tableId);
+        assert.deepEqual(wishes(rows), ["By Nora", "By nobody"]);
+        const [one, two] = rows.map((row) => row.answer);
+        assert.deepEqual(one.form, { id: at.open, name: "Seen open" });
+        assert.deepEqual(one.by, {
+          id: named.actor.id,
+          displayName: "Nora Named",
+        });
+        assert.ok(!Number.isNaN(Date.parse(one.at)));
+        // `mate` may not open the hidden form, so it has no name for them.
+        assert.deepEqual(
+          two.form,
+          who === author ? { id: at.hidden, name: "Seen hidden" } : null,
+        );
+        assert.equal(two.by, null);
+      }
+      ok(await patchRow(mate, at.tableId, at.shownRow, { zz_cost: 12 }));
+      const q = ok(
+        await send(mate, "POST", rowsAt(at.tableId, "/query"), {
+          ranges: true,
+        }),
+      );
+      assert.deepEqual([q.count, q.ranges.zz_cost], [2, { min: 12, max: 12 }]);
+      const ids = ok(
+        await send(mate, "GET", rowsAt(at.tableId, `?ids=${at.hiddenRow}`)),
+      ).rows;
+      assert.deepEqual(wishes(ids), ["By nobody"]);
+      const { changes } = ok(
+        await send(mate, "GET", rowsAt(at.tableId, `/${at.shownRow}/changes`)),
+      );
+      assert.deepEqual(
+        changes.map(({ kind, actor }) => [kind, actor]),
+        [
+          ["change", mate.actor.id],
+          ["add", named.actor.id],
+        ],
+      );
+    },
+  );
+
+  // How many rows a workbook's map says a table has, as `who` is told it.
+  const countOn = (who, documentId) =>
+    w.store.transaction(async (tx) => {
+      const state = await tables.context.authenticate(tx, who.actor);
+      const shown = await tables.services.overview(tx, {
+        actor: who.actor,
+        state,
+        documentId,
+      });
+      return shown.rows;
+    });
+
+  // policy.mjs `form.answer` for `named` (no right to the table). For `plain`: table-row-services.mjs
+  // `publishedTable` and table-history.mjs, which set no `draft`; add one there and these go red.
+  // The count, for who reads a publication with rows: "no count on the way to Public" below.
+  await t.test(
+    "nobody else gets an answer: the respondent, a reader of the publication, a download",
+    async () => {
+      const at = await answered("Kept");
+      const ways = (id) => [
+        ["GET", rowsAt(id)],
+        ["GET", rowsAt(id, `?ids=${at.shownRow}`)],
+        ["GET", rowsAt(id, `/${at.shownRow}/changes`)],
+        ["GET", rowsAt(id, "/deleted")],
+        ["GET", `/api/v1/tables/${id}/changes?after=0`],
+        ["POST", rowsAt(id, "/query"), { ranges: true }],
+        ["POST", `/api/v1/tables/${id}/download-plan`, DOWNLOAD],
+        ["POST", `/api/v1/tables/${id}/download-rows`, DOWNLOAD],
+      ];
+      for (const [method, path, body] of ways(at.tableId)) {
+        const theirs = await send(named, method, path, body);
+        assert.ok(theirs.status >= 400, `${path}: ${theirs.body}`);
+        for (const who of [named, plain]) {
+          const res = unnamed(await send(who, method, path, body), path);
+          for (const word of ["By Nora", "By nobody", at.hiddenRow, at.open])
+            assert.ok(!res.body.includes(word), `${path}: ${res.body}`);
+        }
+      }
+      // A download leaves answers out for its keeper too.
+      const mineToo = await send(
+        author,
+        "POST",
+        `/api/v1/tables/${at.tableId}/download-rows`,
+        DOWNLOAD,
+      );
+      assert.ok(!mineToo.body.includes("By N"), mineToo.body);
+      // This publication shows its reader no rows at all, so there is no count either; where one
+      // does, in Public, the count leaves answers out ("no count on the way to Public" below).
+      const query = await send(plain, "POST", rowsAt(at.tableId, "/query"), {});
+      assert.equal(query.status, 404, query.body);
+      // What a workbook's map says of a table: how many rows it has.
+      assert.equal(await countOn(mate, at.tableId), 2);
+      await assert.rejects(countOn(plain, at.tableId), { code: "not-found" });
+    },
+  );
+
+  // table-links.mjs `resolve`, its `withoutAnswers`, and `nodeAt`, its `asDraft`.
+  await t.test(
+    "another table that looks into this one shows an answer to who reads this draft, and to nobody else",
+    async () => {
+      const at = await answered("Looked");
+      const viewer = ok(
+        await create(
+          "table",
+          "Viewer",
+          `table: 1
+title: Viewer
+one: line
+columns:
+  - { key: no, label: No, type: text }
+  - { key: wish, label: Wish, type: link, table: ws/${at.tableId} }
+  - { key: cost, label: Cost, type: lookup, via: wish, column: zz_cost }
+  - { key: twice, label: Twice, type: formula, formula: "SUM({cost}) * 2" }
+rows: {"change":"contributors"}
+views:
+  - { id: all, name: All, kind: grid }
+`,
+          lent,
+        ),
+        201,
+      ).id;
+      ok(await patchRow(author, at.tableId, at.hiddenRow, { zz_cost: 4321 }));
+      const [{ id: line }] = ok(
+        await send(author, "POST", rowsAt(viewer), {
+          rows: [{ cells: { no: "1" } }],
+        }),
+        201,
+      ).rows;
+      // Nobody links to an answer: the other table would keep its words (table-links.mjs).
+      const link = await patchRow(author, viewer, line, {
+        wish: { id: at.hiddenRow },
+      });
+      assert.equal(link.status, 400, link.body);
+      assert.ok(
+        link.body.includes("An answer cannot be linked to."),
+        link.body,
+      );
+      // One that is there all the same, as a link made before the row was an answer.
+      const [{ id: target }] = await all(
+        "SELECT id FROM table_stores WHERE document_id=$1",
+        [at.tableId],
+      );
+      const [{ store_id: from }] = await all(
+        "SELECT store_id FROM table_rows WHERE id=$1",
+        [line],
+      );
+      await fixture(
+        [
+          "UPDATE table_rows SET cells=cells || jsonb_build_object('wish', jsonb_build_array(jsonb_build_object('id', $2::text, 't', 'Typed'))) WHERE id=$1",
+          [line, at.hiddenRow],
+        ],
+        [
+          "INSERT INTO table_links(store_id,row_id,column_key,target_store_id,target_row_id) VALUES($1,$2,'wish',$3,$4)",
+          [from, line, target, at.hiddenRow],
+        ],
+      );
+      const [seen] = await pageOf(author, viewer);
+      assert.equal(seen.cells.twice, 8642, JSON.stringify(seen));
+      const res = unnamed(await send(guest, "GET", rowsAt(viewer)), "viewer");
+      ok(res);
+      for (const word of ["4321", "8642", "By nobody", at.hidden])
+        assert.ok(!res.body.includes(word), res.body);
+    },
+  );
+
+  // `addRows` in table-rows.mjs writes the form's id in the person's place; table-answer-author.mjs
+  // `authorsFor` and `actorPart` send the form and never that id for somebody who may not open it.
+  // Revert: `by` of `answerSql` in table-rows.mjs, or `actorPart` answering `{ actor: id }` always.
+  await t.test(
+    "a form that hides names: no path names the person, whatever happens to the answer",
+    async () => {
+      const at = await answered("Veiled");
+      const { tableId, hiddenRow: row } = at;
+      const every = async (when) => {
+        for (const who of [author, mate])
+          for (const [method, path, body] of [
+            ["GET", rowsAt(tableId, `?ids=${row}`)],
+            ["GET", rowsAt(tableId, `/${row}/changes`)],
+            ["GET", rowsAt(tableId, "/deleted")],
+            ["POST", rowsAt(tableId, "/query"), { ranges: true }],
+            [
+              "POST",
+              `/api/v1/tables/${tableId}/restore`,
+              { scope: "row", rowId: row, seq: 2, dryRun: true },
+            ],
+          ]) {
+            const res = unnamed(
+              await send(who, method, path, body),
+              `${when}, ${method} ${path}`,
+            );
+            // The form's id only for who may open the form.
+            if (who === mate) assert.ok(!res.body.includes(at.hidden), path);
+          }
+        // The live changes hold the other answer's sender, rightly: only this row's are looked at.
+        const live = ok(
+          await send(
+            author,
+            "GET",
+            `/api/v1/tables/${tableId}/changes?after=0`,
+          ),
+        ).changes.filter(({ rowId }) => rowId === row);
+        assert.ok(live.length, when);
+        unnamed({ body: JSON.stringify(live), headers: {} }, `${when}, live`);
+      };
+      const remove = () =>
+        send(mate, "DELETE", rowsAt(tableId), { rows: [{ rowId: row }] });
+      const back = () =>
+        send(mate, "POST", rowsAt(tableId, "/undelete"), { ids: [row] });
+      await every("sent");
+      const { changes } = ok(
+        await send(mate, "GET", rowsAt(tableId, `/${row}/changes`)),
+      );
+      assert.deepEqual(
+        changes.map(({ actor, through }) => [actor, through]),
+        [[null, { form: null }]],
+      );
+      // Changed by the one who sent it, through the form: a write on the version before is told
+      // through which form, not by whom.
+      const [own] = ok(await fill(named, at.hidden)).answers;
+      const [question] = Object.keys(own.answers);
+      ok(
+        await send(
+          named,
+          "PUT",
+          `/api/v1/forms/${at.hidden}/answers/${own.id}`,
+          { answers: { [question]: "Once more" } },
+        ),
+      );
+      const clash = await send(mate, "PATCH", rowsAt(tableId), {
+        rows: [{ rowId: row, version: 1, cells: { zz_wish: "No" } }],
+      });
+      assert.equal(clash.status, 409, clash.body);
+      assert.ok(clash.body.includes("through"), clash.body);
+      unnamed(clash, "clash");
+      ok(await patchRow(mate, tableId, row, { zz_wish: "Changed" }));
+      await every("changed");
+      ok(await remove());
+      await every("deleted");
+      ok(unnamed(await back(), "undelete"));
+      await every("undeleted");
+      const [kept] = await all(
+        "SELECT r.private_answer, r.created_by, f.respondent FROM table_rows r LEFT JOIN form_answers f ON f.store_id=r.store_id AND f.row_id=r.id WHERE r.id=$1",
+        [row],
+      );
+      assert.deepEqual(kept, {
+        private_answer: true,
+        created_by: at.hidden,
+        respondent: named.actor.id,
+      });
+      const [first] = ok(
+        await send(mate, "GET", rowsAt(tableId, `/${row}/changes`)),
+      ).changes.slice(-1);
+      ok(
+        unnamed(
+          await send(mate, "POST", `/api/v1/tables/${tableId}/restore`, {
+            scope: "row",
+            rowId: row,
+            seq: first.seq,
+          }),
+          "restore",
+        ),
+      );
+      await every("restored");
+      assert.deepEqual(wishes(await pageOf(author, tableId)), [
+        "By Nora",
+        "By nobody",
+      ]);
+      // The author finds the form by its name, and nothing of the person.
+      const [{ answer: told }] = ok(
+        await send(author, "GET", rowsAt(tableId, `?ids=${row}`)),
+      ).rows;
+      assert.deepEqual(
+        [told.form, told.by],
+        [{ id: at.hidden, name: "Veiled hidden" }, null],
+      );
+      // Over MCP the same.
+      const read = await tool(author, "table", {
+        verb: "read",
+        table: tableId,
+      });
+      assert.ok(read.body.includes("Veiled hidden"), read.body);
+    },
+  );
+
+  // table-rows.mjs `own_hidden` in `setRows`, `deleteRows` and `restoreRows`; its `go` lets
+  // nothing through beside it. Revert: the `ownHidden(...)` check after the statement.
+  await t.test(
+    "who sent a hidden answer changes it under My answers alone, and a third person notices nothing",
+    async () => {
+      const at = await answered("Mine too");
+      // `named` may now change the table's rows, and answers both forms as before.
+      await w.grant(brand, named, "contributor");
+      const before = await all(
+        "SELECT id, version, cells FROM table_rows ORDER BY id",
+      );
+      const log = () =>
+        all("SELECT count(*)::int AS n FROM table_row_changes").then(
+          ([{ n }]) => n,
+        );
+      const logged = await log();
+      const both = [at.shownRow, at.hiddenRow];
+      for (const res of [
+        await patchRow(named, at.tableId, at.hiddenRow, { zz_wish: "Mine" }),
+        await send(named, "PATCH", rowsAt(at.tableId), {
+          rows: both.map((rowId) => ({
+            rowId,
+            version: Number(before.find(({ id }) => id === rowId).version),
+            cells: { zz_wish: "Mine" },
+          })),
+        }),
+        await send(named, "DELETE", rowsAt(at.tableId), {
+          rows: both.map((rowId) => ({ rowId })),
+        }),
+      ]) {
+        assert.equal(res.status, 403, res.body);
+        assert.ok(res.body.includes("under My answers"), res.body);
+      }
+      assert.deepEqual(
+        await all("SELECT id, version, cells FROM table_rows ORDER BY id"),
+        before,
+      );
+      assert.equal(await log(), logged, "the refusal left a change behind");
+      // To them it looks like to anybody: no flag says whose it is.
+      const ofHidden = async (who) =>
+        (await pageOf(who, at.tableId)).find(({ id }) => id === at.hiddenRow);
+      assert.deepEqual(await ofHidden(named), await ofHidden(mate));
+      // `mate` changes the same row; who sent it sees that it was changed, and not by whom.
+      ok(await patchRow(mate, at.tableId, at.hiddenRow, { zz_wish: "Edited" }));
+      const [edited] = ok(await fill(named, at.hidden)).answers;
+      assert.ok(Object.values(edited.answers).includes("Edited"));
+      const listed = await send(named, "GET", "/api/v1/me/answers");
+      const item = ok(listed)
+        .tables.flatMap(({ answers }) => answers)
+        .find(({ rowId }) => rowId === at.hiddenRow);
+      assert.equal(item?.changed, true, listed.body);
+      assert.ok(!listed.body.includes(mate.actor.id), listed.body);
+    },
+  );
+
+  // ---- their counts on the way to Public ------------------------------------------------------
+
+  // table-publishing.mjs, each alone: `unseenSql` in `rowsIn` (the plan, 3 in place of 1), in
+  // `factsOf` (the source in the plan of `viewer`) and in `requested` (the request's rows), and the
+  // condition on `PRIVATE_KEY` in `requested` (`rowsChanged`).
+  await t.test(
+    "no count on the way to Public has a private answer in it, alone or in a workbook",
+    async () => {
+      const ada = await w.employee("Ada Counts", [w.adminGroup]);
+      const { children } = await folders.ensurePublicArea({
+        actor: ada.actor,
+        requestId: randomUUID(),
+      });
+      const submit = async (id, rows) =>
+        send(author, "POST", "/api/v1/proposals", {
+          targetFolderId: Object.values(children)[0].id,
+          submittedDocumentId: id,
+          submittedRevisionId: (await head(id)).headRevisionId,
+          expectedPublicationId: null,
+          summary: "For everyone",
+          rows,
+        });
+      const planned = async (id) =>
+        ok(await send(author, "GET", `/api/v1/tables/${id}/publish-plan`));
+      /** What the request says to its author and to the approver, who read the same. */
+      const counts = async (proposal) => {
+        const path = `/api/v1/proposals/${proposal.id}/table`;
+        const [one, two] = [
+          ok(await send(author, "GET", path)).table,
+          ok(await send(ada, "GET", path)).table,
+        ];
+        assert.deepEqual(one, two);
+        return [two.rowCount, two.rowsChanged];
+      };
+      const approve = async (proposal) => {
+        const res = await w.approve(ada, proposal);
+        assert.ok([200, 201].includes(res.status), res.body);
+      };
+      const shownAs = async (id) =>
+        (await all("SELECT published_as FROM documents WHERE id=$1", [id]))[0]
+          .published_as;
+      /** One ordinary row in the table, and two forms on it: one shows who answered, one does not. */
+      const asked = async (tableId, title) => {
+        const [{ id: row }] = ok(
+          await send(author, "POST", rowsAt(tableId), {
+            rows: [{ cells: { zz_wish: "Ordinary" } }],
+          }),
+          201,
+        ).rows;
+        const forms = [];
+        for (const [name, extra] of [
+          [`${title} open`, ""],
+          [`${title} hidden`, HIDDEN],
+        ]) {
+          const text = formText(name, tableId, extra);
+          const { id } = ok(await create("form", name, text, mine), 201);
+          await nameOn(id, named);
+          await fixture(formOut(id, tableId, { text }));
+          forms.push(id);
+        }
+        return { tableId, row, forms };
+      };
+      /** An answer through each form; the ids of their rows. */
+      const answerBoth = async ({ tableId, forms }) => {
+        const before = new Set((await rowsOf(tableId)).map(({ id }) => id));
+        for (const id of forms)
+          ok(await answer(named, id, { [await wishOf(id)]: "Private" }), 201);
+        const added = (await rowsOf(tableId))
+          .map(({ id }) => id)
+          .filter((id) => !before.has(id));
+        assert.equal(added.length, 2);
+        return added;
+      };
+      const erased = async (tableId, rowIds) =>
+        ok(
+          await send(author, "DELETE", rowsAt(tableId), {
+            rows: rowIds.map((rowId) => ({ rowId })),
+          }),
+        );
+      const book = async (title) => {
+        const made = ok(
+          await send(author, "POST", "/api/v1/workbooks", {
+            folderId: mine,
+            yaml: `workbook: 1\ntitle: ${title}\n`,
+            rows: "empty",
+            tables: ["Asked", "Beside"].map((key) => ({
+              key: key.toLowerCase(),
+              yaml: TABLE_TEXT.replace("Zzledger", key),
+            })),
+          }),
+          201,
+        );
+        const table = (key) => made.tables.find((one) => one.key === key).id;
+        ok(
+          await send(author, "POST", rowsAt(table("beside")), {
+            rows: [{ cells: { zz_wish: "Beside" } }],
+          }),
+          201,
+        );
+        return { sent: made.document.id, tableId: table("asked") };
+      };
+      /** What is sent, the table in it that is asked, and how many ordinary rows there are in all. */
+      const ways = [
+        async (title) => {
+          const tableId = await newTable();
+          return { sent: tableId, tableId, n: 1, title };
+        },
+        async (title) => ({ ...(await book(title)), n: 2, title }),
+      ];
+
+      for (const [i, make] of ways.entries()) {
+        // A fixed copy: the answers are there before it is sent.
+        const copied = await make(`Copied ${i}`);
+        const one = await asked(copied.tableId, copied.title);
+        await answerBoth(one);
+        const plan = await planned(copied.sent);
+        assert.deepEqual([plan.rowCount, plan.privateAnswers], [copied.n, 2]);
+        const refused = await submit(copied.sent, "move");
+        assert.equal(refused.status, 422, refused.body);
+        assert.ok(refused.body.includes("holds-private-answers"), refused.body);
+        // Who sends it is shown the answers in the draft, so they read how many.
+        assert.ok(refused.body.includes("2 private answers"), refused.body);
+        const copy = ok(await submit(copied.sent, "copy"), 201);
+        assert.deepEqual(await counts(copy), [copied.n, 0]);
+        await approve(copy);
+        assert.deepEqual(await counts(copy), [copied.n, 0]);
+        const there = await shownAs(copied.tableId);
+        assert.deepEqual(wishes(await pageOf(plain, there)), ["Ordinary"]);
+
+        // The table itself: answers arrive, change and go while the request waits.
+        const moved = await make(`Moved ${i}`);
+        const two = await asked(moved.tableId, moved.title);
+        const move = ok(await submit(moved.sent, "move"), 201);
+        assert.deepEqual(await counts(move), [moved.n, 0]);
+        const answers = await answerBoth(two);
+        assert.deepEqual(await counts(move), [moved.n, 0], "added");
+        for (const rowId of answers)
+          ok(
+            await patchRow(author, two.tableId, rowId, { zz_wish: "Changed" }),
+          );
+        assert.deepEqual(await counts(move), [moved.n, 0], "changed");
+        // A row that is no answer counts as before.
+        ok(await patchRow(author, two.tableId, two.row, { zz_cost: 7 }));
+        assert.deepEqual(await counts(move), [moved.n, 1]);
+        const held = await w.approve(ada, move);
+        assert.equal(held.status, 422, held.body);
+        assert.ok(held.body.includes("holds-private-answers"), held.body);
+        // Who approves does not.
+        assert.ok(held.body.includes(" holds private answers sent"), held.body);
+        // The request's own title was handed on.
+        assert.ok(!held.body.includes("This table holds"), held.body);
+        await erased(two.tableId, answers);
+        assert.deepEqual(await counts(move), [moved.n, 1], "deleted");
+        await approve(move);
+        const place = await shownAs(two.tableId);
+        assert.deepEqual(wishes(await pageOf(plain, place)), ["Ordinary"]);
+        // The rows are in Public now, and an answer sent there later is a row like any other.
+        const [rows, changed] = await counts(move);
+        assert.equal(rows, moved.n);
+        await answerBoth({ ...two, tableId: place });
+        assert.deepEqual(
+          await counts(move),
+          [moved.n + 2, changed + 2],
+          "in Public",
+        );
+        assert.deepEqual(wishes(await pageOf(plain, place)).sort(), [
+          "Ordinary",
+          "Private",
+          "Private",
+        ]);
+      }
+
+      // A table that moved without ever having had a row. An answer that comes while the document
+      // in Public is in the Trash goes to the draft's readers alone, and stays theirs once it is
+      // back. Red with `movedSql` (table-answer-scope.mjs) as `history_from<>0`.
+      const bare = await newTable();
+      const text = formText("Bare", bare);
+      const form = ok(await create("form", "Bare", text, mine), 201).id;
+      await nameOn(form, named);
+      await fixture(formOut(form, bare, { text }));
+      await approve(ok(await submit(bare, "move"), 201));
+      const there = await shownAs(bare);
+      const [moved] = await all(
+        "SELECT history_from::int AS at FROM table_stores WHERE document_id=$1",
+        [there],
+      );
+      assert.equal(moved?.at, 0, "an empty store moved");
+      await toTrash(there, ada);
+      ok(await answer(named, form, { [await wishOf(form)]: "Private" }), 201);
+      await fromTrash(there, ada);
+      for (const who of [ada, plain, author]) {
+        assert.deepEqual(wishes(await pageOf(who, there)), [], who.actor.id);
+        const query = ok(await send(who, "POST", rowsAt(there, "/query"), {}));
+        assert.equal(query.count, 0, who.actor.id);
+        // Red for each with `st.row_count` alone in `overview` (table-row-services.mjs).
+        assert.equal(await countOn(who, there), 0, who.actor.id);
+      }
+      assert.equal(await countOn(author, bare), 1);
+      assert.deepEqual(wishes(await pageOf(author, bare)), ["Private"]);
+      // Nor is who keeps it there told how many, and nothing stops a change of it.
+      const keeper = ok(
+        await send(ada, "GET", `/api/v1/tables/${there}/publish-plan`),
+      );
+      assert.equal(keeper.privateAnswers, 0);
+      // A next version is sent and approved with that answer in it: the rows are in Public
+      // already, so none moves, and the answer stays as private there as it was. Red, each alone
+      // in table-publishing.mjs: the plan (1 for 0) with `target?.id === d.id` for `rowsStay(…)`
+      // in `answersInPlan`, the send (422) with `target?.id !== d.id` for `!rowsStay(…)` in
+      // `takeTable`. What each person reads after it: with `movedSql` as `history_from<>0`.
+      await w.save(
+        author,
+        bare,
+        TABLE_TEXT.replace("label: Size", "label: Fit"),
+      );
+      const next = await planned(bare);
+      assert.deepEqual([next.ways, next.privateAnswers], [["move"], 0]);
+      const publicationOf = async () =>
+        (
+          await all("SELECT publication_id FROM documents WHERE id=$1", [there])
+        )[0].publication_id;
+      const before = await publicationOf();
+      await approve(
+        ok(
+          await send(author, "POST", "/api/v1/proposals", {
+            targetDocumentId: there,
+            submittedDocumentId: bare,
+            submittedRevisionId: (await head(bare)).headRevisionId,
+            expectedPublicationId: before,
+            summary: "The next version",
+            rows: "move",
+          }),
+          201,
+        ),
+      );
+      assert.notEqual(await publicationOf(), before, "it is published");
+      assert.deepEqual(
+        await all(
+          "SELECT r.private_answer FROM table_rows r JOIN table_stores s ON s.id=r.store_id WHERE s.document_id=$1",
+          [there],
+        ),
+        [{ private_answer: true }],
+      );
+      for (const who of [ada, plain, author])
+        assert.deepEqual(wishes(await pageOf(who, there)), [], who.actor.id);
+      assert.deepEqual(wishes(await pageOf(author, bare)), ["Private"]);
+      // A download names the number only to who is shown the answer: red for ada with `Number(n)`
+      // alone at the end of `privateAnswers` in table-downloads.mjs.
+      const leftOut = async (who, id) =>
+        ok(
+          await send(who, "POST", `/api/v1/tables/${id}/download-plan`, {
+            format: "xlsx",
+            columns: "all",
+            audience: "internal",
+          }),
+        ).tables[0].privateAnswers;
+      assert.equal(await leftOut(ada, there), 0);
+      assert.equal(await leftOut(author, bare), 1);
+
+      // A table that looks into one with answers: how many rows that one has.
+      const source = await asked(await newTable(), "Source");
+      await answerBoth(source);
+      const viewer = ok(
+        await create(
+          "table",
+          "Source viewer",
+          `table: 1
+title: Source viewer
+one: line
+columns:
+  - { key: no, label: No, type: text }
+  - { key: wish, label: Wish, type: link, table: ws/${source.tableId} }
+rows: {"change":"contributors"}
+views:
+  - { id: all, name: All, kind: grid }
+`,
+          mine,
+        ),
+        201,
+      ).id;
+      ok(
+        await send(author, "POST", rowsAt(viewer), {
+          rows: [{ cells: { no: "1", wish: { id: source.row } } }],
+        }),
+        201,
+      );
+      const { sources } = await planned(viewer);
+      assert.deepEqual(
+        sources.map(({ documentId, rowCount }) => [documentId, rowCount]),
+        [[source.tableId, 1]],
       );
     },
   );

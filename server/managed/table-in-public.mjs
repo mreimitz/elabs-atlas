@@ -1,5 +1,6 @@
 import { loadTable } from "../../src/spec/table-source.mjs";
 import { lru } from "./lru.mjs";
+import { movedSql } from "./table-answer-scope.mjs";
 import { PERSON_ID } from "./table-publishing.mjs";
 import { tableRef } from "./table-links.mjs";
 import { textsOfCopy } from "./table-published.mjs";
@@ -326,15 +327,14 @@ export const asInPublic = (table, retyped) =>
  * definition, and `behind` (`{ documentId, revisionId, columns, retyped }`): Public's
  * head now and the columns it reads otherwise. Any other table is answered as it is.
  * A published draft also says its own store, `ownStore` (`{ id, from,
- * tenant }` or null),
- * so that a write asks once.
+ * moved, tenant }` or null), so that a write asks once.
  * `definitionOf(revisionId, documentId)` is the caller's `{ table }` or null.
  */
 export async function withPublicTypes(tx, read, definitionOf) {
   const { d } = read;
   if (!d.publishedAs) return read;
   const { rows } = await tx.query(
-    `SELECT o.id, o.head_revision_id AS revision_id, (SELECT jsonb_build_object('id', own.id, 'from', own.history_from, 'tenant', own.tenant_id) FROM table_stores own WHERE own.document_id=d.id) AS own FROM documents d ${SHOWN_IN_PUBLIC} WHERE d.id=$1::uuid`,
+    `SELECT o.id, o.head_revision_id AS revision_id, (SELECT jsonb_build_object('id', own.id, 'from', own.history_from, 'moved', ${movedSql("own")}, 'tenant', own.tenant_id) FROM table_stores own WHERE own.document_id=d.id) AS own FROM documents d ${SHOWN_IN_PUBLIC} WHERE d.id=$1::uuid`,
     [d.id],
   );
   const found = rows.length ? { ...read, ownStore: rows[0].own } : read;

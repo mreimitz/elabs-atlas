@@ -98,6 +98,11 @@ export function AnswerTableList({
                       {ANSWERS_LABELS.private}
                     </Text>
                   ) : null}
+                  {answer.changed ? (
+                    <Text as="span" variant="meta" tone="muted">
+                      {ANSWERS_LABELS.changed}
+                    </Text>
+                  ) : null}
                 </div>
                 <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 text-sm">
                   {table.columns.map((column) => (

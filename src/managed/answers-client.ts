@@ -21,6 +21,8 @@ export interface Answer {
   rowId: string;
   answeredAt: string;
   private: boolean;
+  /** DG-590: somebody else changed it in the table since, as far back as its change log is kept. */
+  changed?: boolean;
   cells: Record<string, unknown>;
 }
 
@@ -144,6 +146,7 @@ export function parseMyAnswers(value: unknown): MyAnswersPage {
             rowId: text(answer.rowId),
             answeredAt: text(answer.answeredAt),
             private: answer.private,
+            ...(answer.changed === true ? { changed: true } : {}),
             cells: record(answer.cells ?? {}),
           };
         }),

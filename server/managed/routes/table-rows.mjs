@@ -230,6 +230,13 @@ function changedColumnWords({ label, removed, unknown, published }) {
     : `The column ${label} was changed in Public. Nothing was saved. Give it the same type here as in Public, then try again.`;
 }
 
+/** DG-590: an answer the person sent through a form that does not show names. */
+const OWN_ANSWER_WORDS =
+  "You sent one of these rows yourself, through a form that does not show names. Change or erase it under My answers. Nothing was saved.";
+/** A link names a row that is gone, or a form answer, whose name would be kept in this table. */
+const LINK_TARGET_WORDS =
+  "A row you link to is not in its table any more, or is an answer sent through a form. An answer cannot be linked to. Nothing was saved.";
+
 /** The rows failure mapping (see the module comment). */
 export function tableRowsError(error) {
   if (error instanceof TableRowsError)
@@ -327,6 +334,9 @@ export function tableRowsError(error) {
           "forbidden",
           "You may change only rows you added.",
         );
+      // DG-590: only its sender ever meets this, so it tells nobody else.
+      case "own-hidden-answer":
+        return new TransportError(403, "forbidden", OWN_ANSWER_WORDS);
       case "erasure-off":
         // DG-615: 409 as `email-invitations-off`: an operator's setting, not
         // an outage; the same request stays refused until it changes.
@@ -370,6 +380,10 @@ export function tableRowsError(error) {
         return writeError(
           new StoreError("transaction-retry-required", { cause: error }),
         );
+      case "invalid-input":
+        return error.details?.reason === "link-target"
+          ? new TransportError(400, "invalid-request", LINK_TARGET_WORDS)
+          : invalid();
       default:
         return invalid();
     }

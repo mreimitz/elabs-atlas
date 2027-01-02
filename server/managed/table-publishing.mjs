@@ -6,6 +6,7 @@ import { mayOwnDocuments } from "./owned-charts.mjs";
 import { inPublicSql } from "./repositories/read-models.mjs";
 import { commandAudit } from "./service-context.mjs";
 import { aggregateEtag } from "./preconditions.mjs";
+import { unseenSql } from "./table-answer-scope.mjs";
 import { tableProblems } from "./table-graph.mjs";
 import {
   asInPublic,
@@ -555,7 +556,7 @@ function offerOneDay(tables) {
  * @param {{
  *   c: object, tenantId: string, limits: object,
  *   definitionOf: Function, storeOf: Function, liveGraph: Function,
- *   applyDefinition: Function,
+ *   applyDefinition: Function, readsAnswers: Function,
  * }} config `liveGraph(tx, actor, state, read, storeId)` is the table as its
  *   author works on it, never as a publication shows it; with a sixth
  *   argument (`heldBy`) what it shows of other tables comes from that.
@@ -563,6 +564,8 @@ function offerOneDay(tables) {
  *   stored in (`withPublicTypes`), and `keepsCopy(tx, documentId, table,
  *   { names, sent })` refuses a definition that reads the fixed copy a table
  *   shows as something else (both of table-row-services.mjs).
+ *   `readsAnswers(tx, actor, state, documentId)` is whether this person is
+ *   shown the private answers of that table.
  */
 export function createTablePublishing({
   c,
@@ -574,6 +577,7 @@ export function createTablePublishing({
   applyDefinition,
   readAs,
   keepsCopy,
+  readsAnswers,
 }) {
   const inPublic = async (tx, state, folderId) =>
     (await catalogPlace(tx, c, state, folderId)) === "public";
@@ -712,14 +716,14 @@ export function createTablePublishing({
   const publishedElsewhere = (tx, ids) =>
     inPublicBy(tx, ids, "o.id=d.published_as", { current: true });
 
-  /** Who owns each of `ids`, whether it holds private answers, and whether its owner could send it. */
+  /** Who owns each of `ids`, how many rows it has for everybody (`rowsIn`), whether it holds private answers, and whether its owner could send it. */
   async function factsOf(tx, ids) {
     if (!ids.length) return new Map();
     const { rows } = await tx.query(
       `SELECT d.id, d.owner_id, d.title, d.head_revision_id, d.parent_document_id,
               r.actor_id AS saved_by, d.visibility='shared' AND d.deleted_at IS NULL AND d.published_as IS NULL
                 AND NOT EXISTS (SELECT 1 FROM copy_origins o WHERE o.document_id=d.id) AS sendable,
-              COALESCE(s.row_count, 0)::int AS row_count,
+              COALESCE(s.row_count - ${unseenSql(tx, null, null, "s")}, 0)::int AS row_count,
               EXISTS (SELECT 1 FROM table_rows t WHERE t.store_id=s.id AND t.private_answer) AS private_answers
          FROM documents d LEFT JOIN table_stores s ON s.document_id=d.id
          LEFT JOIN revisions r ON r.id=d.head_revision_id
@@ -1031,10 +1035,14 @@ export function createTablePublishing({
     return rows[0].n;
   }
 
-  const holdsPrivate = (title, n) =>
+  /**
+   * Why a table with private answers does not move. `n`, how many, only for a
+   * sender who is shown them (`readsAnswers`), and never for who approves.
+   */
+  const holdsPrivate = (title, n = null) =>
     refuse(
       "holds-private-answers",
-      `${title} holds ${n} private ${n === 1 ? "answer" : "answers"} sent only to its owner. Delete ${n === 1 ? "it" : "them"} first, or publish a fixed copy, which leaves ${n === 1 ? "it" : "them"} out.`,
+      `${title} holds ${n === null ? "" : `${n} `}private ${n === 1 ? "answer" : "answers"} sent only to its owner. Delete ${n === 1 ? "it" : "them"} first, or publish a fixed copy, which leaves ${n === 1 ? "it" : "them"} out.`,
       "rows",
     );
 
@@ -1176,7 +1184,7 @@ export function createTablePublishing({
         new Set(),
       );
       offerOneDay([asking.asked]);
-      return planTable(tx, asking);
+      return planTable(tx, actor, state, asking);
     }
     const own = await ownTables(tx, d);
     const going = new Set(own.map(({ id }) => id));
@@ -1196,7 +1204,8 @@ export function createTablePublishing({
       );
     offerOneDay(every.map(({ asked }) => asked));
     const plans = [];
-    for (const asking of every) plans.push(await planTable(tx, asking));
+    for (const asking of every)
+      plans.push(await planTable(tx, actor, state, asking));
     const way = bookWay(plans);
     const sources = new Map();
     for (const one of plans.flatMap((table) => table.sources)) {
@@ -1397,7 +1406,32 @@ export function createTablePublishing({
     };
   }
 
-  async function planTable(tx, { d, target, store, graph, way, asked }) {
+  /**
+   * Whether sending `d` leaves its rows where they are: it is changed in Public
+   * itself, or `store`, what it shows, is that document's already. An answer
+   * that came while the document was in the Trash is there too, and stays
+   * private (`movedSql`).
+   */
+  const rowsStay = (d, target, store) =>
+    Boolean(target) && (target.id === d.id || store?.ownerId === target.id);
+
+  /**
+   * How many private answers keep the rows of `d` from moving, or stay out of
+   * its copy: 0 for who is not shown them, and where nothing is asked of them,
+   * for rows that stay (`rowsStay`) and a change that carries none.
+   */
+  async function answersInPlan(tx, actor, state, { d, target, store, way }) {
+    if (way.carries || rowsStay(d, target, store)) return 0;
+    const n = await privateAnswers(tx, store?.id);
+    return n && (await readsAnswers(tx, actor, state, d.id)) ? n : 0;
+  }
+
+  async function planTable(
+    tx,
+    actor,
+    state,
+    { d, target, store, graph, way, asked },
+  ) {
     const before = target?.publicationId
       ? await shownBefore(tx, target.id, target.publicationId)
       : null;
@@ -1406,7 +1440,12 @@ export function createTablePublishing({
       documentId: d.id,
       title: d.title,
       rowCount: count,
-      privateAnswers: await privateAnswers(tx, store?.id),
+      privateAnswers: await answersInPlan(tx, actor, state, {
+        d,
+        target,
+        store,
+        way,
+      }),
       way: way.way,
       ways: [...way.ways],
       inPublic: await inPublicNow(tx, d, graph),
@@ -1513,10 +1552,15 @@ export function createTablePublishing({
     return asOf ? { asOf } : {};
   };
 
+  /**
+   * DG-590: how many rows a store has for everybody. Every number said on the
+   * way to Public tells what will be public, so private answers are left out,
+   * for their owner too; only `privateAnswers` counts them.
+   */
   const rowsIn = async (tx, storeId) =>
     (
       await tx.query(
-        "SELECT row_count::int AS n FROM table_stores WHERE id=$1::uuid",
+        `SELECT (s.row_count - ${unseenSql(tx, storeId, null, "s")})::int AS n FROM table_stores s WHERE s.id=$1::uuid`,
         [storeId],
       )
     ).rows[0]?.n ?? 0;
@@ -3170,6 +3214,7 @@ export function createTablePublishing({
         : await takeTable(
             tx,
             actor,
+            state,
             { ...part, proposalId, names, held },
             trip,
           );
@@ -3428,6 +3473,7 @@ export function createTablePublishing({
   async function takeTable(
     tx,
     actor,
+    state,
     {
       d,
       target,
@@ -3446,9 +3492,13 @@ export function createTablePublishing({
     const { given } = trip;
     const { read, graph, node, asked } = asking;
     for (const { documentId } of asked) trip.used.add(documentId);
-    if (chosen === "move" && target?.id !== d.id) {
+    if (chosen === "move" && !rowsStay(d, target, behind)) {
       const n = await privateAnswers(tx, store);
-      if (n) throw holdsPrivate(d.title, n);
+      if (n)
+        throw holdsPrivate(
+          d.title,
+          (await readsAnswers(tx, actor, state, d.id)) ? n : null,
+        );
     }
     const showing = asked.filter(
       ({ documentId }) => given.get(documentId) === "show",
@@ -3470,14 +3520,11 @@ export function createTablePublishing({
     if (chosen === "copy") {
       // Only now, with the store held: no type can change after this.
       await fitsRows(tx, { d, table: read.table, store, behind, names });
-      const { rows: size } = await tx.query(
-        "SELECT row_count::int AS n FROM table_stores WHERE id=$1::uuid",
-        [store],
-      );
-      if (size[0].n > PUBLISH_LIMITS.rowsPerCopy)
+      const size = await rowsIn(tx, store);
+      if (size > PUBLISH_LIMITS.rowsPerCopy)
         throw refuse(
           "too-large-to-copy",
-          `A fixed copy holds at most ${PUBLISH_LIMITS.rowsPerCopy.toLocaleString("en-US")} rows; ${d.title} has ${size[0].n.toLocaleString("en-US")}. Publish the table itself.`,
+          `A fixed copy holds at most ${PUBLISH_LIMITS.rowsPerCopy.toLocaleString("en-US")} rows; ${d.title} has ${size.toLocaleString("en-US")}. Publish the table itself.`,
           "rows",
         );
       const to = await newStore(tx, {
@@ -3758,14 +3805,17 @@ export function createTablePublishing({
     );
   }
 
-  /** The approval made the new document `createdId` from `draftId`: its rows, or their copy, go with it. */
-  async function attach(tx, { actor, proposalId, draft, createdId }) {
+  /**
+   * The approval made the new document `createdId` from `draft`, sent as
+   * `title`: its rows, or their copy, go with it.
+   */
+  async function attach(tx, { actor, proposalId, draft, createdId, title }) {
     const answers = await publicationAnswers(tx, proposalId);
     if (!answers || draft.kind !== "table") return;
     await stillOpen(tx, answers);
     const moved =
       answers.rows === "move"
-        ? await move(tx, actor, draft, createdId)
+        ? await move(tx, actor, draft, createdId, title)
         : undefined;
     await tx.query(
       "UPDATE table_stores SET shown_in=$2::uuid WHERE proposal_id=$1::uuid AND kind<>'table' AND source_document_id IS NULL",
@@ -3806,7 +3856,7 @@ export function createTablePublishing({
       "SELECT 1 FROM table_stores WHERE document_id=$1::uuid",
       [publicId],
     );
-    if (!own.rows.length) return move(tx, actor, draft, publicId);
+    if (!own.rows.length) return move(tx, actor, draft, publicId, entry.title);
   }
 
   /**
@@ -3814,16 +3864,18 @@ export function createTablePublishing({
    * on. DG-593: and their cells follow that document's definition. They were
    * written by the draft's, which may have changed since it was sent. The
    * store is held, so the draft's definition is read as its last write left it.
+   * `title` is the one the request holds: who approves is not told what the
+   * draft is called by now, nor how many private answers it has.
    */
-  async function move(tx, actor, draft, documentId) {
+  async function move(tx, actor, draft, documentId, title) {
     const { rows } = await tx.query(
       "SELECT id FROM table_stores WHERE document_id=$1::uuid AND kind='table' FOR NO KEY UPDATE",
       [draft.id],
     );
     if (!rows.length) return;
     // An answer sent to the owner alone since the request was made.
-    const n = await privateAnswers(tx, rows[0].id);
-    if (n) throw holdsPrivate(draft.title, n);
+    if (await privateAnswers(tx, rows[0].id))
+      throw holdsPrivate(title ?? "This table");
     await tx.query(
       "UPDATE table_stores SET document_id=$2::uuid, history_from=change_seq WHERE id=$1::uuid",
       [rows[0].id, documentId],
@@ -3860,6 +3912,7 @@ export function createTablePublishing({
     {
       proposalId,
       submitted: draft,
+      title,
       target,
       revision,
       previousPublicationId,
@@ -3877,7 +3930,8 @@ export function createTablePublishing({
           "SELECT 1 FROM table_stores WHERE document_id=$1::uuid",
           [target.id],
         );
-        if (!own.rows.length) moved = await move(tx, actor, draft, target.id);
+        if (!own.rows.length)
+          moved = await move(tx, actor, draft, target.id, title);
       }
       await tx.query(
         "UPDATE table_stores SET shown_in=$2::uuid WHERE proposal_id=$1::uuid AND kind<>'table' AND source_document_id IS NULL",
@@ -4226,6 +4280,10 @@ export function createTablePublishing({
    * how many rows changed since it was sent, and each answer; of a workbook
    * with all its tables (`tables`, how many). Null for one sent without
    * answers. The caller decided the read of the proposal.
+   *
+   * Private answers are in neither number (`rowsIn`). A change is told apart by
+   * the mark it carries itself, so one of an answer deleted since is too; an
+   * erased row has no changes left.
    */
   async function requested(tx, proposal) {
     const answers = await publicationAnswers(tx, proposal.id);
@@ -4260,8 +4318,10 @@ export function createTablePublishing({
         ? copies.filter((one) => one.shown_in === draftId)
         : copies;
       const { rows } = await tx.query(
-        `SELECT s.id, s.row_count::int AS n,
-                (SELECT count(DISTINCT h.row_id)::int FROM table_row_changes h WHERE h.store_id=s.id AND h.seq > $2::bigint) AS changed
+        `SELECT s.id, (s.row_count - ${unseenSql(tx, null, null, "s")})::int AS n,
+                (SELECT count(DISTINCT h.row_id)::int FROM table_row_changes h
+                  WHERE h.store_id=s.id AND h.seq > $2::bigint
+                    AND NOT (COALESCE(h.after, h.before) ? '${PRIVATE_KEY}')) AS changed
            FROM table_stores s
           WHERE s.kind='table' AND (s.document_id=ANY($1::uuid[])
              OR s.document_id IN (SELECT published_as FROM documents WHERE id=ANY($1::uuid[]) AND published_as IS NOT NULL))`,

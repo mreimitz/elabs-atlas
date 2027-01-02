@@ -62,10 +62,11 @@ import {
 } from "react";
 import { OpenLinked, RowLinkedFrom } from "./table-row-visit";
 import {
+  answerLine,
+  changeAuthor,
   LINK_LABELS,
   ROW_LABELS,
   TABLE_LABELS,
-  VIA_LABELS,
   deleteRowsLabel,
   moreRowsLabel,
   restoreCellLabel,
@@ -495,6 +496,14 @@ export function TableRowPanel({
               >
                 {rowTitle(row, columns, personName)}
               </SheetTitle>
+              {row?.answer ? (
+                <p
+                  data-slot="table-row-answer"
+                  className="text-caption text-muted-foreground"
+                >
+                  {answerLine(row.answer)}, {changeTime(row.answer.at)}
+                </p>
+              ) : null}
               {titled && row ? (
                 <div data-slot="table-row-name" className="-mx-2">
                   <RowField
@@ -782,8 +791,7 @@ function ChangeEntry({
   readonly personName: PersonName;
   readonly onRestore: (target: RestoreTarget) => void;
 }) {
-  const who = personName(change.actor) ?? ROW_LABELS.someone;
-  const how = VIA_LABELS[change.via];
+  const { who, how } = changeAuthor(change, personName);
   // Before this change: the state right after the change before it. A row made by this change
   // did not exist before it, so it offers nothing.
   const back = change.seq - 1;
@@ -1360,8 +1368,7 @@ function DeletedRows({
             columns,
             personName,
           );
-          const who = personName(row.actor) ?? ROW_LABELS.someone;
-          const how = VIA_LABELS[row.via];
+          const { who, how } = changeAuthor(row, personName);
           return (
             <li
               key={row.rowId}

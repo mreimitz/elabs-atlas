@@ -3,11 +3,8 @@
  * through it: `repositories/content.mjs` `insertRevision` asks it for each revision of a form,
  * whichever service writes it, and `content-compatibility.mjs` `inspectContent` answers its
  * problems before that. The only writer without it is the restore of a whole history
- * (`repositories/restore-history.mjs`), which stores what was there; such a form can be neither
- * published nor answered (`formPublishProblems`, published-forms.mjs).
- *
- * Until DG-590's hidden names are built (590-B2), no form may hide who answered: it would promise
- * what nothing keeps yet.
+ * (`repositories/restore-history.mjs`), which stores what was there; a text this check refuses
+ * cannot be published (`formPublishProblems`).
  */
 import { assetKind } from "./asset-kinds.mjs";
 import { StoreError } from "./store-errors.mjs";
@@ -18,13 +15,6 @@ import {
   parseFormSource,
   questionsOf,
 } from "../../src/spec/form-source.mjs";
-
-const HIDDEN_NAMES = Object.freeze({
-  code: "hidden-names-unavailable",
-  path: "hideNames",
-  message:
-    "A form that hides who answered is not available yet. Leave hideNames out, or set it to false.",
-});
 
 const NO_TABLE = Object.freeze({
   code: "no-table",
@@ -48,7 +38,7 @@ const NOT_PUBLISHED_YET = Object.freeze({
   message: "A form cannot be published yet.",
 });
 
-/** Whether the source `form` (`parseFormSource(...).form`) may be stored and answered: see above. */
+/** Whether the source `form` (`parseFormSource(...).form`) hides who answered. */
 export const hidesNames = (form) => formSettings(form).hideNames === true;
 
 /** `{ form, problems: [{code, path, message}] }` of a form's text; `form` null with any problem. */
@@ -59,7 +49,6 @@ export function checkFormSource(text) {
     path: path ?? "",
     message,
   }));
-  if (form && hidesNames(form)) found.push({ ...HIDDEN_NAMES });
   if (form && formTableId(form) === null) found.push({ ...NO_TABLE });
   return { form: found.length ? null : form, problems: found };
 }
@@ -168,7 +157,7 @@ export function formTableId(form) {
 /**
  * What keeps the form `text` from being published against `table` (its definition as plain data)
  * and the shared choices `lists`: nothing when empty. 590-C asks it before it writes a row of
- * `published_forms`; a stored form that hides names is refused here too.
+ * `published_forms`.
  */
 export function formPublishProblems(text, table, lists = {}) {
   const { form, problems } = checkFormSource(text);

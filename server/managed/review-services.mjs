@@ -2223,6 +2223,7 @@ export function createReviewServices(config) {
           proposalId: p.id,
           draft: submitted,
           createdId: created.id,
+          title: p.displayMetadata?.title,
         }),
       );
     // DG-588: and the tables of a workbook, a document, a story or a whiteboard.
@@ -5223,6 +5224,7 @@ export function createReviewServices(config) {
         await tablePublishing()?.published(tx, actor, state, {
           proposalId: p.id,
           submitted: f.documents[p.submittedDocumentId],
+          title: p.displayMetadata?.title,
           target,
           revision: {
             id: published.revisionId,

@@ -251,7 +251,7 @@ export function createTableLiveHub({
     if (raw?.more) room.dirty = true;
   }
   async function deliver(stream, tail, raw) {
-    const reader = await decide(stream, "admit");
+    const reader = await decide(stream, "admit", raw ? raw.forms : []);
     if (!reader || stream.closed) return;
     if (stream.blocked) return;
     let text = "";
@@ -289,13 +289,17 @@ export function createTableLiveHub({
     if (text) write(stream, text);
   }
   /** The stream's access now, or null after ending it or on an outage. */
-  async function decide(stream, how) {
+  async function decide(stream, how, forms = []) {
     try {
       const reader = await limited(() =>
         stream.closed
           ? null
           : stream.run(() =>
-              live[how]({ actor: stream.actor, documentId: stream.documentId }),
+              live[how]({
+                actor: stream.actor,
+                documentId: stream.documentId,
+                ...(forms?.length ? { forms } : {}),
+              }),
             ),
       );
       if (reader) stream.editor = reader.editor;

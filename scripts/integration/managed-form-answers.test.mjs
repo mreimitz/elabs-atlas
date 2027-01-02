@@ -42,6 +42,7 @@ import { rowsCause } from "../../server/managed/table-row-services.mjs";
 import { StoreError } from "../../server/managed/store-errors.mjs";
 import { runTrashPurge } from "../../server/managed/trash-purge.mjs";
 import { tenantId } from "../tests/helpers/identity-harness.mjs";
+import { answersIn } from "../tests/helpers/answers-scope.mjs";
 
 const adminUrl = process.env.ATLAS_DB_TEST_URL,
   container = process.env.ATLAS_DB_TEST_CONTAINER;
@@ -234,7 +235,7 @@ test("the answers of a form", async (t) => {
         guard: await guard(owner),
         rows: ids.map((id) => ({ id })),
         via: "browser",
-        includePrivate: true,
+        answers: answersIn(pool, store),
       });
     const erase = async (store, person, ids, db = pool) =>
       eraseRows(db, {
@@ -681,7 +682,7 @@ test("the answers of a form", async (t) => {
           guard: await guard(owner),
           rows: [{ id: gone }, { id: seen }],
           via: "browser",
-          includePrivate: true,
+          answers: answersIn(pool, form.storeId),
         });
         const log = await logOf(form.storeId);
         for (const change of log.filter((c) => c.row_id === gone))
@@ -802,7 +803,7 @@ test("the answers of a form", async (t) => {
               guard: g,
               rows: [{ id: first }],
               via: "browser",
-              includePrivate: true,
+              answers: answersIn(client, storeId),
             }),
           () =>
             inTx(async (tx) => {
@@ -1336,7 +1337,7 @@ test("the answers of a form", async (t) => {
           guard: await guard(owner),
           rows: [{ id: fifth }],
           via: "browser",
-          includePrivate: true,
+          answers: answersIn(pool, form.storeId),
         });
         assert.deepEqual(await form.totals(alice), { totals: null });
       },
@@ -1385,7 +1386,9 @@ test("the answers of a form", async (t) => {
           says("already-answered"),
         );
 
-        // In the table, limited to her own rows: the same, and still no name.
+        // In the table nobody changes their own hidden answer, limited to their own rows or not:
+        // the change would name them there. It is refused, nothing is written, and "My answers"
+        // (`form.change`) is the way.
         const own = async (person, more) => ({
           storeId: form.storeId,
           guard: await guard(person),
@@ -1400,19 +1403,38 @@ test("the answers of a form", async (t) => {
         await assert.rejects(setRows(pool, await own(bob, set)), {
           code: "not-own-row",
         });
-        await setRows(pool, await own(alice, set));
+        const refused = { code: "own-hidden-answer" };
+        await assert.rejects(setRows(pool, await own(alice, set)), refused);
+        await assert.rejects(
+          setRows(pool, { ...(await own(alice, set)), ownOnly: false }),
+          refused,
+        );
+        assert.deepEqual(
+          (await form.own(alice)).map((a) => [a.id, a.answers.wish]),
+          [[mine, "b"]],
+        );
+        await form.change(alice, mine, { wish: "c" });
         assert.deepEqual(await traces(form.storeId, alice), [0, 0, 1]);
         const gone = { rows: [{ id: mine }] };
         await assert.rejects(deleteRows(pool, await own(bob, gone)), {
           code: "not-own-row",
         });
-        await deleteRows(pool, await own(alice, gone));
-        // The entry stays, marked; the log names the form.
+        await assert.rejects(deleteRows(pool, await own(alice, gone)), refused);
+        assert.equal((await rowsOf(form.storeId)).length, 1);
+        const byEditor = async () =>
+          deleteRows(pool, {
+            storeId: form.storeId,
+            guard: await guard(owner),
+            rows: gone.rows,
+            via: "browser",
+          });
+        await byEditor();
+        // The entry stays, marked; the log names the form, and who edits the table for their part.
         assert.deepEqual(await traces(form.storeId, alice), [0, 0, 1]);
         const log = await logOf(form.storeId);
         assert.deepEqual(
           log.map((c) => c.actor),
-          [formId, formId, formId, formId],
+          [formId, formId, formId, owner.id],
         );
         assert.equal(log.at(-1).before["@by"], formId);
         // Brought back, by whoever: the form's answer, and still no name.
@@ -1421,22 +1443,28 @@ test("the answers of a form", async (t) => {
         assert.deepEqual([back.created_by, back.via_form], [formId, formId]);
         assert.deepEqual(await traces(form.storeId, alice), [0, 0, 1]);
         assert.equal((await form.own(alice)).length, 1);
-        // Also by its own person, limited to their own rows.
-        await deleteRows(pool, await own(alice, gone));
-        await restoreRows(
-          pool,
-          await own(alice, {
-            columns: PLAIN,
-            rows: [
-              {
-                id: mine,
-                position: "1",
-                cells: { wish: "c" },
-                createdBy: null,
-              },
-            ],
-          }),
+        // Not by its own person: that would name them as well.
+        await byEditor();
+        await assert.rejects(
+          restoreRows(
+            pool,
+            await own(alice, {
+              columns: PLAIN,
+              rows: [
+                {
+                  id: mine,
+                  position: "1",
+                  cells: { wish: "c" },
+                  createdBy: null,
+                },
+              ],
+            }),
+          ),
+          refused,
         );
+        assert.deepEqual(await rowsOf(form.storeId), []);
+        assert.deepEqual(await traces(form.storeId, alice), [0, 0, 1]);
+        await inTx((tx) => undelete(tx, form.storeId, mine));
         assert.deepEqual(await traces(form.storeId, alice), [0, 0, 1]);
         assert.deepEqual(
           (await rowsOf(form.storeId)).map((r) => r.created_by),

@@ -1890,7 +1890,7 @@ export function createContentServices(config) {
     // draws a source `validateChart` refuses, so an invalid chart is never stored.
     // DG-584: so is a table: the row store and its readers rely on a valid definition.
     // DG-587: so is a workbook: its tables read their shared choices from it.
-    // DG-590: so is a form, which must not wait as a draft that hides who answers.
+    // DG-590: so is a form: its table and its questions are read from it.
     // DG-536: so is a whiteboard naming a picture it does not own, with one sentence whether
     // or not that picture exists elsewhere.
     // DG-557: so is a text placing a chart that only an earlier version's read shows.

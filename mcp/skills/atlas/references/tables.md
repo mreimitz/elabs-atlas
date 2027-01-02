@@ -145,9 +145,12 @@ two, under the name of the person you act for.
   change number; follow `nextBefore`) and `limit` (default 50, at most 100). Each change says who,
   when, `via` (`browser` or `mcp`) and the cells before and after; `hiddenColumns` names the columns
   you may not see.
+- In history and deleted rows `actor`, and in changes `author`, is null for a hidden name;
+  `through.form` names the form, or is null if you may not open it.
 - `deleted` lists the table's deleted rows of the last 90 days, newest delete first: `before`
   and `limit` as for `history`. Each row gives `rowId`, `seq` (the change number of its delete),
-  who deleted it, when, and the cells it had. A private form answer is never listed.
+  who deleted it, when, and the cells it had. A private form answer is listed only to a
+  person who sees it in the table.
 - `restore` puts back a `scope`: `cell` (`rowId`, `key`), `row` (`rowId`) or `table` (the whole
   table at a moment). Give exactly one of `seq` (the state right after that change) or `at` (a
   moment; `table` only).
@@ -204,6 +207,12 @@ columns: [{key, label}], answers: [{rowId, answeredAt, private, cells}]}], nextC
 - One named row that is not your own answer (someone else's, or a row added in the table)
   refuses the whole call `not-own-answer` and nothing is erased. While the operator has erasure
   off, it answers `erasure-off`, `dryRun` included.
+- An answer in My answers has `changed: true` when someone changed it in the table.
+- A row that came through a form has `answer` (form, by, at). If the form hides names, `by` and
+  `updatedBy` are null.
+- A link cannot point to a form answer.
+- You cannot change, delete or bring back your own answer to a form that hides names through the
+  table.
 - The download of your answers (`GET /api/v1/me/answers/export`) and the administrator's
   erase of one person's answers are browser only.
 

@@ -28,6 +28,8 @@ export const ANSWERS_LABELS = {
   eraseAll: "Erase all my answers…",
   selectAnswer: (when: string) => `Select the answer from ${when}`,
   private: "Private",
+  /** DG-590: an editor of the table changed it; who is not said. */
+  changed: "Changed in the table",
   moreAnswers: "Show more",
   tableCount: (count: number) =>
     `${count} ${count === 1 ? "answer" : "answers"}`,

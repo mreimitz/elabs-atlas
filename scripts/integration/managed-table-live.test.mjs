@@ -299,7 +299,7 @@ test("DG-589 live changes and presence of a table", async (t) => {
   });
 
   await t.test(
-    "a removed column's cells and private answers never leave the server",
+    "a removed column's cells never leave the server, a private answer only to who sees it",
     async () => {
       const id = await table("Private");
       const [row] = await add(author, id, [{ no: "A-1", days: 7321 }]);
@@ -326,19 +326,35 @@ test("DG-589 live changes and presence of a table", async (t) => {
       await w.db.query("UPDATE table_stores SET change_seq=3 WHERE id=$1", [
         rows[0].id,
       ]);
-      const res = await changes(owner, id, "?after=0");
+      // Whoever reads the draft sees the answers (DG-590), never the mark or the column.
+      const seen = await changes(owner, id, "?after=0");
+      assert.deepEqual(
+        seen.json.changes.map((c) => [c.rowId, c.op, c.values?.no]),
+        [
+          [row.id, "add", "A-1"],
+          [secret, "add", "SECRET-ANSWER"],
+          [gone, "delete", undefined],
+        ],
+      );
+      assert.doesNotMatch(seen.body, /7321|SECRET-TWO|@private|days/);
+      // As the move to Public leaves the store: whoever opens the document there does not.
+      const [later] = await add(author, id, [{ no: "A-2" }]);
+      await w.db.query("UPDATE table_stores SET history_from=1 WHERE id=$1", [
+        rows[0].id,
+      ]);
+      const res = await changes(owner, id, "?after=1");
       assert.equal(res.status, 200, res.body);
-      assert.equal(res.json.changeSeq, 3);
+      assert.equal(res.json.changeSeq, 4);
       assert.deepEqual(
         res.json.changes.map((c) => c.rowId),
-        [row.id],
+        [later.id],
       );
       assert.deepEqual(res.json.changes[0].keys, ["no"]);
       assert.doesNotMatch(res.body, /7321|SECRET|days/);
       for (const id of [secret, gone]) assert.ok(!res.body.includes(id));
-      const conn = await openStream(w.port, owner, id, { after: 0 });
+      const conn = await openStream(w.port, owner, id, { after: 1 });
       await conn.until((c) => c.changes().length === 1, 3000, "the change");
-      assert.equal(conn.frames().findLast((f) => f.id).id, "3");
+      assert.equal(conn.frames().findLast((f) => f.id).id, "4");
       assert.doesNotMatch(conn.text, /7321|SECRET|"days"/);
       for (const id of [secret, gone]) assert.ok(!conn.text.includes(id));
       conn.close();

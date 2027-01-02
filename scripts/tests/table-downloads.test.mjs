@@ -93,7 +93,7 @@ const internal = { ...BODY, audience: "internal" };
  * rows?, copies? } }`; `switches` is the download switch a document was given,
  * `copies` what its publication shows of other tables, `{ of, columns }` each.
  * `inPublic` are the texts, newest first, of the document in Public that holds
- * the rows of that table, a draft.
+ * the rows of that table, a draft. `moved` is that document in Public itself.
  */
 function world(
   tables,
@@ -248,13 +248,16 @@ function world(
     ],
     [
       "AS private_answers",
-      ([store]) => [
-        {
-          private_answers: (byStore(store)?.rows ?? []).filter(
-            (row) => row.private,
-          ).length,
-        },
-      ],
+      ([store]) =>
+        Object.entries(docs)
+          .filter(([, one]) => one.store === store)
+          .map(([id, one]) => ({
+            kind: "table",
+            documentId: one.home ?? id,
+            moved: Boolean(one.home || one.moved),
+            private_answers: (one.rows ?? []).filter((row) => row.private)
+              .length,
+          })),
     ],
     [
       "SELECT id, published_as FROM documents",
@@ -532,6 +535,35 @@ test("a customer plan leaves out internal columns and all that is worked out fro
   assert.equal(price.formula, "{Days} × 100");
   const city = table.columns.find((column) => column.key === "city");
   assert.equal(city.source, "City from Suppliers, through Supplier");
+});
+
+// Red for the keeper with `Number(n)` alone in place of `showsAnswers(…) ? … : 0` in
+// `privateAnswers` (table-downloads.mjs).
+test("how many private answers stay out is said only to who is shown them in the table", async () => {
+  const text = tableText("List", ["key: name, label: Name, type: text"]);
+  const rows = [
+    row(1, { name: "A" }),
+    row(2, { name: "Answer" }, { private: true }),
+  ];
+  const w = world(() => ({
+    own: { text, rows },
+    draft: { text, rows, inPublic: [text] },
+    there: { text, rows, moved: true },
+    shown: { text, rows, published: text },
+  }));
+  const said = async (who, name) => {
+    const [table] = (await w.plan(who, name, internal)).tables;
+    const page = await w.rows(who, name, internal);
+    assert.equal(page.rows.length, 1, "no file has the answer");
+    return [table.rowCount, table.privateAnswers];
+  };
+  // Who reads the draft, also once its rows are in Public.
+  assert.deepEqual(await said("bob", "own"), [1, 1]);
+  assert.deepEqual(await said("bob", "draft"), [1, 1]);
+  // Who keeps the document in Public reads its newest text, and is shown no answer there.
+  assert.deepEqual(await said("bob", "there"), [1, 0]);
+  // Who reads only what is published.
+  assert.deepEqual(await said("alice", "shown"), [1, 0]);
 });
 
 test("an internal plan holds every column the person reads", async () => {

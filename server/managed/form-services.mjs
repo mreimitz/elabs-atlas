@@ -31,7 +31,7 @@ import { serialToIso, todaySerial } from "../../src/spec/formula/values.mjs";
  *
  * Every call decides `form.answer` on the form, with the publication the
  * stored form names as its evidence. Without that right, and for a form that
- * is unknown, was never published, lies in the Trash or hides who answered
+ * is unknown, was never published or lies in the Trash
  * (published-forms.mjs), the answer is the same `not-found`.
  *
  * The person has no right to the table and learns nothing of it. The server
@@ -471,6 +471,8 @@ export function createFormServices(config) {
             ...input,
             answers: sent,
             tablePublic: at.tablePublic,
+            // DG-590: every read of a table words such an author as the form.
+            hiddenNames: true,
           });
         } catch (error) {
           throw outside(published, error);

@@ -265,7 +265,6 @@ function world({
             : [{ id: stores.guests }],
     ],
     ["s.shown_in=", () => []],
-    ["published_as", () => []],
     [
       "r.via_form IS NOT NULL",
       ([store, wanted]) =>
@@ -309,6 +308,8 @@ function world({
       ([store]) => [{ n: byStore(store).length }],
     ],
     ["FROM proposals", () => []],
+    // Last: a read of rows asks it too, for whether they are in Public (`movedSql`).
+    ["published_as", () => []],
   ];
   const tx = {
     policyEpoch: 1,

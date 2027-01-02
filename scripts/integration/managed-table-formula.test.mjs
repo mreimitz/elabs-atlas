@@ -203,7 +203,9 @@ test("DG-583 formula columns: worked out on read, never through a closed table",
     { name: "North", rate: 1450 },
     { name: "South", rate: 1100 },
   ]);
-  // A private form answer: never read through a link.
+  // A private form answer that nobody gets: its store as the move to Public leaves it, where
+  // whoever opens the document does not see the answers it came with (DG-590). Who reads a
+  // draft with answers sees them worked in: managed-forms.test.mjs.
   const hiddenSupplier = randomUUID();
   await w.db.query(
     `INSERT INTO table_rows (store_id, id, position, cells, created_by, updated_by, private_answer)
@@ -215,6 +217,9 @@ test("DG-583 formula columns: worked out on read, never through a closed table",
       owner.actor.id,
     ],
   );
+  await w.db.query("UPDATE table_stores SET history_from=1 WHERE id=$1", [
+    await storeOf(suppliers),
+  ]);
   const [linked] = await add(owner, orders, [
     {
       no: "O-1",

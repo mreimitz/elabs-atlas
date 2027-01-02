@@ -3,6 +3,7 @@
 // the routes' input and failure mapping. The database proof is
 // scripts/integration/managed-table-history.test.mjs.
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import {
   createTableHistoryServices,
@@ -751,6 +752,67 @@ test("someone limited to their own rows may bring back their own answer with a h
   const all = [B, C, D].map((id) => [id, me]);
   const own = await counted(all, 0);
   assert.deepEqual([own.foreign, own.asked.length], [0, 0]);
+});
+
+// DG-590: a clash of `setRows` or `deleteRows` carries who wrote the row, by
+// id, and nothing in the history service takes a hidden name out of it. No
+// clash can arise there while the store is locked before the versions are read
+// and the guarded writes share that lock. This reads the source: it does not
+// list every writer of rows, and is no proof with two connections. Revert
+// notes: drop `FOR NO KEY UPDATE` from `lockStore`, or read the rows before the
+// lock: fails.
+test("a restore reads the rows' versions under the store's lock, so no clash names a hidden author", () => {
+  const text = (name) =>
+    readFileSync(
+      new URL(`../../server/managed/${name}`, import.meta.url),
+      "utf8",
+    );
+  const source = text("table-history.mjs");
+  const lockStore = source.indexOf("async function lockStore(");
+  assert.match(
+    source.slice(lockStore, source.indexOf("async function rowsNow(")),
+    /"SELECT change_seq FROM table_stores WHERE id=\$1::uuid FOR NO KEY UPDATE"/,
+  );
+  for (const [from, to, writes] of [
+    [
+      "async restore(input)",
+      "async undelete(input)",
+      ["await removeAll(", "await setRows(", "await restoreRows("],
+    ],
+    ["async undelete(input)", null, ["await restoreRows("]],
+  ]) {
+    const start = source.indexOf(from);
+    assert.ok(start > 0, from);
+    const body = source.slice(start, to ? source.indexOf(to) : undefined);
+    const lock = body.indexOf("await lockStore(tx, store)");
+    assert.ok(lock > 0, `${from} locks the store`);
+    assert.equal(body.match(/await lockStore\(/g).length, 1);
+    const reads = [...body.matchAll(/\browsNow\(/g)];
+    assert.ok(reads.length, `${from} reads the rows now`);
+    for (const { index } of reads)
+      assert.ok(index > lock, `${from}: no version is read before the lock`);
+    for (const write of writes)
+      assert.ok(body.indexOf(write) > reads.at(-1).index, `${from}: ${write}`);
+  }
+  // The guarded writes (`guardSql`) take the same lock.
+  assert.match(
+    text("table-rows.mjs"),
+    /`s AS MATERIALIZED \(SELECT [^`]* FROM table_stores st WHERE [^`]* FOR NO KEY UPDATE OF st\)`/,
+  );
+  // The versions a restore sends are the ones read under that lock.
+  const plan = restorePlan({
+    ids: [A, B],
+    current: new Map([
+      [A, { cells: { t: "now" }, position: "1", version: 7, private: false }],
+      [B, { cells: {}, position: "2", version: 3, private: false }],
+    ]),
+    then: new Map([
+      [A, { exists: true, cells: { t: "then" } }],
+      [B, { exists: false, cells: {} }],
+    ]),
+    keys: ["t"],
+  });
+  assert.deepEqual([plan.change[0].version, plan.remove[0].version], [7, 3]);
 });
 
 // A table copy's rows count against the operator's workspace row limit

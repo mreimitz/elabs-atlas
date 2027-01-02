@@ -939,6 +939,149 @@ test("DG-593: every step that moves rows answers what converting them did", asyn
   );
 });
 
+// DG-590. Red with the count, or with the draft's title, in `move` (table-publishing.mjs).
+test("who approves is told of private answers by the title the request holds, and never how many", async () => {
+  const [draft, shown, actor] = [randomUUID(), randomUUID(), { id: ANA }];
+  const answers = { rows: "move", sources: {} };
+  const tx = {
+    async query(text) {
+      if (text.includes("SELECT answers FROM table_publication_answers"))
+        return { rows: [{ answers }] };
+      if (text.includes("FOR NO KEY UPDATE"))
+        return { rows: [{ id: randomUUID() }] };
+      if (text.includes("private_answer")) return { rows: [{ n: 3 }] };
+      assert.doesNotMatch(text, /SET document_id/);
+      return { rows: [] };
+    },
+  };
+  const publishing = createTablePublishing({
+    c: {},
+    tenantId: randomUUID(),
+    limits: {},
+    definitionOf: async () => null,
+    keepsCopy: async () => false,
+    applyDefinition: async () => assert.fail("nothing moves"),
+    // Even one who reads the draft.
+    readsAnswers: async () => true,
+  });
+  const sent = {
+    id: draft,
+    kind: "table",
+    title: "Renamed since",
+    publishedAs: shown,
+  };
+  const proposalId = randomUUID();
+  const ways = (title) => [
+    () =>
+      publishing.attach(tx, {
+        actor,
+        proposalId,
+        draft: sent,
+        createdId: shown,
+        title,
+      }),
+    () =>
+      publishing.handOver(tx, {
+        actor,
+        proposalId,
+        childId: randomUUID(),
+        entry: { ...answers, title },
+        draft: sent,
+        publicId: shown,
+      }),
+    () =>
+      publishing.published(
+        tx,
+        actor,
+        {},
+        {
+          proposalId,
+          submitted: sent,
+          title,
+          target: { id: shown, kind: "table" },
+          revision: { id: randomUUID(), documentId: draft },
+          previousPublicationId: randomUUID(),
+        },
+      ),
+  ];
+  for (const [title, named] of [
+    ["As sent", "As sent"],
+    [undefined, "This table"],
+  ])
+    for (const approve of ways(title))
+      await assert.rejects(approve(), (error) => {
+        assert.deepEqual(
+          error.storyProblems.map(({ code, message }) => [code, message]),
+          [
+            [
+              "holds-private-answers",
+              `rows: ${named} holds private answers sent only to its owner. Delete them first, or publish a fixed copy, which leaves them out.`,
+            ],
+          ],
+        );
+        return true;
+      });
+});
+
+// DG-590. Red without `if (!own.rows.length)` in `published`, or in `handOver`
+// (table-publishing.mjs).
+test("the approval of a next version touches no answer that is in Public already", async () => {
+  const [draft, shown, actor] = [randomUUID(), randomUUID(), { id: ANA }];
+  const answers = { rows: "move", sources: {} };
+  const log = [];
+  const tx = {
+    async query(text) {
+      log.push(text);
+      if (text.includes("SELECT answers FROM table_publication_answers"))
+        return { rows: [{ answers }] };
+      // The rows are those of the document in Public.
+      if (text.startsWith("SELECT 1 FROM table_stores")) return { rows: [{}] };
+      if (text.includes("FOR NO KEY UPDATE"))
+        return { rows: [{ id: randomUUID() }] };
+      if (text.includes("private_answer")) return { rows: [{ n: 1 }] };
+      return { rows: [] };
+    },
+  };
+  const publishing = createTablePublishing({
+    c: {},
+    tenantId: randomUUID(),
+    limits: {},
+    definitionOf: async () => null,
+    keepsCopy: async () => false,
+    applyDefinition: async () => assert.fail("nothing moves"),
+    readsAnswers: async () => true,
+  });
+  const sent = {
+    id: draft,
+    kind: "table",
+    title: "Visits",
+    publishedAs: shown,
+  };
+  await publishing.published(
+    tx,
+    actor,
+    {},
+    {
+      proposalId: randomUUID(),
+      submitted: sent,
+      target: { id: shown, kind: "table" },
+      revision: { id: randomUUID(), documentId: draft },
+      previousPublicationId: randomUUID(),
+    },
+  );
+  await publishing.handOver(tx, {
+    actor,
+    proposalId: randomUUID(),
+    childId: randomUUID(),
+    entry: answers,
+    draft: sent,
+    publicId: shown,
+  });
+  assert.ok(log.length > 0);
+  for (const text of log)
+    assert.doesNotMatch(text, /table_rows|SET document_id|history_from/);
+});
+
 test("a link that names the same table by another id reads a fixed copy as before", async () => {
   const [sent, shown] = [randomUUID(), randomUUID()];
   const to = (id) => yaml(`type: link, table: ws/${id}`);

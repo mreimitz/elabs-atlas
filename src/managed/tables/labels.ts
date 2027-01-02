@@ -749,6 +749,41 @@ export const VIA_LABELS = Object.freeze({
   import: "by an import",
 } as const);
 
+/** DG-590: a form answer's way in: "through the form “Feedback”"; a form not open here has no name. */
+export const throughForm = (form: { readonly name: string } | null) =>
+  form ? `through the form “${form.name}”` : "through a form";
+
+/**
+ * DG-590: who a change names and how it was made. An answer whose form does not show names says
+ * the form where a person would stand.
+ */
+export function changeAuthor(
+  change: {
+    readonly actor: string | null;
+    readonly via: keyof typeof VIA_LABELS;
+    readonly through?: { readonly form: { readonly name: string } | null };
+  },
+  personName: (id: string) => string | null,
+): { readonly who: string; readonly how: string } {
+  if (change.actor === null) {
+    const how = throughForm(change.through?.form ?? null);
+    return { who: `T${how.slice(1)}`, how: "" };
+  }
+  return {
+    who: personName(change.actor) ?? ROW_LABELS.someone,
+    how: VIA_LABELS[change.via],
+  };
+}
+
+/** DG-590: under an opened answer's title: who sent it (where the form shows names), and how. */
+export const answerLine = (answer: {
+  readonly form: { readonly name: string } | null;
+  readonly by: { readonly displayName: string } | null;
+}) =>
+  answer.by
+    ? `Sent by ${answer.by.displayName} ${throughForm(answer.form)}`
+    : `Sent ${throughForm(answer.form)}`;
+
 /** "And 12 more rows" under a long list of what a restore changes. */
 export const moreRowsLabel = (count: number) =>
   count === 1

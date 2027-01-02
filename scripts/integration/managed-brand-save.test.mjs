@@ -35,8 +35,8 @@ import { findStarterContent, noPackContent } from "./helpers/active-pack.mjs";
  * DG-610 on PostgreSQL, through the real composition and routes: a diagram's custom colours and
  * its brand line over create, save, restore, copy and the publication of a save in Public, and a
  * story's over save, restore and the approval of a stale suggestion. Erin is an administrator and
- * owns the Public area; Bob contributes to her team folder. What is refused writes no revision and no audit
- * row; what is written off brand has exactly one `document.brand-off` row.
+ * owns the Public area; Bob suggests a change to her story there. What is refused writes no revision
+ * and no audit row; what is written off brand has exactly one `document.brand-off` row.
  */
 const connectionString = process.env.ATLAS_DB_TEST_URL;
 const container = process.env.ATLAS_DB_TEST_CONTAINER;
@@ -463,34 +463,10 @@ test("the brand line and the custom colours on PostgreSQL: create, save, restore
         actor: bob.actor,
         requestId: randomUUID(),
       });
-      // Erin's team folder, which Bob contributes to; the template is published there.
-      const team = await store.transaction(
-        async (tx) => {
-          const folder = await tx.folders.create({
-            audit: {
-              actorId: erin.actor.id,
-              action: "brand-save.fixture",
-              requestId: randomUUID(),
-            },
-            name: "Team",
-            ownerIds: [erin.actor.id],
-            accessMode: "restricted",
-          });
-          for (const [who, role] of [
-            [erin, "folder-owner"],
-            [bob, "contributor"],
-          ])
-            await tx.grants.add({
-              folderId: folder.id,
-              tenantId,
-              principalType: "user",
-              objectId: who.actor.objectId,
-              role,
-            });
-          return folder;
-        },
-        { policyMutation: true },
-      );
+      const design = await folders.ensureDesignArea({
+        actor: erin.actor,
+        requestId: randomUUID(),
+      });
       const suggest = async (who, target, from, expectedPublicationId) => {
         const sent = await postJson(who, "/api/v1/proposals", {
           targetDocumentId: target,
@@ -517,12 +493,6 @@ test("the brand line and the custom colours on PostgreSQL: create, save, restore
           { "If-Match": read.headers.etag, "Idempotency-Key": randomUUID() },
         );
       };
-      const publish = async (id) => {
-        const { publication_id: now } = await row(id);
-        const approved = await approve(await suggest(erin, id, id, now));
-        assert.equal(approved.status, 201, approved.body);
-        return (await row(id)).publication_id;
-      };
       const template = await createContentServices({
         store,
         tenantId,
@@ -531,12 +501,15 @@ test("the brand line and the custom colours on PostgreSQL: create, save, restore
         ...compatibility,
       }).createTemplate({
         actor: erin.actor,
-        folderId: team.id,
+        folderId: design.children["design-stories"].id,
         title: "Corporate",
         manifest: readFileSync(CORPORATE_TEMPLATE, "utf8"),
         requestId: randomUUID(),
       });
-      await publish(template.value.id);
+      const published = await approve(
+        await suggest(erin, template.value.id, template.value.id, null),
+      );
+      assert.equal(published.status, 201, published.body);
       const madeStory = async (folderId, yaml) => {
         const response = await postJson(erin, "/api/v1/stories", {
           folderId,
@@ -548,9 +521,9 @@ test("the brand line and the custom colours on PostgreSQL: create, save, restore
       };
 
       // Save and restore, in a private draft: Erin's own copy of a published story.
-      const source = await madeStory(team.id, story(null));
+      const source = await madeStory(pub["public-assets"], story(null));
       const copiedOwn = await postJson(erin, "/api/v1/copies", {
-        sourcePublicationId: await publish(source),
+        sourcePublicationId: (await row(source)).publication_id,
       });
       assert.equal(copiedOwn.status, 201, copiedOwn.body);
       const own = copiedOwn.json.documentId;
@@ -594,9 +567,18 @@ test("the brand line and the custom colours on PostgreSQL: create, save, restore
         ["document.brand-off"],
       );
 
-      // The approval: Bob takes his copy back on brand while Erin adds a colour to hers.
-      const shared = await madeStory(team.id, story("off"));
-      const first = await publish(shared);
+      // The approval: Bob takes his copy back on brand while Erin adds a colour to hers. A stale
+      // suggestion is merged only in Public, which takes the story while the setting is on.
+      t.after(() =>
+        db.query("DELETE FROM brand_settings WHERE tenant_id=$1", [tenantId]),
+      );
+      await db.query(
+        "INSERT INTO brand_settings(tenant_id,off_brand_public,folder_systems_public,updated_by) VALUES($1,true,false,$2)",
+        [tenantId, erin.actor.id],
+      );
+      const shared = await madeStory(pub["public-assets"], story("off"));
+      const { publication_id: first } = await row(shared);
+      assert.notEqual(first, null);
       const copied = await postJson(bob, "/api/v1/copies", {
         sourcePublicationId: first,
       });
@@ -608,7 +590,6 @@ test("the brand line and the custom colours on PostgreSQL: create, save, restore
       const proposal = await suggest(bob, shared, copy, first);
       const hers = await save(shared, story("off", "#1f5f32"));
       assert.equal(hers.status, 201, hers.body);
-      if ((await row(shared)).publication_id === first) await publish(shared);
       assert.notEqual((await row(shared)).publication_id, first);
       const answer = await refused(
         () => approve(proposal),

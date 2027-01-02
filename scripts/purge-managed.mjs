@@ -25,7 +25,9 @@ Permanently removes Trash entries (deleted documents, and deleted folders with
 everything deleted with them) that were deleted at or before the database's
 now() minus ${PURGE_PERIOD_ENV} days, with their revisions, publications,
 comments and the images only they used. An entry something kept still uses or
-names is skipped. Preview (the default) writes nothing.
+names is skipped. So is a table while a copy elsewhere still shows its values:
+the report then names the documents that hold it, and runbook 11 says what
+releases it. Preview (the default) writes nothing.
 
 ${PURGE_OFF_NOTICE}
 
@@ -128,6 +130,30 @@ export async function runPurgeCli({ argv, env, connect = connectMigration }) {
   }
 }
 
+/** What a holding document's copies belong to, in the operator's words. */
+const COPIES = {
+  published: "its current publication",
+  "earlier-publication": "an earlier publication",
+  "waiting-request": "a request that waits for approval",
+  "sent-back-request": "a request that was sent back",
+  "other-request": "a request that is missing or was decided otherwise",
+};
+
+/** Who holds a skipped table: identifiers only, no title and no value. */
+function heldLines({ heldBy, holders }) {
+  if (!heldBy) return [];
+  const lines = [
+    `    Held by copies of its values in ${heldBy} document${heldBy === 1 ? "" : "s"} (runbook 11 says what releases it):`,
+  ];
+  for (const one of holders)
+    lines.push(
+      `    - document ${one.documentId}${one.parentDocumentId ? ` inside ${one.parentDocumentId}` : ""}${one.inTrash ? ", in the Trash" : ""}: ${one.copies.map((key) => COPIES[key] ?? key).join(", ")}; holds table ${one.tables.join(", ")}`,
+    );
+  if (heldBy > holders.length)
+    lines.push(`    - and ${heldBy - holders.length} more`);
+  return lines;
+}
+
 export function formatPurgeReport(report) {
   const lines = [
     `${report.purge === "applied" ? "Purge applied" : "Purge preview (nothing removed)"}: run ${report.runId}`,
@@ -140,6 +166,7 @@ export function formatPurgeReport(report) {
   for (const entry of report.entries)
     lines.push(
       `  ${entry.result} ${entry.kind} ${entry.id} deleted ${entry.deletedAt}${entry.reason ? ` (${entry.reason})` : ""}${entry.code ? ` (${entry.code})` : ""}`,
+      ...heldLines(entry),
     );
   if (report.purge === "preview" && report.counts.due)
     lines.push(

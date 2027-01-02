@@ -22,6 +22,8 @@
 * **Known limit: an answer without its form entry.** A private row without `via_form` is still counted. The number of rows a person is not shown counts only private answers that still say which form they came through. No database rule ties the two. An answer without that entry can only come from undeleting a private answer out of an old dump that lacks it; the row itself stays hidden, and only the number would be one too high.
 * **Open: charts leave answers out.** A chart drawn from a table with answers shows the other rows only, in the draft too, because a picture or document made from it goes to people who may not see them. Whoever picks such a table is not told yet; the sentence belongs in the chart editor.
 * **Open: comments on an answer** stay refused.
+* **An answer in a published copy stays erasable: the table is held back (built with DG-593)** (supervisor decision 2027-01-02, replaces the one of 2026-12-31): no record of whose answers a copy holds is kept. Instead the table, with its `form_answers` entries, is not removed from the Trash for good while a copy still shows its values. An administrator's erase of a person's answers works while the table is in the Trash and reaches the copies. The milestone is reworded; its database cases have passed, and it is ticked once this is on main.
+* **The Trash purge locks the tables it empties (built)**: after its documents and folders, the tables first and then the copies, each in id order. This closes the point of 2026-12-31. The receipt of an erase by the person themselves stays a task of its own.
 
 ## 2027-01-01
 

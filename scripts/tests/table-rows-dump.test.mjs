@@ -550,7 +550,8 @@ const other = "44444444-4444-4444-8444-444444444444";
  * rows it knows, as "store|row"; `withoutAuthor` is how many answers it finds without a known
  * author (DG-590). `left` is what the comparison of a copy with its table finds, by the copy's
  * id; `copyReceipts` and `held` are the receipts found for one copy and the rows it holds after
- * them (DG-593).
+ * them, and `inPublic` are the documents and requests that lie in Public or wait for it (DG-593).
+ * `ways` are the folders above a copy's document, as each look at them finds them (the last stays).
  */
 function restoreTx({
   documents = [],
@@ -566,7 +567,10 @@ function restoreTx({
   cleared = {},
   copyReceipts = 0,
   held = 0,
+  inPublic = [],
+  ways = [[]],
 } = {}) {
+  let looks = 0;
   const calls = [];
   const isWrite = (sql) => /^\s*(INSERT|UPDATE|DELETE)\b/.test(sql);
   return {
@@ -597,6 +601,15 @@ function restoreTx({
         };
       if (sql.includes("AS receipts"))
         return { rowCount: 1, rows: [{ receipts: copyReceipts, rows: held }] };
+      if (sql.endsWith("FROM place WHERE slot IS NULL")) {
+        const rows = (ways[looks++] ?? ways.at(-1)).map((one) => ({ id: one }));
+        return { rowCount: rows.length, rows };
+      }
+      if (/ FOR SHARE( OF o)?$/.test(sql)) return { rowCount: 0, rows: [] };
+      if (sql.startsWith("WITH RECURSIVE place AS")) {
+        const found = values.some((one) => inPublic.includes(one));
+        return { rowCount: found ? 1 : 0, rows: [] };
+      }
       if (sql.includes("FROM public.documents d")) {
         const ok = documents.includes(`${values[0]}|${values[1]}`);
         return { rowCount: ok ? 1 : 0, rows: ok ? [{}] : [] };
@@ -1499,6 +1512,46 @@ test("one copy whose table is gone comes back only when it is named, after a pre
     const there = await run([id(1), "--apply"], { stores: [emptyStore(8)] });
     assert.equal(there.report.code, "table-copy-has-source");
     assert.deepEqual(there.tx.writes(), []);
+    // In Public, or in a request for it, no row could be removed from it any more.
+    // Reverts: without `requireOutsidePublic` both come back.
+    for (const at of [copies()[0].shown_in, copies()[0].proposal_id]) {
+      assert.ok(at);
+      for (const apply of [[], ["--apply"]]) {
+        const open = await run([id(1), ...apply], { inPublic: [at] });
+        assert.equal(open.report.code, "table-copy-in-public");
+        assert.match(open.report.message, /is in Public, or a request/);
+        assert.match(open.report.message, /Nothing was written\.$/);
+        assert.equal(open.last, "ROLLBACK");
+        assert.deepEqual(open.tx.writes(), []);
+      }
+    }
+    // Where the document lies is held before any store, and read again: it was moved from one
+    // folder to another while this waited. Only then it is asked whether that is in Public.
+    // Reverts: without `holdPlace` nothing is held; without its second look `id(42)` is not.
+    const moved = await run([id(1), "--apply"], {
+      ways: [[id(41)], [id(42)]],
+    });
+    assert.equal(moved.last, "COMMIT");
+    const steps = moved.tx.calls.flatMap(({ sql, values }) =>
+      /FROM public\.folders WHERE .* FOR SHARE$/.test(sql)
+        ? [["folders", ...values[0]]]
+        : /FROM public\.documents o.* FOR SHARE OF o$/s.test(sql)
+          ? [["documents", ...values]]
+          : sql.includes("slot = 'public-root'")
+            ? ["asked"]
+            : /FROM public\.table_stores .*FOR (NO KEY )?UPDATE/s.test(sql)
+              ? ["stores"]
+              : [],
+    );
+    const shown = [copies()[0].shown_in, copies()[0].proposal_id];
+    assert.deepEqual(steps.slice(0, 6), [
+      ["folders", id(41)],
+      ["documents", ...shown],
+      ["folders", id(42)],
+      ["documents", ...shown],
+      "stores",
+      "asked",
+    ]);
     // A table's own store, or an id the dump does not hold, is no copy.
     for (const n of [2, 3]) {
       const none = await run([id(n), "--apply"]);

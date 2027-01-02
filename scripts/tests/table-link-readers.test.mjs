@@ -109,6 +109,7 @@ const READERS = {
     "both go with either store, and no cell is changed",
     2,
   ),
+  "server/managed/trash-purge.mjs copiesKept": KNOWS(null, 2),
 
   // Measurements against a database of their own.
   "scripts/table-copy-delete-bench.mjs addCopy": KNOWS("writes origins"),

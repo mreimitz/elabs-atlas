@@ -16,9 +16,11 @@ import { withOwner } from "./item-fields.mjs";
 import {
   areaSlotsOf,
   catalogPlace,
+  mayBePublic,
   requireKindsPlaceable,
 } from "./catalog-documents.mjs";
-import { requireMoveIntoPublic } from "./brand-public.mjs";
+import { PUBLIC_MOVE_RULE, requireMoveIntoPublic } from "./brand-public.mjs";
+import { goneOriginals, goneOriginalRefusal } from "./table-publishing.mjs";
 import { DESIGN_ROOT_SLOT } from "./area-slots.mjs";
 import { DESIGN_RECORD_KINDS } from "./repositories/design-records.mjs";
 import {
@@ -30,8 +32,33 @@ import { productChildrenText } from "./product-text.mjs";
 import { computeLockout } from "./move-lockout.mjs";
 import { lockDocument, moveOwned } from "./owned-chart-cascade.mjs";
 import { ownedRefusal } from "./owned-charts.mjs";
+/**
+ * DG-593: the documents that move and show a fixed copy, for
+ * `requireOriginals`: the moved one, or all in the moved folder and below it,
+ * each with the documents inside it, at any depth. What is in the Trash there
+ * moves along, so it counts.
+ */
+const MOVED_COPIES = `WITH RECURSIVE places AS (
+    SELECT id FROM folders WHERE $1='folder' AND id=$2::uuid
+    UNION SELECT f.id FROM folders f JOIN places p ON f.parent_id=p.id
+  ), moved AS (
+    SELECT d.id FROM documents d WHERE ($1='document' AND d.id=$2::uuid) OR d.folder_id IN (SELECT id FROM places)
+    UNION SELECT d.id FROM documents d JOIN moved m ON d.parent_document_id=m.id
+  )
+  SELECT DISTINCT s.shown_in AS id FROM moved m JOIN table_stores s ON s.shown_in=m.id WHERE s.source_store_id IS NOT NULL`;
 /** Live previews one actor may hold at once (429 `capacity-exceeded` beyond). */
 export const MAX_LIVE_MOVE_PREVIEWS_PER_ACTOR = 50;
+/** The refused documents a move asks for one the mover may see. */
+const MOST_ASKED = 50;
+/** The refusals that leave a document unnamed: the mover does not see it, or that cannot be decided. */
+const NOT_SEEN = Object.freeze([
+  "not-found",
+  "forbidden",
+  "invalid-scope",
+  "dependency-denied",
+  "read-budget-exceeded",
+  "capacity-exceeded",
+]);
 /**
  * The exposure the policy computed (whether the move widens access, the exact
  * principals and roles gained, whether another person's unpublished drafts
@@ -157,6 +184,90 @@ export function createMoveServices(config) {
       r,
     );
     return { state, facts, operation, exposure };
+  }
+  /**
+   * DG-593 (supervisor decision 2027-01-02): a move from outside Public into
+   * it is refused while something that moves shows a fixed copy whose table was
+   * deleted for good: single rows could no longer be removed from it there. The
+   * same question and the same words as when it is sent or approved
+   * (`goneOriginals`, table-publishing.mjs). One the mover may not see is not
+   * named; one they may see is named before it.
+   */
+  async function requireOriginals(
+    tx,
+    actor,
+    state,
+    { facts, resource: r, destinationFolderId },
+  ) {
+    const inPublic = async (folderId) =>
+      mayBePublic(facts, folderId) &&
+      (await catalogPlace(tx, c, state, folderId)) === "public";
+    const from = r.kind === "folder" ? r.id : facts.documents[r.id].folderId;
+    if (!(await inPublic(destinationFolderId)) || (await inPublic(from)))
+      return;
+    const { rows } = await tx.query(MOVED_COPIES, [r.kind, r.id]);
+    const gone = rows.length
+      ? await goneOriginals(tx, {
+          documentIds: rows.map(({ id }) => id),
+          charts: true,
+        })
+      : [];
+    if (!gone.length) return;
+    for (const one of gone.slice(0, MOST_ASKED)) {
+      const seen = await seenByMover(tx, actor, state, one);
+      if (seen)
+        throw goneOriginalRefusal(
+          { ...one, title: one.titles[seen] },
+          { moving: true },
+        );
+    }
+    throw Object.assign(new StoreError("invalid-input"), {
+      rule: PUBLIC_MOVE_RULE,
+    });
+  }
+  /** Which title of the document `id` the mover sees: the one of today (`now`) who may read it, or see it in the Trash; the one in Public (`published`) who may only read that; else null. What cannot be decided is not seen, nor is what lies in a folder that is in the Trash itself. */
+  async function seenByMover(tx, actor, state, { id, inTrash }) {
+    const may = async (action, resource, more = () => ({})) => {
+      try {
+        const facts = await c.load(
+          tx,
+          actor,
+          { ...state, readBudget: { ...state.readBudget } },
+          action,
+          resource,
+        );
+        const asked = { ...resource, ...more(facts) };
+        return {
+          facts,
+          allowed: evaluatePolicy({
+            facts,
+            actor,
+            now: state.now,
+            action,
+            resource: asked,
+          }).allowed,
+        };
+      } catch (error) {
+        if (error instanceof StoreError && NOT_SEEN.includes(error.code))
+          return { facts: null, allowed: false };
+        throw error;
+      }
+    };
+    const document = { kind: "document", id };
+    if (inTrash)
+      return (await may("document.deleted.read", document)).allowed
+        ? "now"
+        : null;
+    const read = await may("document.read", document, (facts) => ({
+      revisionId: facts.documents?.[id]?.headRevisionId,
+    }));
+    if (read.allowed) return "now";
+    const publication = read.facts?.documents?.[id]?.publicationId ?? null;
+    return publication !== null &&
+      (await may("publication.read", { kind: "publication", id: publication }))
+        .allowed
+      ? "published"
+      : null;
   }
   async function lock(tx, r, destinationFolderId, owned) {
     const lockedFolders = new Map();
@@ -389,6 +500,11 @@ export function createMoveServices(config) {
           resource: r,
           destinationFolderId,
         });
+        await requireOriginals(tx, actor, state, {
+          facts,
+          resource: r,
+          destinationFolderId,
+        });
         const locksOutDiagramUsers = await lockout(tx, r, destinationFolderId);
         await c.refresh(tx, actor, state);
         const expiresAt = Math.min(
@@ -485,6 +601,11 @@ export function createMoveServices(config) {
           // DG-610: under the locks and before the preview is looked at: a setting or a
           // publication changed since then is refused by its rule.
           await requireMoveIntoPublic(tx, c, actor, state, {
+            facts,
+            resource: r,
+            destinationFolderId: input.destinationFolderId,
+          });
+          await requireOriginals(tx, actor, state, {
             facts,
             resource: r,
             destinationFolderId: input.destinationFolderId,

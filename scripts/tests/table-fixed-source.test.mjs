@@ -9,6 +9,7 @@ import { createTableGraph } from "../../server/managed/table-links.mjs";
 import {
   createTablePublishing,
   fixedCopyNotes,
+  goneOriginalRefusal,
   strays,
 } from "../../server/managed/table-publishing.mjs";
 import {
@@ -16,6 +17,7 @@ import {
   takenOf,
   waitingCopyOf,
 } from "../../server/managed/table-published.mjs";
+import { shownTitle } from "../../server/managed/shown-title.mjs";
 import { TABLE_LIMIT_DEFAULTS } from "../../server/managed/table-rows.mjs";
 import {
   TYPE_CHECK_TRIES,
@@ -230,7 +232,8 @@ const SENT = { ...WRITES, "SELECT DISTINCT k.target_row_id": [] };
  * asked for by their id: their columns, or null for one that cannot be read. `origins` are the
  * stores that the cells of a copy were worked out with, by the copy's store. `aliases` are the
  * other documents that are Orders. `counts` is how many rows each store has, `privates` how many
- * of them are private answers, and `shown` whether the person is shown those.
+ * of them are private answers, and `shown` whether the person is shown those. `orphans` are the
+ * copies in Public or in the request whose own table was deleted for good.
  */
 function service(
   columns,
@@ -254,6 +257,7 @@ function service(
     counts = COUNTS,
     privates = {},
     shown = true,
+    orphans = [],
   } = {},
 ) {
   const log = [];
@@ -376,6 +380,9 @@ function service(
     },
     async query(sql, values) {
       log.push([sql.trim(), values]);
+      // Before `says`, whose shorter parts are in this one too.
+      if (sql.includes("SELECT DISTINCT ON (s.shown_in)"))
+        return { rows: orphans };
       for (const [part, rows] of Object.entries(says))
         if (sql.includes(part))
           return { rows: typeof rows === "function" ? rows(log) : rows };
@@ -2538,7 +2545,8 @@ test("a cell whose rows cannot all be kept is left empty in a chart's copy", asy
   assert.deepEqual(same.origins, []);
 });
 
-test("no copy is taken while a store it reads is gone", async () => {
+// Reverts: without `own` in `allThere` it answers "try again", and no later try can help.
+test("no copy is taken while a store it reads is gone, and the reason is said", async () => {
   await assert.rejects(
     chartCopy(
       ["rate"],
@@ -2546,7 +2554,16 @@ test("no copy is taken while a store it reads is gone", async () => {
       {},
       { "change_seq FROM table_stores": [{ id: "jobs", change_seq: "1" }] },
     ),
-    { code: "transaction-retry-required" },
+    (error) => {
+      const [problem, ...others] = error.storyProblems ?? [];
+      assert.deepEqual(others, []);
+      assert.equal(problem?.code, "source-removed");
+      assert.equal(
+        problem.message,
+        "columns: A table these values come from has been deleted for good. Nothing new can be copied from it.",
+      );
+      return true;
+    },
   );
 });
 
@@ -3436,6 +3453,199 @@ test("values of a copy whose table was deleted for good are refused by the autho
   assert.ok(!again.log.some(([sql]) => WRITTEN.test(sql)));
 });
 
+// Reverts: without `own` in `allThere` it answers "try again"; without it in `removedFor` the
+// column is said to be made from a fixed copy.
+test("a table deleted for good while the request waited for it is said to be gone", async () => {
+  const made = service(
+    [...through("days"), { ...lookup("best", "job", "twice"), label: "Best" }],
+    {},
+    {
+      ...SENT,
+      "change_seq FROM table_stores": (log) =>
+        log
+          .at(-1)[1][0]
+          .filter((one) => one !== "jobs")
+          .map((one) => ({ id: one, change_seq: "1" })),
+    },
+  );
+  const [problem, ...others] = await refusedWith(made, show(JOBS));
+  assert.deepEqual(others, []);
+  assert.equal(problem.code, "source-removed");
+  assert.match(
+    problem.message,
+    /show values of a table that has been deleted for good\. Nothing new of them can go to Public\./,
+  );
+  assert.doesNotMatch(problem.message, /Jobs|fixed copy/);
+  assert.ok(!made.log.some(([sql]) => WRITTEN.test(sql)));
+});
+
+const NO_PUBLIC =
+  "It can't go to Public again, because single rows could no longer be removed from it there.";
+
+// Reverts: without `orphan` in `submitted` the copy goes to review; with the check after
+// `takeTable` something is written first.
+test("a fixed copy whose own table was deleted for good is not sent again", async () => {
+  const made = service(
+    [text("no")],
+    {},
+    {
+      ...SENT,
+      "change_seq FROM table_stores": (log) =>
+        log
+          .at(-1)[1][0]
+          .filter((one) => one !== "first")
+          .map((one) => ({ id: one, change_seq: "1" })),
+      // It holds nothing of other tables.
+      "s.shown_in=c.shown_in AND s.proposal_id=c.proposal_id": [],
+      "p.document_id=c.shown_in AND p.proposal_id=c.proposal_id": [],
+    },
+    { store: { id: "orders", kind: "copy", sourceId: "first", asOf: DAY } },
+  );
+  const [problem, ...others] = await refusedWith(made, []);
+  assert.deepEqual(others, []);
+  assert.equal(problem.code, "source-removed");
+  assert.equal(
+    problem.message,
+    `Orders is a fixed copy, and the table it was copied from has been deleted for good. ${NO_PUBLIC} Make a new table and send that one instead.`,
+  );
+  assert.ok(!made.log.some(([sql]) => WRITTEN.test(sql)));
+});
+
+// The approved words (supervisor decision 2027-01-02).
+test("the one refusal names the copy and what to do, where it is met", () => {
+  const said = (...args) => goneOriginalRefusal(...args).storyProblems[0];
+  const copy = { title: "Suppliers", kind: "copy" };
+  const first =
+    "Suppliers is a fixed copy, and the table it was copied from has been deleted for good.";
+  for (const [given, where, message] of [
+    [
+      copy,
+      { inside: true },
+      `${first} ${NO_PUBLIC} Remove Suppliers from this workbook, or replace it with a new table, then send the workbook again.`,
+    ],
+    [
+      copy,
+      { moving: true },
+      `${first} ${NO_PUBLIC} Take Suppliers out of what you move, or replace it with a new table, then move it again.`,
+    ],
+    [
+      { ...copy, inTrash: true },
+      { moving: true },
+      `${first} ${NO_PUBLIC} Suppliers is in the Trash of what you move. Restore it and take it out, then move the rest again.`,
+    ],
+    [
+      { title: "Chart", kind: "source" },
+      undefined,
+      `Chart shows values of a table that has been deleted for good. ${NO_PUBLIC} Make a new table and send that one instead.`,
+    ],
+    // Without a title that the reader may see it stays unnamed.
+    [
+      { title: null, kind: "copy" },
+      { inside: true },
+      `One of the tables is a fixed copy, and the table it was copied from has been deleted for good. ${NO_PUBLIC} Remove it from this workbook, or replace it with a new table, then send the workbook again.`,
+    ],
+    [
+      { title: null, kind: "source", inTrash: true },
+      { moving: true },
+      `Something shows values of a table that has been deleted for good. ${NO_PUBLIC} It is in the Trash of what you move. Restore it and take it out, then move the rest again.`,
+    ],
+  ])
+    assert.deepEqual(said(given, where), {
+      code: "source-removed",
+      sceneId: null,
+      line: null,
+      message,
+    });
+});
+
+// Reverts: without `shownTitle` in `goneOriginalRefusal` the whole title is told.
+test("the one refusal shortens a title that is too long to show", () => {
+  const long = "x".repeat(2000);
+  const { message } = goneOriginalRefusal({ title: long, kind: "copy" })
+    .storyProblems[0];
+  assert.ok(message.startsWith(`${shownTitle(long)} is a fixed copy`));
+  assert.ok(!message.includes(long));
+});
+
+// Reverts in `submitted`: without `goneOriginals` both are sent; with the throw only for a part that
+// was found (`if (refusedPart)`) the second is.
+test("a change to a published copy whose table is gone for good is not sent, found by name or not", async () => {
+  const change = (foundAs) => {
+    const made = service(
+      [text("no")],
+      {},
+      {},
+      {
+        orphans: [
+          { id: foundAs, title: "Today", kind: "copy", in_trash: false },
+        ],
+      },
+    );
+    made.d.publishedAs = null;
+    return send(
+      {
+        ...made,
+        target: { id: id(2), title: "In Public", publicationId: id(5) },
+      },
+      undefined,
+    );
+  };
+  for (const [foundAs, name] of [
+    [id(2), "Orders"],
+    [id(3), "One of the tables"],
+  ])
+    await assert.rejects(change(foundAs), (error) => {
+      const [problem] = error.storyProblems ?? [];
+      assert.equal(problem?.code, "source-removed", error.stack);
+      assert.ok(problem.message.startsWith(`${name} is a fixed copy, and`));
+      return true;
+    });
+});
+
+// Reverts: without the `goneOriginals` in `published` all are published; with `titles.now` for
+// `titles.published` there the draft's new title is told.
+test("a request from before the answers does not publish a copy whose table is gone for good", async () => {
+  const publish = ({ parent = null, orphans }) => {
+    const unanswered = {
+      "SELECT answers FROM table_publication_answers": [],
+    };
+    const made = service([text("no")], {}, unanswered, { orphans });
+    return made.publishing.published(made.tx, actor, made.state, {
+      proposalId: id(4),
+      submitted: null,
+      target: {
+        id: ORDERS,
+        kind: "table",
+        folderId: "public-root",
+        parentDocumentId: parent,
+      },
+      revision: { id: id(8), documentId: ORDERS },
+      previousPublicationId: null,
+    });
+  };
+  const orphans = [
+    {
+      id: ORDERS,
+      title: "Renamed since",
+      published_title: "Suppliers",
+      submitted_title: "Sent as",
+      kind: "copy",
+      in_trash: false,
+    },
+  ];
+  for (const [parent, last] of [
+    [null, "Make a new table and send that one instead."],
+    [BOOK, "then send the workbook again."],
+  ])
+    await assert.rejects(publish({ parent, orphans }), (error) => {
+      const [problem] = error.storyProblems ?? [];
+      assert.equal(problem?.code, "source-removed", error.stack);
+      assert.match(problem.message, /^Suppliers is a fixed copy, and/);
+      assert.ok(problem.message.endsWith(last), problem.message);
+      return true;
+    });
+});
+
 // Reverts: every way followed from the sent table again (`node` and the column's own key) names
 // Job and Days as well.
 test("a sent copy whose own table was deleted for good is named for its totals only", async () => {
@@ -3696,6 +3906,57 @@ async function approvedIn(made, kept) {
     documents: [ORDERS],
   });
 }
+
+// Reverts: without `goneOriginals` in `holdAll` both are approved; with `removed.titles.now` as the
+// title there the draft's new title is told, which the approver may not see.
+test("a waiting request is not approved once the table behind its copy is gone for good", async () => {
+  const orphans = [
+    {
+      id: id(8),
+      title: "Renamed since",
+      published_title: null,
+      submitted_title: "Suppliers",
+      kind: "copy",
+      in_trash: false,
+    },
+  ];
+  const refused = (kept, last) => {
+    const made = wholeIn([], { orphans });
+    return assert.rejects(approvedIn(made, kept), (error) => {
+      const [problem] = error.storyProblems ?? [];
+      assert.equal(problem?.code, "source-removed");
+      assert.match(
+        problem.message,
+        /^Suppliers is a fixed copy, and the table/,
+      );
+      assert.doesNotMatch(problem.message, /Renamed/);
+      assert.ok(problem.message.endsWith(last), problem.message);
+      // Asked of this request alone, and once its stores are held.
+      const at = made.log.findIndex(([sql]) =>
+        sql.startsWith("SELECT DISTINCT ON (s.shown_in)"),
+      );
+      assert.deepEqual(made.log[at][1], [[], id(4), false]);
+      const held = made.log.findIndex(([sql]) => /FOR NO KEY/.test(sql));
+      assert.ok(held >= 0 && held < at);
+      return true;
+    });
+  };
+  await refused(
+    { rows: "copy" },
+    "Make a new table and send that one instead.",
+  );
+  // In a workbook it is named as it was when that was sent.
+  await refused(
+    {
+      tables: {
+        [ORDERS]: { title: "Tab", carries: true },
+        [id(8)]: { title: "Suppliers", carries: true },
+      },
+      order: [ORDERS, id(8)],
+    },
+    "then send the workbook again.",
+  );
+});
 
 // Reverts: without `wholeAtApproval` in `holdAll` all are approved; without what the request kept
 // (`used`) somebody's draft stands in the way; without the way for none an old one is approved.

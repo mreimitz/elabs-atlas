@@ -230,6 +230,57 @@ test("DG-593 the fixed copies of tables a published document shows", async (t) =
     assert.equal(res.status, 201, res.body);
     return { publicationId: (await w.record(id)).publicationId, taken };
   };
+  /** A chart's copies as its submission will take them, all in one transaction, and what it may show. */
+  const takeForChart = (who, { shownIn, proposalId, chartRevisionId }, asked) =>
+    w.store.transaction(async (tx) => {
+      const state = await context.authenticate(tx, who.actor);
+      await publishing.holdSources(tx, who.actor, state, asked);
+      const done = [];
+      for (const copy of asked) {
+        const internal = await publishing.internalUse(
+          tx,
+          who.actor,
+          state,
+          copy,
+        );
+        const { rowIds } = await publishing.viewRows(
+          tx,
+          who.actor,
+          state,
+          copy,
+        );
+        const one = await publishing.takeFixedCopy(tx, who.actor, state, {
+          shownIn,
+          proposalId,
+          chartRevisionId,
+          ...copy,
+          rowIds,
+        });
+        done.push({
+          ...one,
+          internal,
+          may: await publishing.mayShowAll(tx, who.actor, one.reads),
+        });
+      }
+      return done;
+    });
+  /** The request of a new chart with the copies `asked`. */
+  const chartOf = async (title, asked) => {
+    const id = await parent(title);
+    const proposal = await w.propose(author, id);
+    const { headRevisionId } = await w.record(id);
+    const chart = {
+      shownIn: id,
+      proposalId: proposal.id,
+      chartRevisionId: headRevisionId,
+    };
+    return {
+      id,
+      proposal,
+      chart,
+      taken: await takeForChart(author, chart, asked),
+    };
+  };
   const decide = async (who, proposal, decision) => {
     const path = `/api/v1/proposals/${proposal.id}`;
     const { headers } = await send(who, "GET", path);
@@ -298,8 +349,8 @@ test("DG-593 the fixed copies of tables a published document shows", async (t) =
     });
     assert.ok([200, 204].includes(res.status), res.body);
   };
-  /** Purges `id`, which is in the Trash, as if it had been there for months. */
-  const purge = async (id) => {
+  /** What the purge says about `id`, which is in the Trash, as if it had been there for months. */
+  const purgeEntry = async (id) => {
     await fixture(
       [
         "UPDATE documents SET deleted_at='2024-01-01 00:00:00+00' WHERE id=$1",
@@ -321,9 +372,69 @@ test("DG-593 the fixed copies of tables a published document shows", async (t) =
     const plan = await run({});
     const done = await run({ apply: true, expectPlan: plan.planDigest });
     assert.deepEqual(
-      done.entries.map((entry) => [entry.id, entry.result]),
-      [[id, "purged"]],
+      done.entries.map((entry) => entry.id),
+      [id],
     );
+    // What the purge keeps would be due in every later run.
+    if (done.entries[0].result !== "purged")
+      await fixture([
+        "UPDATE documents SET deleted_at=clock_timestamp() WHERE id=$1",
+        [id],
+      ]);
+    return done.entries[0];
+  };
+  const purge = async (id) => {
+    const entry = await purgeEntry(id);
+    assert.equal(entry.result, "purged", JSON.stringify(entry));
+  };
+  /**
+   * DG-593: the purge keeps the table `id` for the copies that `documentId`
+   * shows, `copies` says what they belong to. Revert for each call: in
+   * `decideEntry` (trash-purge.mjs) `skipped: reason ? { reason } : null`; the
+   * table is then "purged".
+   */
+  const keeps = async (id, documentId, copies) => {
+    const { result, reason, heldBy, holders } = await purgeEntry(id);
+    assert.deepEqual(
+      { result, reason, heldBy, holders },
+      {
+        result: "skipped",
+        reason: "copied:table_stores.source_store_id",
+        heldBy: 1,
+        holders: [
+          {
+            documentId,
+            parentDocumentId: null,
+            inTrash: false,
+            copies,
+            tables: [id],
+          },
+        ],
+      },
+    );
+  };
+  /**
+   * The table `id`, in the Trash, is gone for good although copies of it are
+   * there, as after a purge from before DG-593: they name nothing meanwhile.
+   * Which of its rows a value of a copy was worked out with went with it then,
+   * as the key of `table_links` demands.
+   */
+  const lose = async (id) => {
+    const { rows } = await w.db.query(
+      "SELECT id FROM table_stores WHERE document_id=$1",
+      [id],
+    );
+    const nobody = randomUUID();
+    const renamed = (from, to) => [
+      "UPDATE table_stores SET source_store_id=$2 WHERE source_store_id=$1",
+      [from, to],
+    ];
+    await fixture(renamed(rows[0].id, nobody), [
+      "DELETE FROM table_links l USING table_stores s WHERE s.id=l.store_id AND l.target_store_id=$1 AND s.kind IN ('source','numbers')",
+      [rows[0].id],
+    ]);
+    await purge(id);
+    await fixture(renamed(nobody, rows[0].id));
   };
   /** The lines of a dump of every table's rows. */
   const dumped = async () => {
@@ -1414,8 +1525,9 @@ test("DG-593 the fixed copies of tables a published document shows", async (t) =
       );
       assert.deepEqual(await inCopies(), ["Six", "Seven"]);
 
-      // The table deleted for good: the publications keep what they show, and
-      // a row deleted or erased before stays away.
+      // The table in the Trash: the publications keep what they show, and a
+      // row deleted or erased before stays away. They and the request that
+      // waits hold the table, also when the Trash is cleared.
       ok(
         await remove(source, [
           {
@@ -1430,8 +1542,12 @@ test("DG-593 the fixed copies of tables a published document shows", async (t) =
         ({ storeId }) => storeId,
       );
       await trash(author, source);
-      await purge(source);
-      assert.deepEqual(await leftOf([stores[0].id]), nothing);
+      await keeps(source, id, [
+        "earlier-publication",
+        "published",
+        "waiting-request",
+      ]);
+      assert.equal((await leftOf([stores[0].id])).table_stores.length, 1);
       assert.deepEqual(await inCopies(), ["Seven"]);
       const remaining = names.filter((name) => !["Five", "Six"].includes(name));
       for (const copy of later)
@@ -1444,11 +1560,12 @@ test("DG-593 the fixed copies of tables a published document shows", async (t) =
         next.taken[0].storeId,
       );
 
-      // Without the table, a request taken back still takes its copies along,
-      // and the published ones go with the document: they stay while it is in
-      // the Trash, from where it can come back, and leave when it is purged.
+      // A request taken back takes its copies along, and the published ones go
+      // with the document: they stay while it is in the Trash, from where it
+      // can come back, and leave when it is purged. Only then the table goes.
       await decide(author, waiting.proposal, "withdraw");
       assert.equal(await copiesOf(waiting.proposal.id), 0);
+      await keeps(source, id, ["earlier-publication", "published"]);
       const published = [...copies, ...later.slice(0, 2)];
       const whole = await leftOf(published);
       assert.equal(whole.table_stores.length, 4);
@@ -1456,6 +1573,48 @@ test("DG-593 the fixed copies of tables a published document shows", async (t) =
       assert.deepEqual(await leftOf(published), whole);
       await purge(id);
       assert.deepEqual(await leftOf([...copies, ...later]), nothing);
+      await purge(source);
+      assert.deepEqual(await leftOf([stores[0].id]), nothing);
+    },
+  );
+
+  // The copies of a chart whose request is sent back stay (`keepCharts`), and nobody can withdraw it
+  // then. The decision does not ask for that yet, so its outcome is set here as it will be.
+  await t.test(
+    "a request sent back holds the table until its document is deleted for good",
+    async () => {
+      const source = await table("Held by what came back");
+      await add(source, [{ name: "North", phone: "555-1001" }]);
+      const { id, proposal, taken } = await chartOf("Sent back", [
+        { sourceDocumentId: source, columns: ["name", "phone"] },
+      ]);
+      await w.store.transaction((tx) =>
+        publishing.drop(tx, proposal.id, { keepCharts: true }),
+      );
+      await fixture([
+        "UPDATE proposals SET status='changes-requested', version=version+1, decision_actor_id=$2, decision_at=clock_timestamp(), decision_comment='Not now' WHERE id=$1",
+        [proposal.id, owner.actor.id],
+      ]);
+      const [{ storeId }] = taken;
+      await trash(author, source);
+      await keeps(source, id, ["sent-back-request"]);
+      assert.deepEqual(await stored(storeId), [
+        { name: "North", phone: "555-1001" },
+      ]);
+      // Decided otherwise it is not said to be sent back. Revert: in `copiesKept` (trash-purge.mjs)
+      // `ELSE 'sent-back-request'` for `ELSE 'other-request'`.
+      const decided = (status) =>
+        fixture([
+          "UPDATE proposals SET status=$2 WHERE id=$1",
+          [proposal.id, status],
+        ]);
+      await decided("rejected");
+      await keeps(source, id, ["other-request"]);
+      await decided("changes-requested");
+      await trash(owner, id);
+      await purge(id);
+      assert.deepEqual(await leftOf([storeId]), nothing);
+      await purge(source);
     },
   );
 
@@ -1772,57 +1931,6 @@ test("DG-593 the fixed copies of tables a published document shows", async (t) =
       { no: "A3", days: 3, sup: [{ id: north }] },
     ]);
     return { suppliers, north, south, orders, rows };
-  };
-  /** A chart's copies as its submission will take them, all in one transaction, and what it may show. */
-  const takeForChart = (who, { shownIn, proposalId, chartRevisionId }, asked) =>
-    w.store.transaction(async (tx) => {
-      const state = await context.authenticate(tx, who.actor);
-      await publishing.holdSources(tx, who.actor, state, asked);
-      const done = [];
-      for (const copy of asked) {
-        const internal = await publishing.internalUse(
-          tx,
-          who.actor,
-          state,
-          copy,
-        );
-        const { rowIds } = await publishing.viewRows(
-          tx,
-          who.actor,
-          state,
-          copy,
-        );
-        const one = await publishing.takeFixedCopy(tx, who.actor, state, {
-          shownIn,
-          proposalId,
-          chartRevisionId,
-          ...copy,
-          rowIds,
-        });
-        done.push({
-          ...one,
-          internal,
-          may: await publishing.mayShowAll(tx, who.actor, one.reads),
-        });
-      }
-      return done;
-    });
-  /** The request of a new chart with the copies `asked`. */
-  const chartOf = async (title, asked) => {
-    const id = await parent(title);
-    const proposal = await w.propose(author, id);
-    const { headRevisionId } = await w.record(id);
-    const chart = {
-      shownIn: id,
-      proposalId: proposal.id,
-      chartRevisionId: headRevisionId,
-    };
-    return {
-      id,
-      proposal,
-      chart,
-      taken: await takeForChart(author, chart, asked),
-    };
   };
   const keptWith = async (storeId) =>
     (
@@ -3093,7 +3201,8 @@ test("DG-593 the fixed copies of tables a published document shows", async (t) =
       const shown = (await w.record(orders)).publishedAs;
       assert.ok(shown);
       await trash(author, suppliers);
-      await purge(suppliers);
+      await keeps(suppliers, shown, ["published"]);
+      await lose(suppliers);
       // The published table still shows the value, but no delete reaches it.
       await assert.rejects(
         chartOf("Of what is gone", [

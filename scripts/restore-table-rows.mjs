@@ -32,8 +32,10 @@ import { CliError } from "./managed-output.mjs";
  * rows are written in one transaction. ATLAS_RESTORE_DATABASE_URL names a
  * role with SELECT and INSERT on the four row-store tables and form_answers,
  * UPDATE on table_stores and table_rows, DELETE on table_rows and table_links, and SELECT on
- * documents, subjects and table_erasures: `atlas_runtime`
- * (infra/azure/sql/20-runtime-grants.sql) holds exactly what it needs;
+ * documents, folders, proposals, subjects and table_erasures. For
+ * --copy-without-source it also needs UPDATE on documents and folders, which
+ * it only locks. `atlas_runtime` (infra/azure/sql/20-runtime-grants.sql) holds
+ * what it needs;
  * ATLAS_RESTORE_DATABASE_TLS is verify (default) or disable,
  * ATLAS_RESTORE_DATABASE_CA a CA file.
  *
@@ -41,7 +43,9 @@ import { CliError } from "./managed-output.mjs";
  * longer holds, and only while that table is there (`source-gone` otherwise).
  * --copy-without-source brings back one named copy whose table is gone: first
  * the preview, then with --apply. Rows deleted since the dump may be in it, so
- * apply the erasure receipts below first.
+ * apply the erasure receipts below first. Not for a document in Public, or with
+ * a request for Public that waits (`table-copy-in-public`): single rows could
+ * never be removed from the copy there.
  *
  * DG-615: a restore never brings an erased row back. After the stores are
  * filled, the same transaction applies the erasure receipts again
@@ -223,7 +227,9 @@ const WITHOUT_AUTHOR_AHEAD = `SELECT count(*)::int AS without_author
  * the tables' own in id order (every source of a copy among them), then the
  * copies in id order, then rows: the order a delete, an erasure and
  * reapply_table_erasures take, after the policy where the caller's transaction
- * holds it. The store row is locked
+ * holds it. For a copy without its table the folders and the document it lies
+ * in are locked before any store (`holdPlace`), as a move locks them, so it
+ * cannot go to Public meanwhile. The store row is locked
  * (FOR UPDATE, the lock every row write of table-rows.mjs waits for) before
  * it is checked, the fill is conditional on the store still being unused,
  * and no clash is passed over, so any race aborts the whole transaction.
@@ -243,7 +249,7 @@ const WITHOUT_AUTHOR_AHEAD = `SELECT count(*)::int AS without_author
  * counts these cells per copy, only when there are any.
  * `copyWithoutSource` (a store id) restores that one copy, and only when its
  * table is gone. Nothing can be compared then, so rows deleted since the dump
- * may be in it. Answers `{ storeId, receipts, rows, leftOut, reason? }`
+ * may be in it. Refused for a document in Public (`requireOutsidePublic`). Answers `{ storeId, receipts, rows, leftOut, reason? }`
  * instead: the rows with an erasure receipt, brought back, and left out.
  *
  * DG-590: whose answer of a form a row is comes back with it, and a deleted
@@ -296,6 +302,7 @@ export async function applyTableRowsDump(
     if (!stores.length) return;
     const tables = stores.filter((o) => o.kind === "table");
     const shown = stores.filter((o) => o.kind !== "table");
+    if (copyWithoutSource) await holdPlace(tx, shown[0]);
     const alive = await lockSources(tx, tenantId, tables, shown);
     const hasSource = (o) =>
       alive.has(o.sourceStoreId) || take.has(o.sourceStoreId);
@@ -320,6 +327,7 @@ export async function applyTableRowsDump(
         "table-copy-has-source",
         "The table this copy was taken from is there; restore without --copy-without-source. Nothing was written.",
       );
+    if (copyWithoutSource) await requireOutsidePublic(tx, shown[0]);
     await lockCopies(tx, tenantId, shown);
     for (const o of shown) await write(o);
   };
@@ -495,6 +503,82 @@ export async function applyTableRowsDump(
     ...(waiting.count ? { importsLeftOut: waiting.count } : {}),
     ...(answersWithoutAuthor ? { answersWithoutAuthor } : {}),
   };
+}
+
+/**
+ * The folders above the document `$1` of a copy, and above where its request
+ * `$2` would put it while that waits, up to the root.
+ */
+const PLACE = `WITH RECURSIVE place AS (
+       SELECT f.id, f.parent_id, f.slot FROM public.folders f
+        WHERE f.id IN (
+          SELECT d.folder_id FROM public.documents d WHERE d.id = $1::uuid
+          UNION ALL
+          SELECT COALESCE(p.target_folder_id, t.folder_id) FROM public.proposals p
+            LEFT JOIN public.documents t ON t.id = p.target_document_id
+           WHERE p.id = $2::uuid AND p.status = 'submitted')
+       UNION
+       SELECT f.id, f.parent_id, f.slot FROM public.folders f JOIN place ON f.id = place.parent_id
+     )`;
+
+/**
+ * DG-593: holds a copy's document where it is until this transaction ends, so
+ * that what `requireOutsidePublic` finds stays true: a move changes the folder
+ * of a document or the parent of a folder, and waits for these locks. Folders by
+ * id, then documents, before any store, as a move takes them. A table in a
+ * workbook moves with it, and the move locks the workbook before it looks: so
+ * the documents above are held too, the topmost first. The fixed folders
+ * of the areas (`slot`) never move and are left free, so other people's moves
+ * into them go on. A move may have been finished while this waited for a lock,
+ * so the way up is read again until all of it is held.
+ */
+async function holdPlace(tx, { owner, proposalId }) {
+  const held = new Set();
+  for (let first = true; ; first = false) {
+    const { rows } = await tx.query(
+      `${PLACE} SELECT id FROM place WHERE slot IS NULL`,
+      [owner, proposalId],
+    );
+    const open = rows.map(({ id }) => id).filter((id) => !held.has(id));
+    if (!first && !open.length) return;
+    await tx.query(
+      "SELECT id FROM public.folders WHERE id = ANY($1::uuid[]) ORDER BY id FOR SHARE",
+      [open],
+    );
+    for (const id of open) held.add(id);
+    await tx.query(
+      `WITH RECURSIVE up AS (
+         SELECT d.id, d.parent_document_id, 1 AS depth FROM public.documents d
+          WHERE d.id = $1::uuid OR d.id = (SELECT p.target_document_id FROM public.proposals p WHERE p.id = $2::uuid AND p.status = 'submitted')
+         UNION ALL
+         SELECT d.id, d.parent_document_id, up.depth + 1 FROM public.documents d JOIN up ON d.id = up.parent_document_id
+       ) SELECT o.id FROM public.documents o JOIN (SELECT id, max(depth) AS depth FROM up GROUP BY id) u ON u.id = o.id
+        ORDER BY u.depth DESC, o.id FOR SHARE OF o`,
+      [owner, proposalId],
+    );
+  }
+}
+
+/**
+ * DG-593 (supervisor decision 2027-01-02): a copy without its table never comes
+ * back into Public, where no row could be removed from it any more: not for a
+ * document that lies there, in the Trash or not, and not for a request that
+ * waits to go there. A copy's store names its request: for a table of a
+ * workbook that is the workbook's (`takeTable`, table-publishing.mjs). Nothing
+ * moves between this and the end (`holdPlace`). What goes there later is refused
+ * when it is sent, approved or moved (`goneOriginals`, the same file).
+ * `public-root` is the slot of the Public area (server/managed/area-slots.mjs).
+ */
+async function requireOutsidePublic(tx, { owner, proposalId }) {
+  const { rowCount } = await tx.query(
+    `${PLACE} SELECT 1 FROM place WHERE slot = 'public-root' LIMIT 1`,
+    [owner, proposalId],
+  );
+  if (rowCount)
+    throw new CliError(
+      "table-copy-in-public",
+      "The document this copy belongs to is in Public, or a request to put it there is waiting. Its table is gone for good, so single rows could never be removed from the copy there. Move the document out of Public, or decide the request, first. Nothing was written.",
+    );
 }
 
 /**

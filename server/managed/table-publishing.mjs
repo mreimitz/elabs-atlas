@@ -6,6 +6,7 @@ import { mayOwnDocuments } from "./owned-charts.mjs";
 import { inPublicSql } from "./repositories/read-models.mjs";
 import { commandAudit } from "./service-context.mjs";
 import { aggregateEtag } from "./preconditions.mjs";
+import { shownTitle } from "./shown-title.mjs";
 import { unseenSql } from "./table-answer-scope.mjs";
 import { tableProblems } from "./table-graph.mjs";
 import {
@@ -196,6 +197,85 @@ const listed = (names) =>
 /** `path` names what was sent; null when nothing sent is at fault. */
 const refuse = (code, message, path = "sourceAnswers") =>
   tableProblems([{ code, path, message }]);
+
+/**
+ * DG-593 (supervisor decision 2027-01-02): copies whose own table is gone for
+ * good, `[{ id, titles, kind, inTrash }]`, one for each document that shows some:
+ * those an approved publication of `documentIds` shows, and those made for the
+ * request `proposalId`. The purge keeps a table while a copy of it is there
+ * (`copiesKept`, trash-purge.mjs), so this finds only what an operator put back
+ * without its table, or what was there before that rule. No delete reaches such
+ * a copy, so it must not go to Public (`goneOriginalRefusal`). Asked when a
+ * request is sent, when it is approved and when something moves into Public.
+ *
+ * `titles` are its title today (`now`), the one its publication has in Public
+ * (`published`) and the one its request was sent with (`sent`), each null where
+ * there is none. The caller names the one that its reader sees already: a draft
+ * may have been renamed since, and not everyone asked may open it.
+ *
+ * A chart's own copies are taken anew when it is sent, which refuses a table
+ * that is gone (`takeFixedCopy`), and are checked when it is approved
+ * (`recheckCopies`). So only a move asks for them here (`charts`). The rows that
+ * values were worked out with (`originStores`) are not looked at: an entry names
+ * only a store that is there (`table_links`).
+ */
+export async function goneOriginals(
+  tx,
+  { documentIds = [], proposalId = null, charts = false },
+) {
+  const { rows } = await tx.query(
+    `SELECT DISTINCT ON (s.shown_in) s.shown_in AS id, d.title, m.title AS published_title, r.submitted_title, s.kind, d.deleted_at IS NOT NULL AS in_trash
+       FROM table_stores s JOIN documents d ON d.id=s.shown_in
+       LEFT JOIN publication_display_metadata m ON m.publication_id=d.publication_id
+       LEFT JOIN proposal_display_metadata r ON r.proposal_id=s.proposal_id
+      WHERE s.source_store_id IS NOT NULL AND ($3::boolean OR s.source_document_id IS NULL)
+        AND (s.proposal_id=$2::uuid OR (s.shown_in=ANY($1::uuid[])
+          AND EXISTS (SELECT 1 FROM publications p WHERE p.document_id=s.shown_in AND p.proposal_id=s.proposal_id)))
+        AND NOT EXISTS (SELECT 1 FROM table_stores o WHERE o.id=s.source_store_id)
+      ORDER BY s.shown_in, s.kind<>'copy'`,
+    [documentIds, proposalId, charts],
+  );
+  return rows.map((row) => ({
+    id: row.id,
+    titles: {
+      now: row.title ?? null,
+      published: row.published_title ?? null,
+      sent: row.submitted_title ?? null,
+    },
+    kind: row.kind,
+    inTrash: row.in_trash,
+  }));
+}
+
+/**
+ * The one refusal for what `goneOriginals` finds. `inside`: the table goes with
+ * its workbook; `moving`: it is moved, not sent. It names the document that
+ * shows the copy, never the table that is gone: nobody may have read that one.
+ * `title` is the one that the reader of the refusal sees already, or null.
+ */
+export function goneOriginalRefusal(
+  { title, kind, inTrash = false },
+  { inside = false, moving = false } = {},
+) {
+  const copy = kind === "copy";
+  const first = shownTitle(title) ?? (copy ? "One of the tables" : "Something");
+  const it = shownTitle(title) ?? "it";
+  const what = copy
+    ? `${first} is a fixed copy, and the table it was copied from has been deleted for good.`
+    : `${first} shows values of a table that has been deleted for good.`;
+  const then = moving
+    ? inTrash
+      ? `${shownTitle(title) ?? "It"} is in the Trash of what you move. Restore it and take it out, then move the rest again.`
+      : `Take ${it} out of what you move, or replace it with a new table, then move it again.`
+    : inside
+      ? `Remove ${it} from this workbook, or replace it with a new table, then send the workbook again.`
+      : "Make a new table and send that one instead.";
+  return refuse(
+    "source-removed",
+    `${what} It can't go to Public again, because single rows could no longer be removed from it there. ${then}`,
+    null,
+  );
+}
 
 /**
  * The columns of `table` that show another table, by that table:
@@ -2025,11 +2105,12 @@ export function createTablePublishing({
 
   /**
    * The stores that working out the columns `keys` of `target` reads, at any
-   * distance: `{ read, held, kept, without, readBack }`. `read` holds the one of
+   * distance: `{ read, held, kept, own, without, readBack }`. `read` holds the one of
    * each table met (its rows, or the fixed copy that answers for them) and of
    * the totals a copy holds, `held` the tables behind such copies as well,
    * those the copies `kept` say their cells were worked out with included
-   * (`originStoresOf`), and `without` the tables without one so far,
+   * (`originStoresOf`), `own` those of `read` that are a table's own rows, no
+   * copy, and `without` the tables without one so far,
    * `Map<documentId, { title, publishedAs }>`, `publishedAs` their place in
    * Public as the graph read it.
    * `readBack` is whether a column leads back to rows of `target` itself, or
@@ -2041,6 +2122,7 @@ export function createTablePublishing({
     const read = new Set();
     const held = new Set();
     const kept = new Set();
+    const own = new Set();
     const without = new Map();
     let readBack = false;
     const met = new Map();
@@ -2052,6 +2134,8 @@ export function createTablePublishing({
           read.add(node.storeId);
           held.add(node.storeId);
           if (node.given) kept.add(node.storeId);
+          if (!node.copied && node.storeId === node.linkStoreId)
+            own.add(node.storeId);
         } else if (!node.linkStoreId && !node.given)
           without.set(node.documentId, {
             title: node.title,
@@ -2100,7 +2184,7 @@ export function createTablePublishing({
       }
     }
     for (const id of await originStoresOf(tx, kept)) held.add(id);
-    return { read, held, kept, without, readBack };
+    return { read, held, kept, own, without, readBack };
   }
 
   /** The tables that the copies `ids` of plain values say their cells were worked out with. */
@@ -2168,15 +2252,18 @@ export function createTablePublishing({
    * A fixed copy that is read may also outlive the table it was taken from,
    * which was removed from the Trash for good. No later try finds that table,
    * and no delete in it could reach a new copy, so this is refused for good:
-   * `source-removed`. The words name no table, as the one that is gone may be
-   * one this person never read.
+   * `source-removed`. So is a table whose own rows were removed for good while
+   * this waited for them. The words name no table, as the one that is gone may
+   * be one this person never read.
    */
   async function holdStores(tx, stores) {
     const numbers = await hold(tx, stores.held);
-    await allThere(tx, stores, numbers, () =>
+    await allThere(tx, stores, numbers, ({ own }) =>
       refuse(
         "source-removed",
-        "Some of these rows are a fixed copy, and the table they were copied from has been deleted for good. Nothing new can be copied from them.",
+        own
+          ? "A table these values come from has been deleted for good. Nothing new can be copied from it."
+          : "Some of these rows are a fixed copy, and the table they were copied from has been deleted for good. Nothing new can be copied from them.",
         "columns",
       ),
     );
@@ -2186,16 +2273,19 @@ export function createTablePublishing({
   /**
    * Whether `numbers` (`hold`) has all of `held`, and each table that the copies
    * read name by now (`kept`: a row confirmed for Public in between can bring
-   * one along). Throws what `removed` answers when a table behind a copy is gone
-   * for good, else that the request can be sent again.
+   * one along). Throws what `removed` answers when a table behind a copy, or one
+   * that is read itself (`{ own: true }`), is gone for good, else that the
+   * request can be sent again.
    */
-  async function allThere(tx, { read, held, kept }, numbers, removed) {
+  async function allThere(tx, { read, held, kept, own }, numbers, removed) {
     const missing = [...held].filter((id) => !numbers.has(id));
     if (!missing.length) {
       if ((await originStoresOf(tx, kept)).every((id) => numbers.has(id)))
         return;
       throw new StoreError("transaction-retry-required");
     }
+    // A copy makes way for a newer one; a table's own rows only go for good.
+    if (missing.some((id) => own.has(id))) throw removed({ own: true });
     // Only the copies, now held, can say that the table behind them is gone.
     if (!missing.some((id) => read.has(id))) {
       const { rows } = await tx.query(
@@ -2203,7 +2293,7 @@ export function createTablePublishing({
         [[...read], missing],
       );
       const named = new Set(rows.map(({ id }) => id));
-      if (missing.every((id) => named.has(id))) throw removed();
+      if (missing.every((id) => named.has(id))) throw removed({ own: false });
     }
     throw new StoreError("transaction-retry-required");
   }
@@ -2236,7 +2326,7 @@ export function createTablePublishing({
   /** Several answers of `storesBehind` as one, for `holdStores`. */
   const allStores = (list) =>
     Object.fromEntries(
-      ["read", "held", "kept"].map((set) => [
+      ["read", "held", "kept", "own"].map((set) => [
         set,
         new Set(list.flatMap((stores) => [...stores[set]])),
       ]),
@@ -3206,6 +3296,27 @@ export function createTablePublishing({
             .filter(Boolean),
         )
       : new Map();
+    // First of all that is checked with them held, and before a copy is made.
+    const orphan = going.find(
+      ({ behind, original }) => behind?.kind === "copy" && !held.has(original),
+    );
+    const [removed] =
+      !orphan && taking.length < going.length
+        ? await goneOriginals(tx, {
+            documentIds: going.flatMap((part) =>
+              part.carries ? [part.target.id] : [],
+            ),
+          })
+        : [];
+    // Named as the sender has it: the table that they send.
+    const refusedPart =
+      orphan ??
+      going.find(({ target }) => removed && target?.id === removed.id);
+    if (orphan || removed)
+      throw goneOriginalRefusal(
+        { title: refusedPart?.d.title ?? null, kind: removed?.kind ?? "copy" },
+        { inside: !one },
+      );
     const tables = {};
     const also = [];
     for (const part of going) {
@@ -3434,9 +3545,10 @@ export function createTablePublishing({
    * not named: it may be one they never read. Each column is followed from
    * where `sourcesRead` starts: a total from the sent table, whose rows it adds
    * up by, a link and a looked-up value from the table they show. So the sent
-   * table's own rows count only for a column that needs them.
+   * table's own rows count only for a column that needs them. `own`: a table
+   * that is read itself is gone, not one behind a fixed copy.
    */
-  async function removedFor(tx, { graph, node, asked }, given, held) {
+  async function removedFor(tx, { graph, node, asked }, given, held, own) {
     const labels = [];
     for (const { target, columns } of shownOf(asked, given)) {
       const { links, lookups, rollups } = columns;
@@ -3458,7 +3570,7 @@ export function createTablePublishing({
       : "Some columns";
     return refuse(
       "source-removed",
-      `${named} ${several ? "are" : "is"} made from a fixed copy, and the table it was copied from has been deleted for good. Nothing new of ${several ? "them" : "it"} can go to Public. Leave ${several ? "them" : "it"} out, or remove ${several ? "these columns" : "this column"}.`,
+      `${named} ${own ? `${several ? "show" : "shows"} values of a table that has been deleted for good.` : `${several ? "are" : "is"} made from a fixed copy, and the table it was copied from has been deleted for good.`} Nothing new of ${several ? "them" : "it"} can go to Public. Leave ${several ? "them" : "it"} out, or remove ${several ? "these columns" : "this column"}.`,
       "sourceAnswers",
     );
   }
@@ -3504,8 +3616,15 @@ export function createTablePublishing({
       ({ documentId }) => given.get(documentId) === "show",
     );
     // Worked out first: what it answers is thrown in there.
-    const removed = [...stores.held].some((id) => !held.has(id))
-      ? await removedFor(tx, asking, given, held)
+    const missing = [...stores.held].filter((id) => !held.has(id));
+    const removed = missing.length
+      ? await removedFor(
+          tx,
+          asking,
+          given,
+          held,
+          missing.some((id) => stores.own.has(id)),
+        )
       : null;
     await allThere(tx, stores, held, () => removed);
     const taken = showing.flatMap(({ columns }) => columnsOf(columns));
@@ -3774,7 +3893,9 @@ export function createTablePublishing({
    * so they come first (`stillOpen` asks about them again).
    *
    * Nothing is written yet here, so this is where it is asked again whether a
-   * copy would keep single values out of a whole table (`wholeAtApproval`).
+   * copy would keep single values out of a whole table (`wholeAtApproval`), and
+   * whether the table behind a copy of this request is gone for good
+   * (`goneOriginals`), once those that are there are held.
    */
   async function holdAll(tx, { proposalId, answers, documents }) {
     const tables = answers.tables ?? {};
@@ -3803,6 +3924,18 @@ export function createTablePublishing({
       tx,
       rows.map(({ id }) => id),
     );
+    const [removed] = await goneOriginals(tx, { proposalId });
+    // Named as it was sent: the approver may not open the draft it is today.
+    if (removed)
+      throw goneOriginalRefusal(
+        {
+          ...removed,
+          title: answers.tables
+            ? (tables[removed.id]?.title ?? null)
+            : removed.titles.sent,
+        },
+        { inside: Boolean(answers.tables) },
+      );
   }
 
   /**
@@ -3950,8 +4083,15 @@ export function createTablePublishing({
         names: namesOf(draft ? [{ d: draft, target }] : []),
         sent: answers?.rows === "copy",
       });
-    if (answers || !read || !(await inPublic(tx, state, target.folderId)))
-      return moved;
+    if (answers || !(await inPublic(tx, state, target.folderId))) return moved;
+    // With answers this was asked before anything was written (`holdAll`).
+    const [removed] = await goneOriginals(tx, { documentIds: [target.id] });
+    if (removed)
+      throw goneOriginalRefusal(
+        { ...removed, title: removed.titles.published },
+        { inside: Boolean(target.parentDocumentId) },
+      );
+    if (!read) return moved;
     const { before, open } = await covered(
       tx,
       target,

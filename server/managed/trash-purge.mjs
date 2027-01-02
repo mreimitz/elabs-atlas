@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
+import { holdsOrigins } from "./table-rows.mjs";
 
 /**
  * DG-125: the permanent purge of old Trash entries. Built and switched off
@@ -19,7 +20,7 @@ import { createHash, randomUUID } from "node:crypto";
  *
  * 1. lock the entry's documents and folders (FOR UPDATE) and check again that
  *    it is still in the Trash and due; a restore that committed first makes
- *    it a skip;
+ *    it a skip; then lock the row stores of those documents (`lockStores`);
  * 2. collect every row the entry owns by following the "owner" foreign keys
  *    of `PURGE_FOREIGN_KEYS` (and the owner columns of `PURGE_SOFT_COLUMNS`)
  *    from the entry's documents and folders;
@@ -27,7 +28,8 @@ import { createHash, randomUUID } from "node:crypto";
  *    folder outside the entry, a permanent folder (an area slot or a Personal
  *    root), a row another kept row also owns, or when any kept row refers to
  *    a row of the set (a "reference" key, such as a copy's source, a
- *    dependency, a review target or a published design);
+ *    dependency, a review target or a published design), or while a copy
+ *    outside the entry still carries values of a table in it (`copiesKept`);
  * 4. otherwise write the entry's `trash_purges` receipt, which unlocks the
  *    immutability trigger for this transaction only (migration 124), delete
  *    the set in one statement, then delete the uploaded images the set used
@@ -444,9 +446,10 @@ export const PURGE_SOFT_COLUMNS = Object.freeze({
   // the inbox entries; it goes with its own publication.
   "part_change_notices.previous_publication_id": { use: "ignore" },
   "part_change_notices.parent_document_id": { use: "ignore" },
-  // DG-593: the table a fixed copy was taken of. The copy goes with the
-  // document it is shown in (`shown_in`) and outlives that table; it holds
-  // plain values and reads nothing through this id.
+  // DG-593: the table document a chart's fixed copy was taken of. The copy
+  // goes with the document it is shown in (`shown_in`), and nothing is read
+  // through this id. What keeps the table while the copy is there is the copy's
+  // `source_store_id` and its origins (`copiesKept`), not this column.
   "table_stores.source_document_id": { use: "ignore" },
   // DG-590: whose answer of a form a row is goes with the row's store. It has
   // no foreign key; the triggers of migration 179 then find nothing to do.
@@ -674,6 +677,69 @@ async function blocker(client, schema, entry) {
   return null;
 }
 
+/** How many of the documents that hold an entry the report names. */
+export const PURGE_HOLDERS_LISTED = 20;
+
+/**
+ * DG-593 (supervisor decision 2027-01-02): what outside the collected set still
+ * carries values of a table in it, or null. A copy names the store it was taken
+ * from (`source_store_id`); a cell worked out with a row of a further table has
+ * an origin entry that names that table's store. Both always name the store of
+ * the table itself, never one of a copy, so one look finds them all. While such
+ * a copy is there the table stays: a person's answer can then still be removed
+ * from both. Copies of earlier publications, of requests and of documents that
+ * were moved out of Public count; an ordinary link does not, it is unlinked.
+ *
+ * `holders`: the documents those copies are shown in, by id, each with the
+ * tables of the entry it holds. Two tables that hold each other name each other.
+ * `other-request` is a request that is missing, or was decided otherwise: its
+ * copies should be gone, so an operator has to look (runbook 11).
+ */
+async function copiesKept(client) {
+  const { rows } = await client.query(
+    `WITH going AS (
+       SELECT s.id, s.document_id FROM ${SET} t
+       JOIN public.table_stores s ON t.tbl='table_stores' AND s.ctid=t.tid
+     ), tie AS (
+       SELECT h.id, h.shown_in, h.proposal_id, g.document_id AS held, true AS taken
+        FROM going g JOIN public.table_stores h ON h.source_store_id=g.id
+       UNION ALL
+       SELECT h.id, h.shown_in, h.proposal_id, l.held, false
+        FROM (SELECT DISTINCT k.store_id, g.document_id AS held
+               FROM going g JOIN public.table_links k ON k.target_store_id=g.id) l
+        JOIN public.table_stores h ON h.id=l.store_id AND ${holdsOrigins("h")}
+     ), kept AS (
+       SELECT tie.* FROM tie WHERE NOT EXISTS(SELECT 1 FROM going g WHERE g.id=tie.id)
+     )
+     SELECT k.shown_in::text AS id, d.parent_document_id::text AS parent_id,
+       d.deleted_at IS NOT NULL AS in_trash, bool_or(k.taken) AS taken,
+       array_agg(DISTINCT CASE
+         WHEN p.id IS NOT NULL AND p.id IS NOT DISTINCT FROM d.publication_id THEN 'published'
+         WHEN p.id IS NOT NULL THEN 'earlier-publication'
+         WHEN r.status='submitted' THEN 'waiting-request'
+         WHEN r.status='changes-requested' THEN 'sent-back-request'
+         ELSE 'other-request' END) AS copies,
+       array_agg(DISTINCT k.held::text) AS tables
+      FROM kept k LEFT JOIN public.documents d ON d.id=k.shown_in
+      LEFT JOIN public.publications p
+       ON p.document_id=k.shown_in AND p.proposal_id=k.proposal_id
+      LEFT JOIN public.proposals r ON r.id=k.proposal_id
+      GROUP BY k.shown_in, d.id ORDER BY k.shown_in`,
+  );
+  if (!rows.length) return null;
+  return {
+    reason: `copied:${rows.some((row) => row.taken) ? "table_stores.source_store_id" : "table_links.target_store_id"}`,
+    heldBy: rows.length,
+    holders: rows.slice(0, PURGE_HOLDERS_LISTED).map((row) => ({
+      documentId: row.id,
+      parentDocumentId: row.parent_id,
+      inTrash: row.in_trash,
+      copies: row.copies,
+      tables: row.tables,
+    })),
+  };
+}
+
 /**
  * Remove the collected set in one statement, with the rows of partitioned
  * children (`partition-owner`) whose parent row is in the set; rows removed
@@ -850,9 +916,26 @@ async function lockEntry(client, entry, cutoff) {
   return { documentIds, folderIds };
 }
 
+/**
+ * DG-593: lock the row stores of the entry's documents, tables before copies,
+ * each by id: the order of `hold` in table-publishing.mjs. `source_store_id` has
+ * no foreign key, so only this lock settles who comes first. Whoever takes a
+ * copy holds the stores it reads until it commits. It was first: this waits,
+ * and `copiesKept`, a later statement, sees the copy. The purge was first: the
+ * copier waits, then finds no store and is refused.
+ */
+const lockStores = (client, documentIds) =>
+  client.query(
+    `SELECT id FROM public.table_stores WHERE document_id=ANY($1::uuid[]) OR shown_in=ANY($1::uuid[])
+      ORDER BY kind<>'table', id FOR NO KEY UPDATE`,
+    [documentIds],
+  );
+
+/** `skipped`: why the entry stays, or null when it may go. */
 async function decideEntry(client, schema, entry, cutoff) {
   const locked = await lockEntry(client, entry, cutoff);
-  if (!locked) return { reason: "not-in-trash-or-not-due" };
+  if (!locked) return { skipped: { reason: "not-in-trash-or-not-due" } };
+  await lockStores(client, locked.documentIds);
   await client.query(
     `INSERT INTO ${SET}(tbl,tid)
      SELECT 'documents', ctid FROM public.documents WHERE id=ANY($1::uuid[])
@@ -861,7 +944,7 @@ async function decideEntry(client, schema, entry, cutoff) {
   );
   await collect(client, schema);
   const reason = await blocker(client, schema, locked);
-  return { locked, reason };
+  return { locked, skipped: reason ? { reason } : await copiesKept(client) };
 }
 
 /** sha256 over the period and the due entries: what an --apply must match. */
@@ -889,6 +972,8 @@ export function purgePlanDigest({ purgeAfterDays, entries }) {
  *
  * The report lists every due entry with `purge`/`skip` (preview) or
  * `purged`/`skipped`/`failed` (apply) and counts; codes and identifiers only.
+ * One skipped for copies (`copied:`) also has `heldBy`, the number of documents
+ * that hold it, and `holders`, the first of them.
  */
 export async function runTrashPurge({
   client,
@@ -981,13 +1066,13 @@ export async function runTrashPurge({
       await client.query("BEGIN READ WRITE");
       try {
         await client.query("SET LOCAL lock_timeout='10s'");
-        const { reason } = await decideEntry(client, schema, entry, cutoff);
+        const { skipped } = await decideEntry(client, schema, entry, cutoff);
         report.entries.push(
-          reason
-            ? { ...entry, result: "skip", reason }
+          skipped
+            ? { ...entry, result: "skip", ...skipped }
             : { ...entry, result: "purge" },
         );
-        report.counts[reason ? "skip" : "purge"]++;
+        report.counts[skipped ? "skip" : "purge"]++;
       } finally {
         await client.query("ROLLBACK");
       }
@@ -1005,22 +1090,22 @@ export async function runTrashPurge({
       await client.query("BEGIN");
       await client.query("SET LOCAL lock_timeout='10s'");
       await requireAdministrator(client, actorId);
-      const { locked, reason } = await decideEntry(
+      const { locked, skipped } = await decideEntry(
         client,
         schema,
         entry,
         cutoff,
       );
-      if (reason) {
+      if (skipped) {
         await audit(client, {
           actorId,
           runId,
           action: "operator.trash.purge-skipped",
           entryId: entry.id,
-          details: { ...base, reason },
+          details: { ...base, ...skipped },
         });
         await client.query("COMMIT");
-        report.entries.push({ ...entry, result: "skipped", reason });
+        report.entries.push({ ...entry, result: "skipped", ...skipped });
         report.counts.skipped++;
         continue;
       }

@@ -3630,11 +3630,15 @@ export function createTableRowServices(config) {
      * - An approval: policy (shared), the documents (`lockPublished`,
      *   review-services.mjs), then every store it locks or changes at once
      *   (`holdAll`, table-publishing.mjs), before it changes the first.
-     * - Emptying the Trash: the documents and folders, then everything of them
-     *   in one statement (`lockEntry` and `removeSet`, trash-purge.mjs). This
-     *   erase never meets it: a table in the Trash is refused here.
+     * - Emptying the Trash: the documents and folders (`lockEntry`), then the
+     *   stores of their tables and after them the copies, each by id
+     *   (`lockStores`), before it looks at anything and removes it
+     *   (trash-purge.mjs). This erase never meets it: a table in the Trash is
+     *   refused here.
      * - An erase of a person's answers, their own or an administrator's:
-     *   policy, then store by store in id order (`eraseAnswerBatches`). It
+     *   policy, then store by store in id order (`eraseAnswerBatches`). An
+     *   administrator's also reaches tables in the Trash, so it can meet the
+     *   purge there: both take stores by id, and one waits for the other. It
      *   takes several stores, and so does the approval of a workbook, which
      *   holds them all by id first: one of the two waits for the other.
      */

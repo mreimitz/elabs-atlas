@@ -105,6 +105,58 @@ test("the report prints codes and identifiers only, and the apply line", () => {
   assert.ok(text.includes(`--apply --expect-plan ${digest}`));
 });
 
+// DG-593: a table stays while a copy elsewhere shows its values. The operator
+// reads which documents hold it, and what of each.
+test("the report names the documents that hold a skipped table", () => {
+  const holder = "00000000-0000-4000-8000-00000000000a";
+  const parent = "00000000-0000-4000-8000-00000000000b";
+  const held = (heldBy) =>
+    formatPurgeReport({
+      purge: "preview",
+      runId: "r",
+      purgeAfterDays: 30,
+      cutoff: "2024-01-01 00:00:00+00",
+      planDigest: digest,
+      counts: { due: 1, purge: 0, skip: 1 },
+      entries: [
+        {
+          kind: "document",
+          id: actor,
+          deletedAt: "2023-12-01 00:00:00+00",
+          result: "skip",
+          reason: "copied:table_stores.source_store_id",
+          heldBy,
+          holders: [
+            {
+              documentId: holder,
+              parentDocumentId: parent,
+              inTrash: true,
+              copies: [
+                "published",
+                "earlier-publication",
+                "waiting-request",
+                "sent-back-request",
+                "other-request",
+              ],
+              tables: [actor],
+            },
+          ],
+        },
+      ],
+    });
+  const text = held(1);
+  assert.ok(
+    text.includes(
+      `  skip document ${actor} deleted 2023-12-01 00:00:00+00 (copied:table_stores.source_store_id)
+    Held by copies of its values in 1 document (runbook 11 says what releases it):
+    - document ${holder} inside ${parent}, in the Trash: its current publication, an earlier publication, a request that waits for approval, a request that was sent back, a request that is missing or was decided otherwise; holds table ${actor}`,
+    ),
+    text,
+  );
+  assert.ok(!text.includes("more"));
+  assert.match(held(3), /in 3 documents .*\n.*\n {4}- and 2 more/);
+});
+
 // DG-584: the row store's partitioned rows are removed by key, never by row,
 // so nothing may refer to them. A key into them refuses the purge.
 test("a key into a partitioned child of the purge refuses the run", async () => {

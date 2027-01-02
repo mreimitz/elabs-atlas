@@ -1085,15 +1085,16 @@ test("a copy restored from the row dump shows no row its table lost since, and c
     // Each copy's id sorts before its table's, so the dump names the copy first.
     const copyA = "00000000-0000-4000-8000-00000000000a",
       copyB = "00000000-0000-4000-8000-00000000000b";
-    for (const [id, from] of [
-      [copyA, a],
-      [copyB, b],
+    const requestB = randomUUID();
+    for (const [id, from, requestId] of [
+      [copyA, a, randomUUID()],
+      [copyB, b, requestB],
     ]) {
       await pool.query(
         `INSERT INTO table_stores(id, tenant_id, kind, shown_in, source_store_id, proposal_id, shown_columns, row_count, bytes, tail)
          SELECT $1, $2, 'source', $3, $4, $5, '{"columns":["Name","Amount"]}'::jsonb, count(*), sum(octet_length(cells::text)), max(position)
            FROM table_rows WHERE store_id = $4`,
-        [id, tenantId, shownIn, from, randomUUID()],
+        [id, tenantId, shownIn, from, requestId],
       );
       await pool.query(
         "INSERT INTO table_rows(store_id, id, position, cells, created_by, updated_by) SELECT $1, id, position, cells, created_by, updated_by FROM table_rows WHERE store_id = $2",
@@ -1258,7 +1259,87 @@ test("a copy restored from the row dump shows no row its table lost since, and c
       (error) => error.code === "table-copy-has-source",
     );
     assert.deepEqual(await everything(keptPool), after);
-    await restore(kept, "--copy-without-source", copyB, "--apply");
+    // DG-593: never into Public, and not while a request to go there waits. Revert: in
+    // restore-table-rows.mjs delete the line that calls `requireOutsidePublic`; the preview then
+    // answers and nothing is refused.
+    const {
+      rows: [{ folder_id: place, head_revision_id: revision }],
+    } = await keptPool.query(
+      "SELECT folder_id, head_revision_id FROM documents WHERE id = $1",
+      [shownIn],
+    );
+    const publicRoot = randomUUID();
+    await asOwner(kept, (c) =>
+      c.query(
+        "INSERT INTO folders(id, parent_id, name, access_mode, policy_revision, slot) VALUES ($1, NULL, 'Public', 'restricted', $2, 'public-root')",
+        [publicRoot, randomUUID()],
+      ),
+    );
+    const moveTo = (folderId) =>
+      asOwner(kept, (c) =>
+        c.query("UPDATE documents SET folder_id = $2 WHERE id = $1", [
+          shownIn,
+          folderId,
+        ]),
+      );
+    const notIntoPublic = async () => {
+      for (const more of [[], ["--apply"]])
+        await assert.rejects(
+          restore(kept, "--copy-without-source", copyB, ...more),
+          (error) => error.code === "table-copy-in-public",
+        );
+      assert.deepEqual(await everything(keptPool), after);
+    };
+    await moveTo(publicRoot);
+    await notIntoPublic();
+    await moveTo(place);
+    await asOwner(kept, (c) =>
+      c.query(
+        "INSERT INTO proposals(id, target_folder_id, submitted_document_id, submitted_revision_id, author_id, status) VALUES ($1, $2, $3, $4, $5, 'submitted')",
+        [requestB, publicRoot, shownIn, revision, alice.id],
+      ),
+    );
+    await notIntoPublic();
+    await asOwner(kept, (c) =>
+      c.query("DELETE FROM proposals WHERE id = $1", [requestB]),
+    );
+    // Until the restore is written, the document and the folder it lies in cannot be moved.
+    // Revert: in restore-table-rows.mjs delete the line that calls `holdPlace`; both changes then
+    // go through at once and `blocked` stays empty.
+    const blocked = [];
+    await runTableRowsRestore({
+      argv: ["--file", dump, "--copy-without-source", copyB, "--apply"],
+      env: env(kept),
+      deps: {
+        createClient: (options) => {
+          const client = new pg.Client(options);
+          const query = client.query.bind(client);
+          client.query = async (...args) => {
+            if (args[0] === "COMMIT")
+              for (const [change, id] of [
+                [
+                  "UPDATE documents SET folder_id = folder_id WHERE id = $1",
+                  shownIn,
+                ],
+                [
+                  "UPDATE folders SET parent_id = parent_id WHERE id = $1",
+                  place,
+                ],
+              ])
+                await withClient(kept, async (c) => {
+                  await c.query("SET session_replication_role = replica");
+                  await c.query("SET lock_timeout = '500ms'");
+                  await c.query(change, [id]).catch((error) => {
+                    blocked.push(error.code);
+                  });
+                });
+            return query(...args);
+          };
+          return client;
+        },
+      },
+    });
+    assert.deepEqual(blocked, ["55P03", "55P03"]);
     assert.deepEqual(await rowsOf(keptPool, copyB), rowsB);
     assert.deepEqual(await rowsOf(keptPool, copyA), [rowsA[0], rowsA[5]]);
 

@@ -45,8 +45,11 @@ const packages = {
  * `trashedFolder(parentId, { root })` adds a folder in the Trash (its own Trash entry, or in
  * entry `root`) and answers its id; a document's `deletedAt` puts it in the Trash.
  * `own` maps a folder to the package its own setting names; `nearest` follows the parents.
+ * `copies` are the documents by name that show a fixed copy (DG-593): its kind, and whether the
+ * table it was copied from is `gone` for good; `published` is its title in Public, and
+ * `then` is set on its row once the move's own decision has passed.
  */
-function moveWorld(fill, { own = {}, ...options } = {}) {
+function moveWorld(fill, { own = {}, copies = {}, ...options } = {}) {
   let facts;
   const moved = randomUUID(),
     inner = randomUUID(),
@@ -310,6 +313,39 @@ function moveWorld(fill, { own = {}, ...options } = {}) {
                 kind: d.kind,
                 folder_id: d.folderId,
                 trashed: d.deletedAt != null,
+              })),
+          };
+        }
+        // DG-593: what moves and shows a fixed copy, in the Trash or not.
+        if (sql.startsWith("WITH RECURSIVE places AS")) {
+          const [kind, id] = [ids, folderIds],
+            places = new Set(kind === "folder" ? [id] : []);
+          for (let size = -1; size !== places.size;) {
+            size = places.size;
+            for (const x of Object.values(facts.folders))
+              if (places.has(x.parentId)) places.add(x.id);
+          }
+          for (const [name, { then }] of Object.entries(copies))
+            Object.assign(docs[name], then);
+          const going = Object.keys(copies)
+            .map((name) => docs[name])
+            .filter((d) => places.has(d.folderId) || d.id === id);
+          statements.push(["copies", going.length]);
+          return { rows: going.map((d) => ({ id: d.id })) };
+        }
+        if (sql.startsWith("SELECT DISTINCT ON (s.shown_in)")) {
+          const [proposalId, charts] = [folderIds, kinds];
+          assert.deepEqual([proposalId, charts], [null, true]);
+          return {
+            rows: Object.entries(copies)
+              .filter(([name, { gone }]) => gone && ids.includes(docs[name].id))
+              .map(([name, { kind, published = name }]) => ({
+                id: docs[name].id,
+                title: name,
+                published_title: published,
+                submitted_title: null,
+                kind,
+                in_trash: docs[name].deletedAt != null,
               })),
           };
         }
@@ -794,6 +830,132 @@ test("a refusal names an asset the mover may read; for one they may not it says 
       offBrand(both.docs.Off),
     );
   }
+});
+
+const GONE = { kind: "copy", gone: true };
+/** The move was refused for the copy `message` speaks of, and nothing was written. */
+function assertGone(w, { error }, message) {
+  assert.equal(error?.code, "invalid-content", told(error));
+  assert.deepEqual(error.storyProblems, [
+    { code: "source-removed", message, sceneId: null, line: null },
+  ]);
+  assert.deepEqual(wrote(w), []);
+}
+const NO_PUBLIC =
+  "the table it was copied from has been deleted for good. It can't go to Public again, because single rows could no longer be removed from it there.";
+
+// Reverts: without `requireOriginals` in the preview, or in the commit, that one goes through.
+test("a fixed copy whose table was deleted for good does not move into Public, alone or in a folder, in the Trash or not (DG-593)", async () => {
+  const living = `Suppliers is a fixed copy, and ${NO_PUBLIC} Take Suppliers out of what you move, or replace it with a new table, then move it again.`;
+  const fill = ({ document, inner }) => {
+    document("On");
+    document("Suppliers", { folderId: inner });
+  };
+  const copies = { On: { kind: "source" }, Suppliers: GONE };
+  for (const pick of [(w) => w.document("Suppliers"), (w) => w.folder]) {
+    const w = moveWorld(fill, { copies });
+    for (const run of [w.preview, w.commit])
+      assertGone(w, await run(pick(w)), living);
+  }
+  // In the Trash there it moves along as well.
+  const trashed = moveWorld(
+    ({ document }) => document("Suppliers", { deletedAt: DELETED }),
+    { copies: { Suppliers: GONE } },
+  );
+  for (const run of [trashed.preview, trashed.commit])
+    assertGone(
+      trashed,
+      await run(trashed.folder),
+      `Suppliers is a fixed copy, and ${NO_PUBLIC} Suppliers is in the Trash of what you move. Restore it and take it out, then move the rest again.`,
+    );
+  // So does one in a folder in the Trash. It is refused, but not named.
+  const below = moveWorld(
+    ({ document, moved, trashedFolder }) =>
+      document("Suppliers", {
+        folderId: trashedFolder(moved),
+        deletedAt: DELETED,
+      }),
+    { copies: { Suppliers: GONE } },
+  );
+  for (const run of [below.preview, below.commit])
+    assertRefused(
+      below,
+      await run(below.folder),
+      "public-move-refused",
+      undefined,
+    );
+  // While the tables are there, all of it moves; so does the gone one to a place outside Public.
+  const fine = moveWorld(fill, {
+    copies: { On: { kind: "source" }, Suppliers: { kind: "copy" } },
+  });
+  await assertMoves(fine, fine.folder);
+  const elsewhere = moveWorld(fill, { copies });
+  await assertMoves(elsewhere, elsewhere.folder, idOf("sibling"));
+  assert.deepEqual(elsewhere.statements, []);
+});
+
+// Reverts: without `seenByMover` the title of somebody's private copy is told.
+test("a fixed copy the mover does not see is not named; one they see is, whichever comes first (DG-593)", async () => {
+  const secret = {
+    ownerId: "carol",
+    authorId: "carol",
+    visibility: "private",
+    deletedAt: DELETED,
+  };
+  const fill =
+    (...names) =>
+    ({ document }) => {
+      for (const name of names) document(name, name === "Secret" ? secret : {});
+    };
+  const w = moveWorld(fill("Secret"), { copies: { Secret: GONE } });
+  for (const run of [w.preview, w.commit]) {
+    const done = await run(w.folder);
+    assertRefused(w, done, "public-move-refused", undefined);
+    for (const body of answers(done.error)) {
+      assert.equal(body.rule, "public-move-refused");
+      const text = JSON.stringify(body);
+      assert.doesNotMatch(text, /Secret|copy|trash|deleted/i);
+      assert.ok(!text.includes(w.docs.Secret.id), text);
+    }
+  }
+  assert.deepEqual(wrote(w), []);
+  const both = moveWorld(fill("Secret", "Suppliers"), {
+    copies: { Secret: GONE, Suppliers: GONE },
+  });
+  for (const run of [both.preview, both.commit]) {
+    const { error } = await run(both.folder);
+    assert.match(
+      error?.storyProblems?.[0]?.message ?? told(error),
+      /^Suppliers is a fixed copy/,
+    );
+  }
+});
+
+// Reverts: with `one.titles.now` for `one.titles[seen]` in `requireOriginals` the new title is told.
+test("who may only read the publication of a fixed copy reads its title there, not a later one (DG-593)", async () => {
+  // Today the move's own decision lets nobody get here who may not read what moves. The check must
+  // not depend on that, so after that decision the table has a draft that cannot be read.
+  const fill = ({ document }) => document("Renamed since");
+  const copy = { ...GONE, published: "Suppliers" };
+  const then = { headRevisionId: randomUUID() };
+  const theirs = moveWorld(fill, {
+    copies: { "Renamed since": { ...copy, then } },
+  });
+  const { headRevisionId } = theirs.docs["Renamed since"];
+  for (const run of [theirs.preview, theirs.commit]) {
+    Object.assign(theirs.docs["Renamed since"], { headRevisionId });
+    const { error } = await run(theirs.folder);
+    const said = error?.storyProblems?.[0]?.message ?? told(error);
+    assert.match(said, /^Suppliers is a fixed copy, .* Take Suppliers out/);
+    assert.doesNotMatch(said, /Renamed/);
+  }
+  // Who may read the table itself is told the title it has now.
+  const own = moveWorld(fill, { copies: { "Renamed since": copy } });
+  const { error } = await own.preview(own.folder);
+  assert.match(
+    error?.storyProblems?.[0]?.message ?? told(error),
+    /^Renamed since is a fixed copy/,
+  );
 });
 
 test("a publication whose text is missing is never moved into Public unchecked", async () => {

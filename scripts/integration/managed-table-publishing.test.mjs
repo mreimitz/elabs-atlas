@@ -759,59 +759,119 @@ test("DG-588 a table published to Public with its rows", async (t) => {
     },
   );
 
-  /** The table `id` goes to the Trash, and with `forGood` is deleted for good. */
-  const gone = async (id, forGood) => {
+  /** The document `id` goes to the Trash. */
+  const away = async (id) => {
     const res = await trash(id);
     assert.ok([200, 204].includes(res.status), res.body);
-    if (!forGood) return;
-    const { rows: was } = await w.db.query(
-      "SELECT atlas_administrator AS is FROM subjects WHERE id=$1",
-      [erin.actor.id],
-    );
-    // No trigger may run: Erin's administration is set and put back as a
-    // fixture, without a grant, a version or an audit row of its own.
-    const fixture = async (...statements) => {
-      await w.db.query("BEGIN");
-      try {
-        await w.db.query("SET LOCAL session_replication_role = replica");
-        for (const [sql, values] of statements) await w.db.query(sql, values);
-        await w.db.query("COMMIT");
-      } catch (error) {
-        await w.db.query("ROLLBACK");
-        throw error;
-      }
-    };
+  };
+  /**
+   * `[sql, values]` statements in one transaction in which no trigger runs: state
+   * is set as a fixture, without a grant, a version or an audit row of its own.
+   * It never waits long for a lock.
+   */
+  const fixture = async (...statements) => {
+    await w.db.query("BEGIN");
+    try {
+      await w.db.query("SET LOCAL session_replication_role = replica");
+      await w.db.query("SET LOCAL lock_timeout = '1500ms'");
+      for (const [sql, values] of statements) await w.db.query(sql, values);
+      await w.db.query("COMMIT");
+    } catch (error) {
+      await w.db.query("ROLLBACK");
+      throw error;
+    }
+  };
+  const DAY_MS = 86_400_000;
+  let purges = 0;
+  /**
+   * What the real purge (preview, then apply) says about the entry `id`, a
+   * document or with `folder` a folder. Each call gives it an older day than any
+   * call before, so that nothing else in the Trash is due. `hooks` is asked with
+   * `{ live, trashed }`: take the entry out of the Trash, and put it back.
+   */
+  const dueEntry = async (
+    id,
+    { folder = false, client = w.db, hooks = () => ({}) } = {},
+  ) => {
+    purges += 1;
+    const day = Date.UTC(2023, 0, 1) - purges * 60 * DAY_MS;
+    const at = (when) => [
+      `UPDATE ${folder ? "folders" : "documents"} SET deleted_at=$2::timestamptz WHERE id=$1`,
+      [id, when],
+    ];
+    const old = at(new Date(day).toISOString());
     const administrator = (is) => [
       "UPDATE subjects SET atlas_administrator=$2 WHERE id=$1",
       [erin.actor.id, is],
     ];
-    await fixture(
-      [
-        "UPDATE documents SET deleted_at='2024-01-01 00:00:00+00' WHERE id=$1",
-        [id],
-      ],
-      administrator(true),
+    const { rows: was } = await w.db.query(
+      "SELECT atlas_administrator AS is FROM subjects WHERE id=$1",
+      [erin.actor.id],
     );
+    await fixture(old, administrator(true));
     const purge = (options) =>
       runTrashPurge({
-        client: w.db,
+        client,
         actorId: erin.actor.id,
         purgeAfterDays: 30,
-        now: "2024-03-01 00:00:00+00",
+        now: new Date(day + 31 * DAY_MS).toISOString(),
         ...options,
       });
-    let done;
+    let plan, done;
     try {
-      const plan = await purge({});
-      done = await purge({ apply: true, expectPlan: plan.planDigest });
+      plan = await purge({});
+      done = await purge({
+        apply: true,
+        expectPlan: plan.planDigest,
+        hooks: hooks({
+          live: () => fixture(at(null)),
+          trashed: () => fixture(old),
+        }),
+      });
     } finally {
       await fixture(administrator(was[0].is));
     }
-    assert.equal(
-      done.entries.find((entry) => entry.id === id)?.result,
-      "purged",
-      JSON.stringify(done.entries),
+    assert.deepEqual(
+      done.entries.map((entry) => entry.id),
+      [id],
+      "only this entry is due",
     );
+    return done.entries[0];
+  };
+  /** `id`, in the Trash, is removed for good. */
+  const released = async (id, options) => {
+    const entry = await dueEntry(id, options);
+    assert.equal(entry.result, "purged", JSON.stringify(entry));
+  };
+  /** The table `id` goes to the Trash, and with `forGood` is deleted for good. */
+  const gone = async (id, forGood) => {
+    await away(id);
+    if (forGood) await released(id);
+  };
+  /**
+   * The table `id` is deleted for good although copies of it are there. The
+   * purge keeps it then (DG-593), so this is how it is after a purge from before
+   * that rule, or after an operator's restore of a copy without its table: the
+   * ties are taken away for the purge, and the copies name the table again after it.
+   */
+  const lost = async (id) => {
+    await away(id);
+    const { rows } = await w.db.query(
+      "SELECT id FROM table_stores WHERE document_id=$1",
+      [id],
+    );
+    const own = rows[0].id;
+    const nobody = randomUUID();
+    const renamed = (from, to) => [
+      "UPDATE table_stores SET source_store_id=$2 WHERE source_store_id=$1",
+      [from, to],
+    ];
+    await fixture(renamed(own, nobody), [
+      "DELETE FROM table_links l USING table_stores s WHERE s.id=l.store_id AND l.target_store_id=$1 AND s.kind IN ('source','numbers')",
+      [own],
+    ]);
+    await released(id);
+    await fixture(renamed(nobody, own));
   };
   /** What Orders asks about a table its author can not read any more. */
   const asksOfGone = async (orders, suppliers) => {
@@ -7556,7 +7616,7 @@ test("DG-588 a table published to Public with its rows", async (t) => {
           `Between ${how}`,
         );
         const shown = await publish(orders, await showAll(orders));
-        await gone(firms, forGood);
+        await (forGood ? lost(firms) : gone(firms, false));
         await holds(shown, true);
         await removeRow(regions, region);
         await holds(shown, false);
@@ -8027,12 +8087,10 @@ test("DG-588 a table published to Public with its rows", async (t) => {
     },
   );
 
-  // A fixed copy outlives the table it was taken from only where that table was never sent by
-  // itself: a request keeps the table it names from being deleted for good. So these tables went to
-  // Public with their workbook, which is the document the request names. For the same reason a table
-  // sent by itself is never such a copy; one in a published workbook that left Public again can be,
-  // when the workbook is sent once more. What that says is in table-fixed-source.test.mjs ("a sent
-  // copy whose own table was deleted for good").
+  // The purge keeps a table while a fixed copy of it is there ("held" below), so a copy outlives its
+  // table only from before that rule, or after an operator brought it back alone (`lost`). Even then
+  // it was never sent by itself: a request keeps the table it names. So these tables went to Public
+  // with their workbook, which is the document the request names.
   /** `id` is deleted for good, and the table with every row of it is no longer there. */
   const purged = async (id) => {
     const store = await ownStore(id);
@@ -8048,15 +8106,22 @@ test("DG-588 a table published to Public with its rows", async (t) => {
     const { rows, ...before } = await left();
     assert.deepEqual(before, { documents: 1, stores: 1 });
     assert.ok(rows > 0, "it had no rows");
-    await gone(id, true);
+    await lost(id);
     assert.deepEqual(await left(), { documents: 0, stores: 0, rows: 0 });
   };
   /**
    * A workbook with the table `yaml` and one more, published as a fixed copy
-   * and moved out of Public: `{ source, shown }`, the table in the workbook and
-   * its fixed copy. `fill(source)` adds its rows.
+   * and moved out of Public by `leave`: `{ book, published, source, shown }`, the
+   * workbook, the one that was published, the table in the workbook and its
+   * fixed copy. `fill(source)` adds its rows.
    */
-  const bookOutside = async (title, yaml, fill, answers = {}) => {
+  const bookOutside = async (
+    title,
+    yaml,
+    fill,
+    answers = {},
+    leave = moveOut,
+  ) => {
     const book = await workbook(title, {
       source: yaml,
       notes: suppliersText("Notes"),
@@ -8065,8 +8130,8 @@ test("DG-588 a table published to Public with its rows", async (t) => {
     const published = await publish(book.id, { rows: "copy", ...answers });
     const shown = await publishedAs(book.source);
     assert.ok(shown && shown !== book.source);
-    await moveOut(published);
-    return { source: book.source, shown };
+    await leave(published);
+    return { book: book.id, published, source: book.source, shown };
   };
 
   // Revert for this case and the next one, both fail: in takeTable (table-publishing.mjs) delete the
@@ -8923,4 +8988,660 @@ test("DG-588 a table published to Public with its rows", async (t) => {
     assert.ok(!res.body.includes("Whole told staff"), res.body);
     assert.deepEqual(await copiesOf(teams), []);
   });
+
+  // DG-593 (supervisor decision 2027-01-02): a table stays in the Trash while a copy elsewhere still
+  // carries its values, and is released once the copy is gone. Reverts, in server/managed:
+  //   1. `skipped: reason ? { reason } : null` in `decideEntry` (trash-purge.mjs): every case that
+  //      calls `held` fails at once, the entry is "purged" instead of "skipped";
+  //   2. the second half of `tie` in `copiesKept` (the join with `holdsOrigins`): "two tables away"
+  //      and "a largest and a smallest value" fail, nothing else names that table;
+  //   3. no `NOT EXISTS(SELECT 1 FROM going ...)` in `kept`: "goes with both in it" fails, the folder
+  //      is held by a copy inside it;
+  //   4. no `await lockStores(...)` in `decideEntry`: "taken at the same moment holds the table"
+  //      fails, the table is purged under the copy that was just made;
+  //   5. no line `if (missing.some((id) => own.has(id)))` in `allThere` (table-publishing.mjs):
+  //      "comes second" fails, the answer is the 503 that says to try again.
+  // Cases 6 to 9 are named where they stand.
+  /** The entry `id` stays, for the copies in `holders`; `key` is the tie the report names. */
+  const held = async (
+    id,
+    holders,
+    { key = "table_stores.source_store_id", ...options } = {},
+  ) => {
+    const { result, reason, heldBy, ...entry } = await dueEntry(id, options);
+    assert.deepEqual(
+      { result, reason, heldBy, holders: entry.holders },
+      {
+        result: "skipped",
+        reason: `copied:${key}`,
+        heldBy: holders.length,
+        holders: holders.sort((a, b) => (a.documentId < b.documentId ? -1 : 1)),
+      },
+    );
+  };
+  const ORIGIN = { key: "table_links.target_store_id" };
+  /** As the report names it: what `documentId` shows holds the tables `tables`. */
+  const holder = (documentId, tables, more = {}) => ({
+    documentId,
+    parentDocumentId: null,
+    inTrash: false,
+    copies: ["published"],
+    tables: [...tables].sort(),
+    ...more,
+  });
+  const show = (source) => ({
+    rows: "copy",
+    sourceAnswers: [{ source, answer: "show" }],
+  });
+  const leaveOut = (source) => ({
+    rows: "copy",
+    sourceAnswers: [{ source, answer: "leave-out" }],
+  });
+  const thereAre = async (ids) =>
+    (
+      await w.db.query(
+        "SELECT count(*)::int AS n FROM documents WHERE id=ANY($1::uuid[])",
+        [ids],
+      )
+    ).rows[0].n;
+  /** As if every copy of the table `id`, and every value worked out with it, were gone. */
+  const copiesGo = async (id) => {
+    const own = await ownStore(id);
+    const copies = `(SELECT id FROM table_stores WHERE source_store_id=$1)`;
+    await fixture(
+      [
+        "DELETE FROM table_links l USING table_stores s WHERE s.id=l.store_id AND l.target_store_id=$1 AND s.kind IN ('source','numbers')",
+        [own],
+      ],
+      [`DELETE FROM table_links WHERE store_id IN ${copies}`, [own]],
+      [`DELETE FROM table_rows WHERE store_id IN ${copies}`, [own]],
+      ["DELETE FROM table_stores WHERE source_store_id=$1", [own]],
+    );
+  };
+  /** A folder of the author into which Erin may move things. */
+  const folderOf = async (name) =>
+    (await w.restricted(name, author, [[erin, "contributor"]])).id;
+  const trashFolder = async (id) => {
+    const { rows } = await w.db.query(
+      "SELECT version FROM folders WHERE id=$1",
+      [id],
+    );
+    const res = await send(
+      author,
+      "DELETE",
+      `/api/v1/folders/${id}`,
+      undefined,
+      {
+        "If-Match": aggregateEtag({
+          tenantId,
+          kind: "folder",
+          id,
+          version: rows[0].version,
+        }),
+      },
+    );
+    assert.ok([200, 204].includes(res.status), res.body);
+  };
+  const twoFirms = (id) =>
+    add(id, [
+      { name: "North", phone: "555-1001", rate: 1450, level: "Gold" },
+      { name: "South", phone: "555-1002", rate: 1100, level: "Silver" },
+    ]);
+  /** A table of orders with two rows that link to the suppliers `id`. */
+  const ordersOf = async (id, folderId = personal) => {
+    const orders = await table("Orders", ordersText(id), folderId);
+    await add(orders, [
+      { no: "A1", days: 2, sup: "North" },
+      { no: "A2", days: 3, sup: "South" },
+    ]);
+    return orders;
+  };
+
+  await t.test(
+    "held: a private table another table shows in Public",
+    async () => {
+      const { suppliers, orders } = await world();
+      const shown = await publish(orders, show(suppliers));
+      await away(suppliers);
+      await held(suppliers, [holder(shown, [suppliers])]);
+      // It is whole, and so is what Public shows.
+      assert.equal(await inCopies(shown, "555-1001"), true);
+      assert.equal((await stores("document_id=$1", [suppliers]))[0].n, 3);
+      // The next request leaves the table out. While it waits, the publication still holds it.
+      const next = ok(await submit(orders, leaveOut(suppliers)), 201);
+      await held(suppliers, [holder(shown, [suppliers])]);
+      await approve(next);
+      await released(suppliers);
+      await withoutSuppliers(shown);
+    },
+  );
+
+  await t.test("held: a request that waits holds the table", async () => {
+    const { suppliers, orders } = await world();
+    const proposal = ok(await submit(orders, show(suppliers)), 201);
+    await away(suppliers);
+    await held(suppliers, [
+      holder(orders, [suppliers], { copies: ["waiting-request"] }),
+    ]);
+    await approve(proposal);
+    const shown = await publishedAs(orders);
+    await held(suppliers, [holder(shown, [suppliers])]);
+    await publish(orders, leaveOut(suppliers));
+    await released(suppliers);
+  });
+
+  await t.test(
+    "held: a table whose own publication was taken back",
+    async () => {
+      const book = await workbook("Held and returned", {
+        suppliers: suppliersText(),
+      });
+      await twoFirms(book.suppliers);
+      const orders = await ordersOf(book.suppliers);
+      const shown = await publish(orders, show(book.suppliers));
+      const published = await publish(book.id, { rows: "move" });
+      const { inPublic } = await planOf(book.id);
+      const back = await send(
+        author,
+        "DELETE",
+        `/api/v1/documents/${published}`,
+        undefined,
+        { "If-Match": inPublic.etag },
+      );
+      assert.equal(back.status, 204, back.body);
+      // The rows went to the table in Public when it was approved (`move`, table-publishing.mjs) and
+      // stay its own in the Trash; the author's table only reads them there. So the author's table
+      // holds nothing, and goes although the copy is there.
+      const moved = await publishedAs(book.suppliers);
+      const rowsThere = async () => [
+        (await stores("document_id=$1", [book.suppliers])).length,
+        (await stores("document_id=$1", [moved]))[0].n,
+        await inCopies(shown, "555-1001"),
+      ];
+      assert.deepEqual(await rowsThere(), [0, 2, true]);
+      await away(book.suppliers);
+      await released(book.suppliers);
+      assert.deepEqual(await rowsThere(), [0, 2, true]);
+      // What has the rows stays, already for the request between it and the author's workbook, which
+      // is looked at before the copies. The next case is without that.
+      const { result, reason } = await dueEntry(published);
+      assert.deepEqual(
+        { result, reason },
+        {
+          result: "skipped",
+          reason: "shared:proposals.proposal_submitted_revision",
+        },
+      );
+      assert.deepEqual(await rowsThere(), [0, 2, true]);
+    },
+  );
+
+  // Revert: `skipped: reason ? { reason } : null` in `decideEntry` (trash-purge.mjs). The folder is
+  // then "purged" with the rows.
+  await t.test(
+    "held: a published table with the rows, deleted together with the table it came from",
+    async () => {
+      const place = await folderOf("Held with its rows");
+      const book = await workbook(
+        "Held with rows",
+        { suppliers: suppliersText() },
+        place,
+      );
+      await twoFirms(book.suppliers);
+      const orders = await ordersOf(book.suppliers);
+      const shown = await publish(orders, show(book.suppliers));
+      const published = await publish(book.id, { rows: "move" });
+      const moved = await publishedAs(book.suppliers);
+      await moveTo(published, place);
+      await trashFolder(place);
+      // The report names the table that has the rows, not the one they came from.
+      await held(place, [holder(shown, [moved])], { folder: true });
+      assert.equal((await stores("document_id=$1", [moved]))[0].n, 2);
+      await copiesGo(moved);
+      await released(place, { folder: true });
+      assert.equal(
+        await thereAre([book.id, book.suppliers, published, moved]),
+        0,
+      );
+    },
+  );
+
+  await t.test(
+    "held: a copy moved out of Public with its workbook still holds the table",
+    async () => {
+      const { published, source, shown } = await bookOutside(
+        "Held outside",
+        suppliersText(),
+        twoFirms,
+      );
+      await away(source);
+      await held(source, [
+        holder(shown, [source], { parentDocumentId: published }),
+      ]);
+      await copiesGo(source);
+      await released(source);
+    },
+  );
+
+  await t.test(
+    "held: a deleted folder with the table, the copy outside it",
+    async () => {
+      const place = await folderOf("Held folder");
+      const suppliers = await table("Suppliers", suppliersText(), place);
+      await twoFirms(suppliers);
+      const orders = await ordersOf(suppliers);
+      const shown = await publish(orders, show(suppliers));
+      await trashFolder(place);
+      await held(place, [holder(shown, [suppliers])], { folder: true });
+      assert.equal(await thereAre([suppliers]), 1);
+      await publish(orders, leaveOut(suppliers));
+      await released(place, { folder: true });
+      assert.equal(await thereAre([suppliers]), 0);
+      await withoutSuppliers(shown);
+    },
+  );
+
+  await t.test(
+    "held: a deleted folder with a table that was sent by itself stays whole",
+    async () => {
+      const place = await folderOf("Sent folder");
+      const suppliers = await table("Suppliers", suppliersText(), place);
+      await twoFirms(suppliers);
+      const other = await table("Other", suppliersText("Other"), place);
+      await publish(suppliers, { rows: "copy" });
+      await trashFolder(place);
+      // Its request leads to its publication, and that to the published table, which is not in the
+      // folder. `blocker` finds that before the copies are looked at, as it did before DG-593.
+      const { result, reason } = await dueEntry(place, { folder: true });
+      assert.deepEqual(
+        { result, reason },
+        { result: "skipped", reason: "contains-other-entry" },
+      );
+      assert.equal(await thereAre([suppliers, other]), 2);
+    },
+  );
+
+  await t.test(
+    "held: a deleted folder goes with both in it, the table and its copy",
+    async () => {
+      const place = await folderOf("Whole folder");
+      const book = await workbook(
+        "Whole book",
+        { suppliers: suppliersText() },
+        place,
+      );
+      await twoFirms(book.suppliers);
+      const published = await publish(book.id, { rows: "copy" });
+      const copy = await publishedAs(book.suppliers);
+      await moveTo(published, place);
+      await trashFolder(place);
+      await released(place, { folder: true });
+      assert.equal(
+        await thereAre([book.id, book.suppliers, published, copy]),
+        0,
+      );
+    },
+  );
+
+  await t.test(
+    "held: a deleted workbook is kept whole for one table in it",
+    async () => {
+      const book = await workbook("Held book", {
+        suppliers: suppliersText(),
+        notes: suppliersText("Notes"),
+      });
+      await twoFirms(book.suppliers);
+      const orders = await ordersOf(book.suppliers);
+      const shown = await publish(orders, show(book.suppliers));
+      await away(book.id);
+      await held(book.id, [holder(shown, [book.suppliers])]);
+      const all = [book.id, book.suppliers, book.notes];
+      assert.equal(await thereAre(all), 3);
+      await publish(orders, leaveOut(book.suppliers));
+      await released(book.id);
+      assert.equal(await thereAre(all), 0);
+    },
+  );
+
+  await t.test("held: a table two tables away", async () => {
+    const { regions, firms, orders } = await inLine("Held far");
+    const shown = await publish(orders, {
+      rows: "copy",
+      ...(await showAll(orders)),
+    });
+    await away(regions);
+    await held(regions, [holder(shown, [regions])], ORIGIN);
+    await holds(shown, true);
+    await publish(orders, leaveOut(firms));
+    await released(regions);
+    assert.equal(await inCopies(shown, FAR), false);
+  });
+
+  await t.test(
+    "held: a table whose largest and smallest value are in Public",
+    async () => {
+      const { firms, orders } = await withEnds("Held ends");
+      const shown = await publish(firms, {
+        rows: "copy",
+        ...(await showAll(firms)),
+      });
+      assert.equal((await cells(shown, eva))[0].largest, 41);
+      await away(orders);
+      await held(orders, [holder(shown, [orders])], ORIGIN);
+      await publish(firms, leaveOut(orders));
+      await released(orders);
+      assert.deepEqual(await cells(shown, eva), [{ name: "North" }]);
+    },
+  );
+
+  await t.test(
+    "a table that is only linked is deleted for good, and the links into it go",
+    async () => {
+      const { suppliers, orders } = await world();
+      const shown = await publish(orders, leaveOut(suppliers));
+      const own = await ownStore(suppliers);
+      const links = async () =>
+        (
+          await w.db.query(
+            "SELECT count(*)::int AS n FROM table_links WHERE target_store_id=$1",
+            [own],
+          )
+        ).rows[0].n;
+      assert.ok((await links()) > 0);
+      await gone(suppliers, true);
+      assert.equal(await links(), 0);
+      assert.equal(await thereAre([suppliers]), 0);
+      assert.deepEqual(
+        (await cells(orders)).map(({ no }) => no),
+        ["A1", "A2"],
+      );
+      await withoutSuppliers(shown);
+    },
+  );
+
+  // Runbook 11 says so. Revert 6, in the erase of a person's answers (table-row-services.mjs): only
+  // tables that are not in the Trash; or 1. above, the table is then gone before the erase.
+  await t.test(
+    "held: a person's answers are erased from the table in the Trash and from its copies",
+    async () => {
+      const person = await w.employee("Pauline");
+      const { suppliers, north, orders } = await world();
+      const { rowCount } = await w.db.query(
+        "UPDATE table_rows SET created_by=$2, via_form=$3 WHERE id=$1",
+        [north, person.actor.id, randomUUID()],
+      );
+      assert.equal(rowCount, 1);
+      const shown = await publish(orders, show(suppliers));
+      await away(suppliers);
+      await held(suppliers, [holder(shown, [suppliers])]);
+      assert.equal(await inCopies(shown, "555-1001"), true);
+      const erased = await send(
+        erin,
+        "POST",
+        `/api/v1/admin/users/${person.actor.id}/answers/erase`,
+        {},
+      );
+      assert.deepEqual(ok(erased), { erased: 1, remaining: 0 });
+      assert.equal(await inCopies(shown, "555-1001"), false);
+      assert.equal(await inCopies(shown, "555-1002"), true);
+      const res = await page(shown, eva);
+      assert.ok(!said(ok(res) && res.body).includes("555-1001"), res.body);
+      assert.equal((await stores("document_id=$1", [suppliers]))[0].n, 2);
+      // The other supplier still holds it.
+      await held(suppliers, [holder(shown, [suppliers])]);
+      await publish(orders, leaveOut(suppliers));
+      await released(suppliers);
+    },
+  );
+
+  // A published table and its draft are removed only together, in one folder. So each of the two
+  // lies with its published copy in a folder of its own. Revert 1.
+  await t.test(
+    "held: two tables in the Trash that hold each other name each other",
+    async () => {
+      const columns = [
+        "key: name, label: Name, type: text",
+        "key: word, label: Word, type: text",
+      ];
+      const places = [
+        await folderOf("Circle one"),
+        await folderOf("Circle two"),
+      ];
+      const ids = [];
+      for (const [i, title] of ["Circle left", "Circle right"].entries()) {
+        const id = await table(
+          title,
+          definition(title, "entry", columns),
+          places[i],
+        );
+        await add(id, [{ name: title, word: `${title} word` }]);
+        ids.push(id);
+      }
+      for (const [i, id] of ids.entries())
+        await withColumns(
+          id,
+          `key: other, label: Other, type: link, table: ws/${ids[1 - i]}`,
+          "key: seen, label: Seen, type: lookup, via: other, column: word",
+        );
+      const names = ["Circle left", "Circle right"];
+      for (const [i, id] of ids.entries()) {
+        const { rows } = await read(id);
+        ok(await change(id, rows[0].id, { other: names[1 - i] }));
+      }
+      const shown = [];
+      for (const [i, id] of ids.entries()) {
+        shown.push(await publish(id, show(ids[1 - i])));
+        assert.equal(await inCopies(shown[i], `${names[1 - i]} word`), true);
+        // Outside Public, so that the second one is still asked about the first.
+        await moveTo(shown[i], places[i]);
+      }
+      for (const place of places) await trashFolder(place);
+      const circle = (i) =>
+        held(places[i], [holder(shown[1 - i], [ids[i]], { inTrash: true })], {
+          folder: true,
+        });
+      await circle(0);
+      await circle(1);
+      // Once one of them is let go, both are.
+      await copiesGo(ids[0]);
+      await released(places[0], { folder: true });
+      await released(places[1], { folder: true });
+      assert.equal(await thereAre([...ids, ...shown]), 0);
+    },
+  );
+
+  const SAME_WORDS =
+    "Suppliers is a fixed copy, and the table it was copied from has been deleted for good. It can't go to Public again, because single rows could no longer be removed from it there. Remove Suppliers from this workbook, or replace it with a new table, then send the workbook again.";
+  /** A workbook whose fixed copies left Public for the team folder. */
+  const suppliersOutside = (title) =>
+    bookOutside(title, suppliersText(), twoFirms, {}, (id) => moveTo(id, team));
+
+  // Revert 7, in `submitted` (table-publishing.mjs): `orphan` is always undefined. The request is
+  // then accepted with 201.
+  await t.test(
+    "a workbook with a copy whose table is gone is not sent to Public again",
+    async () => {
+      const { published, source, shown } = await suppliersOutside("Sent again");
+      await lost(source);
+      const before = await copiesIn([shown]);
+      refused(await submit(published, { rows: "copy" }), "source-removed", [
+        SAME_WORDS,
+      ]);
+      assert.deepEqual(await copiesIn([shown]), before);
+      assert.equal(await publishedAs(published), null);
+      // The way out that the words name.
+      await away(shown);
+      ok(await submit(published, { rows: "copy" }), 201);
+    },
+  );
+
+  // Revert 8, in `holdAll` (table-publishing.mjs): no `goneOriginals`. The approval then goes through.
+  await t.test(
+    "a workbook whose table is gone by the approval is refused with the same words",
+    async () => {
+      const { published, source, shown } =
+        await suppliersOutside("Approved late");
+      const proposal = ok(await submit(published, { rows: "copy" }), 201);
+      // The copy of the table inside names the workbook's request: by that the restore of a copy
+      // finds that it waits for Public (`requireOutsidePublic`, restore-table-rows.mjs). Revert, in
+      // `newStore`: null for `proposalId`.
+      const waiting = await stores("proposal_id=$1 AND kind='copy'", [
+        proposal.id,
+      ]);
+      assert.ok(waiting.some((one) => one.shown_in === shown));
+      await lost(source);
+      refused(await w.approve(erin, proposal), "source-removed", [SAME_WORDS]);
+      assert.equal(await publishedAs(published), null);
+    },
+  );
+
+  // Revert 9, in move-services.mjs: no `requireOriginals` in the preview, the first refusal fails;
+  // none in the commit, the second one does.
+  await t.test(
+    "a workbook with a copy whose table is gone is not moved back into Public",
+    async () => {
+      const { published, source } = await suppliersOutside("Moved back");
+      const at = `/api/v1/documents/${published}`;
+      const asked = () =>
+        send(erin, "POST", `${at}/move-preview`, {
+          destinationFolderId: toFolder,
+        });
+      const preview = ok(await asked());
+      await lost(source);
+      const words = [
+        "Suppliers is a fixed copy, and the table it was copied from has been deleted for good.",
+        "Take Suppliers out of what you move",
+      ];
+      refused(await asked(), "source-removed", words);
+      const moved = await send(
+        erin,
+        "POST",
+        `${at}/move`,
+        {
+          previewId: preview.id,
+          destinationFolderId: toFolder,
+          expectedDestinationEtag: preview.destinationEtag,
+          acknowledgeExposure: preview.broadensAccess,
+        },
+        { "If-Match": preview.sourceEtag },
+      );
+      refused(moved, "source-removed", words);
+      const { rows } = await w.db.query(
+        "SELECT folder_id FROM documents WHERE id=$1",
+        [published],
+      );
+      assert.equal(rows[0].folder_id, team);
+    },
+  );
+
+  // Two connections: whoever takes a copy holds the row stores it reads, in the order of their ids,
+  // and the purge locks the stores of its entry before it looks for copies. The sender can only
+  // start while the table is not in the Trash, so it starts just before the purge comes to the
+  // entry. `gate` holds the store of the orders, and so says where the sender stands.
+  /** `world`, its two stores in this order: the one the sender holds first, and the one it waits for. */
+  const worldWith = async (first) => {
+    for (let i = 0; i < 40; i += 1) {
+      const made = await world();
+      const [suppliers, orders] = [
+        await ownStore(made.suppliers),
+        await ownStore(made.orders),
+      ];
+      if (suppliers < orders === (first === "suppliers"))
+        return { ...made, store: orders };
+    }
+    return assert.fail("no two stores in this order");
+  };
+  const anotherClient = async (s) => {
+    const url = new URL(process.env.ATLAS_DB_TEST_URL);
+    url.pathname = `/${w.db.database}`;
+    const client = new pg.Client({ connectionString: url.href });
+    await client.connect();
+    s.after(() => client.end());
+    return client;
+  };
+  const gateOn = (s, store) =>
+    holding(s, "SELECT id FROM table_stores WHERE id=$1 FOR NO KEY UPDATE", [
+      store,
+    ]);
+
+  await t.test(
+    "held: a copy taken at the same moment holds the table",
+    async (s) => {
+      const { suppliers, orders, store } = await worldWith("suppliers");
+      const client = await anotherClient(s);
+      const gate = await gateOn(s, store);
+      let sending, sender, goingOn, purger;
+      try {
+        await held(
+          suppliers,
+          [holder(orders, [suppliers], { copies: ["waiting-request"] })],
+          {
+            client,
+            hooks: ({ live, trashed }) => ({
+              beforeEntry: async () => {
+                await live();
+                sending = submit(orders, show(suppliers));
+                sending.catch(() => {});
+                // It holds the suppliers by now and waits for the orders.
+                sender = await waiterOf(gate.pid);
+                await trashed();
+                // Once the purge waits for the sender, the sender goes on.
+                goingOn = waiterOf(sender, 150).then(async (pid) => {
+                  purger = pid;
+                  await gate.end();
+                });
+              },
+            }),
+          },
+        );
+      } finally {
+        await gate.end();
+        await Promise.allSettled([sending, goingOn]);
+      }
+      assert.notEqual(sender, null, "the sender waits for the orders");
+      assert.equal(purger, client.processID, "the purge waits for the sender");
+      ok(await sending, 201);
+      assert.equal(await inCopies(orders, "555-1001"), true);
+    },
+  );
+
+  await t.test(
+    "a copy that comes second is told that the table is deleted for good",
+    async (s) => {
+      const { suppliers, orders, store } = await worldWith("orders");
+      const client = await anotherClient(s);
+      const gate = await gateOn(s, store);
+      let sending, sender, waited;
+      try {
+        await released(suppliers, {
+          client,
+          hooks: ({ live, trashed }) => ({
+            beforeEntry: async () => {
+              await live();
+              sending = submit(orders, show(suppliers));
+              sending.catch(() => {});
+              sender = await waiterOf(gate.pid);
+              await trashed();
+            },
+            // All is removed and not committed: the sender comes to the suppliers now.
+            beforeCommit: async () => {
+              await gate.end();
+              waited = await waiterOf(client.processID, 150);
+            },
+          }),
+        });
+      } finally {
+        await gate.end();
+        await Promise.allSettled([sending]);
+      }
+      assert.notEqual(sender, null, "the sender waits for the orders");
+      assert.equal(waited, sender, "the sender waits for the purge");
+      refused(await sending, "source-removed", [
+        "Supplier, Phone, Rate and Level show values of a table that has been deleted for good.",
+        "Nothing new of them can go to Public.",
+      ]);
+      assert.deepEqual(await copiesIn([orders]), []);
+      assert.equal(await publishedAs(orders), null);
+    },
+  );
 });

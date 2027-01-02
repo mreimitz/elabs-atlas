@@ -21,6 +21,7 @@ import {
   useRef,
   useState,
   type ReactNode,
+  type Ref,
 } from "react";
 import { ChevronRight } from "lucide-react";
 import {
@@ -174,7 +175,7 @@ function useTagged<T>(
       },
       (error: unknown) => {
         if (controller.signal.aborted || isAbort(error)) return;
-        setState({ kind: "error", message: managedErrorMessage(error) });
+        setState({ kind: "error", message: loaderErrorMessage(error) });
       },
     );
     return () => controller.abort();
@@ -218,8 +219,13 @@ function landOnDecision(head: HTMLElement) {
     }
   }
   const active = document.activeElement;
+  // A column itself holds the focus after "Try again": the person has not moved on.
   const focusWasLost =
-    !active || active === document.body || active.matches('[role="dialog"]');
+    !active ||
+    active === document.body ||
+    active.matches(
+      '[role="dialog"], [data-slot="reviews-entry"], [data-slot="reviews-side"]',
+    );
   if (focusWasLost)
     (notice ?? head.querySelector<HTMLElement>("h2"))?.focus({
       preventScroll: true,
@@ -253,26 +259,35 @@ function EntryColumns({
   entry,
   side,
   label,
+  entryRef,
+  sideRef,
 }: {
   entry: ReactNode;
   side: ReactNode;
   label: string;
+  /** A column that takes the focus when a "Try again" in it leaves with its panel. */
+  entryRef?: Ref<HTMLDivElement>;
+  sideRef?: Ref<HTMLElement>;
 }) {
   return (
     <>
       <div
         data-slot="reviews-entry"
+        ref={entryRef}
+        tabIndex={entryRef ? -1 : undefined}
         aria-label={label}
         role="region"
         // A step into the gap at the start, given back as padding: room for a focus ring there.
-        className="flex min-h-0 min-w-0 shrink-0 flex-col gap-4 @min-[50rem]/reviews:-ms-1 @min-[50rem]/reviews:overflow-y-auto @min-[50rem]/reviews:px-1"
+        className="focus-ring-inset flex min-h-0 min-w-0 shrink-0 flex-col gap-4 @min-[50rem]/reviews:-ms-1 @min-[50rem]/reviews:overflow-y-auto @min-[50rem]/reviews:px-1"
       >
         {entry}
       </div>
       <aside
         data-slot="reviews-side"
+        ref={sideRef}
+        tabIndex={sideRef ? -1 : undefined}
         aria-label={REVIEWS_MODAL_LABELS.decision}
-        className="flex min-h-0 min-w-0 shrink-0 flex-col gap-4 border-border @max-[50rem]/reviews:border-t @max-[50rem]/reviews:pt-3 @min-[50rem]/reviews:overflow-y-auto @min-[50rem]/reviews:border-s @min-[50rem]/reviews:ps-4"
+        className="focus-ring-inset flex min-h-0 min-w-0 shrink-0 flex-col gap-4 border-border @max-[50rem]/reviews:border-t @max-[50rem]/reviews:pt-3 @min-[50rem]/reviews:overflow-y-auto @min-[50rem]/reviews:border-s @min-[50rem]/reviews:ps-4"
       >
         {side}
       </aside>
@@ -286,7 +301,7 @@ function Problem({
   retry,
   titleAs = "h2",
 }: {
-  titleAs?: "h2" | "h4";
+  titleAs?: "h2" | "h3" | "h4";
   title: string;
   message: string;
   /** Left out where a second try would be refused just the same. */
@@ -531,8 +546,11 @@ function ProposalEntry({
   subjectId: string | null;
 }) {
   const [attempt, setAttempt] = useState(0);
+  // DG-610: without an answer in time it has failed, with "Try again".
   const loaded = useTagged(id, attempt, (signal) =>
-    managedClient().getReview(id, signal),
+    withDeadline((request) => managedClient().getReview(id, request), {
+      signal,
+    }),
   );
   // DG-610: the same review read again without leaving the page, so a typed note stays.
   const [fresh, setFresh] = useState<{
@@ -556,6 +574,13 @@ function ProposalEntry({
   // Only the newest of these reads counts, and none once the person has left the proposal.
   const rereading = useRef<AbortController | null>(null);
   useEffect(() => () => rereading.current?.abort(), [id]);
+  // Of which load that read has no answer: still waiting (`null`), or why it failed. A later
+  // load of the review answers for it.
+  const [unread, setUnread] = useState<{
+    of: object;
+    message: string | null;
+  } | null>(null);
+  const notReread = unread?.of === loaded ? unread : null;
   const review = state.kind === "ready" ? state.value : null;
   const {
     publication,
@@ -659,13 +684,22 @@ function ProposalEntry({
     const controller = new AbortController();
     rereading.current = controller;
     const of = onScreen.current;
-    // In time as well: an orphaned merge holds Approve until this has settled.
-    const read = await withDeadline(
-      (signal) => managedClient().getReview(id, signal),
-      { signal: controller.signal },
-    ).catch(() => null);
+    if (of) setUnread({ of, message: null });
+    let read: { value: Review; etag: string };
+    try {
+      // In time as well: an orphaned merge holds Approve until this has settled.
+      read = await withDeadline(
+        (signal) => managedClient().getReview(id, signal),
+        { signal: controller.signal },
+      );
+    } catch (error) {
+      if (!controller.signal.aborted && of)
+        setUnread({ of, message: loaderErrorMessage(error) });
+      return;
+    }
     if (controller.signal.aborted) return;
-    if (!read || of === null || onScreen.current !== of) return;
+    if (of === null || onScreen.current !== of) return;
+    setUnread(null);
     const { status } = read.value.proposal;
     if (status === "submitted") {
       setFresh({ of, value: read.value, etag: read.etag });
@@ -684,6 +718,17 @@ function ProposalEntry({
     setShownCharts(null);
     setLookAgain(false);
     decided();
+  };
+  // "Try again" leaves with its panel: the column it stood in takes the focus.
+  const entryColumn = useRef<HTMLDivElement>(null);
+  const sideColumn = useRef<HTMLElement>(null);
+  const retryRead = () => {
+    entryColumn.current?.focus({ preventScroll: true });
+    setAttempt((n) => n + 1);
+  };
+  const retryReread = () => {
+    sideColumn.current?.focus({ preventScroll: true });
+    void rereadReview();
   };
   // A merge without a redraw says the proposal no longer waits: the review tells what happened.
   const orphan =
@@ -790,6 +835,8 @@ function ProposalEntry({
   if (state.kind === "loading")
     return (
       <EntryColumns
+        entryRef={entryColumn}
+        sideRef={sideColumn}
         label={REVIEW_LABELS.reviewLoading}
         entry={
           <StatePanel kind="loading" title={REVIEW_LABELS.reviewLoading} />
@@ -800,12 +847,14 @@ function ProposalEntry({
   if (state.kind === "error" || !review || !proposal)
     return (
       <EntryColumns
+        entryRef={entryColumn}
+        sideRef={sideColumn}
         label={REVIEW_LABELS.reviewFailed}
         entry={
           <Problem
             title={REVIEW_LABELS.reviewFailed}
             message={state.kind === "error" ? state.message : ""}
-            retry={() => setAttempt((n) => n + 1)}
+            retry={retryRead}
           />
         }
         side={null}
@@ -1125,13 +1174,12 @@ function ProposalEntry({
             <AlertDescription>
               {toFolder
                 ? REVIEW_LABELS.folderStaleBody
-                : mergedClashes
-                  ? REDRAW_LABELS.blocked
-                  : mergedStale
-                    ? REDRAW_LABELS.mergedStaleBody
-                    : isPackage
-                      ? REVIEW_LABELS.packageStaleBody
-                      : REVIEW_LABELS.staleBody}
+                : // A refused merge promises nothing; why stands once, beside Approve.
+                  mergedStale && !mergedClashes
+                  ? REDRAW_LABELS.mergedStaleBody
+                  : isPackage
+                    ? REVIEW_LABELS.packageStaleBody
+                    : REVIEW_LABELS.staleBody}
             </AlertDescription>
             {reconcilable ? (
               <div className="mt-2">
@@ -1156,7 +1204,8 @@ function ProposalEntry({
         ) : null}
       </header>
       {previewable ? null : tiles}
-      {read ? (
+      {/* An orphaned merge whose review could not be read again: one "Try again", the review's. */}
+      {read && !(orphan && checked === orphan && notReread) ? (
         <RedrawnText
           read={read}
           retried={retried}
@@ -1242,6 +1291,8 @@ function ProposalEntry({
 
   return (
     <EntryColumns
+      entryRef={entryColumn}
+      sideRef={sideColumn}
       label={proposal.submittedTitle}
       entry={entry}
       side={
@@ -1253,6 +1304,14 @@ function ProposalEntry({
             anchors={anchors}
             onOpenCount={setOpenThreads}
           />
+          {notReread?.message ? (
+            <Problem
+              titleAs="h3"
+              title={REDRAW_LABELS.rereadFailed}
+              message={notReread.message}
+              retry={retryReread}
+            />
+          ) : null}
           <ProposalDecisionBlock
             review={review}
             etag={etag}
@@ -1303,6 +1362,13 @@ function ProposalEntry({
             }
             onApproved={setPublished}
             merge={read}
+            unread={
+              !notReread
+                ? null
+                : notReread.message === null
+                  ? REDRAW_LABELS.rereading
+                  : REDRAW_LABELS.waitsUnread
+            }
             onTextRefused={({ digest, clashed, lookAgain }) => {
               refusedHere.current = id;
               setClashedDigest(clashed ? digest : null);

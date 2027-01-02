@@ -357,6 +357,12 @@ const retries = () =>
     (b) => b.textContent === REVIEW_LABELS.retry,
   );
 const focused = (name) => document.activeElement === slot(name);
+const times = (words) => document.body.textContent.split(words).length - 1;
+/** What a screen reader is told with Approve. */
+const describedBy = () =>
+  (approveButton().getAttribute("aria-describedby") ?? "")
+    .split(" ")
+    .map((id) => document.getElementById(id)?.textContent);
 const approve = async () => {
   await press(approveButton());
   await press(button("managed-decision", REVIEW_LABELS.confirmApprove));
@@ -748,7 +754,9 @@ test(
     assert.ok(staleWarning().includes(REDRAW_LABELS.mergedStaleBody));
     await approve();
     assert.ok(!says(REDRAW_LABELS.mergedStaleBody), "no merge is promised");
-    assert.ok(staleWarning().includes(REDRAW_LABELS.blocked));
+    assert.ok(staleWarning().includes(REVIEW_LABELS.staleBody));
+    assert.equal(times(REDRAW_LABELS.blocked), 1, "said once");
+    assert.deepEqual(describedBy(), [REDRAW_LABELS.blocked]);
     assert.equal(approveButton().disabled, true);
   },
 );
@@ -880,19 +888,21 @@ test(
   () =>
     heldLimits(async (expire) => {
       const r = redrawReview();
+      const other = decidedElsewhere(r);
       serve(
         [r],
-        { [r.proposal.id]: [decidedElsewhere(r).merge] },
+        { [r.proposal.id]: [other.merge] },
         {},
-        {
-          [r.proposal.id]: [() => respond(200, r, { ETag: '"p-1"' }), never],
-        },
+        { [r.proposal.id]: [answers(r), never, other.review] },
       );
       await show(r);
-      assert.equal(text("reviews-approve-waiting"), REDRAW_LABELS.loading);
+      assert.equal(text("reviews-approve-waiting"), REDRAW_LABELS.rereading);
       await expire();
-      assert.equal(text("reviews-approve-waiting"), REDRAW_LABELS.waitsFailed);
-      assert.equal(retries().length, 1);
+      assert.equal(text("reviews-approve-waiting"), REDRAW_LABELS.waitsUnread);
+      assert.ok(says(REDRAW_LABELS.rereadFailed));
+      assert.equal(retries().length, 1, "one Try again, the review's");
+      await press(retries()[0]);
+      assert.ok(!slot("reviews-decision"), "the decision is read at last");
     }),
 );
 
@@ -1320,3 +1330,187 @@ test("a malformed merge answer is refused", LIMIT, () => {
   ])
     assert.throws(() => parseProposalMerge(bad));
 });
+
+// ── The review's own read is bounded ───────────────────────────────────────────────────
+
+/** The signal of every review read, in the order they were sent. */
+function reviewSignals() {
+  const signals = [];
+  const scripted = globalThis.fetch;
+  globalThis.fetch = (input, init) => {
+    if (String(input).endsWith("/review")) signals.push(init.signal);
+    return scripted(input, init);
+  };
+  return signals;
+}
+const answers =
+  (r, etag = '"p-1"') =>
+  () =>
+    respond(200, r, { ETag: etag });
+
+test(
+  "a review that does not answer says so, and Try again reads it anew",
+  LIMIT,
+  () =>
+    heldLimits(async (expire) => {
+      const r = redrawReview();
+      const first = later();
+      const server = serve(
+        [r],
+        { [r.proposal.id]: [ok(mergeOf(r))] },
+        {},
+        { [r.proposal.id]: [first.answer, never, answers(r)] },
+      );
+      const signals = reviewSignals();
+      await show(r);
+      assert.ok(says(REVIEW_LABELS.reviewLoading));
+      await expire();
+      assert.ok(says(REVIEW_LABELS.reviewFailed));
+      assert.ok(says(LOADER_LABELS.timedOut));
+      assert.equal(signals[0].aborted, true, "the request is abandoned");
+      assert.ok(!slot("reviews-decision"), "nothing to approve");
+      retries()[0].focus();
+      await press(retries()[0]);
+      assert.equal(server.reviewReads[r.proposal.id], 2, "a new request");
+      assert.ok(focused("reviews-entry"), "the focus is handed on");
+      first.give(answers(r));
+      await settle();
+      assert.ok(!slot("reviews-decision"), "a late answer changes nothing");
+      await expire();
+      retries()[0].focus();
+      await press(retries()[0]);
+      assert.equal(approveButton().disabled, false);
+      assert.ok(focused("reviews-entry"));
+    }),
+);
+
+test(
+  "a reread without an answer keeps the review and the note, and nothing is approved on it",
+  LIMIT,
+  () =>
+    heldLimits(async (expire) => {
+      const r = redrawReview();
+      const slow = later();
+      const server = serve(
+        [r],
+        { [r.proposal.id]: [ok(mergeOf(r))] },
+        { [r.proposal.id]: [conflict] },
+        { [r.proposal.id]: [answers(r), slow.answer, answers(r, '"p-9"')] },
+      );
+      const signals = reviewSignals();
+      await show(r);
+      await typeNote("Looks right");
+      await approve();
+      const held = (reason) => {
+        assert.equal(text("reviews-approve-waiting"), reason);
+        assert.deepEqual(describedBy(), [reason]);
+        assert.equal(approveButton().disabled, true);
+        assert.equal(text("reviews-redrawn-text"), "title: Redrawn\n");
+        assert.equal(noteValue(), "Looks right");
+      };
+      held(REDRAW_LABELS.rereading);
+      assert.equal(retries().length, 0);
+      await expire();
+      held(REDRAW_LABELS.waitsUnread);
+      assert.ok(says(REDRAW_LABELS.rereadFailed));
+      assert.ok(says(LOADER_LABELS.timedOut));
+      assert.equal(signals[1].aborted, true);
+      assert.equal(retries().length, 1);
+      slow.give(answers(r, '"p-8"'));
+      await settle();
+      held(REDRAW_LABELS.waitsUnread);
+      retries()[0].focus();
+      await press(retries()[0]);
+      assert.equal(server.reviewReads[r.proposal.id], 3);
+      assert.ok(focused("reviews-side"), "the focus is handed on");
+      assert.ok(!says(REDRAW_LABELS.rereadFailed));
+      assert.equal(approveButton().disabled, false);
+      assert.equal(noteValue(), "Looks right");
+    }),
+);
+
+test("leaving the review abandons its read and shows no error", LIMIT, () =>
+  heldLimits(async (expire) => {
+    for (const rereading of [false, true]) {
+      const first = redrawReview();
+      const second = redrawReview();
+      serve(
+        [first, second],
+        {
+          [first.proposal.id]: [ok(mergeOf(first))],
+          [second.proposal.id]: [ok(mergeOf(second))],
+        },
+        { [first.proposal.id]: [conflict] },
+        {
+          [first.proposal.id]: rereading ? [answers(first), never] : [never],
+        },
+      );
+      const signals = reviewSignals();
+      const view = await show(first);
+      if (rereading) await approve();
+      const open = signals.at(-1);
+      assert.equal(open.aborted, false);
+      view.render(second);
+      await settle();
+      assert.equal(open.aborted, true);
+      await expire();
+      assert.equal(retries().length, 0);
+      assert.ok(!says(LOADER_LABELS.timedOut));
+      assert.equal(approveButton().disabled, false);
+      unmountAll();
+    }
+  }),
+);
+
+test(
+  "a decided review that did not answer lands on its heading after Try again",
+  LIMIT,
+  () =>
+    heldLimits(async (expire) => {
+      const r = redrawReview();
+      const decided = structuredClone(r);
+      decided.proposal.status = "changes-requested";
+      serve(
+        [r],
+        { [r.proposal.id]: [ok(mergeOf(r))] },
+        {},
+        { [r.proposal.id]: [answers(r), never, answers(decided, '"p-2"')] },
+      );
+      await show(r);
+      await press(radios()[1]);
+      await press(button("reviews-decision", REVIEW_LABELS.requestChanges));
+      await press(
+        button("managed-decision", REVIEW_LABELS.confirmRequestChanges),
+      );
+      await expire();
+      assert.ok(says(LOADER_LABELS.timedOut));
+      retries()[0].focus();
+      await press(retries()[0]);
+      assert.equal(document.activeElement?.tagName, "H2");
+    }),
+);
+
+test(
+  "Try again that finds the proposal decided lands on its heading",
+  LIMIT,
+  () =>
+    heldLimits(async (expire) => {
+      const r = redrawReview();
+      const decided = structuredClone(r);
+      decided.proposal.status = "changes-requested";
+      serve(
+        [r],
+        { [r.proposal.id]: [ok(mergeOf(r))] },
+        { [r.proposal.id]: [conflict] },
+        { [r.proposal.id]: [answers(r), never, answers(decided, '"p-2"')] },
+      );
+      await show(r);
+      await approve();
+      await expire();
+      assert.ok(says(REDRAW_LABELS.rereadFailed));
+      retries()[0].focus();
+      await press(retries()[0]);
+      assert.ok(!slot("reviews-decision"), "nothing left to decide");
+      assert.equal(document.activeElement?.tagName, "H2");
+    }),
+);

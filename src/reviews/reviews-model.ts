@@ -314,6 +314,10 @@ export const REDRAW_LABELS = {
   failed: "The text that will be published could not be read.",
   waitsFailed:
     "Approve waits until the text that will be published can be read.",
+  // The review itself is read again after a refusal; nothing is approved on one not read again.
+  rereading: "Approve waits until the review has been read again.",
+  waitsUnread: "Approve waits until the review can be read again.",
+  rereadFailed: "This review could not be read again",
   outdated:
     "This can no longer be drawn with the official design. The author has to send it again.",
   blocked:

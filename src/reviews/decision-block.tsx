@@ -648,6 +648,7 @@ export function ProposalDecisionBlock({
   draft,
   merge = null,
   onTextRefused,
+  unread = null,
 }: {
   review: Review;
   etag: string;
@@ -671,6 +672,8 @@ export function ProposalDecisionBlock({
   merge?: MergeRead | null;
   /** DG-610: the approved text was refused: what would publish has to be read again. */
   onTextRefused?: (refusal: TextRefusal) => void;
+  /** DG-610: why Approve waits for the review to be read again; no other reason is said then. */
+  unread?: string | null;
 }) {
   const { proposal } = review;
   const isPackage = proposal.kind === "design-package";
@@ -696,11 +699,13 @@ export function ProposalDecisionBlock({
     ),
     merge,
     proposal,
-  ).map((choice) =>
-    choice.value === "approve" && clashed && digest === refused.digest
+  ).map((choice) => {
+    if (choice.value !== "approve") return choice;
+    if (unread) return { ...choice, waiting: unread };
+    return clashed && digest === refused.digest
       ? { ...choice, waiting: REDRAW_LABELS.blocked }
-      : choice,
-  );
+      : choice;
+  });
   const choices = holdForCharts(gatedChoices, charts);
   const waiting =
     choices.find((choice) => choice.value === "approve")?.waiting ?? null;

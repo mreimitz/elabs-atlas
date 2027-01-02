@@ -376,7 +376,14 @@ export const TABLE_COVERAGE = Object.freeze({
   // dump outside git (scripts/backup-table-rows.mjs) carries these tables
   // (form_answers below too) whole, and scripts/restore-table-rows.mjs puts
   // them back without overwriting anything (docs/managed-runbooks.md, 8c).
-  table_stores: { backup: "carried", restore: "restored" },
+  table_stores: {
+    backup: "carried",
+    restore: "restored",
+    omits: {
+      "the unfinished import a store waits for; such stores are left out whole (DG-592)":
+        ["import_id"],
+    },
+  },
   table_rows: { backup: "carried", restore: "restored" },
   table_row_changes: { backup: "carried", restore: "restored" },
   table_links: { backup: "carried", restore: "restored" },

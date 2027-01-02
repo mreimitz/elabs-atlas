@@ -53,9 +53,10 @@ import { tableReadBy } from "./table-row-services.mjs";
  *   rows from it, under the same per-reader rule. No edge records this, so
  *   the charts whose bytes hold `ws/<id>` are the candidates and the server's
  *   one reading rule (`tableReadBy`) confirms each. The request's one search
- *   and its byte reads share one time limit, and running out is
- *   `unavailable`, never a shorter answer. Each chart is examined on its own
- *   copy of the read budget. Only who
+ *   and its byte reads share one time limit, which runs from the start of the
+ *   search to the last read, the rights checks between them included; running
+ *   out is `unavailable`, never a shorter answer. Each chart is examined on a
+ *   copy of the read budget as it stood before the first candidate. Only who
  *   may move the table to the Trash (`decideTrash`) gets `unreadableCount`,
  *   the confirmed charts they may not open; every other reader's answer has no
  *   such field. A table and its place in Public are two documents, each
@@ -90,8 +91,9 @@ const USED_IN_SOURCE_KINDS = Object.freeze([
   "whiteboard",
 ]);
 /**
- * DG-593: for a table's Used in, the time one request's search and byte reads
- * may take, how many rows one read takes (each brings its chart's text) and the most
+ * DG-593: for a table's Used in, the time from the start of one request's
+ * search to its last byte read (wall clock, so the rights checks between the
+ * reads count: it bounds the work), how many rows one read takes (each brings its chart's text) and the most
  * candidates a page examines. The last is far over the other targets', so a
  * page with a cursor does not in practice come from charts the reader may not
  * open.
@@ -422,7 +424,8 @@ export function createUsedIn(config) {
    * `after`. One search answers their ids and order keys (`max` of them, and
    * one more to know of further ones); each batch then reads its rows by id,
    * a chart's head and published text in that one statement. One deadline
-   * holds the search and these reads: running out is `unavailable`. A chart's
+   * runs from the start of the search to the last of these reads, whatever
+   * happens in between: running out is `unavailable`. A chart's
    * `head` and `publication` say whether that version reads this table, both
    * false where its text only holds the same words.
    */
@@ -942,21 +945,22 @@ export function createUsedIn(config) {
     };
   }
 
+  /** `state` with its own copy of `readBudget`, so what is loaded costs no one else. */
+  function apart(state, readBudget = state.readBudget) {
+    return { ...state, readBudget: { ...readBudget } };
+  }
+
   /**
    * DG-593: one candidate of a table's Used in. A chart is examined on its
-   * own copy of the read budget (as owned-chart-cascade.mjs decides each),
-   * so charts the caller may not open cannot end the page; one whose own
-   * check runs over it is treated as one they may not open.
+   * own copy of `budget`, the request's read budget before the first
+   * candidate (as owned-chart-cascade.mjs decides each), so neither the other
+   * charts nor the other sources decide whether it is shown; one whose own
+   * check runs over it is treated as one the caller may not open.
    */
-  async function tableEntry(tx, actor, state, row) {
+  async function tableEntry(tx, actor, state, budget, row) {
     if (row.kind !== "chart") return entry(tx, actor, state, row);
     try {
-      return await entry(
-        tx,
-        actor,
-        { ...state, readBudget: { ...state.readBudget } },
-        row,
-      );
+      return await entry(tx, actor, apart(state, budget), row);
     } catch (e) {
       if (budgetStop(e)) return undefined;
       throw e;
@@ -987,7 +991,7 @@ export function createUsedIn(config) {
         // DG-593: decided before the search, so that its running out of time
         // still says whether the caller may move the table to the Trash.
         trashes = table
-          ? await mayTrash(tx, actor, state, documentId)
+          ? await mayTrash(tx, actor, apart(state), documentId)
           : undefined;
         const target = project
           ? { projectFolderId: d.folderId }
@@ -995,6 +999,7 @@ export function createUsedIn(config) {
               documentId,
               part: named ? { type: named[1], id: named[2] } : null,
             };
+        const budget = { ...state.readBudget };
         const { items, outcome, next, unreadable } = await collect({
           fetch: (after, n) => candidates(tx, target, after, n),
           after: start,
@@ -1008,7 +1013,7 @@ export function createUsedIn(config) {
                   start,
                   config.pageCandidates ?? TABLE_CHARTS_LIMITS.candidates,
                 ),
-                examine: (row) => tableEntry(tx, actor, state, row),
+                examine: (row) => tableEntry(tx, actor, state, budget, row),
                 max: config.pageCandidates ?? TABLE_CHARTS_LIMITS.candidates,
                 batch: TABLE_CHARTS_LIMITS.batch,
                 // A table's count is of its charts alone.
@@ -1048,7 +1053,12 @@ export function createUsedIn(config) {
             : e;
         // DG-593: a caller of this service learns who could not be answered.
         // Every HTTP answer is built from code and message alone.
-        if (trashes !== undefined && error) error.mayTrash = trashes;
+        if (
+          trashes !== undefined &&
+          error instanceof Object &&
+          Object.isExtensible(error)
+        )
+          error.mayTrash = trashes;
         throw error;
       });
   }

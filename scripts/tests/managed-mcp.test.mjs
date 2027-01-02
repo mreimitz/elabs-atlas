@@ -3595,6 +3595,27 @@ test("DG-593: diagram_trash asks before a table that charts read, and goes on wi
   used = outOfTime(undefined);
   assert.equal((await trash()).value.code, "service-unavailable");
   assert.equal(moved(), 4);
+
+  // Empty pages with a cursor are gone through: never "no chart".
+  const empty = (nextPosition) => ({
+    items: [],
+    unreadableCount: 0,
+    exhausted: false,
+    nextPosition,
+  });
+  used = async ({ position }) =>
+    position
+      ? { items: [chart], unreadableCount: 0, exhausted: true }
+      : empty("next");
+  assert.deepEqual((await trash()).value.charts, [
+    { documentId: ID(71), title: "Revenue" },
+  ]);
+  used = async () => empty("again");
+  assert.equal(
+    (await trash()).value.error,
+    "Atlas could not check which charts use this table. Nothing was moved.",
+  );
+  assert.equal(moved(), 4);
   kind = "diagram";
   const before = calls.filter(([name]) => name === "usedIn.usedIn").length;
   assert.equal((await trash()).isError, false);

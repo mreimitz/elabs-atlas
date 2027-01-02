@@ -236,6 +236,20 @@ test("activity reads call the stats, views and Used in adapters as the routes do
     ],
     ["usedIn", { actor: ACTOR, documentId: DOC, position: null, limit: 5 }],
   ]);
+  // DG-593: an empty page that continues keeps its cursor, so it is not the end.
+  const continuing = recorder();
+  continuing.usedIn.usedIn = async () => ({
+    items: [],
+    nextPosition: { i: OTHER, t: "YQ" },
+    exhausted: false,
+    policyVersion: "1",
+  });
+  const { items, nextCursor } = await run(tools(continuing).activity, {
+    verb: "used-in",
+    documentId: DOC,
+  });
+  assert.deepEqual(items, []);
+  assert.equal(typeof nextCursor, "string");
   for (const verb of ["document", "mine", "views", "used-in"])
     assert.equal(activity.mapErrorFor({ verb }), domainError, verb);
 });

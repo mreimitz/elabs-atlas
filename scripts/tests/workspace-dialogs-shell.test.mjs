@@ -294,7 +294,7 @@ test("DG-593: the Trash dialog names the charts that read a table, after the che
   );
 });
 
-test("DG-593: closed charts alone are counted in the Trash dialog", async () => {
+test("DG-593: open and closed charts are counted together in the Trash dialog", async () => {
   await tableTrash(
     async () => usedInAnswer([chartEntry("A")], { unreadableCount: 2 }),
     async ({ dialog }) => {
@@ -304,6 +304,56 @@ test("DG-593: closed charts alone are counted in the Trash dialog", async () => 
       );
     },
   );
+});
+
+test("DG-593: closed charts alone are counted in the Trash dialog", async () => {
+  await tableTrash(
+    async () => usedInAnswer([], { unreadableCount: 2 }),
+    async ({ dialog }) => {
+      assert.match(
+        dialog.textContent,
+        /in the Trash: 2 that you cannot open\./,
+      );
+    },
+  );
+});
+
+// A Used in that never ends: `first` on its first page, then empty pages with a cursor.
+const endless =
+  (first, extra = {}) =>
+  async ({ cursor }) =>
+    usedInAnswer(cursor ? [] : first, {
+      nextCursor: "more",
+      ...(cursor ? {} : extra),
+    });
+
+test("DG-593: a check that stops early says at least, or possibly more", async () => {
+  const seven = [..."ABCDEFG"].map((name) => chartEntry(name));
+  for (const [read, said] of [
+    [endless(seven), /“E” and at least 2 more\./],
+    [
+      endless([chartEntry("A")], { unreadableCount: 2 }),
+      /: “A” and at least 2 more that you cannot open\./,
+    ],
+    [
+      endless([], { unreadableCount: 2 }),
+      /: at least 2 that you cannot open\./,
+    ],
+    [endless([chartEntry("A")]), /: “A” and possibly more\./],
+  ])
+    await tableTrash(read, async ({ dialog }) => {
+      assert.match(dialog.textContent, said);
+    });
+});
+
+test("DG-593: empty pages with a cursor are followed and never read as no chart", async () => {
+  await tableTrash(endless([]), async ({ dialog, asked }) => {
+    assert.ok(asked.length > 1, "the cursor was followed");
+    assert.match(
+      dialog.textContent,
+      /Could not check which charts use this table\./,
+    );
+  });
 });
 
 test("DG-593: a failed chart check is said and the table may still go", async () => {

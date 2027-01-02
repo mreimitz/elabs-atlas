@@ -11,8 +11,9 @@ import { USED_IN_PART } from "../used-in-services.mjs";
  * by the composition. The target is authorized as reading the document (its
  * head or its current publication); an unknown, trashed or unreadable target
  * is 404 `not-found`. Sources the caller may not read are neither listed nor
- * counted; a whiteboard's answer counts them (`unreadableCount`, DG-541) and
- * takes `part`, one frame, layout, step or object of it (`frame:<id>`).
+ * counted; a whiteboard's answer counts them (`unreadableCount`, DG-541), and
+ * a table's may as well (its charts, for who may trash it, DG-593). A
+ * whiteboard's takes `part`, one frame, layout, step or object of it (`frame:<id>`).
  * Sealed cursor pages (`cursor`, `limit`, `part` only; any other key is
  * 400, and `part` on another kind too). Reads only, so no CSRF, If-Match or audit; no ETag.
  */

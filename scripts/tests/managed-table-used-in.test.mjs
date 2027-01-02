@@ -7,6 +7,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { trashQuestion } from "../../server/managed/mcp/tools.mjs";
 import { evaluatePolicy } from "../../server/managed/policy.mjs";
+import { domainError } from "../../server/managed/routes/domain.mjs";
+import { publicError } from "../../server/managed/routes/transport.mjs";
 import { requireDecision } from "../../server/managed/service-context.mjs";
 import { createUsedIn } from "../../server/managed/used-in-services.mjs";
 import { StoreError } from "../../server/managed/store-errors.mjs";
@@ -33,8 +35,9 @@ const reading = (title, ref = `ws/${TABLE}`) =>
 
 /**
  * A table in `team` (dana owns the folder, bob contributes) and four charts.
- * `cost(resource)` is what one load takes of the request's read budget,
- * `queryMs` how long each query takes, `gone` rows deleted between the search
+ * `cost(resource, action)` is what one load takes of the request's read budget,
+ * `checkMs(resource)` how long that load takes, `queryMs` how long each query
+ * takes, `fail` what every query throws, `gone` rows deleted between the search
  * and their read, `add` further candidates.
  */
 function world({
@@ -44,6 +47,8 @@ function world({
   cost = () => 0,
   budget = 10,
   queryMs = 0,
+  checkMs = () => 0,
+  fail,
   gone = false,
   pageCandidates,
 } = {}) {
@@ -122,6 +127,7 @@ function world({
     query: async (sql, params) => {
       asked.push({ sql, params });
       time += queryMs;
+      if (fail) throw fail;
       // The read of one batch, by id.
       if (sql.includes("=ANY($1::uuid[])"))
         return {
@@ -158,7 +164,8 @@ function world({
         readBudget: { folderMembers: budget },
       }),
       load: async (_, actor, state, action, resource) => {
-        const spent = cost(resource);
+        time += checkMs(resource);
+        const spent = cost(resource, action);
         if (state.readBudget.folderMembers < spent)
           throw new StoreError("read-budget-exceeded");
         state.readBudget.folderMembers -= spent;
@@ -264,6 +271,7 @@ test("DG-593: a table's pages continue in title order", async () => {
 });
 
 test("DG-593: a search out of time is unavailable, never a shorter answer", async () => {
+  const answers = [];
   for (const [person, mayTrash] of [
     ["dana", true],
     ["bob", false],
@@ -271,8 +279,18 @@ test("DG-593: a search out of time is unavailable, never a shorter answer", asyn
     await assert.rejects(world({ finished: false }).read(person), (error) => {
       assert.equal(error.code, "unavailable");
       assert.equal(error.mayTrash, mayTrash);
+      // What the route answers with (domain.mjs, then transport.mjs).
+      answers.push(publicError(domainError(error)));
       return true;
     });
+  // The same for everybody, with no cause and no word of the right to trash.
+  assert.deepEqual(answers[0], answers[1]);
+  assert.deepEqual(Object.keys(answers[0]).sort(), [
+    "code",
+    "message",
+    "status",
+  ]);
+  assert.equal(answers[0].status, 503);
 });
 
 test("DG-593: a table no chart reads answers nothing, with 0 for who may trash it", async () => {
@@ -422,4 +440,81 @@ test("DG-593: a published chart and a draft each say which version reads the tab
     ],
   );
   assert.equal(answer.unreadableCount, 0);
+});
+
+// Documents that embed the table, ahead of the charts by title.
+const embedding =
+  (count) =>
+  ({ doc, chart }) =>
+    Array.from({ length: count }, (_, i) => {
+      const id = ID(20 + i);
+      doc(id, `d${i}`, { kind: "doc" });
+      return {
+        ...chart(id, `Aaa notes ${i}`, "team"),
+        kind: "doc",
+        head: true,
+      };
+    });
+// The first chart of `team`, and what its own rights check takes.
+const oneChart = ({ chart }) => [
+  { ...chart(OWN, "Alpha revenue", "team"), head_bytes: reading("Alpha") },
+];
+const dearDocs = (resource) =>
+  [ID(20), ID(21)].includes(resource.id) ? 4 : resource.id === OWN ? 5 : 0;
+
+test("DG-593: other sources do not use up the budget a chart is examined on", async () => {
+  const w = () =>
+    world({
+      rows: [],
+      add: (kit) => [...embedding(2)(kit), ...oneChart(kit)],
+      cost: dearDocs,
+    });
+  for (const person of ["bob", "dana"]) {
+    const answer = await w().read(person);
+    assert.deepEqual(
+      answer.items.map((item) => item.documentId),
+      [ID(20), ID(21), OWN],
+      person,
+    );
+    assert.equal(
+      answer.unreadableCount,
+      person === "dana" ? 0 : undefined,
+      person,
+    );
+  }
+});
+
+test("DG-593: deciding who may trash takes nothing from the read budget", async () => {
+  const answer = await world({
+    rows: [],
+    add: embedding(1),
+    cost: (resource, action) =>
+      action === "document.delete" ? 8 : resource.id === ID(20) ? 5 : 0,
+  }).read("bob");
+  assert.deepEqual(
+    answer.items.map((item) => item.documentId),
+    [ID(20)],
+  );
+});
+
+test("DG-593: the time limit runs on through the rights checks", async () => {
+  const shut = (ms) =>
+    world({
+      rows: [],
+      add: closedCharts(30),
+      checkMs: (resource) => (resource.id === "restricted" ? ms : 0),
+    });
+  // No query takes any time: the second read has only what the checks left.
+  const w = shut(10);
+  await w.read("dana");
+  assert.deepEqual(w.limits, [2000, 2000, 1750]);
+  await assert.rejects(shut(100).read("dana"), { code: "unavailable" });
+});
+
+test("DG-593: an error that takes no property is passed on as it is", async () => {
+  const refused = Object.freeze(new StoreError("unavailable"));
+  await assert.rejects(
+    world({ fail: refused }).read("dana"),
+    (error) => error === refused,
+  );
 });

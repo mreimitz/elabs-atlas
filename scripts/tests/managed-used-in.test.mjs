@@ -309,4 +309,12 @@ test("the card still offers All uses when the first page held no rows but contin
     h(ui.UsedInCardLines, { cut: ui.usedInCardCut(uuid(99), [], "c") }),
   );
   assert.match(html, /All uses/);
+  // The card that says when nothing uses it says nothing of the kind here.
+  const detail = renderToStaticMarkup(
+    h(ui.UsedInCardLines, {
+      cut: ui.usedInCardCut(uuid(99), [], "c"),
+      empty: "Nothing uses it.",
+    }),
+  );
+  assert.doesNotMatch(detail, /Nothing uses it/);
 });

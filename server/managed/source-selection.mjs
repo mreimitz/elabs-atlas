@@ -18,6 +18,7 @@ import { manifestFromCatalogInspection } from "./repositories/catalog.mjs";
 import {
   mapScopedDiagnostic,
   projectDiagnostic,
+  publishedTitle,
   validateManagedModel,
 } from "./projections.mjs";
 import {
@@ -1456,7 +1457,8 @@ export function createSourceSelection(config) {
    * DG-129: the catalog files of the person's "Mine" view, each `{ role, vendor, documentId,
    * revisionId, publicationId, title, text }`: `own` (their own catalog files in Personal, head
    * texts) and `shared` (catalog files in folders shared with them that they may read, one per
-   * slot, the newest change first; a file they may not read is left out, never named).
+   * slot, the newest change first; a file they may not read is left out, never named). A file read
+   * through its publication has the title recorded with that publication.
    */
   async function personalCatalog(tx, actor, state) {
     const own = [];
@@ -1504,7 +1506,7 @@ export function createSourceSelection(config) {
       if (taken.has(key)) continue;
       // Contributors read the head; a folder reader reads the published version only; anything
       // else is left out without a trace.
-      let d, r;
+      let d, r, title;
       try {
         const f = await load(tx, actor, state, "document.read", {
           kind: "document",
@@ -1512,6 +1514,7 @@ export function createSourceSelection(config) {
         });
         d = f.documents[candidate.documentId];
         r = f.revisions[d.headRevisionId];
+        title = d.title ?? null;
       } catch (error) {
         if (!hidden(error)) throw error;
         if (candidate.publicationId === null) continue;
@@ -1523,6 +1526,8 @@ export function createSourceSelection(config) {
             p = f.publications[candidate.publicationId];
           d = f.documents[p.documentId];
           r = f.revisions[p.revisionId];
+          // The document's own title may be newer than the publication.
+          title = publishedTitle(p.displayMetadata);
         } catch (error) {
           if (!hidden(error)) throw error;
           continue;
@@ -1537,7 +1542,7 @@ export function createSourceSelection(config) {
         documentId: d.id,
         revisionId: r.id,
         publicationId: d.publicationId ?? null,
-        title: d.title ?? null,
+        title,
         text: r.yaml,
       });
     }

@@ -1,5 +1,9 @@
 # Tables in documents, stories and charts Update Log
 
+## 2027-01-02
+
+* **A shared catalog file is named by its published title (built, no database case)**: in the person's own catalog view, whoever may read only the publication of a shared catalog file now gets the title recorded with it, as with the text; whoever may read the draft keeps the current one. Found while tables in Public were reviewed. **Open, found by reading**: the list of Public catalog files still takes the document's current title, and renaming a document publishes nothing.
+
 ## 2027-01-01
 
 * **An approval holds its tables in one order (built, database proof open)**: before it changes the first table, an approval now holds the rows of every table it moves or changes, the tables its copies were taken from, and those copies, tables first and each in the order of their ids. Erasing a person's answers takes its tables in the same order, so one waits for the other, and neither is stopped unless the wait is longer than the two seconds the server allows. An approval without tables asks the database nothing more. An approval now also waits for a write in a table that only its copies were taken from, and that table takes no writes until the approval is through. A request made in Public itself whose table was deleted for good since is now approved without that table; it was refused before. **Limit**: the review does not say that the table is missing. It still counts the tables as they were sent; only the number of rows is lower. The same holds for a table put in the Trash since. For the release note: when somebody is writing in a table at that moment, approving a request that shows it can answer that it has to be repeated. Emptying the Trash is another place and stays open ([DG-590 log](../DG-590-table-forms-and-polls/log.md)).

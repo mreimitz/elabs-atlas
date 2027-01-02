@@ -44995,6 +44995,31 @@
             "required": ["count", "items"],
             "additionalProperties": false
           },
+          "allTables": {
+            "description": "Since API contract API-NEXT, missing in a plan kept before it: every table of tables in the same order, in short, also when tables holds fewer in a very large plan. Its key can be left out like any other. Titles and sheet names are cut to 200 characters.",
+            "type": "object",
+            "properties": {
+              "count": { "type": "integer", "minimum": 0 },
+              "items": {
+                "type": "array",
+                "maxItems": 20,
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "key": { "type": "string" },
+                    "sheet": { "type": "string", "maxLength": 200 },
+                    "range": { "type": "string" },
+                    "title": { "type": "string", "maxLength": 200 },
+                    "rows": { "type": "integer", "minimum": 0 }
+                  },
+                  "required": ["key", "sheet", "range", "title", "rows"],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": ["count", "items"],
+            "additionalProperties": false
+          },
           "connections": {
             "description": "Columns that point to another table because a formula of the file says so.",
             "type": "object",

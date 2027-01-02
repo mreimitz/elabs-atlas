@@ -47,6 +47,18 @@ function ofTables(plan, name) {
   };
 }
 
+/**
+ * The kept tables, then those a very large plan keeps only in short: without them a session
+ * could not name one to leave out.
+ */
+function tablesOf(plan) {
+  const list = listOf(plan.tables, tableLine);
+  if (!list || !plan.allTables) return list;
+  const named = new Set(list.items.map((table) => table.key));
+  const rest = plan.allTables.items.filter((table) => !named.has(table.key));
+  return { count: list.count, items: [...list.items, ...rest] };
+}
+
 /** The comparison names only so many places; its two totals count every unexplained cell. */
 function unexplainedPlaces(plan) {
   const held = plan.comparison?.unexplained;
@@ -61,7 +73,7 @@ function unexplainedPlaces(plan) {
 /** The parts of a plan `section` names; each is a list but `summary`. */
 const LISTS = Object.freeze({
   sheets: (plan) => plan.sheets,
-  tables: (plan) => listOf(plan.tables, tableLine),
+  tables: tablesOf,
   columns: (plan) => ofTables(plan, "columns"),
   colours: (plan) => ofTables(plan, "colours"),
   connections: (plan) => plan.connections,
@@ -179,12 +191,25 @@ function summaryOf(plan) {
   };
 }
 
-/** The summary; shortened, it keeps the file's name and why there is no comparison whole. */
+/** Says that the list of tables has entries in short; empty where every table was kept in full. */
+function shortTables(plan) {
+  const full = plan.tables?.items.length ?? 0;
+  const kept = tablesOf(plan)?.items.length ?? 0;
+  return kept > full
+    ? `Of ${kept} tables ${full} were kept in full; the others have only key, sheet, range, title and rows here. Each can be left out.`
+    : "";
+}
+
+/**
+ * The summary; shortened, it keeps the file's name, why there is no comparison and what its
+ * tables lack whole.
+ */
 function summaryPart(plan, budget) {
-  const summary = summaryOf(plan);
+  const note = shortTables(plan);
+  const summary = { ...(note ? { note } : {}), ...summaryOf(plan) };
   const { file, comparisonError } = summary;
   const error = summary.comparison?.error;
-  const whole = { file, comparisonError };
+  const whole = { ...(note ? { note } : {}), file, comparisonError };
   const shorter = fit(
     summary,
     budget - bytesOf({ ...whole, error }),
@@ -223,6 +248,7 @@ function notes(plan, section, count, kept) {
     out.push(
       `Of ${tables.count} tables ${tables.items.length} were kept; this list and its count are of those alone.`,
     );
+  if (section === "tables") out.push(shortTables(plan));
   if (kept < count)
     out.push(
       `The remaining entries (${count - kept}) were not kept and cannot be read.`,

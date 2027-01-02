@@ -46,6 +46,12 @@ export const VIEW_LIMITS = Object.freeze({
   /** Of the whole kept plan as JSON. The lists are shortened until it fits. */
   bytes: 2 * 1024 * 1024,
 });
+/** Of `allTables`, which is never shortened with the other lists. */
+export const ALL_TABLES_LIMITS = Object.freeze({
+  items: TABLE_LIMITS.tablesPerWorkbook,
+  /** Characters of a title and of a sheet's name. */
+  text: 200,
+});
 /** Rows and cells named of those a table here cannot hold; the rest are counted. */
 const TOO_LONG_NAMED = 20;
 /** How long the formulas that fail in an unforeseen way are looked for. */
@@ -591,7 +597,10 @@ function tableView(table, definition) {
   };
 }
 
-/** The kept plan; `limits.items` at most of each list, fewer until it fits `limits.bytes`. */
+/**
+ * The kept plan; `limits.items` at most of each list, fewer until it fits `limits.bytes`. Only
+ * `allTables` stays whole, so that a person can leave out a table that `tables` no longer names.
+ */
 export function viewOf(
   {
     kind,
@@ -652,8 +661,23 @@ export function viewOf(
     },
     csv: reading,
   };
+  const allTables = bounded(
+    whole.tables.map(({ key, sheet, range, title, rows }) => ({
+      key,
+      sheet,
+      range,
+      title,
+      rows,
+    })),
+    ALL_TABLES_LIMITS.items,
+    ALL_TABLES_LIMITS.text,
+  );
   for (let most = items; most >= 1; most = Math.floor(most / 2)) {
-    const view = { version: 1, ...flat(bounded(whole, most, text)) };
+    const view = {
+      version: 1,
+      ...flat(bounded(whole, most, text)),
+      allTables,
+    };
     if (Buffer.byteLength(JSON.stringify(view)) <= bytes) return view;
   }
   return null;

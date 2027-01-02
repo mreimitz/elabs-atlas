@@ -39,6 +39,7 @@ import { publicEditing } from "../../server/managed/mcp/public-edit.mjs";
 import { withRetryKey } from "../../server/managed/mcp/retry-keys.mjs";
 import {
   SPREADSHEET_PLAN_BYTES,
+  planPart,
   spreadsheetTools,
 } from "../../server/managed/mcp/spreadsheet-tools.mjs";
 import { tableImportTransfersAdapter } from "../../server/managed/routes/table-import-transfers.mjs";
@@ -333,6 +334,63 @@ test("a long plan comes in sections of at most 64 KiB, and no entry is left out"
   assert.ok(Buffer.byteLength(JSON.stringify(plan)) <= SPREADSHEET_PLAN_BYTES);
 });
 
+// Reverts: `tablesOf` in LISTS; the note of the section `tables` in `notes`.
+test("a table the plan keeps only in short is read by section tables and can be left out", async () => {
+  const w = importWorld();
+  const tool = over(w);
+  const bob = w.withKey("bob");
+  const title = "t".repeat(200);
+  const short = Array.from({ length: 20 }, (_, at) => ({
+    key: at ? `a${at}` : "a",
+    sheet: "s".repeat(200),
+    range: "A1:B2",
+    title: at ? title : "a",
+    rows: at + 1,
+  }));
+  const one = await planned(w, tool, bob, {
+    ...PLAN,
+    tables: { count: 20, items: PLAN.tables.items },
+    allTables: { count: 20, items: short },
+  });
+  const read = async (section) =>
+    (await tool.good(bob, { verb: "status", ...ref(one), section })).plan;
+  const part = await read("tables");
+  assert.ok(Buffer.byteLength(JSON.stringify(part)) <= SPREADSHEET_PLAN_BYTES);
+  assert.deepEqual(
+    [part.count, part.kept, part.nextOffset],
+    [20, 20, undefined],
+  );
+  assert.equal(part.items[0].columns, 1);
+  assert.deepEqual(part.items.slice(1), short.slice(1));
+  assert.match(part.note, /^Of 20 tables 1 were kept in full; /);
+  const summary = await read("summary");
+  assert.deepEqual(
+    summary.tables.items.map((table) => table.key),
+    short.map((table) => table.key),
+  );
+  assert.equal(summary.note, part.note);
+  // A summary that has to be shortened still says it whole.
+  const long = planPart({
+    ...PLAN,
+    tables: { count: 20, items: PLAN.tables.items },
+    allTables: { count: 20, items: short },
+    problems: {
+      count: 400,
+      items: Array.from({ length: 400 }, () => ({ words: "w".repeat(400) })),
+    },
+  });
+  assert.ok(long.cut);
+  assert.equal(long.note, part.note);
+  assert.ok(!("note" in planPart(PLAN)));
+  const begun = await tool.good(bob, {
+    verb: "commit",
+    ...ref(one),
+    name: "Budget",
+    leftOut: ["a19"],
+  });
+  assert.equal(begun.state, "committing");
+});
+
 // Reverts: `to` of ofTables (the target then overwrites `table`).
 test("a column that points to another table names its own table and the other one", async () => {
   const { view } = await planImport({
@@ -476,6 +534,7 @@ const at = (value, path) =>
 const SECTION_OF = {
   sheets: "sheets",
   tables: "tables",
+  allTables: "tables",
   connections: "connections",
   suggestions: "suggestions",
   formulas: "formulas",
@@ -496,6 +555,9 @@ const SECTION_OF = {
   "comparison.unchecked": "unchecked",
 };
 
+/** The lists that say which tables there are; their entries stay as the service keeps them. */
+const NAMED = new Set(["tables", "allTables"]);
+
 /** The service's own plan of `bytes`, every list of it filled with one entry that names itself. */
 async function marked(bytes, kind, fileName) {
   const { view } = await planImport({
@@ -506,7 +568,7 @@ async function marked(bytes, kind, fileName) {
   });
   const paths = listPaths(view);
   for (const path of paths) {
-    if (path === "tables") continue;
+    if (NAMED.has(path)) continue;
     const list = at(view, path);
     list.count = 1;
     list.items = [{ mark: path }];
@@ -549,7 +611,7 @@ test("every part of a real plan is in the summary or read by a section", async (
       const section = SECTION_OF[path];
       assert.ok(section, `no section reads ${path}`);
       const part = await read(section);
-      if (path !== "tables") {
+      if (!NAMED.has(path)) {
         assert.deepEqual(part.items, [{ mark: path }], path);
         assert.equal(part.note, undefined, path);
       }

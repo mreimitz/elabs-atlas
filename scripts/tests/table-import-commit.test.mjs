@@ -162,6 +162,21 @@ test("choices that do not go with the plan are refused before anything is writte
   };
   assert.equal(choicesRefused(full, chosen()), "Too many rows.");
   assert.equal(choicesRefused(full, chosen({ leftOut: ["b"] })), null);
+  // A table the shortened list no longer names, known from `allTables`.
+  const cut = structuredClone(view);
+  cut.tables.items.pop();
+  assert.ok(cut.allTables.items.some((table) => table.key === "b"));
+  assert.equal(choicesRefused(cut, chosen({ leftOut: ["b"] })), null);
+  for (const [code, most] of [
+    ["workspace-rows", 5],
+    ["tables", 1],
+  ]) {
+    cut.limits = {
+      count: 1,
+      items: [{ code, table: null, most, words: "Too many." }],
+    };
+    assert.equal(choicesRefused(cut, chosen({ leftOut: ["b"] })), null, code);
+  }
   // The orders are named by this column, and the projects point to them by it.
   const named = structuredClone(view);
   const link = { from: "b", column: "order", to: "a" };

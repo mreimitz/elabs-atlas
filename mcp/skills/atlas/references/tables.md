@@ -296,8 +296,10 @@ importId}`.
    `kept` is less than `count`, the remaining entries were not kept and cannot be read. In the
    summary too, fewer `items` than `count` means the rest is not shown there. A `note` says what
    a list leaves out, or why there is no comparison with Excel: pass both on, and never take such
-   a list for complete. Tell the person where Atlas calculates something other than Excel saved,
-   and why, what is not brought in, and which connections are suggested.
+   a list for complete. In a very large plan some `tables` have only `key`, `sheet`, `range`,
+   `title` and `rows`: their columns were not kept, but `leftOut` takes their `key`. Tell
+   the person where Atlas calculates something other than Excel saved, and why, what is not
+   brought in, and which connections are suggested.
 6. `commit {folderId, importId, name}` with the person's choices only: `leftOut`, `suggestions`,
    `dates` (CSV: `{column, order}`, the column number from section `csvColumns`), `savedValues`
    (`{table, column}`, `column` being the column's `key`). In Public it needs `editLive: true`,

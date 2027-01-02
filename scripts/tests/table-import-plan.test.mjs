@@ -11,6 +11,7 @@ import { translatePlan } from "../../src/spec/table-import/formulas.mjs";
 import { openWorkbook } from "../../src/spec/xlsx/read-workbook.mjs";
 import { validateManagedModel } from "../../server/managed/projections.mjs";
 import {
+  ALL_TABLES_LIMITS,
   SUGGESTION_RULES,
   VIEW_LIMITS,
   limitsReached,
@@ -443,6 +444,136 @@ test("the kept plan is bounded and its lists carry their real number", async () 
   });
   assert.ok(view.file.name.startsWith("a\ufffdb\ufffdc"));
   assert.equal(view.file.name.length, VIEW_LIMITS.text);
+});
+
+/** Twenty sheets with one table of 24 columns each. */
+const twentyTables = () =>
+  makeBook(
+    Array.from({ length: TABLE_LIMITS.tablesPerWorkbook }, (_, at) => {
+      const cells = {};
+      for (let column = 0; column < 24; column += 1)
+        for (let row = 1; row <= 3 + (at % 3); row += 1)
+          cells[`${String.fromCharCode(65 + column)}${row}`] =
+            row === 1 ? `H${column} ${"h".repeat(150)}` : `${column}-${row}`;
+      return { name: `Sheet ${at + 1}`, cells };
+    }),
+  );
+const inShort = ({ key, sheet, range, title, rows }) => ({
+  key,
+  sheet,
+  range,
+  title,
+  rows,
+});
+
+/** A plan of `count` tables; `more` is laid over each of them. */
+function manyTables(count, { columns = [], ...more } = {}) {
+  const keys = Array.from({ length: count }, (_, at) => `t${at}`);
+  return viewOf({
+    kind: "workbook",
+    fileName: "b.xlsx",
+    plan: {
+      sheets: [],
+      tables: keys.map((key) => ({
+        key,
+        sheet: "S",
+        range: "A1:B2",
+        rows: { count: 1, hidden: 0 },
+        columns: [],
+        colours: [],
+        ...more,
+      })),
+      summaries: [],
+      lists: [],
+      notes: [],
+      comments: [],
+      charts: [],
+      notBroughtIn: [],
+    },
+    translation: {
+      tables: keys.map((key) => ({
+        key,
+        definition: { title: more.title ?? key, columns },
+      })),
+      connections: [],
+      entries: [],
+      moreEntries: 0,
+      problems: [],
+      coloursLeft: [],
+    },
+    comparison: null,
+    suggestions: [],
+    limits: [],
+    reading: null,
+  });
+}
+
+// Reverts: `allTables` in viewOf, or its place outside the loop over `most`.
+test("a very large plan names fewer tables in full, and every one in short", async () => {
+  const book = twentyTables();
+  const full = await viewed(book);
+  assert.equal(full.tables.items.length, 20);
+  const bytes = 150_000;
+  const view = await viewed(book, { view: { ...VIEW_LIMITS, bytes } });
+  assert.ok(Buffer.byteLength(JSON.stringify(view)) <= bytes);
+  assert.equal(view.tables.count, 20);
+  assert.ok(view.tables.items.length < 20);
+  assert.deepEqual(
+    view.allTables.items.map((table) => [table.sheet, table.rows]),
+    Array.from({ length: 20 }, (_, at) => [`Sheet ${at + 1}`, 2 + (at % 3)]),
+  );
+  assert.deepEqual(view.allTables, {
+    count: 20,
+    items: full.tables.items.map(inShort),
+  });
+
+  // The same with the size a server really keeps.
+  const about = "\u00e4".repeat(VIEW_LIMITS.text);
+  const large = manyTables(20, {
+    columns: Array.from({ length: 40 }, (_, at) => ({ key: `c${at}`, about })),
+  });
+  assert.ok(Buffer.byteLength(JSON.stringify(large)) <= VIEW_LIMITS.bytes);
+  assert.ok(large.tables.items.length < 20);
+  assert.deepEqual(
+    large.allTables.items.map((table) => table.key),
+    Array.from({ length: 20 }, (_, at) => `t${at}`),
+  );
+});
+
+// Reverts: `bounded` around `allTables` (its number of items, its characters of a text).
+test("allTables holds at most the tables of a workbook, with the real number, and short texts", () => {
+  const { allTables } = manyTables(ALL_TABLES_LIMITS.items + 5);
+  assert.equal(allTables.count, 25);
+  assert.deepEqual(
+    allTables.items.map((table) => table.key),
+    Array.from({ length: 20 }, (_, at) => `t${at}`),
+  );
+  const long = manyTables(1, {
+    title: "t".repeat(900),
+    sheet: "s".repeat(900),
+  });
+  const [short] = long.allTables.items;
+  assert.deepEqual([short.title.length, short.sheet.length], [200, 200]);
+  assert.equal(long.tables.items[0].title.length, 900);
+});
+
+// Reverts: `allTables` in TableImportPlan of schema/managed-api.v1.json.
+test("the contract takes a plan with and without allTables, and refuses a wrong one", async () => {
+  const view = await viewed(BUDGET);
+  const valid = (plan) => validateManagedModel("TableImportPlan", plan);
+  const { allTables, ...older } = view;
+  valid(older);
+  const [one] = allTables.items;
+  const { rows: _rows, ...rowless } = one;
+  for (const wrong of [
+    null,
+    { count: 1 },
+    { count: 1, items: [rowless] },
+    { count: 1, items: [{ ...one, more: 1 }] },
+    { count: 1, items: [{ ...one, title: "t".repeat(201) }] },
+    { count: 21, items: Array(21).fill(one) },
+  ])
+    assert.throws(() => valid({ ...view, allTables: wrong }));
 });
 
 /** A thread that does only what the test tells it. */

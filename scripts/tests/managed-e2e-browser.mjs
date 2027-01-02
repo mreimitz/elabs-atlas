@@ -37935,10 +37935,13 @@ parts:
   /** A placed chart is read only when it comes near the view, and the first one fills it. */
   const drawsPlaced = async (where, [first, second], absent) => {
     await draws(where, [first], []);
-    await where
-      .locator('[data-embed-directive="chart-asset"]')
-      .nth(1)
-      .scrollIntoViewIfNeeded();
+    // The page may redraw while it scrolls, which replaces the element: look for it again.
+    await expect(() =>
+      where
+        .locator('[data-embed-directive="chart-asset"]')
+        .nth(1)
+        .scrollIntoViewIfNeeded({ timeout: 5000 }),
+    ).toPass({ timeout: 60000 });
     await draws(where, [first, second], absent);
   };
   await observe(

@@ -97,3 +97,14 @@ export function exportPngSize(box, scale) {
     ),
   };
 }
+
+/** DG-593: said by an export of a board that holds a placed item, in the dialog and over MCP. */
+export const WHITEBOARD_PLACED_NOTE =
+  "Placed items are drawn as empty boxes. They are shown in Atlas itself.";
+
+/** Whether `board` holds a placed document or a picture, which an export draws as a box. */
+export function holdsPlacedItem(board) {
+  return (board?.objects ?? []).some(
+    (object) => object.type === "placement" || object.type === "image",
+  );
+}

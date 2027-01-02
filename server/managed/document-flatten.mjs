@@ -11,6 +11,7 @@ import { INCLUDE_NOTES, expandIncludes } from "./document-includes.mjs";
 import { parsePresentation, walkSlide } from "./story-source.mjs";
 import { compileStory } from "./story-envelope.mjs";
 import { filledRows } from "../../src/spec/chart-formula.mjs";
+import { loadChartDefinition } from "../../src/spec/chart-source.mjs";
 
 /**
  * DG-144 steps 4 and 5: a Markdown document flattened into one Markdown
@@ -318,6 +319,14 @@ export function digestProduct(text) {
 }
 
 /**
+ * DG-593: what stands in place of the data table of a chart that reads its rows from a table:
+ * no export holds them yet. Names neither the table nor a column. `ROWS_NOT_EXPORTED`
+ * (src/chart/chart-unloaded.ts) is the same sentence; a test holds the two together.
+ */
+export const CHART_ROWS_NOTE =
+  "> [This chart reads its rows from a table. They are not in this export; open the chart in Atlas to see them.]";
+
+/**
  * DG-554: the digest of a chart file (kind `chart`, docs/chart-format.md):
  * its title, form, source note and data table, bounded (`FLATTEN_LIMITS`:
  * at most `chartRows` rows and `chartColumns` columns are kept, the rest
@@ -326,7 +335,8 @@ export function digestProduct(text) {
  * read as a mapping is `{ ok: false, chart: true }`. `chart: true` marks
  * every chart digest. Computed headline values (`{below.count}`) are not
  * evaluated here, so the headline is left out; the table carries the data,
- * with the cells of its computed columns (DG-559).
+ * with the cells of its computed columns (DG-559). DG-593: a chart that reads a table is marked
+ * `fromTable` and carries no data table, as its rows are not in its text.
  */
 export function digestChart(text) {
   let parsed;
@@ -379,6 +389,10 @@ export function digestChart(text) {
           ),
       ),
     rowCount: rows.length,
+    // Loading the whole chart costs more than this digest: only a text that names a table needs it.
+    ...(isRecord(data.table) && loadChartDefinition(text).chart?.rowsFrom
+      ? { fromTable: true }
+      : {}),
   };
 }
 
@@ -1210,21 +1224,23 @@ export function chartBlock(slot, digest) {
     ? `${inlineText(digest.form[0].toUpperCase() + digest.form.slice(1))} chart.`
     : "Chart.";
   const cell = (text) => inlineText(text, FLATTEN_LIMITS.label) || " ";
-  const table = digest.columns.length
-    ? [
-        `| ${digest.columns.map(cell).join(" | ")} |`,
-        `| ${digest.columns.map(() => "---").join(" | ")} |`,
-        ...digest.rows.map(
-          (row) =>
-            `| ${digest.columns.map((_, i) => cell(row[i] ?? "")).join(" | ")} |`,
-        ),
-      ].join("\n")
-    : "";
+  const table = digest.fromTable
+    ? CHART_ROWS_NOTE
+    : digest.columns.length
+      ? [
+          `| ${digest.columns.map(cell).join(" | ")} |`,
+          `| ${digest.columns.map(() => "---").join(" | ")} |`,
+          ...digest.rows.map(
+            (row) =>
+              `| ${digest.columns.map((_, i) => cell(row[i] ?? "")).join(" | ")} |`,
+          ),
+        ].join("\n")
+      : "";
   const counted = [
-    digest.rowCount > digest.rows.length
+    !digest.fromTable && digest.rowCount > digest.rows.length
       ? `${digest.rowCount - digest.rows.length} more row(s) not listed.`
       : "",
-    digest.columnCount > digest.columns.length
+    !digest.fromTable && digest.columnCount > digest.columns.length
       ? `${digest.columnCount - digest.columns.length} more column(s) not listed.`
       : "",
   ]

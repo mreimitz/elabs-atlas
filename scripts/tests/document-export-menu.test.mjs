@@ -17,7 +17,8 @@ import {
   revision,
   uuid,
 } from "./helpers/managed-ui-fixtures.mjs";
-import { ROWS_NOT_LOADED, TABLE_CHART } from "./helpers/table-chart.mjs";
+import { TABLE_CHART } from "./helpers/table-chart.mjs";
+import { ROWS_NO_DOWNLOAD } from "../../src/chart/chart-unloaded.ts";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const storage = new Map();
@@ -444,14 +445,22 @@ test("DG-593: a chart that reads a table offers no file, and the menu says why",
   try {
     const menu = render(h(ui.ExportMenuItems, { chart: path }));
     assert.equal(disabledEntries(menu), CHART_ENTRIES.length);
-    assert.ok(menu.includes(ROWS_NOT_LOADED));
+    assert.ok(menu.includes(ROWS_NO_DOWNLOAD));
+    const own = show("chart");
+    ui.chartReaderActions.attach(own.path);
+    const other = render(h(ui.ExportMenuItems, { chart: own.path }));
+    assert.ok(!other.includes(ROWS_NO_DOWNLOAD));
+    assert.ok(disabledEntries(other) < CHART_ENTRIES.length);
+    ui.chartReaderActions.detach(own.path);
+    show("chart", true, TABLE_CHART);
+    ui.chartReaderActions.attach(path);
     // A screen reader hears the reason with every entry, and with what holds them.
     const bar = render(h(ui.ExportMenu, { compact: false, chart: path }));
     for (const [markup, holder] of [
       [menu, "sub-content"],
       [bar, "content"],
     ]) {
-      const [, id] = new RegExp(`id="([^"]+)"[^>]*>${ROWS_NOT_LOADED}<`).exec(
+      const [, id] = new RegExp(`id="([^"]+)"[^>]*>${ROWS_NO_DOWNLOAD}<`).exec(
         markup,
       );
       const tied = [

@@ -23,6 +23,7 @@ import {
   FLATTEN_READ_BUDGET_BYTES,
   FLATTEN_SCENE_PLACEHOLDER,
   flattenSceneNote,
+  CHART_ROWS_NOTE,
   catalogLookup,
   digestDiagram,
   digestChart,
@@ -36,6 +37,8 @@ import {
   planFlatten,
   readPlan,
 } from "../../server/managed/document-flatten.mjs";
+import { ROWS_NOT_EXPORTED } from "../../src/chart/chart-unloaded.ts";
+import { TABLE_CHART } from "./helpers/table-chart.mjs";
 import { INCLUDE_NOTES } from "../../server/managed/document-includes.mjs";
 import { DOCUMENT_BUDGETS } from "../../server/managed/document-references.mjs";
 import { StoreError } from "../../server/managed/store-errors.mjs";
@@ -2533,6 +2536,27 @@ test("DG-554: readPlan digests a chart file as a chart whatever digest the calle
   assert.deepEqual(parts.get(partKey(chartTarget())), digestChart(CHART_YAML));
 });
 
+test("DG-593: a chart that reads a table says so where its table would stand", async () => {
+  assert.equal(CHART_ROWS_NOTE, `> [${ROWS_NOT_EXPORTED}]`);
+  assert.equal(digestChart(TABLE_CHART).fromTable, true);
+  assert.ok(!("fromTable" in digestChart(CHART_YAML)));
+  // A table entry that names no table is no chart that loads: nothing is said of its rows.
+  const invalid = JSON.parse(TABLE_CHART);
+  delete invalid.data.table.ref;
+  const digest = digestChart(JSON.stringify(invalid));
+  assert.equal(digest.title, "Orders on time");
+  assert.ok(!("fromTable" in digest));
+  const { markdown } = await flattenDocument({
+    text: `::chart-asset{ref="ws/${CHART}"}\n`,
+    references: tableOf([chartEntry(0)]),
+    parts: new Map([[partKey(chartTarget()), digestChart(TABLE_CHART)]]),
+  });
+  assert.equal(
+    markdown,
+    `## Orders on time\n\nBars chart.\n\n${CHART_ROWS_NOTE}\n`,
+  );
+});
+
 // DG-540 D6: a placed whiteboard (::whiteboard) is a figure. The flattened text names it, its
 // scope in words and whether that part is gone; the board's own text is never read.
 const BOARD = ID(13);
@@ -3006,4 +3030,34 @@ test('a placed chart is titled by its placement, else by the chart, else "Chart"
     "## On\\-time delivery 2026",
     "## Placed",
   ]);
+});
+
+test("DG-593: document_read_flattened says a table chart's rows are missing; a chart with its own rows is as before", async () => {
+  const flattenedChart = async (yaml) => {
+    const adapters = world({
+      root: `::chart-asset{ref="ws/${CHART}"}\n`,
+      table: [
+        entry(0, "chart-asset", CHART, "draft", { target: chartTarget() }),
+      ],
+      texts: { [CHART]: yaml },
+    });
+    const read = await caller(adapters)({ documentId: DOC });
+    assert.equal(read.ok, true, JSON.stringify(read.value));
+    return read.value.markdown;
+  };
+  assert.ok((await flattenedChart(TABLE_CHART)).includes(CHART_ROWS_NOTE));
+  assert.equal(
+    await flattenedChart(CHART_YAML),
+    [
+      "## On\\-time delivery 2026",
+      "Line chart. Draft: not published yet; shown as its latest version you may edit.",
+      [
+        "| Month | Region | On\\-time delivery |",
+        "| --- | --- | --- |",
+        "| 2026\\-11 | North | 95 |",
+        "| 2026\\-12 | North \\| East | 96 |",
+      ].join("\n"),
+      "Source: Sample data\\.\n",
+    ].join("\n\n"),
+  );
 });

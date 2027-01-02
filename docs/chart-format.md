@@ -149,6 +149,10 @@ check of [chart-checks.md](chart-checks.md)); the version published before stays
 **Who can read what.** People who can open this chart but not the table see no rows, but they can read the column names and values used in its settings.
 Atlas itself never writes a column name or value from the table into the chart's text unless the author picked it.
 
+**In an export.** An export of a chart that reads a table carries no rows and says so: the Markdown export and the
+flattened read put one note where the table would stand, a story scene's authored fallback gets the same sentence, and
+the chart's download entries are off with their own sentence.
+
 **Publishing on a fixed copy.** No caller hands in a copy yet. The check (`chartPublishRefusal(text, title, copy)`,
 `server/managed/chart-publish-checks.mjs`) refuses a table chart that it is given no complete copy of. With one, it refuses
 any use of an internal column and any value written that only an internal column holds (in a step, in the emphasis or in a

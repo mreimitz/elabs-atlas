@@ -15,7 +15,9 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { runnerImport } from "vite";
+import { TABLE_CHART } from "./helpers/table-chart.mjs";
 import {
+  CHART_ROWS_NOTE,
   FLATTEN_NOTES,
   catalogLookup,
   digestDiagram,
@@ -488,6 +490,64 @@ test("a customer export: no internal text, embed, include or node label in any f
   assert.ok(files[2].text.includes("<text>Web shop</text>"));
   for (const target of links(md))
     assert.ok(result.entries.includes(decodeURI(target)), target);
+});
+
+test("DG-593: the .md says a table chart's rows are not in it; a chart with its own rows is as before", async () => {
+  const chart = ID(40);
+  const written = async (yaml) => {
+    const plan = await planFlatten(`::chart-asset{ref="ws/${chart}"}\n`, {
+      view: "live",
+      documentId: ROOT,
+      revisionId: ID(1002),
+      publicationId: null,
+      changedSinceApproval: false,
+      embeds: [
+        {
+          directive: 0,
+          name: "chart-asset",
+          reference: `ws/${chart}`,
+          status: "draft",
+          target: {
+            documentId: chart,
+            kind: "chart",
+            title: "Chart",
+            revisionId: ID(1040),
+            publicationId: null,
+          },
+        },
+      ],
+    });
+    const result = await buildMarkdownExport({
+      plan,
+      audience: "internal",
+      read: async () => yaml,
+      readCatalog,
+      drawFigure: fakeDrawer().draw,
+      fetchImage: fakeFetcher().fetchImage,
+      imageSource: { kind: "publication", publicationId: PUBLICATION },
+      cover: {},
+      exportedAt: new Date(2026, 9, 17, 10, 0, 0),
+    });
+    return result.markdown;
+  };
+  const draft =
+    "Draft: not published yet; shown as its latest version you may edit.";
+  const table = await written(TABLE_CHART);
+  assert.ok(
+    table.includes(
+      `## Orders on time\n\nBars chart. ${draft}\n\n${CHART_ROWS_NOTE}\n`,
+    ),
+    table,
+  );
+  const own = await written(
+    "chart: 1\ntitle: Own\nform: bars\ndata:\n  columns:\n    - { key: a, type: text }\n  rows:\n    - [North]\n",
+  );
+  assert.ok(
+    own.endsWith(
+      "## Own\n\nBars chart. Draft: not published yet; shown as its latest version you may edit.\n\n| a |\n| --- |\n| North |\n",
+    ),
+    own,
+  );
 });
 
 test("restricted and unreadable parts keep flatten's note and are listed in notes", async () => {

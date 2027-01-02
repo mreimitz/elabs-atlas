@@ -222,6 +222,7 @@ function service({
   drawn,
   keptBytes,
   recording,
+  content = board,
 } = {}) {
   const state = {
     readable: true,
@@ -258,7 +259,7 @@ function service({
           revisionId: REVISION,
           publicationId: state.publication,
           title: "Ingest review",
-          board,
+          board: content,
         };
       },
     },
@@ -359,6 +360,24 @@ test("a PNG pins the version read, draws its box at its size, then records", asy
   assert.equal(result.publicationId, null);
 });
 
+test("DG-593: an export says when the board holds a placed item, which is drawn empty", async () => {
+  const whole = { ...PNG, scope: { type: "board" } };
+  const drawn = async (content) =>
+    await service({ content }).exports.export(whole);
+  // The shared fixture holds a placed document.
+  assert.equal((await drawn(board)).placed, true);
+  const picture = {
+    ...board,
+    objects: [{ id: "im1", type: "image", box: { x: 0, y: 0, w: 10, h: 10 } }],
+  };
+  assert.equal((await drawn(picture)).placed, true);
+  const drawnAll = {
+    ...board,
+    objects: board.objects.filter((object) => object.type !== "placement"),
+  };
+  assert.ok(!("placed" in (await drawn(drawnAll))));
+});
+
 test("a PDF read through a publication pins the publication and keeps the page order", async () => {
   const { exports, jobs, recorded } = service({ publicationId: PUBLICATION });
   const result = await exports.export(PDF);
@@ -420,6 +439,7 @@ test("a link answers the kept file to the same person on the same board for five
   const link = await exports.link(PNG);
   assert.equal(link.file, undefined, "the answer carries no file");
   assert.equal(link.recordId, "record-1");
+  assert.equal(link.placed, true, "the board holds a placed item");
   const url = new URL(link.url);
   assert.equal(url.origin, "https://atlas.example");
   assert.equal(url.pathname, `/api/v1/documents/${BOARD}/whiteboard-export`);

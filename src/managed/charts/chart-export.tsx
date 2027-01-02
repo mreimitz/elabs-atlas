@@ -12,7 +12,7 @@ import { createRoot } from "react-dom/client";
 import { ThemeProvider } from "@elabs-ai/components-tokens";
 import { CHART_PARTS } from "../../chart/chart-parts";
 import { ChartSheet } from "../../chart/chart-sheet";
-import { chartFailure } from "../../chart/chart-unloaded";
+import { chartFailure, downloadNote } from "../../chart/chart-unloaded";
 import {
   SHEET_WIDTHS,
   type SheetWidth,
@@ -49,7 +49,11 @@ const HOST = "chart-export-stage";
 export function chartToExport(text: string): Chart {
   const { chart, diagnostics } = readChart(text);
   if (!chart)
-    throw new Error(chartFailure(diagnostics) ?? CHART_LABELS.invalid);
+    throw new Error(
+      downloadNote(diagnostics) ??
+        chartFailure(diagnostics) ??
+        CHART_LABELS.invalid,
+    );
   return chart;
 }
 

@@ -39,7 +39,11 @@ import { focusSoon } from "../../shell/focus";
 import { createStore } from "../../state/create-store";
 import { saveBlob } from "../../io/export";
 import { managedClient } from "../../managed/store";
-import { exportPngSize } from "../../spec/whiteboard-export.mjs";
+import {
+  exportPngSize,
+  holdsPlacedItem,
+  WHITEBOARD_PLACED_NOTE,
+} from "../../spec/whiteboard-export.mjs";
 import type { Rect } from "../../spec/whiteboard-source.mjs";
 import { schemeAttributes } from "../../themes/app-theme";
 import { sceneOfText, type Scene } from "../scene";
@@ -512,6 +516,14 @@ function BoardExportBody({
             disabled={exporting}
           />
         )}
+        {holdsPlacedItem(scene.board) ? (
+          <p
+            className="text-caption text-muted-foreground"
+            data-slot="board-export-placed-note"
+          >
+            {WHITEBOARD_PLACED_NOTE}
+          </p>
+        ) : null}
         <p
           aria-live="polite"
           className="sr-only"

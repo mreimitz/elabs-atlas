@@ -15,10 +15,11 @@
  *   placeholder. A scene the manifest does not let the stage show gets the placeholder.
  * - DG-593: a chart that reads a table has a beat per step of its text and loads its rows on the
  *   stage, which says in words what stands in their way. A text that says its rows are not
- *   loaded without naming a table is a sentence with one beat.
+ *   loaded without naming a table is a sentence with one beat. Where its rows are not drawn, the
+ *   static fallback says so, after the author's fallback text when there is one.
  */
 import type { ReactNode } from "react";
-import { ROWS_NOT_LOADED } from "../../chart/chart-unloaded";
+import { ROWS_NOT_EXPORTED, ROWS_NOT_LOADED } from "../../chart/chart-unloaded";
 import type { Chart } from "../../spec/chart-source.mjs";
 import type { ContentThemeInput } from "../../themes/content-root.mjs";
 import { ContentThemeScope } from "../../themes/content-theme-context";
@@ -226,15 +227,20 @@ function createStage(
 
     staticFallback(): StaticFallback | null {
       const authored = fallbackOf(scene);
-      if (authored || (!chart && !table && !waiting)) return authored;
+      // DG-593: a table chart whose rows the stage has not drawn (print, a failed stage).
+      const undrawn =
+        table && !mount?.host.querySelector('[data-part="chart-sheet"]');
+      if (authored)
+        return undrawn
+          ? { text: `${sentence(authored.text)} ${ROWS_NOT_EXPORTED}` }
+          : authored;
+      if (!chart && !table && !waiting) return authored;
       const titles =
         steps()
           ?.map((step) => step.title)
           .filter((title): title is string => Boolean(title)) ?? [];
       const lines = [scene.title, description()];
-      // DG-593: where the stage has drawn no rows (print, a failed stage), the text says so.
-      if (table && !mount?.host.querySelector('[data-part="chart-sheet"]'))
-        lines.push(ROWS_NOT_LOADED);
+      if (undrawn) lines.push(ROWS_NOT_LOADED);
       if (titles.length) lines.push(CHART_SCENE_LABELS.steps(titles));
       return { text: [...new Set(lines)].map(sentence).join(" ") };
     },

@@ -33,7 +33,7 @@ import {
 import { useId, useMemo, useSyncExternalStore } from "react";
 import { useChartReader } from "../../chart/chart-editor-bar";
 import type { SheetWidth } from "../../chart/chart-sheet-model.mjs";
-import { rowsNote } from "../../chart/chart-unloaded";
+import { downloadNote } from "../../chart/chart-unloaded";
 import { stampHtml, stampPngBlob, stampSvg } from "../../io/download-stamp";
 import {
   pictureFileName,
@@ -331,7 +331,7 @@ function useUnavailable(path: string) {
   const yaml = useShownManagedDocument(path)?.head.yaml;
   const id = useId();
   const waiting = useMemo(
-    () => (yaml ? rowsNote(readChart(yaml).diagnostics) : null),
+    () => (yaml ? downloadNote(readChart(yaml).diagnostics) : null),
     [yaml],
   );
   return { id, waiting, describedBy: waiting === null ? undefined : id };

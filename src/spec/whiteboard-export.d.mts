@@ -34,3 +34,9 @@ export declare function exportPngSize(
   box: Rect,
   scale: number,
 ): { width: number; height: number };
+/** What an export of a board with a placed item says (DG-593). */
+export declare const WHITEBOARD_PLACED_NOTE: string;
+/** Whether `board` holds a placed document or a picture. */
+export declare function holdsPlacedItem(
+  board: WhiteboardBoard | null | undefined,
+): boolean;

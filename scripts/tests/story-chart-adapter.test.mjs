@@ -14,6 +14,7 @@ import { chartClient } from "./helpers/chart-rows-answers.mjs";
 import { installDom } from "./helpers/story-studio-dom.mjs";
 import { ssrTestServer } from "./helpers/vite-server.mjs";
 import { ROWS_NOT_LOADED, TABLE_CHART } from "./helpers/table-chart.mjs";
+import { ROWS_NOT_EXPORTED } from "../../src/chart/chart-unloaded.ts";
 
 installDom();
 const root = fileURLToPath(new URL("../../", import.meta.url));
@@ -188,6 +189,32 @@ test("a scene of a table chart that is only loaded, as for print, says its rows 
   assert.ok(adapter.staticFallback().text.includes(ROWS_NOT_LOADED));
   assert.ok(!adapter.accessibleDescription().includes(ROWS_NOT_LOADED));
   adapter.dispose();
+});
+
+test("DG-593: after the author's fallback a table chart that is not drawn says its rows are missing", async () => {
+  const authored = scene("chart", { fallback: "In short." });
+  const adapter = adapterOf(TABLE_CHART, authored);
+  await adapter.load(new AbortController().signal);
+  assert.equal(adapter.staticFallback().text, `In short. ${ROWS_NOT_EXPORTED}`);
+  adapter.dispose();
+});
+
+test("DG-593: beside a drawn table chart the author's fallback stands alone", async () => {
+  configureManaged({ client: chartClient() });
+  await mounted(
+    TABLE_CHART,
+    async (adapter, box) => {
+      const deadline = Date.now() + 30_000;
+      while (
+        !box.querySelector('[data-part="chart-sheet"]') &&
+        Date.now() < deadline
+      )
+        await act(() => new Promise((done) => setTimeout(done, 20)));
+      assert.ok(box.querySelector('[data-part="chart-sheet"]'));
+      assert.equal(adapter.staticFallback().text, "In short.");
+    },
+    scene("chart", { fallback: "In short." }),
+  );
 });
 
 test("a text that holds no chart fails to load; a scene that may not be shown is the placeholder", async () => {

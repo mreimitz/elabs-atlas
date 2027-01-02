@@ -16,6 +16,7 @@ import {
   exportBox,
   exportPageToken,
   exportPngSize,
+  holdsPlacedItem,
 } from "../../src/spec/whiteboard-export.mjs";
 
 /**
@@ -50,7 +51,7 @@ import {
  *   `whiteboard-export-link-refused` log entry.
  *
  * Placed content and the board's own pictures draw as neutral placeholders (as on the Story
- * handout); the grant reads no placed source.
+ * handout); the grant reads no placed source. A board holding any answers `placed: true`.
  */
 export const WHITEBOARD_EXPORT_LINK_PURPOSE = "whiteboard-export";
 export const WHITEBOARD_EXPORT_LINK_VERSION = 1;
@@ -343,6 +344,7 @@ export function createWhiteboardExports({
       ...(wanted.format === "png"
         ? { width: drawn.width, height: drawn.height }
         : { pageCount: drawn.pageCount }),
+      ...(holdsPlacedItem(version.board) ? { placed: true } : {}),
       record,
     };
   }

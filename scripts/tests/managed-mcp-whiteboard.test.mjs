@@ -5,6 +5,7 @@
  * answer for another person's board. Split from managed-mcp.test.mjs so it runs alone in
  * seconds. No network, no DB; the PostgreSQL parity runs in scripts/integration/managed-mcp.test.mjs.
  */
+import { WHITEBOARD_PLACED_NOTE } from "../../src/spec/whiteboard-export.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -3181,4 +3182,30 @@ test("DG-542 M28: copy with ids is refused for a stale target, a person who cann
     assert.match(JSON.stringify(refused.value), new RegExp(text));
   }
   assert.equal(saves.length, before, "nothing was saved");
+});
+
+test("DG-593: render and export say that placed items are drawn as empty boxes, and only then", async () => {
+  let placed = true;
+  const { call, board } = await whiteboardWorld({
+    whiteboardExports: exportService(({ format, scope, scale }) => ({
+      format,
+      revisionId: ID(7001),
+      publicationId: null,
+      scope,
+      scale,
+      width: 200,
+      height: 100,
+      url: "https://atlas.test/x",
+      expiresAt: "2026-12-18T10:05:00.000Z",
+      recordId: "record-1",
+      ...(placed ? { placed: true } : {}),
+    })),
+  });
+  const held = await call({ verb: "render", documentId: board });
+  assert.equal(held.ok, true, JSON.stringify(held.value));
+  assert.equal(held.value.note, WHITEBOARD_PLACED_NOTE);
+  assert.ok(!("placed" in held.value));
+  placed = false;
+  const none = await call({ verb: "render", documentId: board });
+  assert.ok(!("note" in none.value));
 });

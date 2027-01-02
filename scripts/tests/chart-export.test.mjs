@@ -8,7 +8,8 @@ import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 import { CHART_CARD_STARTERS } from "../../src/spec/chart-starters.mjs";
 import { chartFrom, loadSource } from "./helpers/chart-sheet-mount.mjs";
-import { ROWS_NOT_LOADED, TABLE_CHART } from "./helpers/table-chart.mjs";
+import { TABLE_CHART } from "./helpers/table-chart.mjs";
+import { ROWS_NO_DOWNLOAD } from "../../src/chart/chart-unloaded.ts";
 
 // The export draws outside a test's `act`.
 globalThis.IS_REACT_ACT_ENVIRONMENT = false;
@@ -221,9 +222,9 @@ test("one print at a time, and a failed one frees the next", async () => {
   await printChart(chartFrom(SOURCE), look);
 });
 
-test("a chart that reads a table says its rows are not loaded, and no file is made", () => {
+test("a chart that reads a table says it has no download yet, and no file is made", () => {
   assert.throws(() => chartToExport(TABLE_CHART), {
-    message: ROWS_NOT_LOADED,
+    message: ROWS_NO_DOWNLOAD,
   });
 });
 

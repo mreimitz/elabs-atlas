@@ -385,6 +385,11 @@ export interface ChartSheetModel {
     /** The unit on the value axis: the one every value column has. */
     unit: string | null;
     decimals: number;
+    /** DG-557: each column's own unit and number format, by column key. */
+    columnUnits: Record<
+      string,
+      { unit: string | null; writing: Pick<ChartWriting, "format"> }
+    >;
     /** DG-559: the number format of the first value column, and the chart's language. */
     format?: ChartWriting["format"];
     language?: ChartWriting["language"];

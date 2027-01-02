@@ -69,6 +69,7 @@ import {
   CHART_HAIRLINE_WIDTH,
   ChartAnnotations,
   ChartConfigProvider,
+  chartCssVars,
   ChartTooltip,
   Grid,
   HaloText,
@@ -93,7 +94,8 @@ import {
 import { LocaleProvider } from "@elabs-ai/components-ui";
 import { chartLocale, chartWords, sayChart } from "../spec/chart-language.mjs";
 import { VALUE_DRAWS } from "../spec/chart-schema.mjs";
-import { markKinds, plainName } from "../spec/chart-values.mjs";
+import { decimalsOf, markKinds, plainName } from "../spec/chart-values.mjs";
+import { designColumnField } from "./chart-design-options.mjs";
 import {
   LIBRARY_CONTEXT_VARIABLE,
   LIBRARY_EMPHASIS_VARIABLE,
@@ -1336,9 +1338,16 @@ function PanelChart({
         <YAxis
           title={titles?.y}
           domain={panel.y.domain}
+          // No tick is no number: the library would choose its own for an empty list.
+          formatValue={panel.y.ticks.length === 0 ? () => "" : undefined}
           ticks={panel.y.ticks}
           // A panel names its unit beside its title, with the last value.
-          unit={plot.split ? undefined : (plot.unit ?? undefined)}
+          // The library writes the unit on its own last tick, also where Atlas has no number.
+          unit={
+            plot.split || panel.y.ticks.length === 0
+              ? undefined
+              : (plot.unit ?? undefined)
+          }
           unitOn="last"
           valueFormat={
             plot.format
@@ -1604,8 +1613,17 @@ function Bars({
   atOnce,
   nameOf,
   overlays,
+  noValue,
+  leftOut,
+  beside,
 }: {
   spec: ChartSpec;
+  /** DG-557: what the tooltip says for a missing value, in the chart's language. */
+  noValue: string;
+  /** DG-557: series keys a step leaves out, handed over only to keep the others in place. */
+  leftOut: ReadonlySet<string>;
+  /** DG-557: by field, how a comparison or target not written like the axis writes its values. */
+  beside: Record<string, (value: number) => string>;
   /** DG-563: the targets, ticked over each bar. */
   overlays: NonNullable<ComponentProps<typeof BarChart>["overlays"]>;
   lying: boolean;
@@ -1692,6 +1710,67 @@ function Bars({
       range !== null &&
       (Math.abs(value) / (range[1] - range[0])) * axisLength >=
         valueRoom(labelText(value), lying));
+  // The library's own tooltip writes 0 for a missing value. Where one is missing, or the series
+  // write their values apart, the rows are made here, with the comparison and targets it adds.
+  const ownRows =
+    write !== undefined ||
+    Object.keys(beside).length > 0 ||
+    spec.data.some((row) =>
+      [...series, ...(comparison ? [comparison] : [])].some(
+        (item) => typeof row[item.key] !== "number",
+      ),
+    );
+  const tooltipUnit =
+    spec.valueFormat === "currency" || spec.valueFormat === "percent"
+      ? undefined
+      : (unit ?? undefined);
+  /** The value of a comparison or a target: in its own column's unit where that differs. */
+  const besideValue = (key: string, value: number) => {
+    const own = beside[key];
+    return own
+      ? { value: own(value), unit: undefined }
+      : { value, unit: tooltipUnit };
+  };
+  const tooltipRows = (point: Record<string, unknown>) => [
+    ...series.flatMap((item, at) => {
+      if (leftOut.has(item.key)) return [];
+      const value = point[item.key];
+      return {
+        color: item.color ?? palette[at] ?? "currentColor",
+        label: item.label ?? item.key,
+        value:
+          typeof value === "number"
+            ? (write?.[at]?.(value, point.x) ?? value)
+            : // A period without shares still has its amounts: 0 is one (`writeShare`).
+              (stack === "shares" && write?.[at]?.(Number.NaN, point.x)) ||
+              noValue,
+        unit: write ? undefined : tooltipUnit,
+      };
+    }),
+    ...(comparison
+      ? [
+          {
+            color: "var(--chart-mono-3)",
+            label: comparison.label ?? comparison.key,
+            ...(typeof point[comparison.key] === "number"
+              ? besideValue(comparison.key, point[comparison.key] as number)
+              : { value: noValue }),
+          },
+        ]
+      : []),
+    // An x value without a target has none: that is no missing value.
+    ...overlays.flatMap((overlay) => {
+      if (overlay.kind === "range") return [];
+      const value = point[overlay.key];
+      return typeof value === "number"
+        ? {
+            color: chartCssVars.foreground,
+            label: overlay.label ?? overlay.key,
+            ...besideValue(overlay.key, value),
+          }
+        : [];
+    }),
+  ];
   const labelFilter = (key: string, at: string) => {
     const picked = labelledRow(spec.data, key, at);
     return (row: Record<string, unknown>) => picked(row) && fits(row[key]);
@@ -1789,30 +1868,15 @@ function Bars({
         ) : null}
         {/* DG-559: the value pointed at is written out, also where the axis shortens it. */}
         <ChartTooltip
-          rows={
-            write &&
-            ((point) =>
-              series.flatMap((item, at) => {
-                const value = point[item.key];
-                return typeof value === "number"
-                  ? {
-                      color: item.color ?? palette[at] ?? "currentColor",
-                      label: item.label ?? item.key,
-                      value: write[at]?.(value, point.x) ?? value,
-                    }
-                  : [];
-              }))
-          }
+          rows={ownRows ? tooltipRows : undefined}
+          // The library colours a dot by the place of its row: a series left out has none.
+          showDots={!(ownRows && leftOut.size > 0)}
           valueFormat={
             typeof spec.valueFormat === "object"
               ? { ...spec.valueFormat, optionalDecimals: false }
               : undefined
           }
-          unit={
-            spec.valueFormat === "currency" || spec.valueFormat === "percent"
-              ? undefined
-              : (unit ?? undefined)
-          }
+          unit={tooltipUnit}
         />
       </BarChart>
     </div>
@@ -1825,6 +1889,49 @@ function Bars({
  */
 const GREYS_EXCLUDED =
   "[&_[data-slot=chart-selection-mark][data-selection=excluded]_:is(rect,path,circle)]:[fill:var(--chart-900)]";
+
+/**
+ * DG-557: the writers of the comparison and targets of a panel's bars, by their field, for those
+ * whose column is not written like the axis: another unit or format, or series written apart. On
+ * shares a target stands on the percent axis as it is, so it is written like its ticks.
+ */
+function besideWriters(
+  plot: ChartSheetModel["plot"],
+  panel: SheetPanel,
+  comparison: string | undefined,
+  shares: boolean,
+) {
+  const apart = writesApart(panel.series);
+  const fields = [
+    ...Object.keys(plot.columnUnits)
+      .filter((column) => designColumnField(column) === comparison)
+      .map((column) => [comparison as string, column]),
+    ...panel.marks.targets.map((target) => [
+      targetKey(target.id),
+      target.column,
+    ]),
+  ] as [string, string][];
+  return Object.fromEntries(
+    fields.flatMap(([field, column]) => {
+      if (shares) {
+        const write = (value: number) =>
+          sheetValueText(plot, { unit: plot.unit }, value);
+        return [[field, write] as const];
+      }
+      const own = plot.columnUnits[column];
+      if (
+        !own ||
+        (!apart &&
+          own.unit === plot.unit &&
+          JSON.stringify(own.writing.format) === JSON.stringify(plot.format))
+      )
+        return [];
+      const write = (value: number) =>
+        sheetValueText({ ...plot, decimals: decimalsOf(value) }, own, value);
+      return [[field, write] as const];
+    }),
+  );
+}
 
 /** The chart through the library's general drawing: one chart, every series. */
 function AutoDrawing({
@@ -2048,16 +2155,18 @@ function AutoDrawing({
     [plot, panel, fades, linkedIndex, xTexts],
   );
   const resolves = linksBars || setsApart;
-  // DG-557: a share is read out with the amount behind it.
+  // DG-557: a share is read out with the amount behind it. A period with no amount above 0 has no
+  // share: its amount is read alone, and null says there is no amount either.
   const writeShare = (at: number, x: unknown) => {
     const index = xTexts
       ? xTexts.indexOf(String(x))
       : sheetXIndex(plot, x as ChartHoverCategory);
     const item = panel.series[at];
     const share = item && panel.data[index]?.[item.dataKey];
-    return item && typeof share === "number"
+    if (!item) return null;
+    return typeof share === "number"
       ? shareText(plot, item, share, index)
-      : null;
+      : (item.amountTexts?.[index] ?? null);
   };
   // The library names the datum of a click before the click reaches the stage around it:
   // its series, and its x value (DG-563: a second click selects that one value).
@@ -2132,6 +2241,7 @@ function AutoDrawing({
             return item ? sheetValueText(plot, item, share) : "";
           }}
           writeAt={writeShare}
+          noValue={chartWords(plot.language).noValue}
           labelled={
             placement
               ? (seriesKey) => labelledRow(spec.data, seriesKey, placement)
@@ -2150,6 +2260,25 @@ function AutoDrawing({
             marker: "tick" as const,
           }))}
           atOnce={atOnce}
+          noValue={chartWords(plot.language).noValue}
+          leftOut={
+            new Set(
+              library.series
+                .map(({ key }) => key)
+                .filter(
+                  (key) =>
+                    !panel.series.some(
+                      (one) => one.name === key || one.dataKey === key,
+                    ),
+                ),
+            )
+          }
+          beside={besideWriters(
+            plot,
+            panel,
+            spec.comparison?.key,
+            model.form.shares,
+          )}
           spec={spec}
           lying={model.form.lying}
           dates={xTexts !== null}

@@ -1297,7 +1297,13 @@ export function chartSheetModel(authoredChart, options = {}) {
       y: {
         domain: scale.domain,
         // A small panel names the two ends of its axis; one chart, every step.
-        ticks: split ? [scale.domain[0], scale.domain.at(-1)] : scale.ticks,
+        // DG-557: without any value to place, the axis writes no number of its own.
+        ticks:
+          span === null && all === null
+            ? []
+            : split
+              ? [scale.domain[0], scale.domain.at(-1)]
+              : scale.ticks,
       },
     };
   });
@@ -1395,6 +1401,20 @@ export function chartSheetModel(authoredChart, options = {}) {
       },
       unit: values.unit,
       decimals: values.decimals,
+      // DG-557: how each column writes its values, for a comparison or a target beside the series.
+      columnUnits: Object.fromEntries(
+        chart.data.columns.map(({ key, unit, format }) => [
+          key,
+          {
+            unit: unit ?? null,
+            writing: {
+              format:
+                format ??
+                ((unit ?? null) === values.unit ? values.format : undefined),
+            },
+          },
+        ]),
+      ),
       ...(values.format ? { format: values.format } : {}),
       ...(values.language ? { language: values.language } : {}),
       emphasis: {

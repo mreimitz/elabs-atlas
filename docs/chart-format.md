@@ -566,6 +566,9 @@ million on.
 - Pointing at a bar writes the value out in full, with the format's grouping and decimals and the
   unit, also where `short` shortens the axis. In stacked bars and the other drawings the tooltip
   follows the language only.
+- Where a value is missing, the tooltip of bars, and of areas drawn as shares, says "No value" in
+  the chart's language; a 0 in the data stays 0. Other drawings that the chart library makes
+  itself, such as areas, streams, scatters, waterfalls and pies, may still write 0 there.
 - On the date axis of drawings other than lines, `quarter` is not followed; key figures and
   tooltips write it.
 

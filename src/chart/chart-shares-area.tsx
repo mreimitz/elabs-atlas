@@ -138,6 +138,7 @@ export function SharesArea({
   plotHeight,
   write,
   writeAt,
+  noValue,
   labelled,
   ...linked
 }: {
@@ -149,6 +150,8 @@ export function SharesArea({
   write: (series: number, share: number) => string;
   /** The same in the tooltip, with the amount behind it; null at an x value without a share. */
   writeAt: (series: number, x: unknown) => string | null;
+  /** What the tooltip says for a series without a share, in the chart's language. */
+  noValue: string;
   /** Given, whether a series' share in a row is written on the chart. */
   labelled: ((key: string) => (row: Row) => boolean) | null;
 } & Pick<
@@ -235,18 +238,12 @@ export function SharesArea({
       <ChartTooltip
         showDots={false}
         rows={(point) =>
-          series.flatMap((item, index) => {
-            const value = writeAt(index, point[x]);
-            return value === null
-              ? []
-              : [
-                  {
-                    label: item.label ?? item.key,
-                    color: colors[index] ?? "currentColor",
-                    value,
-                  },
-                ];
-          })
+          series.map((item, index) => ({
+            label: item.label ?? item.key,
+            color: colors[index] ?? "currentColor",
+            // `point` holds the stacked edges, never read as a share.
+            value: writeAt(index, point[x]) ?? noValue,
+          }))
         }
       />
     </AreaChart>

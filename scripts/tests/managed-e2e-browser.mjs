@@ -87464,7 +87464,7 @@ async function fileImportWalk(origin, { admin, adminName }) {
     await createUi.opened();
     await createUi.type("document");
     await verify(
-      `${who}: on an Atlas without the service A file stays choosable, YAML only, with its one sentence`,
+      `${who}: on an Atlas without the service A file stays choosable, for YAML and for a workbook from Excel, with its one sentence`,
       async () => {
         await createUi.openMenu("start");
         await expect(createUi.optionsOf("start").first()).toHaveAttribute(
@@ -87474,7 +87474,7 @@ async function fileImportWalk(origin, { admin, adminName }) {
         await createUi.closeMenu("start");
         await createUi.cell("start", "A file");
         await expect(askForFile).toHaveAccessibleDescription(
-          "YAML only: converting PDF and Office files is not set up on this Atlas.",
+          "This Atlas takes YAML files here, and Excel files for a workbook",
           { timeout: 60000 },
         );
       },

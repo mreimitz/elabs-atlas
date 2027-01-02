@@ -682,6 +682,11 @@ test("import a Markdown folder on PostgreSQL", async (t) => {
       "---\nbrand: off\n---\n\n# Draft\n\n::::columns\n\nNever closed.\n",
     [ON_FILE]: "# On brand\n",
   };
+  const entriesOf = (byName) =>
+    Object.entries(byName).map(([name, text]) => ({
+      name,
+      data: Buffer.from(text, "utf8"),
+    }));
   const brandRows = async () =>
     (
       await db.query(
@@ -689,7 +694,7 @@ test("import a Markdown folder on PostgreSQL", async (t) => {
       )
     ).rows;
   assert.deepEqual(await brandRows(), []);
-  const broughtIn = await run(author, { files: branded });
+  const broughtIn = await run(author, { files: entriesOf(branded) });
   const plannedAs = (path) => item(broughtIn.preview, path).visibility;
   assert.equal(plannedAs(OFF_FILE), "shared");
   assert.equal(plannedAs(DRAFT_FILE), "private-draft");
@@ -705,15 +710,15 @@ test("import a Markdown folder on PostgreSQL", async (t) => {
     assert.deepEqual(row.details, { revisionId: row.head });
   }
   const settledBrand = await counts();
-  await run(author, { files: branded });
+  await run(author, { files: entriesOf(branded) });
   assert.deepEqual(await counts(), settledBrand);
   // On brand until now: this version is the switch. The other off-brand file only changes.
   await run(author, {
-    files: {
+    files: entriesOf({
       ...branded,
       [OFF_FILE]: `${branded[OFF_FILE]}\nOne more line.\n`,
       [ON_FILE]: `---\nbrand: off\n---\n\n${branded[ON_FILE]}`,
-    },
+    }),
   });
   const then = await brandRows();
   assert.equal(then.length, 3);

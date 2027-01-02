@@ -479,7 +479,7 @@ test("DG-594: a table in the Trash keeps its rows, hides them from links, and co
         });
         assert.equal(made.status, 201, made.body);
         await fixture(
-          "UPDATE revisions SET source_bytes=convert_to($1, 'UTF8') WHERE id=(SELECT head_revision_id FROM documents WHERE id=$2)",
+          "UPDATE revisions SET source_bytes=convert_to($1, 'UTF8'), content_hash='sha256:' || encode(sha256(convert_to($1, 'UTF8')), 'hex') WHERE id=(SELECT head_revision_id FROM documents WHERE id=$2)",
           [yaml, made.json.id],
         );
         return made.json.id;
@@ -567,10 +567,10 @@ test("DG-594: a table in the Trash keeps its rows, hides them from links, and co
           chartText(title, "Source: sample data."),
         );
         const approved = await w.publish(id);
-        assert.equal(approved.status, 200, approved.body);
+        assert.equal(approved.status, 201, approved.body);
         await w.save(author, id, chartText(title, "Source: a later draft."));
         await fixture(
-          `UPDATE revisions SET source_bytes=convert_to($1, 'UTF8') WHERE id=(${readingVersion})`,
+          `UPDATE revisions SET source_bytes=convert_to($1, 'UTF8'), content_hash='sha256:' || encode(sha256(convert_to($1, 'UTF8')), 'hex') WHERE id=(${readingVersion})`,
           [reading(title, released), id],
         );
         return id;

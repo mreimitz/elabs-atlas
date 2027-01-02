@@ -5977,7 +5977,7 @@ test("DG-588 a table published to Public with its rows", async (t) => {
   // round. It stands still in the first with that table held, and the approval
   // comes to it then. The server repeats neither, so a deadlock is the 503 of
   // one of the two.
-  // Revert: in review-services.mjs `approveIn`, both lines `await holdTables();`.
+  // Revert: in review-services.mjs `approveIn`, the three calls `await holdTables();`.
   // The approval then holds the other table when it waits for this one.
   await t.test(
     "a workbook is approved while a person's answers in all its tables are erased",

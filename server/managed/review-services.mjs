@@ -7702,8 +7702,8 @@ export function createReviewServices(config) {
       if (merge.outcome === "conflicts") throw new StoreError("merge-conflict");
     }
     const text = merging ? merge.text : f.revisions[p.submittedRevisionId].yaml;
-    // DG-593: each way below calls it once, when its documents are locked and
-    // before it writes anything. Nothing to do for a request without tables.
+    // DG-593: each way below calls it once, when its last documents are locked
+    // and before it writes to a table. Nothing to do for a request without tables.
     // For one that took rows for charts `holdSentRows` has called it already,
     // as a chart is published before the ways below come to it.
     const holdTables = async () => {
@@ -7871,7 +7871,9 @@ export function createReviewServices(config) {
         text: await plannedText(text, drafts),
         folderId: target.folderId,
       });
-    if (!sent) await holdTables();
+    // A merge locks the documents of its parts below, so it holds them there.
+    // Its own save writes no table: tables and workbooks are never merged.
+    if (!merging && !sent) await holdTables();
     let merged = null;
     if (merging) {
       // The merged text is saved to the target as the approver's save
@@ -7931,6 +7933,7 @@ export function createReviewServices(config) {
         text: await plannedText(text, along),
         folderId: target.folderId,
       });
+      if (!sent) await holdTables();
       const d = await tx.documents.append({
         documentId: target.id,
         expectedHeadRevisionId: saved.headRevisionId,

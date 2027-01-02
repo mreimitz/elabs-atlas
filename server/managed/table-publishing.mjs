@@ -3892,7 +3892,7 @@ export function createTablePublishing({
    * The published tables whose values count as today's are documents as well,
    * so they come first (`stillOpen` asks about them again).
    *
-   * Nothing is written yet here, so this is where it is asked again whether a
+   * No table is written yet here, so this is where it is asked again whether a
    * copy would keep single values out of a whole table (`wholeAtApproval`), and
    * whether the table behind a copy of this request is gone for good
    * (`goneOriginals`), once those that are there are held.
@@ -4084,7 +4084,7 @@ export function createTablePublishing({
         sent: answers?.rows === "copy",
       });
     if (answers || !(await inPublic(tx, state, target.folderId))) return moved;
-    // With answers this was asked before anything was written (`holdAll`).
+    // With answers this was asked before any table was written (`holdAll`).
     const [removed] = await goneOriginals(tx, { documentIds: [target.id] });
     if (removed)
       throw goneOriginalRefusal(

@@ -13,6 +13,7 @@ import { randomUUID } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
 import test from "node:test";
 import { loadTable } from "../../src/spec/table-source.mjs";
+import { proposalMergeMode } from "../../server/managed/proposal-merge.mjs";
 import { SHOWN_IN_PUBLIC } from "../../server/managed/table-in-public.mjs";
 import { storeBehind } from "../../server/managed/table-published.mjs";
 import {
@@ -705,7 +706,7 @@ test("every place where an approval can write a table's text lets its rows follo
   );
 });
 
-test("an approval holds all its tables once, before it writes anything", () => {
+test("an approval holds all its tables once, before it writes any table", () => {
   const text = readFileSync(
     new URL("../../server/managed/review-services.mjs", import.meta.url),
     "utf8",
@@ -722,21 +723,37 @@ test("an approval holds all its tables once, before it writes anything", () => {
     approval.slice(at("await lockPublished("), at("tx.idempotency.lockOnly(")),
     /tables\?\.documents/,
   );
-  // One call in each of the two ways: into a folder, and to a document there.
+  // One call in each of the three ways: into a folder, to a document there, and
+  // to a document there as a merge with what was published since.
   const calls = [...approval.matchAll(/await holdTables\(\);/g)].map(
     ({ index }) => index,
   );
   const other = at("const run = togetherRun(");
-  assert.equal(calls.length, 2);
+  assert.equal(calls.length, 3);
   assert.ok(at("const folderPlan = await draftPlan(") < calls[0]);
   assert.ok(calls[0] < at("approveIntoFolder(") && calls[0] < other);
   assert.ok(at(": await draftPlan(", other) < calls[1]);
-  for (const write of [
-    "preparedCommands.execute(",
-    "await rowsFollow(",
-    "await publishDocumentProposal(",
-  ])
-    assert.ok(calls[1] < at(write), write);
+  assert.match(
+    approval.slice(0, calls[1]),
+    /if \(!merging && !sent\) $/,
+    "a merge does not hold them here",
+  );
+  // A merge locks documents until its parts are planned: documents come before
+  // tables, so it holds the tables after that, directly before it writes the version
+  // it publishes. Its save before that writes no table: neither kind is merged.
+  for (const kind of ["table", "workbook"])
+    assert.equal(proposalMergeMode(kind), null, kind);
+  const merge = at("preparedCommands.execute(");
+  assert.ok(calls[1] < merge);
+  assert.ok(at("await requireShownCharts(", merge) < calls[2]);
+  assert.ok(at("await draftPlan(", merge) < calls[2]);
+  assert.ok(at("await productDefaultsPublished(", merge) < calls[2]);
+  assert.match(
+    approval.slice(calls[2]),
+    /^await holdTables\(\);\s*const d = await tx\.documents\.append\(/,
+  );
+  for (const write of ["await rowsFollow(", "await publishDocumentProposal("])
+    assert.ok(calls[2] < at(write), write);
   // Without tables it asks the database nothing.
   assert.match(
     approval.slice(at("const holdTables = ")),

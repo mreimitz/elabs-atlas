@@ -36,6 +36,8 @@ import { TOOL_GROUPS } from "./groups.mjs";
 export const TOOL_ERROR_CODES = Object.freeze([
   "invalid-request",
   "request-too-large",
+  // DG-592: spreadsheet, a file that is neither Excel nor CSV.
+  "unsupported-media-type",
   "not-found",
   "forbidden",
   "precondition-failed",

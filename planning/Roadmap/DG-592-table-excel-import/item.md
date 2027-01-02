@@ -31,7 +31,7 @@ Most tables people bring to Atlas live in Excel today. Today's file import turns
 - [ ] Import window: Sheets (list with what each becomes, the sheet drawn with its regions coloured, a switch per table), Formulas and rules (the comparison first, then each formula with its translation), Not brought in (each item with why); Name; Create workbook
 - [ ] Files up to 200 MiB; one million rows imported in pages with progress and Stop; CSV with separator and encoding detected
 - [ ] The Create window asks "A workbook or a document" for Excel; the document path is today's file import
-- [ ] MCP `table_import` `plan` (returns the plan and the comparison) and `commit`
+- [ ] MCP `spreadsheet` `plan` (returns the plan and the comparison) and `commit`
 
 - [ ] Assistant parity (owner rule 2026-12-18: an agent can do over MCP everything a person can do in the UI): every row of "Assistant parity" works over MCP, documented in `docs/managed-mcp.md`, with the contract version raised; the served skill is updated as that section says; a fresh assistant session with only MCP and the served skill imports the budget sample, reads the differences of the comparison and their causes, leaves one table out and creates the workbook, recorded in the item's log
 ## Scope
@@ -44,13 +44,13 @@ What a person does in this item: Upload an Excel or CSV file, read the plan (she
 
 | In the UI | Over MCP |
 | --- | --- |
-| Bring the file | The existing `file_import` staging, extended to 200 MiB in parts for table imports |
-| Read the plan and comparison | `table_import plan` (nothing written) |
-| Choose and create | `table_import commit {keep: [...], names}` |
-| Progress, stop | `table_import status`, `table_import stop` |
+| Bring the file | `spreadsheet plan` answers a short-lived upload link; the file goes there in parts, up to 200 MiB |
+| Read the plan and comparison | `spreadsheet plan` works it out, `spreadsheet status` reads it (no document made) |
+| Choose and create | `spreadsheet commit {name, leftOut, suggestions, dates, savedValues}` |
+| Progress, stop | `spreadsheet status`, `spreadsheet stop` |
 | Excel as a document | `file_import` as today |
 
-Operations behind `table_import`, which has no MCP tool yet: `startTableImport`, `readTableImport`, `stopTableImport`, `sendTableImportPart`, `putTableImportTransferPart`, `finishTableImport`, `commitTableImport`.
+Operations behind the MCP tool `spreadsheet` (`putTableImportTransferPart` is the route of its upload link): `startTableImport`, `readTableImport`, `stopTableImport`, `sendTableImportPart`, `putTableImportTransferPart`, `finishTableImport`, `commitTableImport`.
 
 Skill: Adds Excel import to `references/tables.md`.
 

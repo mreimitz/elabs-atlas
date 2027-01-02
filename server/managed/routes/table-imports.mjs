@@ -57,7 +57,7 @@ const METHODS = Object.freeze([
 const PART_TYPE = /^application\/octet-stream$/i;
 const NUMBER = /^[1-9]\d{0,5}$/;
 /** The choices of a file with many tables: keys of tables and columns, never values. */
-const COMMIT_BYTES = 256 * 1024;
+export const COMMIT_BYTES = 256 * 1024;
 
 const anonymous = () =>
   new TransportError(

@@ -508,6 +508,9 @@ test("DG-334, DG-333: the server instructions stay within the 8,000-character bu
     blocks: stub,
     // DG-388 milestone 5: file_import and file_import_status need the import jobs.
     fileImports: { start() {}, status() {} },
+    // DG-592: the spreadsheet tool needs the import services and its check.
+    tableImports: { start() {} },
+    importCheck: async (actor) => actor,
     // DG-584: the table tool needs the row services' five methods; DG-583
     // adds hiddenColumns (describe's hidden columns).
     tableRows: {

@@ -65,7 +65,7 @@ export const GROUP_PURPOSES = Object.freeze({
   charts:
     "Charts: the chart format, read, create, validate, write and list (chart).",
   tables:
-    "Tables: what a table holds (its columns, units and weaknesses), read its rows in pages and add, change or delete rows (table); workbooks, several tables made together from a template, copied cells or a CSV file, and table templates (workbook).",
+    "Tables: what a table holds (its columns, units and weaknesses), read its rows in pages and add, change or delete rows (table); workbooks, several tables made together from a template, copied cells or a CSV file, and table templates (workbook); import an Excel or CSV file as tables (spreadsheet).",
 });
 
 /**
@@ -256,7 +256,8 @@ const MEMBERS = {
   charts: ["chart"],
   // DG-584: the opt-in table facade.
   // DG-587: and the workbook facade beside it.
-  tables: ["table", "workbook"],
+  // DG-592: and the import of an Excel or CSV file.
+  tables: ["table", "workbook", "spreadsheet"],
 };
 
 const GROUP_OF = new Map(

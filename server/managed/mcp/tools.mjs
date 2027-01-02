@@ -111,6 +111,7 @@ import { sharedArrangementTools } from "./shared-arrangement-tools.mjs";
 import { imageTools } from "./image-tools.mjs";
 import { blockTools } from "./block-tools.mjs";
 import { fileImportTools } from "./file-import-tools.mjs";
+import { spreadsheetTools } from "./spreadsheet-tools.mjs";
 import {
   DESIGN_WRITE_KINDS,
   designTools,
@@ -842,6 +843,8 @@ export function createManagedTools({
   // DG-542: the whiteboard's verbs render and export.
   whiteboardExports,
   fileImports,
+  tableImports,
+  importCheck,
   toolGroups,
   appOrigin,
   clock = Date.now,
@@ -4950,6 +4953,11 @@ export function createManagedTools({
   )
     tools.push(
       ...fileImportTools({ tool, envelope: withEnvelope, fileImports }),
+    );
+  // DG-592: an Excel or CSV file made into tables, over the import services.
+  if (typeof tableImports?.start === "function" && importCheck)
+    tools.push(
+      ...spreadsheetTools({ tableImports, check: importCheck, clock }),
     );
   if (illustrationBuild)
     tools.push(

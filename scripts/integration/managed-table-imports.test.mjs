@@ -25,6 +25,9 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 import pg from "pg";
 import { createFolderServices } from "../../server/managed/folder-services.mjs";
+import { createMcpProtocol } from "../../server/managed/mcp/protocol.mjs";
+import { withRetryKey } from "../../server/managed/mcp/retry-keys.mjs";
+import { spreadsheetTools } from "../../server/managed/mcp/spreadsheet-tools.mjs";
 import { StoreError } from "../../server/managed/store-errors.mjs";
 import { createPostgresStore } from "../../server/managed/postgres.mjs";
 import { aggregateEtag } from "../../server/managed/preconditions.mjs";
@@ -624,6 +627,98 @@ test("DG-592 imports: a file in parts, its plan, its end", async (t) => {
       }
       return Promise.allSettled(ends);
     };
+
+    // Reverts: `uploadLink` or `finish` in verb plan of mcp/spreadsheet-tools.mjs; its `commit`.
+    await scenario(
+      "over the MCP tool and the link, with the real worker: the budget file becomes one workbook",
+      async () => {
+        const services = server({ startWorker: undefined });
+        const protocol = createMcpProtocol({
+          tools: spreadsheetTools({
+            tableImports: services,
+            check: async (actor) => actor,
+          }).map(withRetryKey),
+        });
+        const actor = await withKey(author);
+        const tool = async (args) => {
+          const { result } = await protocol.request(
+            {
+              kind: "request",
+              jsonrpc: "2.0",
+              id: 1,
+              method: "tools/call",
+              params: { name: "spreadsheet", arguments: args },
+            },
+            {
+              actor,
+              requestId: randomUUID(),
+              logger() {},
+              bodyBytes: Buffer.byteLength(JSON.stringify(args)),
+            },
+          );
+          assert.notEqual(result.isError, true, result.content[0].text);
+          return JSON.parse(result.content[0].text);
+        };
+        const bytes = await readFile(FIXTURE);
+        const made = await tool({
+          verb: "plan",
+          folderId: brand.id,
+          fileName: "Budget.xlsx",
+          bytes: bytes.length,
+        });
+        const at = { folderId: made.folderId, importId: made.importId };
+        for (const number of made.upload.missing) {
+          const part = Buffer.from(
+            bytes.subarray((number - 1) * PART, number * PART),
+          );
+          const { pathname } = new URL(
+            made.upload.url.replace("{number}", number),
+          );
+          const answer = await call(w.port, pathname, {
+            method: "PUT",
+            headers: { "Content-Length": String(part.length) },
+            body: part,
+          });
+          assert.equal(answer.status, 200, answer.body);
+        }
+        await tool({ verb: "plan", ...at });
+        let read;
+        const reached = (...states) =>
+          until(async () => {
+            read = await tool({ verb: "status", ...at });
+            return states.includes(read.state);
+          }, 60_000);
+        await reached("ready", "failed");
+        assert.equal(read.state, "ready", JSON.stringify(read.error));
+        assert.equal(read.plan.tables.count, 4);
+        const { plan } = await tool({
+          verb: "status",
+          ...at,
+          section: "suggestions",
+        });
+        await tool({
+          verb: "commit",
+          ...at,
+          name: "Budget from an assistant",
+          suggestions: plan.items.map(({ from, column, to }) => ({
+            from,
+            column,
+            to,
+          })),
+        });
+        await reached("done", "failed");
+        assert.equal(read.state, "done", JSON.stringify(read.error));
+        assert.equal(read.result.tables, 4);
+        const book = await call(
+          w.port,
+          `/api/v1/documents/${read.result.documentId}`,
+          { headers: w.headers(author) },
+        );
+        assert.equal(book.status, 200, book.body);
+        await services.stop({ actor, ...at });
+        await services.idle();
+      },
+    );
 
     // Reverts: migration 188 and its grants; `sha256(token)` in table-import-links.mjs; `end` in
     // finish; the DELETE by import in the repository's `replace`.

@@ -16011,7 +16011,7 @@
       "post": {
         "operationId": "startTableImport",
         "summary": "start an Excel or CSV import",
-        "description": "DG-592. Names an Excel (.xlsx, .xlsm) or CSV file and its exact size; nothing of the file is sent yet, and no import makes a table or a document before a later step does. The folder must be visible (else 404) and the caller able to create a document in it (document.create; else 403); both are decided again at every step. A file name with another extension is 415 unsupported-media-type and a size above the server's limit (200 MiB by default) 413 request-too-large. 201 TableImport in state uploading says how the file is cut: parts parts of partBytes, the last one holding the rest. The Idempotency-Key is required: the same key with the same folder, name and size answers the same import with 200 and replayed true, with another one 409 conflict. One person has one import arriving or being worked out at a time (operator setting): another start is 429 capacity-exceeded with reason file-imports-running and import naming the running one, which the caller may stop; the same code without import means that the file sizes kept for the caller, or for everybody, are used up. An import is kept for 30 minutes after its last finished step and is then deleted with its file. MCP follow-up: DG-592's slice D3, the tool table_import.",
+        "description": "DG-592. Names an Excel (.xlsx, .xlsm) or CSV file and its exact size; nothing of the file is sent yet, and no import makes a table or a document before a later step does. The folder must be visible (else 404) and the caller able to create a document in it (document.create; else 403); both are decided again at every step. A file name with another extension is 415 unsupported-media-type and a size above the server's limit (200 MiB by default) 413 request-too-large. 201 TableImport in state uploading says how the file is cut: parts parts of partBytes, the last one holding the rest. The Idempotency-Key is required: the same key with the same folder, name and size answers the same import with 200 and replayed true, with another one 409 conflict. One person has one import arriving or being worked out at a time (operator setting): another start is 429 capacity-exceeded with reason file-imports-running and import naming the running one, which the caller may stop; the same code without import means that the file sizes kept for the caller, or for everybody, are used up. An import is kept for 30 minutes after its last finished step and is then deleted with its file. MCP: the tool spreadsheet (DG-592).",
         "security": [
           {
             "managedSession": []
@@ -77917,6 +77917,21 @@
         "authorization": "DG-388 milestone 5. No HTTP twin: reads one file import job by id and the key's person (subject bound in the query), so another person's job, administrators included, and an unknown id are the same not-found. A running job whose lease ended belonged to a process that is gone and is written failed interrupted (503, retryable) by the read that finds it. Answers the stored outcome only: documentId, revisionId, title and report for a done job, the public error for a failed one; the draft itself is read with document_read under document.read."
       },
       {
+        "name": "spreadsheet",
+        "group": "tables",
+        "operations": [
+          "startTableImport",
+          "sendTableImportPart",
+          "putTableImportTransferPart",
+          "finishTableImport",
+          "readTableImport",
+          "commitTableImport",
+          "stopTableImport"
+        ],
+        "actions": ["mcp.connect", "document.create"],
+        "authorization": "DG-592 slice D3, opt-in group tables. Each verb calls the same services as the hosted import routes, as the key's person, with the same checks; nothing in the tool decides, and a refusal is worded as those routes word it. plan without importId is startTableImport (folder visible and document.create, decided again at every step). The file never passes through the model: plan answers a short-lived upload link that takes the parts (putTableImportTransferPart; sendTableImportPart is the browser's way to the same service). plan with importId reads the import and, when every part is there, finishes it; no document is made. status is readTableImport, the plan in sections of at most 64 KiB. commit is commitTableImport with the person's choices; in Public only with editLive, because the workbook of an import is published at once. stop is stopTableImport. Another person's, an expired, a stopped and an unknown import are the same not-found. plan, status and commit may ask for an early sign-in check when the key's check is near its end, and the mcp.connect decision then passes again."
+      },
+      {
         "name": "illustration_build",
         "group": "diagrams",
         "operations": [],
@@ -78036,7 +78051,8 @@
         "whiteboard",
         "chart",
         "table",
-        "workbook"
+        "workbook",
+        "spreadsheet"
       ]
     },
     "deprecation": {
@@ -78374,20 +78390,6 @@
           "workItem": "DG-557",
           "note": "The charts of one document of a folder publication. An assistant reads a single proposal's charts with proposal verb charts; the folder read gets no tool yet, because a folder approval takes no publishedChartsDigest.",
           "operations": ["getFolderPublicationItemCharts"]
-        },
-        {
-          "family": "table-imports",
-          "workItem": "DG-592",
-          "operations": [
-            "startTableImport",
-            "readTableImport",
-            "stopTableImport",
-            "sendTableImportPart",
-            "finishTableImport",
-            "commitTableImport",
-            "putTableImportTransferPart"
-          ],
-          "note": "Slice D3 of DG-592 brings the tool spreadsheet (plan and commit)."
         }
       ],
       "unclassified": {

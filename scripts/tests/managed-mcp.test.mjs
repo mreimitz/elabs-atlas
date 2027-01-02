@@ -622,6 +622,23 @@ function fakeAdapters({ overrides = {}, clock = Date.now } = {}) {
         startedAt: "2026-11-24T10:00:00.000Z",
       })),
     },
+    // DG-592: the spreadsheet import (start, link, finish, read, commit, stop).
+    tableImports: Object.fromEntries(
+      ["start", "uploadLink", "finish", "read", "commit", "stop"].map(
+        (name) => [
+          name,
+          method(`tableImports.${name}`, ({ folderId, importId = ID(91) }) => ({
+            importId,
+            folderId,
+            state: "uploading",
+            parts: 1,
+            progress: { partsReceived: [] },
+          })),
+        ],
+      ),
+    ),
+    // Its early sign-in check answers the call's own actor here.
+    importCheck: async (actor) => actor,
     // DG-333 (owner decision 2026-11-24, "Assistants too"): the served skill package,
     // guide verbs skills and skill-file.
     skills: createSkillService({ build: "managed-mcp-test" }),
@@ -1577,6 +1594,7 @@ const VALID = {
     fileName: "report.pdf",
   },
   file_import_status: { jobId: ID(90) },
+  spreadsheet: { verb: "status", folderId: ID(1), importId: ID(91) },
   document_block_list: { documentId: ID(2) },
   document_block_get: { documentId: ID(2), blockId: ID(80) },
   document_block_put: {
@@ -1863,6 +1881,9 @@ test("mcpAdapter refuses an incomplete or unsafe configuration", () => {
     { ...base, images: {} },
     { ...base, images: null },
     // DG-388 milestone 5: a file import adapter needs start and status.
+    // DG-592: the import services with every method, and their check.
+    { ...base, tableImports: { ...adapters.tableImports, uploadLink: 1 } },
+    { ...base, importCheck: {} },
     { ...base, fileImports: {} },
     { ...base, fileImports: null },
     { ...base, fileImports: { ...adapters.fileImports, status: undefined } },
@@ -2468,6 +2489,8 @@ test("tools/list matches the documented tools, arguments and hints", async (t) =
       entry.name !== "table" &&
       // DG-587: and the workbook facade.
       entry.name !== "workbook" &&
+      // DG-592: and the spreadsheet import.
+      entry.name !== "spreadsheet" &&
       // DG-494: reads without publicationIds, replaces the list with them.
       entry.name !== "admin_home_featured" &&
       // DG-388 milestone 5: file_import creates a draft (in its job).

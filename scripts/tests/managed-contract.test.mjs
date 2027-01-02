@@ -4284,6 +4284,9 @@ test("hosted MCP: one endpoint outside the cookie API, with the server's version
     blocks: stub,
     // DG-388 milestone 5: file_import and file_import_status need the import jobs.
     fileImports: { start() {}, status() {} },
+    // DG-592: the spreadsheet tool needs the import services and its check.
+    tableImports: { start() {} },
+    importCheck: async (actor) => actor,
     flow: {
       fromDirection() {},
       placeholders() {},
@@ -4447,6 +4450,8 @@ test("hosted MCP: one endpoint outside the cookie API, with the server's version
     // DG-584: the table facade (group tables).
     "table",
     "workbook",
+    // DG-592: the spreadsheet import (group tables).
+    "spreadsheet",
   ]);
   // DG-227 folded the six story tools into the story facade: the major bump to 4.
   // DG-596 refuses chart formulas in the old chart language: the major bump to 5.

@@ -181,6 +181,11 @@ const FACADE_VERBS = Object.freeze({
     set: { kind: "live", documents: (args) => [args.workbook] },
     "set-list": { kind: "live", documents: (args) => [args.workbook] },
   }),
+  // DG-592: the workbook of an import is made in the folder the import names
+  // and has no Personal copy to go to: in Public only with editLive.
+  spreadsheet: Object.freeze({
+    commit: { kind: "live", folders: (args) => [args.folderId] },
+  }),
   story: Object.freeze({
     write: { kind: "save" },
     create: { kind: "create", field: "folderId" },

@@ -558,7 +558,9 @@ const pastWriteBound = (text) =>
  *   DG-319) is optional and adds tags_get, tags_set and tags_suggest.
  *   `blocks` (blockAdapter, DG-165) is optional and adds
  *   document_block_list, document_block_get, document_block_put and
- *   document_block_delete. `fileImports` (file-import-services.mjs with `start` and
+ *   document_block_delete. `tableImports` (table-import-services.mjs) with
+ *   `importCheck` (mcp/connect.mjs mcpEarlyCheck) adds the spreadsheet tool (DG-592).
+ *   `fileImports` (file-import-services.mjs with `start` and
  *   `status`, DG-388 milestone 5) is optional and adds file_import and
  *   file_import_status. Any other key is ignored, so composition may pass its whole
  *   dependency object.
@@ -625,6 +627,8 @@ export function mcpAdapter({
   tags,
   blocks,
   fileImports,
+  tableImports,
+  importCheck,
   skills,
   toolGroups,
   retries,
@@ -747,6 +751,16 @@ export function mcpAdapter({
       !hasMethods(tableDownloads, ["plan", "setting", "setSetting"])) ||
     (fileImports !== undefined &&
       !hasMethods(fileImports, ["start", "status"])) ||
+    (tableImports !== undefined &&
+      !hasMethods(tableImports, [
+        "start",
+        "uploadLink",
+        "finish",
+        "read",
+        "commit",
+        "stop",
+      ])) ||
+    (importCheck !== undefined && typeof importCheck !== "function") ||
     (skills !== undefined &&
       !hasMethods(skills, ["manifest", "file", "paths"])) ||
     !Array.isArray(allowedOrigins) ||
@@ -886,6 +900,9 @@ export function mcpAdapter({
       // DG-591: download plans, and the switch in the item's access tools.
       tableDownloads,
       fileImports,
+      // DG-592: the spreadsheet tool, and its early sign-in check.
+      tableImports,
+      importCheck,
       // DG-333 "Served skill": guide's skill package verbs.
       skills,
       toolGroups,

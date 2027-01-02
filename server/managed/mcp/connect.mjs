@@ -94,7 +94,7 @@ export function mcpBearerAuthentication({ authenticateApiKey, connect } = {}) {
 
 /**
  * DG-592: the one function for an MCP tool whose call starts or continues work that outlives it
- * (`spreadsheet`: finish, commit, status, uploadLink). `check(actor, {requestId})` answers the
+ * (`spreadsheet`: start, finish, commit, status, uploadLink). `check(actor, {requestId})` answers the
  * actor to go on with. It is the call's own, unless an early check of the key brought a newer one
  * (`refreshEarly` in api-keys.mjs); that one passes the mcp.connect decision again, as after any
  * other directory check. The tool hands this actor to the import services and works out its

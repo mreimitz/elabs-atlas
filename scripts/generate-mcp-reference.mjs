@@ -98,6 +98,9 @@ const ADAPTERS = [
   "skills",
   // DG-584: the table tool's row services.
   "tableRows",
+  // DG-592: the spreadsheet tool and its early sign-in check.
+  "tableImports",
+  "importCheck",
 ];
 
 function inert() {

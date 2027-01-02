@@ -166,6 +166,7 @@ import {
 } from "./routes/mcp.mjs";
 import {
   createMcpConnectGate,
+  mcpEarlyCheck,
   mcpBearerAuthentication,
 } from "./mcp/connect.mjs";
 import { aggregateEtag } from "./preconditions.mjs";
@@ -2931,6 +2932,7 @@ function composeWith({
         const contentQueryServices = (
           seams.createContentQueryServices ?? createContentQueryServices
         )(catalogConfig);
+        const connect = createMcpConnectGate(serviceConfig).authorize;
         dependencies.mcp = mcpAdapter({
           // The configured public origin (never a request header): tool
           // results name where a document opens in the web app.
@@ -3021,6 +3023,18 @@ function composeWith({
             typeof dependencies.fileImports?.start === "function"
               ? dependencies.fileImports
               : undefined,
+          // DG-592: the spreadsheet tool over the import services; only its
+          // calls may ask for an early sign-in check (mcp/connect.mjs).
+          ...(dependencies.tableImports &&
+          typeof keyAuthentication.refreshEarly === "function"
+            ? {
+                tableImports: dependencies.tableImports,
+                importCheck: mcpEarlyCheck({
+                  refreshEarly: keyAuthentication.refreshEarly,
+                  connect,
+                }),
+              }
+            : {}),
           // DG-333 "Served skill": guide's skill package verbs (owner decision
           // 2026-11-24, "Assistants too").
           skills: dependencies.skills,
@@ -3138,7 +3152,7 @@ function composeWith({
           ...(seams.mcpRateLimit ? { rateLimit: seams.mcpRateLimit } : {}),
           authenticateBearer: mcpBearerAuthentication({
             authenticateApiKey: keyAuthentication.authenticateApiKey,
-            connect: createMcpConnectGate(serviceConfig).authorize,
+            connect,
           }),
         });
       }

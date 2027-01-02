@@ -384,13 +384,23 @@ async function fillPart(
     await expect(modal).toBeVisible({ timeout: 30000 });
     await modal.getByRole("tab", { name: "Appearance" }).click();
   };
+  // A list that fades out is still the top layer and still takes the next key.
+  const listGone = async () => {
+    await expect(admin.getByRole("listbox")).toHaveCount(0);
+    await expect(list).toBeFocused();
+  };
   /** Open the list and take its first ("Home") or last ("End") entry. */
   const take = async (end) => {
     await list.focus();
     await admin.keyboard.press("Enter");
     await expect(admin.getByRole("listbox")).toBeVisible();
     await admin.keyboard.press(end);
+    const options = admin.getByRole("option");
+    await expect(
+      end === "Home" ? options.first() : options.last(),
+    ).toBeFocused();
     await admin.keyboard.press("Enter");
+    await listGone();
   };
   const save = async () => {
     await modal.locator('[data-slot="element-edit-save"]').click();
@@ -421,6 +431,8 @@ async function fillPart(
     });
     await shot(admin, `brand-fill-control-${scheme}`);
     await admin.keyboard.press("Escape");
+    await listGone();
+    await expect(modal).toBeVisible();
     await admin.keyboard.press("Escape");
     await expect(modal).toHaveCount(0);
   }

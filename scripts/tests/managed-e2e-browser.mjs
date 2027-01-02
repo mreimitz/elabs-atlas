@@ -38000,6 +38000,12 @@ parts:
       await expect(page).toHaveAttribute("data-problem", "none", {
         timeout: 60000,
       });
+      // A placed chart is read only when it comes near the view, and the first one fills it.
+      await draws(page, [ownLine], []);
+      await page
+        .locator('[data-embed-directive="chart-asset"]')
+        .nth(1)
+        .scrollIntoViewIfNeeded();
       await draws(page, [ownLine, newLine], [oldLine]);
     },
   );

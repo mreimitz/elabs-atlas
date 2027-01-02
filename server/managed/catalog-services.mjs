@@ -40,6 +40,7 @@ import { MAX_SOURCE_BYTES } from "./repositories/hosted-catalog.mjs";
 import { boundedMetadata, createSourceSelection } from "./source-selection.mjs";
 import { effectiveFolderAccess } from "./policy.mjs";
 import { descriptorOf } from "./catalog-publisher.mjs";
+import { publishedTitle } from "./projections.mjs";
 import { designCatalogOf, designEntryDetail } from "./design-catalog.mjs";
 import { subjectData } from "./design-resolution.mjs";
 import {
@@ -337,11 +338,12 @@ export function createHostedCatalogServices(config) {
       /** The catalog file behind each slot: Public's published files, then the overlay's. */
       files: async () => {
         const files = new Map();
-        for (const file of base.seeded
+        for (const { displayMetadata, ...file } of base.seeded
           ? await tx.catalogs.publishedFiles()
           : [])
           files.set(slotKey(file.role, file.vendor), {
             ...file,
+            title: publishedTitle(displayMetadata),
             origin: "public",
           });
         for (const [slot, s] of placed)

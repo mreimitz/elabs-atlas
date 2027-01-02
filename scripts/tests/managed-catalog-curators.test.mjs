@@ -203,7 +203,7 @@ function world() {
             vendor: vendor === "null" ? null : vendor,
             documentId,
             publicationId: `${documentId}-p`,
-            title: documentId,
+            displayMetadata: { status: "recorded", title: documentId },
           };
         }),
     },

@@ -2,10 +2,14 @@
 // publication by the title recorded with that publication, never by the draft's newer one.
 // The real services and `personalCatalog` run against a fake transaction and an injected facts
 // loader; every decision comes from the real policy evaluator over the shared fixture.
+// The list of Public files runs the real repository function over a fake `tx.query`: its rows
+// carry the document's title and the recorded one, so reading the wrong one fails here. The SQL
+// join itself is only proven on a database (hosted-catalog-routes.test.mjs).
 import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { createHostedCatalogServices } from "../../server/managed/catalog-services.mjs";
+import { catalogRepositories } from "../../server/managed/repositories/catalog.mjs";
 import { fixture, NOW } from "./managed-policy-fixtures.mjs";
 import { releaseDesignText } from "./helpers/release-design.mjs";
 
@@ -42,7 +46,10 @@ const DRAFT = "Draft name nobody published";
  * One catalog file in the team folder: published at `k1`, with a newer draft `k2` and a newer
  * title on the document. Alice reads the team folder (publications only), Bob contributes to it.
  */
-function world(displayMetadata = { status: "recorded", title: PUBLISHED }) {
+function world(
+  displayMetadata = { status: "recorded", title: PUBLISHED },
+  publicRows = [],
+) {
   const f = fixture();
   const { documents, revisions, publications } = f.facts;
   Object.assign(documents.catalog, {
@@ -83,6 +90,7 @@ function world(displayMetadata = { status: "recorded", title: PUBLISHED }) {
       withMetadataBudget: () => ({
         metadataConsumption: () => ({ total: 0 }),
         subjects: { get: async ({ id }) => subject(id) },
+        folders: { ownsInCatalog: async () => false },
         catalogs: {
           readOwnCatalogDocuments: async () => ({
             documents: [],
@@ -119,7 +127,8 @@ function world(displayMetadata = { status: "recorded", title: PUBLISHED }) {
       version: async () => "1",
       read: async () => ({ version: "1", sources: [], images: [] }),
     },
-    catalogs: { publishedFiles: async () => [] },
+    catalogs: catalogRepositories({ query: async () => ({ rows: publicRows }) })
+      .catalogs,
   });
   const services = createHostedCatalogServices({
     store: { read: (fn) => fn(tx()), transaction: (fn) => fn(tx()) },
@@ -137,6 +146,9 @@ function world(displayMetadata = { status: "recorded", title: PUBLISHED }) {
     }),
   });
   return {
+    async publicFiles(who) {
+      return (await services.readAll({ actor: people[who] })).files;
+    },
     async mine(who) {
       const answer = await services.readAll({
         actor: people[who],
@@ -190,3 +202,50 @@ test("one services instance gives a draft reader the current title and text and 
       who,
     );
 });
+
+/** A registered Public file as the query answers it, for a slot nothing else fills. */
+const publicRow = (recorded) => ({
+  role: "parts",
+  vendor: "gcp",
+  document_id: "public-doc",
+  publication_id: "public-publication",
+  title: DRAFT,
+  display_status: recorded?.status ?? null,
+  recorded_title: recorded?.title ?? null,
+});
+const publicFile = (title) => ({
+  role: "parts",
+  vendor: "gcp",
+  documentId: "public-doc",
+  publicationId: "public-publication",
+  title,
+  origin: "public",
+  editable: false,
+});
+
+for (const [name, recorded, title] of [
+  [
+    "by the title recorded with its publication",
+    { status: "recorded", title: PUBLISHED },
+    PUBLISHED,
+  ],
+  [
+    "by the neutral title where the publication recorded none",
+    { status: "unavailable", title: null },
+    "Published document",
+  ],
+  [
+    "by the neutral title where the publication has no display record",
+    null,
+    "Published document",
+  ],
+])
+  test(`a Public file is named ${name}, in both views and for a draft reader too`, async () => {
+    const w = world(undefined, [publicRow(recorded)]);
+    for (const who of ["alice", "bob"]) {
+      // deepEqual also holds the answer to these keys: no `displayMetadata`.
+      assert.deepEqual(await w.publicFiles(who), [publicFile(title)], who);
+      const inMine = (await w.mine(who)).files.find((f) => f.vendor === "gcp");
+      assert.deepEqual(inMine, publicFile(title), who);
+    }
+  });

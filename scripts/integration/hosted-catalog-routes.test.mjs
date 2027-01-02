@@ -1340,4 +1340,112 @@ test("hosted catalog routes: seed, read, administrator writes, validation from t
   assert.equal(overStranded.status, 409, overStranded.body);
   assert.equal(overStranded.json.code, "conflict");
   assert.equal(await snowflakeDescription(), "A different change.");
+
+  // DG-593: a rename publishes nothing, so a catalog file keeps the title recorded with its
+  // publication for everyone who reads it from the Public list. These cases rename documents
+  // and stay at the end of the test.
+  const rename = async (documentId, title) => {
+    const current = await get(gail, `/api/v1/documents/${documentId}`);
+    assert.equal(current.status, 200, current.body);
+    const renamed = await send(
+      gail,
+      "PATCH",
+      `/api/v1/documents/${documentId}`,
+      { title },
+      { "If-Match": current.headers.etag },
+    );
+    assert.equal(renamed.status, 200, renamed.body);
+    assert.equal(renamed.json.title, title);
+  };
+  const fileOf = async (who, query, role, vendor) => {
+    const answer = await get(who, `/api/catalog/all${query}`);
+    assert.equal(answer.status, 200, answer.body);
+    return answer.json.files.find(
+      (f) => f.role === role && f.vendor === vendor,
+    );
+  };
+  const snowflakeFile = await fileOf(gail, "", "parts", "snowflake");
+  assert.equal(snowflakeFile.title, "Parts: snowflake");
+  await rename(snowflakeFile.documentId, "Renamed, not published");
+  // Erin reads the publication only, and has no catalog file of their own for the slot.
+  assert.equal(
+    (await get(erin, `/api/v1/documents/${snowflakeFile.documentId}`)).status,
+    404,
+  );
+  for (const [who, query] of [
+    [erin, ""],
+    [erin, "?scope=mine"],
+    // The administrator reads the draft and gets the recorded title all the same.
+    [gail, ""],
+    [gail, "?scope=mine"],
+  ]) {
+    const file = await fileOf(who, query, "parts", "snowflake");
+    assert.equal(file.origin, "public", query);
+    assert.equal(file.title, "Parts: snowflake", query);
+  }
+
+  // A shared file outside every Personal area, whose readers read publications only.
+  const teamFolder = await send(gail, "POST", "/api/v1/folders", {
+    parentId: null,
+    name: "Team catalog",
+    accessMode: "restricted",
+    owners: [user(gail)],
+    grants: [
+      { principal: user(gail), role: "folder-owner" },
+      { principal: user(dan), role: "reader" },
+    ],
+  });
+  assert.equal(teamFolder.status, 201, teamFolder.body);
+  // Public has no Azure parts file, so the slot is free for a shared one.
+  const teamDoc = await send(gail, "POST", "/api/v1/documents", {
+    folderId: teamFolder.json.id,
+    title: "Parts: azure",
+    kind: "catalog-entry",
+    yaml: "# Atlas parts — azure\nteam-part:\n  name: Team part\n  icon: lucide/box\n  kind: service\n  curated: true\n",
+    schemaVersion: "1",
+    dependencySelections: [],
+    catalogSource: {
+      format: "atlas-catalog-v1",
+      role: "parts",
+      vendor: "azure",
+    },
+  });
+  assert.equal(teamDoc.status, 201, teamDoc.body);
+  const teamProposal = await send(gail, "POST", "/api/v1/proposals", {
+    targetDocumentId: teamDoc.json.id,
+    submittedDocumentId: teamDoc.json.id,
+    submittedRevisionId: teamDoc.json.headRevisionId,
+    expectedPublicationId: null,
+    summary: "Publish the team parts.",
+  });
+  assert.equal(teamProposal.status, 201, teamProposal.body);
+  const teamApproved = await approveAs(
+    gail,
+    teamProposal.json.id,
+    teamDoc.json.headRevisionId,
+  );
+  assert.equal(teamApproved.status, 201, teamApproved.body);
+  await rename(teamDoc.json.id, "Renamed, not published either");
+  assert.equal(
+    (await get(dan, `/api/v1/documents/${teamDoc.json.id}`)).status,
+    404,
+  );
+  const teamFile = (title) => ({
+    role: "parts",
+    vendor: "azure",
+    documentId: teamDoc.json.id,
+    publicationId: teamApproved.json.id,
+    title,
+    origin: "shared",
+    editable: false,
+  });
+  assert.deepEqual(
+    await fileOf(dan, "?scope=mine", "parts", "azure"),
+    teamFile("Parts: azure"),
+  );
+  // Whoever may read the draft gets the current title.
+  assert.deepEqual(
+    await fileOf(gail, "?scope=mine", "parts", "azure"),
+    teamFile("Renamed, not published either"),
+  );
 });

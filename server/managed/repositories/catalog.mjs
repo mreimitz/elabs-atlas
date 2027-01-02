@@ -224,21 +224,25 @@ export function catalogRepositories(tx) {
       },
       /**
        * DG-129: the published Public catalog files, one per registered slot
-       * (`{ role, vendor, documentId, publicationId, title }`). Every one
+       * (`{ role, vendor, documentId, publicationId, displayMetadata }`). Every one
        * is directly in Public/Catalog (the registration check), which every
-       * signed-in person may read.
+       * signed-in person may read. `displayMetadata` is `{ status, title }` as
+       * recorded with the publication, or null: never the document's own title,
+       * which may be newer than the publication (DG-593).
        */
       async publishedFiles() {
         return (
           await tx.query(
-            "SELECT r.role,r.vendor,r.document_id,d.publication_id,d.title FROM catalog_registrations r JOIN documents d ON d.id=r.document_id WHERE d.deleted_at IS NULL AND d.publication_id IS NOT NULL ORDER BY r.role,r.vendor NULLS FIRST",
+            "SELECT r.role,r.vendor,r.document_id,d.publication_id,m.status AS display_status,m.title AS recorded_title FROM catalog_registrations r JOIN documents d ON d.id=r.document_id LEFT JOIN publication_display_metadata m ON m.publication_id=d.publication_id WHERE d.deleted_at IS NULL AND d.publication_id IS NOT NULL ORDER BY r.role,r.vendor NULLS FIRST",
           )
         ).rows.map((r) => ({
           role: r.role,
           vendor: r.vendor,
           documentId: r.document_id,
           publicationId: r.publication_id,
-          title: r.title,
+          displayMetadata: r.display_status
+            ? { status: r.display_status, title: r.recorded_title }
+            : null,
         }));
       },
       async registrations() {

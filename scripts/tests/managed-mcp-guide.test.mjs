@@ -197,6 +197,8 @@ test("guide is a core facade with the fifteen topics, offered and in the contrac
     "table",
     // DG-587: several tables made together.
     "workbook",
+    // DG-592: an Excel or CSV file as tables.
+    "spreadsheet",
   ]);
   assert.equal(byName.has("spec_guide"), false);
   for (const kind of ["architecture", "illustration", "doc", "story"])

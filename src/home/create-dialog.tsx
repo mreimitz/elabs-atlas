@@ -36,6 +36,7 @@ import type {
 } from "./starters";
 import {
   chosenKey,
+  excelAs,
   folderFor,
   galleryData,
   offeredTypes,
@@ -101,6 +102,8 @@ export interface CreateTarget {
   charts?: ChartCreation;
   /** What makes tables (DG-587). Absent where the target creates none. */
   tables?: TableCreation;
+  /** DG-592: what makes a workbook of an Excel file. Absent where the target imports none. */
+  workbooks?: WorkbookCreation;
   /**
    * DG-329: the designs the Story and Document steps offer, read once per opening. Absent where
    * the target has none: the story or document then names what its starter names.
@@ -210,6 +213,19 @@ export interface TableCreation {
     name: string;
     workbook: string;
     text: string;
+  }): Promise<CreateResult>;
+}
+
+/** What a target that imports Excel files into workbooks adds to the dialog (DG-592). */
+export interface WorkbookCreation {
+  /**
+   * `open` takes `file` on to where the workbook is named and made; nothing is made before.
+   * `returnFocus` is where focus goes if none is. Throws when `folder` takes no workbook.
+   */
+  create(input: {
+    folder: string;
+    file: File;
+    returnFocus?: () => HTMLElement | null;
   }): Promise<CreateResult>;
 }
 
@@ -349,6 +365,7 @@ function CreateWindow({
   const create = useCreateDraft({
     target,
     initial,
+    returnFocus,
     searching: query.trim() !== "",
     onCreated: (result) => {
       created.current = true;
@@ -477,7 +494,11 @@ function CreateWindow({
       }
       error={create.failure}
       primary={{
-        label: CREATE_LABELS.create,
+        // A workbook is named and made in the next window, so nothing is created yet.
+        label:
+          excelAs(draft, loaded) === "workbook"
+            ? CREATE_LABELS.next
+            : CREATE_LABELS.create,
         busy: pending,
         ariaDisabled: missing !== null,
         reason: missing?.reason,

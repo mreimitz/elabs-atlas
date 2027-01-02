@@ -26,6 +26,11 @@ import { templateStartId } from "../../whiteboard/create-start";
 /** The start whose rows a person brings: copied rows or a CSV file. */
 export const SHEET_START = "sheet";
 export const SHEET_ACCEPT = ".csv,.tsv,.txt,text/csv";
+/** DG-592: the Excel files the workbook import takes. */
+export const EXCEL_ACCEPT = ".xlsx,.xlsm";
+export const isExcelName = (name: string): boolean => /\.xls[xm]$/i.test(name);
+/** What an Excel file becomes: tables that calculate, or its content as text. */
+export type ExcelAs = "workbook" | "document";
 
 export interface SheetData {
   from: "paste" | "file";
@@ -34,6 +39,8 @@ export interface SheetData {
   error: string;
   /** The file's name; "" for copied rows. */
   source: string;
+  /** DG-592: an Excel file, which is not read here. */
+  excel?: File;
 }
 
 export interface TableDraft {
@@ -42,6 +49,8 @@ export interface TableDraft {
   /** The keys of the template's tables that stay out. */
   leaveOut: readonly string[];
   data: SheetData;
+  /** DG-592: what an Excel file is to become. */
+  makes: ExcelAs;
 }
 
 export const noSheet = (from: SheetData["from"], source = ""): SheetData => ({
@@ -57,6 +66,7 @@ export const initialTable = (startId = BLANK_TABLE.id): TableDraft => ({
   rows: "empty",
   leaveOut: [],
   data: noSheet("paste"),
+  makes: "workbook",
 });
 
 /** What is made: read by the picture, and by the target when it creates. */

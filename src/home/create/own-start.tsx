@@ -10,9 +10,15 @@ import {
   IMPORT_FILE_ACCEPT,
   YAML_IMPORT_EXTENSIONS,
 } from "../../managed/file-import";
-import type { Draft, Loaded } from "./draft-model";
+import {
+  asksExcelAs,
+  excelAs,
+  takesExcel,
+  type Draft,
+  type Loaded,
+} from "./draft-model";
 import { CREATE_LABELS } from "./labels";
-import { SHEET_ACCEPT } from "./table-draft";
+import { EXCEL_ACCEPT, SHEET_ACCEPT } from "./table-draft";
 
 interface OwnStartProps {
   draft: Draft;
@@ -38,9 +44,28 @@ function FilePlace({ draft, loaded, locked, onFile }: OwnStartProps) {
   const hintId = useId();
   const [over, setOver] = useState(false);
   const document_ = draft.type === "document";
-  const file = document_ ? draft.document.file : null;
   const converts = loaded.files === "available";
   const table = draft.type === "table";
+  const excelToo = takesExcel(loaded);
+  const file = document_
+    ? draft.document.file
+    : table && excelToo
+      ? (draft.table.data.excel ?? null)
+      : null;
+  const becomes = excelAs(draft, loaded);
+  // What the chosen Excel file becomes, or why it can only be a workbook.
+  const excelHint =
+    becomes === null
+      ? null
+      : becomes === "document"
+        ? CREATE_LABELS.asDocumentLine
+        : asksExcelAs(draft, loaded)
+          ? CREATE_LABELS.asWorkbookLine
+          : /\.xlsm$/i.test(file?.name ?? "")
+            ? CREATE_LABELS.onlyWorkbookMacro
+            : loaded.files === "unavailable"
+              ? CREATE_LABELS.onlyWorkbook
+              : CREATE_LABELS.asWorkbookLine;
   const error = document_
     ? ""
     : table
@@ -79,13 +104,18 @@ function FilePlace({ draft, loaded, locked, onFile }: OwnStartProps) {
         </p>
       ) : null}
       <p id={hintId} className="max-w-72 text-sm text-muted-foreground">
-        {table
-          ? CREATE_LABELS.tableFileHint
-          : !document_
-            ? CREATE_LABELS.dataFileHint
-            : converts
-              ? CREATE_LABELS.fileDraft
-              : FILE_IMPORT_LABELS.yamlOnly}
+        {excelHint ??
+          (table
+            ? excelToo
+              ? CREATE_LABELS.tableFileHintExcel
+              : CREATE_LABELS.tableFileHint
+            : !document_
+              ? CREATE_LABELS.dataFileHint
+              : converts
+                ? CREATE_LABELS.fileDraft
+                : excelToo
+                  ? CREATE_LABELS.yamlOrWorkbook
+                  : FILE_IMPORT_LABELS.yamlOnly)}
       </p>
       {error ? (
         <p role="alert" className="max-w-72 text-sm text-destructive-text">
@@ -109,12 +139,24 @@ function FilePlace({ draft, loaded, locked, onFile }: OwnStartProps) {
         hidden
         accept={
           table
-            ? SHEET_ACCEPT
+            ? excelToo
+              ? `${EXCEL_ACCEPT},${SHEET_ACCEPT}`
+              : SHEET_ACCEPT
             : !document_
               ? UPLOAD_ACCEPT
-              : converts
-                ? IMPORT_FILE_ACCEPT
-                : YAML_IMPORT_EXTENSIONS.join(",")
+              : // Each type once: what the convert service takes names .xlsx already.
+                [
+                  ...new Set(
+                    [
+                      converts
+                        ? IMPORT_FILE_ACCEPT
+                        : YAML_IMPORT_EXTENSIONS.join(","),
+                      ...(excelToo ? [EXCEL_ACCEPT] : []),
+                    ]
+                      .join(",")
+                      .split(","),
+                  ),
+                ].join(",")
         }
         onChange={(event) => {
           take(event.currentTarget.files);

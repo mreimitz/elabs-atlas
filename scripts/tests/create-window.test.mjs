@@ -1028,3 +1028,313 @@ test("from a catalog entry the link is written in any folder, and not for anothe
   await click(create());
   assert.doesNotMatch(target.made[0].input.text, /acme\/payments/);
 });
+
+// ── DG-592: an Excel file ───────────────────────────────────────────────────────────────
+
+/** A target that imports Excel files into workbooks, and what it was asked. */
+function excelTarget({ converts = true, answer, ...more } = {}) {
+  const target = fakeTarget(answer);
+  target.workbooks = {
+    create: async (input) => {
+      target.made.push({ type: "workbook", input });
+      return answer?.("workbook", input) ?? { open() {} };
+    },
+  };
+  target.documents.files.available = async () => converts;
+  return Object.assign(target, more);
+}
+
+const chosenFile = (name) => new window.File(["x"], name);
+const giveFile = (file) =>
+  act(async () => {
+    const input = inDialog('input[type="file"]');
+    Object.defineProperty(input, "files", {
+      value: [file],
+      configurable: true,
+    });
+    input.dispatchEvent(new window.Event("change", { bubbles: true }));
+  });
+const accepted = () => inDialog('input[type="file"]').getAttribute("accept");
+const ownStart = () => inDialog('[data-slot="create-own-start"]').textContent;
+/** The words of the choice an Excel file is asked; null when it is not asked. */
+const asked = () => cell("makes")?.textContent ?? null;
+/** An option is read with the line under it. */
+const makes = (what) =>
+  choose("makes", CREATE_LABELS[`as${what}`] + CREATE_LABELS[`as${what}Line`]);
+
+/** Table > From a spreadsheet > A file, with `name` chosen. */
+async function tableFile(name, options = {}) {
+  const view = await openWindow({
+    target: excelTarget(options),
+    ...named("table"),
+    ...options.props,
+  });
+  await click(tile("table:sheet"));
+  await choose("data", CREATE_LABELS.dataFile);
+  const file = chosenFile(name);
+  await giveFile(file);
+  return { ...view, file };
+}
+
+/** Document > A file, with `name` chosen. */
+async function documentFile(name, options = {}) {
+  const view = await openWindow({
+    target: excelTarget(options),
+    initial: { kind: "doc" },
+  });
+  await choose("start", "A file");
+  const file = chosenFile(name);
+  await giveFile(file);
+  return { ...view, file };
+}
+
+test("a spreadsheet tile says Excel where Excel can be imported, and not elsewhere", async () => {
+  await openWindow({ target: excelTarget(), ...named("table") });
+  assert.match(tile("table:sheet").textContent, /Excel, CSV or copied rows/);
+  await unmount();
+  await openWindow(named("table"));
+  assert.match(tile("table:sheet").textContent, /Copied rows or a CSV file/);
+});
+
+test("an Excel file for a table asks for a workbook or a document, workbook chosen, and Next hands it on", async () => {
+  const opener = () => document.body;
+  const { target, file } = await tableFile("budget.xlsx", {
+    props: { returnFocus: opener },
+  });
+  assert.equal(accepted(), ".xlsx,.xlsm,.csv,.tsv,.txt,text/csv");
+  assert.match(asked(), /A workbook or a document.*Workbook/);
+  assert.match(
+    ownStart(),
+    /budget\.xlsx.*A workbook has tables that calculate/,
+  );
+  assert.equal(nameField().disabled, true);
+  assert.equal(create().textContent, "Next");
+  await click(create());
+  assert.deepEqual(
+    target.made.map((made) => made.type),
+    ["workbook"],
+  );
+  const { input } = target.made[0];
+  assert.ok(input.file === file);
+  assert.equal(input.folder, "home");
+  assert.equal(input.returnFocus, opener);
+});
+
+test("a table's Excel file chosen as a document is imported as one", async () => {
+  const { target, file } = await tableFile("budget.xlsx");
+  await makes("Document");
+  assert.match(ownStart(), /A document has the file’s content as text/);
+  assert.equal(create().textContent, "Create");
+  await click(create());
+  assert.equal(target.made.length, 1);
+  const { type: how, input } = target.made[0];
+  assert.equal(how, "file");
+  assert.ok(input.file === file);
+  assert.deepEqual([input.folder, input.convert], ["home", true]);
+});
+
+test("Document > A file asks with Document chosen, and can make a workbook instead", async () => {
+  const { target, file } = await documentFile("budget.xlsx");
+  assert.match(asked(), /A workbook or a document.*Document$/);
+  assert.equal(create().textContent, "Create");
+  await click(create());
+  assert.equal(target.made[0].type, "file");
+  assert.ok(target.made[0].input.file === file);
+  await unmount();
+  const second = await documentFile("budget.xlsx");
+  await makes("Workbook");
+  assert.equal(create().textContent, "Next");
+  await click(create());
+  assert.equal(second.target.made[0].type, "workbook");
+  assert.ok(second.target.made[0].input.file === second.file);
+});
+
+test("an .xlsm file, and any Excel file without a convert service, only becomes a workbook", async () => {
+  const macro = await documentFile("macro.xlsm");
+  assert.equal(asked(), null);
+  assert.match(ownStart(), /An \.xlsm file becomes a workbook, not a document/);
+  await click(create());
+  assert.equal(macro.target.made[0].type, "workbook");
+  await unmount();
+  const bare = await documentFile("budget.xlsx", { converts: false });
+  assert.equal(asked(), null);
+  assert.match(
+    ownStart(),
+    /This Atlas makes a workbook of an Excel file, not a document/,
+  );
+  assert.equal(accepted(), ".yaml,.yml,.xlsx,.xlsm");
+  assert.equal(create().textContent, "Next");
+  await click(create());
+  assert.equal(bare.target.made[0].type, "workbook");
+});
+
+test("Document > A file names each type it takes once", async () => {
+  await documentFile("budget.xlsx");
+  assert.equal(
+    accepted(),
+    ".yaml,.yml,application/yaml,text/yaml,.pdf,.docx,.pptx,.xlsx,.xlsm",
+  );
+});
+
+test("a CSV file for a table is read here as before, with no question", async () => {
+  const { target } = await openWindow({
+    target: excelTarget(),
+    ...named("table"),
+  });
+  await click(tile("table:sheet"));
+  await choose("data", CREATE_LABELS.dataFile);
+  const file = new window.File(["x"], "team.csv");
+  file.text = async () => "Name,Days\nAda,3\n";
+  await giveFile(file);
+  await wait(50);
+  assert.equal(asked(), null);
+  assert.equal(create().textContent, "Create");
+  await click(create());
+  assert.equal(target.made[0].type, "table");
+  assert.match(target.made[0].input.text, /Ada|team/);
+});
+
+test("adding tables into an existing asset takes no Excel file", async () => {
+  const target = excelTarget();
+  target.tables.addTo = async () => ({ open() {} });
+  await openWindow({
+    target,
+    initial: {
+      kind: "table",
+      name: "Quarterly review",
+      into: { document: "d1" },
+    },
+  });
+  await click(tile("table:sheet"));
+  await choose("data", CREATE_LABELS.csvFile);
+  assert.equal(accepted(), ".csv,.tsv,.txt,text/csv");
+  await giveFile(chosenFile("budget.xlsx"));
+  await wait(50);
+  assert.equal(asked(), null);
+  assert.equal(create().textContent, "Create");
+  await click(create());
+  assert.equal(target.made.length, 0);
+});
+
+test("a folder that takes no workbook says so, and every field stays", async () => {
+  const { target } = await tableFile("budget.xlsx", {
+    answer: () => {
+      throw new Error("You may not add here.");
+    },
+  });
+  await click(create());
+  assert.deepEqual(alerts(), [
+    "Could not create the workbook. You may not add here.",
+  ]);
+  assert.equal(target.made.length, 1);
+  assert.match(ownStart(), /budget\.xlsx/);
+});
+
+// ── DG-592: the import window behind Create ─────────────────────────────────────────────
+
+const { openWorkbookImport, WorkbookImportHost } = await server.ssrLoadModule(
+  "/src/managed/workbook-import-host.tsx",
+);
+const { TooltipProvider } = await server.ssrLoadModule(
+  "@elabs-ai/components-ui",
+);
+const { planImport } = await server.ssrLoadModule(
+  "/server/managed/table-import-plan.mjs",
+);
+const { TABLE_LIMIT_DEFAULTS } = await server.ssrLoadModule(
+  "/server/managed/table-rows.mjs",
+);
+const { ManagedApiError } = await server.ssrLoadModule(
+  "/src/managed/client.ts",
+);
+const importWindow = () =>
+  document.querySelector('[data-slot="import-window"]');
+
+/** The host alone, with one import asked of it over a scripted server. */
+async function openImport(client) {
+  const host = document.createElement("div");
+  const opener = document.createElement("button");
+  document.body.append(host, opener);
+  const app = createRoot(host);
+  await act(async () =>
+    app.render(h(TooltipProvider, null, h(WorkbookImportHost))),
+  );
+  unmount = async () => {
+    await act(async () => app.unmount());
+    host.remove();
+    opener.remove();
+  };
+  const told = { made: [], opened: 0, closed: 0 };
+  await act(async () =>
+    openWorkbookImport({
+      client,
+      folderId: "f1",
+      file: new window.File(["x"], "budget.xlsx"),
+      made: (id) => ({
+        open: () => {
+          told.made.push(id);
+          told.opened += 1;
+        },
+      }),
+      closed: () => (told.closed += 1),
+      returnFocus: () => opener,
+    }),
+  );
+  // The window is loaded when it is first needed.
+  for (let tries = 0; !importWindow() && tries < 100; tries += 1)
+    await wait(50);
+  await wait(50);
+  return { told, opener };
+}
+
+test("the import window opens with the file, and closed without a workbook gives the focus back", async () => {
+  const sent = [];
+  const { told, opener } = await openImport({
+    startTableImport: async (folderId, file) => {
+      sent.push([folderId, file.fileName]);
+      throw new ManagedApiError(422, "validation-failed", "Not in Public.");
+    },
+    stopTableImport: async () => {},
+  });
+  assert.ok(importWindow());
+  assert.deepEqual(sent, [["f1", "budget.xlsx"]]);
+  // A folder the server refuses, as one in Public may be, is said in the server's words.
+  assert.match(importWindow().textContent, /Not in Public\./);
+  await click(importWindow().querySelector('[data-slot="dialog-close"]'));
+  await wait(50);
+  assert.ok(!importWindow());
+  assert.deepEqual([told.closed, told.opened], [1, 0]);
+  focused(opener);
+});
+
+test("a made workbook closes the import window and is opened", async () => {
+  const { view: plan } = await planImport({
+    bytes: new Uint8Array(
+      readFileSync(`${root}scripts/tests/fixtures/budget-2027.xlsx`),
+    ),
+    kind: "workbook",
+    fileName: "budget-2027.xlsx",
+    tableLimits: TABLE_LIMIT_DEFAULTS,
+  });
+  const answer = { importId: "i1", partBytes: 4, parts: 1, progress: {} };
+  const { told } = await openImport({
+    startTableImport: async () => ({ ...answer, state: "ready", plan }),
+    commitTableImport: async () => ({
+      ...answer,
+      state: "done",
+      result: {
+        documentId: "book",
+        tables: 4,
+        rows: 20,
+        notFitting: 0,
+        unlinked: { missing: 0, twice: 0 },
+      },
+    }),
+    stopTableImport: async () => {},
+  });
+  await click(document.querySelector('[data-slot="import-create"]'));
+  await wait(50);
+  assert.deepEqual(told.made, ["book"]);
+  assert.equal(told.closed, 0);
+  assert.ok(!importWindow());
+});

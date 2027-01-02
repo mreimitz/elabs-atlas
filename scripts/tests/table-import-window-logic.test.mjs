@@ -2,7 +2,7 @@
  * DG-592 (slice 592-E): the logic of the import window without React: sending the file in parts,
  * the states that follow up to the workbook, every way a Stop can end, the choices object, tables
  * a shortened plan does not list, limits, the plan guard over real plans, the six calls of the
- * client, and that nothing else imports the window yet.
+ * client, and that one lazy host alone imports the window.
  *
  * Run: node --import ./scripts/register-css-test-loader.mjs --test scripts/tests/table-import-window-logic.test.mjs
  */
@@ -1519,7 +1519,7 @@ test("the six calls name their address, headers and body", async () => {
   assert.deepEqual(JSON.parse(seen[4][3]), CHOICES);
 });
 
-test("nothing outside the window's folder imports the window", () => {
+test("one place outside the window's folder imports the window, and only when it is needed", () => {
   const src = fileURLToPath(new URL("../../src/", import.meta.url));
   const lines = readdirSync(src, { recursive: true })
     .filter((file) => /\.(ts|tsx|mjs|js)$/.test(file))
@@ -1528,15 +1528,29 @@ test("nothing outside the window's folder imports the window", () => {
       readFileSync(`${src}${file}`, "utf8")
         .split("\n")
         .filter((line) => /["'][^"']*table-import\//.test(line))
-        .map((line) => [file, line]),
+        .map((line) => [file, line.trim()]),
     );
-  // The client and its guards take the answers' types from the model, and nothing else.
-  assert.deepEqual([...new Set(lines.map(([file]) => file))].sort(), [
+  // The host loads the window lazily, so neither Home nor the sidebar carries it. Everyone
+  // else takes types only.
+  const [loaded, typed] = [false, true].map((types) =>
+    lines.filter(([, line]) => line.startsWith("import type ") === types),
+  );
+  assert.deepEqual(
+    loaded.map(([file]) => file),
+    ["managed/workbook-import-host.tsx"],
+  );
+  assert.match(
+    readFileSync(`${src}${loaded[0][0]}`, "utf8"),
+    /lazy\(\(\) =>\s*import\("\.\/table-import\/import-window"\)/,
+  );
+  assert.deepEqual([...new Set(typed.map(([file]) => file))].sort(), [
     "managed/client.ts",
     "managed/guards.ts",
+    "managed/workbook-import-host.tsx",
   ]);
-  for (const [, line] of lines)
-    assert.match(line, /^import type .*table-import\/import-model";$/);
+  for (const [file, line] of typed)
+    if (file !== "managed/workbook-import-host.tsx")
+      assert.match(line, /table-import\/import-model";$/);
 });
 
 test("the two numbers of a limit are taken together, as whole numbers, or refused", () => {

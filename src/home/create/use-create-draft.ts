@@ -20,6 +20,8 @@ import {
   describeDraft,
   draftTemplate,
   draftText,
+  excelAs,
+  excelFile,
   failureText,
   folderFor,
   fromFile,
@@ -27,6 +29,7 @@ import {
   missingThing,
   PASTED_SOURCE,
   placeOf,
+  takesExcel,
   writeInput,
   type ChartData,
   type Draft,
@@ -35,7 +38,13 @@ import {
 } from "./draft-model";
 import type { Tile } from "./gallery-model";
 import { CREATE_LABELS } from "./labels";
-import { fileSheet, noSheet, pastedSheet, type SheetData } from "./table-draft";
+import {
+  fileSheet,
+  isExcelName,
+  noSheet,
+  pastedSheet,
+  type SheetData,
+} from "./table-draft";
 import type { AssetType } from "./types";
 
 type Parts = Omit<Loaded, "target" | "initial">;
@@ -52,12 +61,23 @@ const unread = (target: CreateTarget): Parts => ({
 });
 
 /** One create, as the target of its type takes it. Whatever goes wrong is a rejection. */
-async function send(draft: Draft, loaded: Loaded): Promise<CreateResult> {
+async function send(
+  draft: Draft,
+  loaded: Loaded,
+  returnFocus: CreateDialogProps["returnFocus"],
+): Promise<CreateResult> {
   const { target } = loaded;
   const folder = folderFor(draft, loaded);
   const name = draft.name.trim();
   const { file } = draft.document;
   const imports = target.documents?.files;
+  const excel = excelFile(draft, loaded);
+  // missingThing and the target agree: a workbook is only asked of a target that makes one.
+  if (excel && excelAs(draft, loaded) === "workbook")
+    return target.workbooks!.create({ folder, file: excel, returnFocus });
+  // An Excel file of Table > From a spreadsheet that is to be a document.
+  if (excel && imports)
+    return imports.create({ folder, file: excel, convert: true });
   if (fromFile(draft, loaded) && file && imports)
     return imports.create({
       folder,
@@ -93,6 +113,7 @@ function useLoaded(
   initial: CreateDialogProps["initial"],
   type: AssetType,
   searching: boolean,
+  excelChosen: boolean,
 ): { loaded: Loaded; readDesigns: () => void } {
   const [parts, setParts] = useState(() => unread(target));
   const put = useCallback(
@@ -134,11 +155,16 @@ function useLoaded(
     });
     if (type === "document")
       once("documents", () => {
-        const { templates, files } = target.documents ?? {};
+        const templates = target.documents?.templates;
         (templates?.() ?? Promise.resolve([])).then(
           (documentTemplates) => put({ documentTemplates }),
           () => put({ documentTemplates: [] }),
         );
+      });
+    // An Excel file chosen for a table may become a document too.
+    if (type === "document" || (type === "table" && excelChosen))
+      once("files", () => {
+        const files = target.documents?.files;
         if (!files) return;
         put({ files: "checking" });
         files.available().then(
@@ -175,7 +201,7 @@ function useLoaded(
           () => put({ tableTemplates: [] }),
         );
       });
-  }, [target, type, searching, put, readDesigns]);
+  }, [target, type, searching, excelChosen, put, readDesigns]);
 
   const loaded = useMemo(
     () => ({ target, initial, ...parts }),
@@ -187,12 +213,14 @@ function useLoaded(
 export function useCreateDraft({
   target,
   initial,
+  returnFocus,
   searching,
   onCreated,
   onFailed,
 }: {
   target: CreateTarget;
   initial: CreateDialogProps["initial"];
+  returnFocus?: CreateDialogProps["returnFocus"];
   /** The search covers all types, so their templates are read too. */
   searching: boolean;
   onCreated: (result: CreateResult) => void;
@@ -211,6 +239,7 @@ export function useCreateDraft({
     initial,
     draft.type,
     searching,
+    draft.table.data.excel !== undefined,
   );
 
   const change = (next: Draft, say?: string) => {
@@ -270,6 +299,11 @@ export function useCreateDraft({
         return;
       }
       if (latest.current.type === "table") {
+        // An Excel file is not read here: the import reads it.
+        if (takesExcel(loaded) && isExcelName(file.name)) {
+          setSheet({ ...noSheet("file", file.name), excel: file });
+          return;
+        }
         const reading = noSheet("file", file.name);
         setSheet(reading);
         const put = (data: SheetData) => {
@@ -308,7 +342,7 @@ export function useCreateDraft({
       setPending(true);
       setPeeked(null);
       setFailure(null);
-      send(now, loaded).then(
+      send(now, loaded, returnFocus).then(
         // The lock stays: the window still takes keys until React has removed it.
         onCreated,
         (reason: unknown) => {

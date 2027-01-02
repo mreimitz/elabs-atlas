@@ -701,3 +701,38 @@ test("a template published again since the window opened says what to do", async
     message: ui.TEMPLATE_CREATE_LABELS.moved,
   });
 });
+
+// ── DG-592: a workbook from an Excel file ────────────────────────────────────────────────
+
+test("an Excel file makes no workbook under Catalog, and the server decides about Public", async () => {
+  const requests = [];
+  prepare(async (...args) => {
+    requests.push(args);
+    return respond(500, {});
+  });
+  const catalog = folder({ name: "Catalog", slot: "catalog-root" });
+  const below = folder({ name: "Patterns", parentId: catalog.id });
+  const open = folder({ name: "Public", slot: "public-root" });
+  const state = ui.managedNavStore.get();
+  ui.managedNavStore.set({
+    shared: { ...state.shared, folders: [catalog, below, open] },
+  });
+  const file = new File(["x"], "budget.xlsx");
+  for (const id of [catalog.id, below.id])
+    await assert.rejects(
+      ui.managedCreateTarget.workbooks.create({ folder: id, file }),
+      {
+        message:
+          "A workbook cannot be saved under Catalog; choose another folder.",
+      },
+    );
+  for (const id of [personal.id, open.id]) {
+    const result = await ui.managedCreateTarget.workbooks.create({
+      folder: id,
+      file,
+    });
+    assert.equal(typeof result.open, "function");
+  }
+  // Nothing is asked or written before the import window has the file.
+  assert.equal(requests.length, 0);
+});

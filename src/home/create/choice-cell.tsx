@@ -33,7 +33,8 @@ export type CellName =
   | "data"
   | "arrangement"
   | "rows"
-  | "tables";
+  | "tables"
+  | "makes";
 
 /** A menu with more options than this has a search field. */
 const MANY = 10;

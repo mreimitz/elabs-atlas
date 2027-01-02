@@ -80,12 +80,14 @@ import { CREATE_LABELS, TABLE_START_LABELS, TYPE_LABELS } from "./labels";
 import {
   hasExamples,
   initialTable,
+  isExcelName,
   keptTables,
   makesWorkbook,
   noSheet,
   SHEET_START,
   tableStart,
   tableText,
+  type ExcelAs,
   type TableDraft,
 } from "./table-draft";
 import type { AssetType } from "./types";
@@ -113,6 +115,8 @@ export interface Draft {
     startId: string;
     design: string | null;
     file: File | null;
+    /** DG-592: what an Excel file is to become. */
+    makes: ExcelAs;
   };
   story: {
     starter: StoryStarterId;
@@ -197,6 +201,7 @@ export function initialDraft(
       startId: OUTLINE_OPTION,
       design: null,
       file: null,
+      makes: "document",
     },
     story: { starter: "linear-deck", slideKind: null, design: null },
     whiteboard: { startId: "blank" },
@@ -288,6 +293,46 @@ export function documentStart(
 /** Whether the document is made from a file: it brings its own name and no design. */
 export const fromFile = (draft: Draft, loaded: Loaded): boolean =>
   draft.type === "document" && documentStart(draft, loaded).id === FILE_OPTION;
+
+/** Whether an Excel file can become a workbook here: never for tables that go into something. */
+export const takesExcel = (loaded: Loaded): boolean =>
+  loaded.target.workbooks !== undefined && loaded.initial?.into === undefined;
+
+/** The Excel file the draft is made from, where one can become a workbook; else null. */
+export function excelFile(draft: Draft, loaded: Loaded): File | null {
+  if (!takesExcel(loaded)) return null;
+  if (fromFile(draft, loaded)) {
+    const { file } = draft.document;
+    return file && isExcelName(file.name) ? file : null;
+  }
+  return draft.type === "table" && draft.table.startId === SHEET_START
+    ? (draft.table.data.excel ?? null)
+    : null;
+}
+
+/** Whether a person can choose: a document needs the convert service, which takes no .xlsm. */
+export function asksExcelAs(draft: Draft, loaded: Loaded): boolean {
+  const file = excelFile(draft, loaded);
+  return (
+    file !== null &&
+    /\.xlsx$/i.test(file.name) &&
+    loaded.files === "available" &&
+    loaded.target.documents?.files !== undefined
+  );
+}
+
+/** What the draft's Excel file becomes; null when it is made from none. */
+export function excelAs(draft: Draft, loaded: Loaded): ExcelAs | null {
+  if (!excelFile(draft, loaded)) return null;
+  if (!asksExcelAs(draft, loaded)) return "workbook";
+  return draft.type === "document" ? draft.document.makes : draft.table.makes;
+}
+
+/** The draft with its Excel file becoming `makes`. */
+export const chooseExcelAs = (draft: Draft, makes: ExcelAs): Draft =>
+  draft.type === "document"
+    ? { ...draft, document: { ...draft.document, makes } }
+    : { ...draft, table: { ...draft.table, makes } };
 
 /** The designs the story or the document can use: the default first, then by label. */
 export function designOptions(
@@ -578,10 +623,12 @@ export function missingThing(draft: Draft, loaded: Loaded): Missing | null {
   if (usesOwnData(draft) && !isCardForm(draft) && (data.error || !data.table))
     return { what: "data", reason: data.error || CREATE_LABELS.dataMissing };
   const sheet = draft.table.data;
+  const excel = excelFile(draft, loaded) !== null;
   if (
     draft.type === "table" &&
     draft.table.startId === SHEET_START &&
-    sheet.yaml === null
+    sheet.yaml === null &&
+    !excel
   )
     return { what: "data", reason: sheet.error || CREATE_LABELS.dataMissing };
   const design = missingDesign(draft, loaded);
@@ -589,9 +636,11 @@ export function missingThing(draft: Draft, loaded: Loaded): Missing | null {
   const { into } = loaded.initial ?? {};
   if (into && "beside" in into && draft.workbook.trim() === "")
     return { what: "name", reason: CREATE_LABELS.togetherMissing };
-  const name = tablesKeepNames(draft, loaded)
-    ? CREATE_LABELS.untitled
-    : draft.name.trim();
+  // An Excel file brings its name along, or is named in the import window.
+  const name =
+    excel || tablesKeepNames(draft, loaded)
+      ? CREATE_LABELS.untitled
+      : draft.name.trim();
   const { error } = draftText(draft, loaded, name || CREATE_LABELS.untitled);
   if (error) return { what: "text", reason: error };
   return name ? null : { what: "name", reason: CREATE_LABELS.nameMissing };
@@ -719,9 +768,9 @@ export function chooseData(draft: Draft, id: string): Draft {
 }
 
 /** Where a table's own rows come from: those read, copied rows, or a CSV file. */
-export function sheetChoices(draft: Draft) {
-  const { from, yaml, rows, source } = draft.table.data;
-  const own = yaml !== null && {
+export function sheetChoices(draft: Draft, excelToo = false) {
+  const { from, yaml, rows, source, excel } = draft.table.data;
+  const own = (yaml !== null || (excelToo && excel !== undefined)) && {
     id: "own",
     label: source || CREATE_LABELS.pasted(rows.length),
   };
@@ -730,7 +779,10 @@ export function sheetChoices(draft: Draft) {
     choices: [
       ...(own ? [own] : []),
       { id: "paste", label: CREATE_LABELS.copiedRows },
-      { id: "file", label: CREATE_LABELS.csvFile },
+      {
+        id: "file",
+        label: excelToo ? CREATE_LABELS.dataFile : CREATE_LABELS.csvFile,
+      },
     ],
   };
 }
@@ -819,6 +871,7 @@ export function failureText(
   reason: string,
 ): string {
   const { type } = draft;
+  const excel = excelAs(draft, loaded);
   const role = loaded.target.roleOf(
     folderFor(draft, loaded),
     loaded.initial?.role,
@@ -829,11 +882,12 @@ export function failureText(
       : type === "whiteboard"
         ? WHITEBOARD_LABELS.createFailed
         : CREATE_LABELS.notCreated(
-            type === "diagram"
-              ? role
-              : makesTables(draft, loaded)
-                ? "workbook"
-                : type,
+            excel ??
+              (type === "diagram"
+                ? role
+                : makesTables(draft, loaded)
+                  ? "workbook"
+                  : type),
           );
   return `${lead} ${reason}`.trim();
 }
@@ -848,6 +902,7 @@ export function galleryData(draft: Draft, loaded: Loaded): GalleryData {
     whiteboardTemplates: listOf(loaded.whiteboardTemplates),
     chartTemplates: listOf(loaded.chartTemplates),
     tableTemplates: listOf(loaded.tableTemplates),
+    excel: takesExcel(loaded),
     profile: data.from === "sample" ? null : data.profile,
     // Until the starters are read, none is refused.
     storyRefusal: (id) =>

@@ -11,9 +11,11 @@ import {
 import { FILE_OPTION, OUTLINE_OPTION } from "../document-create-start";
 import { starterGroup } from "../starters";
 import {
+  asksExcelAs,
   asksFor,
   chooseData,
   chooseDesign,
+  chooseExcelAs,
   chooseSheet,
   dataChoices,
   describeDraft,
@@ -23,6 +25,8 @@ import {
   diagramStarts,
   documentStart,
   documentStarts,
+  excelAs,
+  excelFile,
   fromFile,
   isCardForm,
   makesTables,
@@ -34,6 +38,7 @@ import {
   storyStarter,
   tableChoices,
   tablesKeepNames,
+  takesExcel,
   type Draft,
   type Loaded,
 } from "./draft-model";
@@ -127,7 +132,7 @@ function cellsOf(draft: Draft, loaded: Loaded): Cell[] {
           said({ ...draft, document: { ...draft.document, startId } }),
       };
       return fromFile(draft, loaded)
-        ? [starts]
+        ? [starts, ...excelCells(draft, loaded, said)]
         : [starts, designCell("document", draft, loaded)];
     }
     case "story": {
@@ -196,8 +201,9 @@ function tableCells(
   said: (next: Draft) => { draft: Draft; say: string },
 ): Cell[] {
   if (draft.table.startId === SHEET_START) {
-    const { current, choices } = sheetChoices(draft);
+    const { current, choices } = sheetChoices(draft, takesExcel(loaded));
     return [
+      ...excelCells(draft, loaded, said),
       {
         cell: "data",
         label: CREATE_LABELS.data,
@@ -258,6 +264,41 @@ function tableCells(
   return cells;
 }
 
+/** DG-592: what a chosen Excel file becomes, asked only where both can be done. */
+function excelCells(
+  draft: Draft,
+  loaded: Loaded,
+  said: (next: Draft) => { draft: Draft; say: string },
+): Cell[] {
+  if (!asksExcelAs(draft, loaded)) return [];
+  const current = excelAs(draft, loaded);
+  return [
+    {
+      cell: "makes",
+      label: CREATE_LABELS.excelAs,
+      value:
+        current === "document"
+          ? CREATE_LABELS.asDocument
+          : CREATE_LABELS.asWorkbook,
+      current,
+      choices: [
+        {
+          id: "workbook",
+          label: CREATE_LABELS.asWorkbook,
+          line: CREATE_LABELS.asWorkbookLine,
+        },
+        {
+          id: "document",
+          label: CREATE_LABELS.asDocument,
+          line: CREATE_LABELS.asDocumentLine,
+        },
+      ],
+      pick: (id) =>
+        said(chooseExcelAs(draft, id === "document" ? "document" : "workbook")),
+    },
+  ];
+}
+
 function designCell(
   type: "document" | "story",
   draft: Draft,
@@ -299,7 +340,8 @@ export function TitleBlock({
   onRetryDesigns,
 }: TitleBlockProps) {
   const file = fromFile(draft, loaded);
-  const unnamed = file || tablesKeepNames(draft, loaded);
+  const excel = excelFile(draft, loaded) !== null;
+  const unnamed = file || excel || tablesKeepNames(draft, loaded);
   const { into } = loaded.initial ?? {};
   const row: ReactNode[] = cellsOf(draft, loaded).map(({ pick, ...cell }) => (
     <ChoiceCell
@@ -360,13 +402,15 @@ export function TitleBlock({
           disabled={unnamed}
           readOnly={locked}
           placeholder={
-            file
-              ? CREATE_LABELS.nameFromFile
-              : unnamed
-                ? CREATE_LABELS.namesStay
-                : makesTables(draft, loaded)
-                  ? NAME_WORKBOOK
-                  : NAME_PLACEHOLDERS[draft.type]
+            excelAs(draft, loaded) === "workbook"
+              ? CREATE_LABELS.nameNext
+              : file || excel
+                ? CREATE_LABELS.nameFromFile
+                : unnamed
+                  ? CREATE_LABELS.namesStay
+                  : makesTables(draft, loaded)
+                    ? NAME_WORKBOOK
+                    : NAME_PLACEHOLDERS[draft.type]
           }
           // A typed name is kept for when another start is chosen.
           value={unnamed ? "" : draft.name}

@@ -28,6 +28,8 @@ export const CREATE_LABELS = {
   titleTemplate: "New template",
   titleComponent: "New component",
   create: "Create",
+  /** DG-592: the workbook of an Excel file is named and made in the next window. */
+  next: "Next",
   /** What a failed create says before the reason. */
   notCreated: (what: string) => `Could not create the ${what}.`,
   type: "Type",
@@ -87,6 +89,20 @@ export const CREATE_LABELS = {
   csvFile: "A CSV file",
   tablePasteHint: "Paste rows here, first row as column names",
   tableFileHint: "Atlas makes a table of a CSV file",
+  tableFileHintExcel:
+    "Atlas makes a table of a CSV file, or a workbook of an Excel file",
+  // DG-592: what an Excel file becomes.
+  excelAs: "A workbook or a document",
+  asWorkbook: "Workbook",
+  asWorkbookLine: "A workbook has tables that calculate",
+  asDocument: "Document",
+  asDocumentLine: "A document has the file’s content as text",
+  // Why an Excel file can only become a workbook.
+  onlyWorkbook: "This Atlas makes a workbook of an Excel file, not a document",
+  onlyWorkbookMacro: "An .xlsm file becomes a workbook, not a document",
+  yamlOrWorkbook:
+    "This Atlas takes YAML files here, and Excel files for a workbook",
+  nameNext: "Asked in the next step",
   rowsEmpty: "Empty",
   rowsEmptyLine: "Columns, views and connections, ready for your rows",
   rowsExamples: "Examples",
@@ -138,6 +154,7 @@ export const WHITEBOARD_LINES: Readonly<Record<string, string>> = {
 export const TABLE_START_LABELS = {
   sheet: "From a spreadsheet",
   sheetLine: "Copied rows or a CSV file",
+  sheetLineExcel: "Excel, CSV or copied rows",
   one: "One table",
   several: "Several that work together",
   yours: "Your templates",

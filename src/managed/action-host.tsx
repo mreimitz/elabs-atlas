@@ -71,6 +71,7 @@ import { ImportFolderDialog } from "./import-folder-dialog";
 import { REPLACE_MARKDOWN_LABELS } from "./markdown-import";
 import { REPLACE_CONTENT_LABELS } from "./replace-content";
 import { managedClient, managedNavActions, useKnownFolders } from "./store";
+import { WorkbookImportHost } from "./workbook-import-host";
 
 /** The shared Create dialog, loaded when first opened (2026-10-06). */
 const ManagedCreateDialog = lazy(() => import("./managed-create-dialog"));
@@ -890,6 +891,7 @@ export function ManagedActionHost() {
     <>
       {dialog ? <Fragment key={serial}>{dialog}</Fragment> : null}
       <CopyRowsDialog />
+      <WorkbookImportHost />
     </>
   );
 }

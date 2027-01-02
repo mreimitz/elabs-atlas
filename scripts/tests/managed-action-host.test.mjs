@@ -779,3 +779,11 @@ test("named creation preserves Document or Story intent through Personal actions
     ui.closeAction();
   }
 });
+
+// DG-592: Create closes itself before the import window opens, so the window lives in the host
+// that is always mounted. The window it draws is tested in create-window.test.mjs.
+test("the host mounts the import window's host beside its dialogs", () => {
+  const { modules, source } = imports("src/managed/action-host.tsx");
+  assert.ok(modules.has("./workbook-import-host"));
+  assert.match(source, /<WorkbookImportHost \/>/);
+});

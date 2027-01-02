@@ -14,6 +14,7 @@ import type {
   WhiteboardCreation,
   ChartCreation,
   TableCreation,
+  WorkbookCreation,
   DocumentCreation,
   CreateSources,
   CreateTarget,
@@ -66,6 +67,7 @@ import {
   managedNavStore,
   personalDefaultFolder,
 } from "./store";
+import { openWorkbookImport } from "./workbook-import-host";
 
 /**
  * The fixed folders (and every folder below them) that refuse a document: the Catalog root
@@ -465,6 +467,31 @@ const managedTables: TableCreation = {
   },
 };
 
+/**
+ * DG-592: a workbook from an Excel file, by the import window, which asks the name and makes it.
+ * The server decides whether the person may write to the folder.
+ */
+const managedWorkbooks: WorkbookCreation = {
+  async create({ folder, file, returnFocus }): Promise<CreateResult> {
+    if (!documentFolderAllowed(folder, knownFolders(managedNavStore.get())))
+      throw new Error(
+        "A workbook cannot be saved under Catalog; choose another folder.",
+      );
+    return {
+      open: () =>
+        openWorkbookImport({
+          client: managedClient(),
+          folderId: folder,
+          file,
+          made: (documentId) => afterCreate(folder, documentId, "view"),
+          // Closed on its last page, the window has made a workbook nobody opened.
+          closed: () => managedNavActions.refreshFolder(folder),
+          returnFocus,
+        }),
+    };
+  },
+};
+
 /** Expand and refresh the folder, then open the new document for editing (DG-311: also a product's New…). */
 export function afterCreate(
   folderId: string,
@@ -584,4 +611,5 @@ export const managedCreateTarget: CreateTarget = {
     : undefined,
   charts: assetKind("chart").creatable ? managedCharts : undefined,
   tables: assetKind("table").creatable ? managedTables : undefined,
+  workbooks: assetKind("table").creatable ? managedWorkbooks : undefined,
 };

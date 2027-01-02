@@ -62,6 +62,8 @@ export interface TileGroup {
 
 export interface GalleryData {
   types: readonly AssetType[];
+  /** DG-592: a spreadsheet may be an Excel file too. */
+  excel?: boolean;
   /** The starts of each diagram kind, as `listStarters` gives them. */
   starts: Readonly<Partial<Record<DiagramKind, readonly StarterEntry[]>>>;
   whiteboardTemplates: readonly DocumentTemplate[];
@@ -167,7 +169,7 @@ const GROUPS: Record<AssetType, (data: GalleryData) => TileGroup[]> = {
     })),
     templateGroup("chart", chartTemplates),
   ],
-  table: ({ tableTemplates }) => {
+  table: ({ tableTemplates, excel }) => {
     const starts = (several: boolean) =>
       TABLE_TEMPLATES.filter(({ tables }) => tables.length > 1 === several).map(
         ({ id, name, line }) => tile("table", id, name, line),
@@ -183,7 +185,9 @@ const GROUPS: Record<AssetType, (data: GalleryData) => TileGroup[]> = {
             "table",
             SHEET_START,
             TABLE_START_LABELS.sheet,
-            TABLE_START_LABELS.sheetLine,
+            excel
+              ? TABLE_START_LABELS.sheetLineExcel
+              : TABLE_START_LABELS.sheetLine,
           ),
         ],
       },

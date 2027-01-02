@@ -490,6 +490,7 @@ import { runChartEditWalk } from "./helpers/chart-edit-walk.mjs";
 import { tableEditorWalk as runTableEditorWalk } from "./helpers/table-editor-walk.mjs";
 import { tablesLiveWalk as runTablesLiveWalk } from "./helpers/tables-live-walk.mjs";
 import { tablesLinksWalk as runTablesLinksWalk } from "./helpers/tables-links-walk.mjs";
+import { tablesImportWalk as runTablesImportWalk } from "./helpers/tables-import-walk.mjs";
 import { tablesPublishWalk as runTablesPublishWalk } from "./helpers/tables-publish-walk.mjs";
 import { tablesDownloadWalk as runTablesDownloadWalk } from "./helpers/tables-download-walk.mjs";
 import { tablesWorkbooksWalk as runTablesWorkbooksWalk } from "./helpers/tables-workbooks-walk.mjs";
@@ -56274,6 +56275,22 @@ async function tablesLinksWalk(origin, people) {
 }
 
 /**
+ * DG-592: an Excel file from the Create window to its workbook
+ * (scripts/tests/helpers/tables-import-walk.mjs). Run it alone with `--only tablesImportWalk`.
+ */
+async function tablesImportWalk(origin, people) {
+  await runTablesImportWalk(origin, {
+    ...people,
+    api: apiRaw,
+    check,
+    verify,
+    shot,
+    personalRootId,
+    ownPrincipal,
+  });
+}
+
+/**
  * DG-588: a table in Public: the question about a private table, the waiting request, what the
  * reviewer and a reader see, one question for another row, taking it back, and a fixed copy.
  */
@@ -87141,7 +87158,7 @@ async function fileImportWalk(origin, { admin, adminName }) {
       await expect(createUi.nameField).toHaveValue("");
       await expect(chooser).toHaveAttribute(
         "accept",
-        ".yaml,.yml,application/yaml,text/yaml,.pdf,.docx,.pptx,.xlsx",
+        ".yaml,.yml,application/yaml,text/yaml,.pdf,.docx,.pptx,.xlsx,.xlsm",
       );
       await expect(askForFile).toHaveAccessibleName("Choose file");
       await expect(askForFile).toHaveAccessibleDescription(
@@ -111379,6 +111396,7 @@ function walkSteps(origin) {
     // Step 21t2e (DG-589): two people in one table see each other and each other's changes.
     adminAndReader(tablesLiveWalk),
     adminAndReader(tablesLinksWalk),
+    adminAndReader(tablesImportWalk),
     // DG-587: its template for everyone goes to the Public area's Templates folder.
     adminAndReader(tablesWorkbooksWalk, starter),
     // DG-588: Bea's table goes to Public: the questions, the review, the reader, taking it back.

@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Atlas managed platform target API",
-    "version": "1.172.0",
+    "version": "1.173.0",
     "description": "Internal V1 target contract. An operation is an implemented capability only when its x-status is \"implemented\"; every other domain route is target-only and refused by the managed server. Foundation health/version/anonymous-session refusal can be implemented independently; managed readiness must fail until identity, policy and store are configured and healthy. Existing local API/session v1 is unchanged."
   },
   "jsonSchemaDialect": "https://json-schema.org/draft/2020-12/schema",
@@ -39764,7 +39764,7 @@
       },
       "BrandSettings": {
         "type": "object",
-        "description": "DG-610: the workspace's brand settings. `offBrandPublic`: off-brand assets (front matter `brand: off`) may go to Public. `folderSystemsPublic`: a design system started in a folder may be used in Public (started in a Public folder, and an asset drawn with one going to Public). Both false until an administrator saves them.",
+        "description": "DG-610: the workspace's brand settings. `offBrandPublic`: off-brand assets (front matter `brand: off`) may go to Public. `folderSystemsPublic`: an asset drawn with a folder's design system, followed or named by itself, may go to Public, and a Public folder may name such a system; the design system itself does not go into a Public folder. Both false until an administrator saves them.",
         "properties": {
           "offBrandPublic": { "type": "boolean" },
           "folderSystemsPublic": { "type": "boolean" },
@@ -76509,7 +76509,7 @@
     "serverInfo": {
       "name": "atlas-managed",
       "title": "Atlas",
-      "version": "5.75.0"
+      "version": "5.76.0"
     },
     "limits": {
       "bodyBytes": 4259840,

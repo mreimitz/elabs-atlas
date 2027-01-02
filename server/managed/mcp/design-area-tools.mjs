@@ -2441,7 +2441,7 @@ export function designFacade({
       "brand-settings": {
         hint: "read",
         summary:
-          "DG-610: the workspace's brand settings, for an administrator (anyone else not-found): offBrandPublic (off-brand assets, front matter brand: off, may go to Public) and folderSystemsPublic (a design system in a folder may be used in Public: started in a Public folder, and an asset drawn with one going to Public), both false until an administrator saves them, with updatedAt and updatedBy. A proposal to Public that the settings refuse is invalid-request with rule off-brand-public or folder-design-system-public. Changing them is done in Atlas only (Administration, Brand); no verb changes them.",
+          "DG-610: the workspace's brand settings, for an administrator (anyone else not-found): offBrandPublic (off-brand assets, front matter brand: off, may go to Public) and folderSystemsPublic (an asset drawn with a folder's design system, followed or named by itself, may go to Public, and a Public folder may name such a system; the design system itself does not go into a Public folder), both false until an administrator saves them, with updatedAt and updatedBy. A proposal to Public that the settings refuse is invalid-request with rule off-brand-public or folder-design-system-public. Changing them is done in Atlas only (Administration, Brand); no verb changes them.",
         properties: {},
         required: [],
         example: {},

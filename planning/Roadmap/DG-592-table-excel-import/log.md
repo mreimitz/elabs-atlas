@@ -15,7 +15,7 @@
 * **Limit, directory outage**: late in an outage a call that asks early can take about 13 seconds and then fail at the assistant, although nothing was lost. 10 of them are the ordinary check, which did not change. The next status call goes on.
 * **Limit, three keys of one person**: with three API keys of the same person, whose checks found different groups, a running import can go back to that person's earlier groups. Each key is valid and checked again at every step, so it never gets more rights than that key has.
 * **Limit, early checks are remembered per server process**: several processes can each ask once. A check that fails in Atlas's own database, not at the directory, starts no pause.
-* **Not run**: the PostgreSQL cases of the early check in `scripts/integration/managed-api-keys.test.mjs` and `scripts/integration/managed-table-imports.test.mjs` are written and have not run yet.
+* **PostgreSQL cases of the early check**: those in `scripts/integration/managed-api-keys.test.mjs` and `scripts/integration/managed-table-imports.test.mjs` pass, and fail without the fix.
 
 ## 2027-01-01
 

@@ -67,6 +67,18 @@ const bash = (command) => ({ tool_name: "Bash", tool_input: { command } });
 const BLOCKED = 2;
 const ALLOWED = 0;
 
+describe("guard-repo-scope — output to a device", () => {
+  it("allows a redirect to /dev/null and still blocks one to an outside file", () => {
+    for (const command of [
+      "pnpm exec prettier --write .claude > /dev/null",
+      "git add README.md && node scripts/gate.mjs --status 2> /dev/null",
+    ])
+      assert.equal(runHook(bash(command)).code, ALLOWED, command);
+    const outside = `echo x > ${path.join(SIBLING, "x.txt")}`;
+    assert.equal(runHook(bash(outside)).code, BLOCKED, outside);
+  });
+});
+
 describe("guard-repo-scope — Edit/Write arm (the exact fence)", () => {
   it("blocks a write into a sibling checkout", () => {
     const { code, stderr } = runHook(write(path.join(SIBLING, "src/x.ts")));

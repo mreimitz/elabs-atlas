@@ -81,7 +81,9 @@ const ALLOWED_ROOTS = [
 ].filter(Boolean);
 
 let ownCommonDir; // computed lazily — one git spawn per session at most
+const DEVICES = /^\/dev\/(null|stdout|stderr|tty)$/; // output thrown away or printed, no file
 function isInScope(target) {
+  if (DEVICES.test(target)) return true;
   const resolved = realish(target);
   if (ALLOWED_ROOTS.some((root) => inside(resolved, root))) return true;
   // A worktree of this repo shares its --git-common-dir, regardless of where it lives.

@@ -26,7 +26,9 @@ Blocking:
 1. <file:line> — <what is wrong> — <what would fix it>
 Non-blocking:
 1. <file:line> — <what is wrong> — <what would fix it>
+FOLLOW-UPS:
+1. <rare case or hardening idea> — <why it can wait>
 GATE: <command> exit <code>, <seconds>s
 ```
 
-`PASS` only with every criterion met or honestly unverifiable, no unexplained weakening, and every added Node test proven. A finding is blocking when it breaks one of those conditions or a repo rule; everything else (an extra test edge, a naming or comment nit, a hardening idea) is non-blocking. Return `FIX` only for a blocking finding; non-blocking ones never hold a branch back, and the lead carries them into the next deliverable. Write "none" under a heading that has no findings. Keep findings concrete enough for the implementer to act on without asking.
+`PASS` only with every criterion met or honestly unverifiable, no unexplained weakening, and every added Node test proven. A finding is blocking only when a criterion is not met, data can leak or be lost, the server can stall or crash, a test is weakened or unproven, or a repo rule is broken, and you can name the steps that cause it. Everything else is non-blocking (a naming or comment nit, an extra test edge) or, when it would be new work (a rare case, a hardening idea), a follow-up: the lead lists those for the owner and builds none of them in this run. On rounds 2 and 3, check the earlier blocking findings and what the fix changed, not the whole branch again; round 3 is the last one, and the lead parks a branch that still fails. Return `FIX` only for a blocking finding; non-blocking ones never hold a branch back, and the lead carries them into the next deliverable. Write "none" under a heading that has no findings. Keep findings concrete enough for the implementer to act on without asking.

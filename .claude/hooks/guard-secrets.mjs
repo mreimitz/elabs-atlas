@@ -14,6 +14,7 @@ import {
   mismatchedBrowserBuild,
 } from "./lib/browser-builds.mjs";
 import { proofRunRefusal, unmarkedProofRun } from "./lib/proof-runs.mjs";
+import { stagedSecret, WHOLE_COMMAND } from "./lib/staged-secrets.mjs";
 
 let data;
 try {
@@ -40,30 +41,19 @@ if (browserBuild) {
   process.exit(2);
 }
 
-const stages = /\bgit\s+(?:-C\s+\S+\s+)?(add|commit|stage)\b/.test(cmd);
-if (!stages) process.exit(0);
-
-const scrubbed = cmd.replace(/\.env\.example/gi, ""); // templates are safe to commit
-const secret = new RegExp(
-  [
-    String.raw`(^|[\s'"/=])\.env(\.[\w.-]+)?(?![\w.-])`, // .env, .env.local, .env.production
-    String.raw`\.(pem|key|p12|pfx|keystore|jks)\b`, // keys and certificates
-    String.raw`\bid_(rsa|ed25519|ecdsa)\b`, // SSH keys
-    String.raw`(^|[\s'"/=])\.managed\/`, // private compiled managed engine
-    String.raw`(^|[\s'"/=])\.local\/`, // local browser evidence, may hold real diagrams
-    String.raw`workspace\/_trash\/`, // recoverable deletions of real user diagrams
-    String.raw`\bsettings\.local\.json\b`, // personal Claude Code overrides
-  ].join("|"),
-  "i",
-);
-
-if (secret.test(scrubbed)) {
+const secret = stagedSecret(cmd, data.cwd ?? process.cwd());
+if (secret) {
+  const what =
+    secret === WHOLE_COMMAND
+      ? "the files this command stages cannot be read from it, and its text names"
+      : `this would stage or commit ${secret}:`;
   process.stderr.write(
-    "BLOCKED — refusing to stage or commit a likely secret, private build output, or local " +
-      "evidence file. Secrets belong in the deployment's runtime secret configuration or a " +
-      "git-ignored .env file; .managed/, .local/evidence/ and workspace/_trash/ are local-only " +
-      "(see .gitignore and .claude/rules/managed-server.md). If this file is genuinely safe, " +
-      "ask the owner to commit it.\n",
+    `BLOCKED: ${what} a likely secret, private build output or local evidence file. Secrets ` +
+      "belong in the deployment's runtime secret configuration or a git-ignored .env file; " +
+      ".managed/, .local/ and workspace/_trash/ are local-only (see .gitignore and " +
+      ".claude/rules/managed-server.md). If no such file is meant to be saved, run the git " +
+      "command on its own and name its files one by one. If this very file must be committed, " +
+      "ask the owner now: finished work behind it cannot land.\n",
   );
   process.exit(2);
 }

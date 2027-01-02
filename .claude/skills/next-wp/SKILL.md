@@ -16,7 +16,7 @@ green; a branch reaches main **only** with a reviewer `PASS`.
 
 - **release** — default `all` (owner decision 2027-01-01: the ordered delivery covers every open
   item, and most carry no release); `internal-v1` or `v2` narrows the list.
-- **maxAgents** — parallel implementers, default **6**, hard cap **10** (reviewers do not count).
+- **maxAgents** — parallel implementers, default **4**, hard cap **6** across all sessions (reviewers do not count).
 - **maxRounds** — fix rounds per branch, default and cap **3**.
 - An explicit item list (`DG-74 DG-60`) overrides selection.
 
@@ -38,7 +38,9 @@ green; a branch reaches main **only** with a reviewer `PASS`.
 
 `git status --short` must be clean apart from known owner work; otherwise stop and ask.
 Run `node .claude/skills/next-wp/scripts/ready.mjs` (add `--json` to parse). It lists items in
-progress, ready, parked, and blocked by unfinished dependencies. Then run
+progress, ready, parked, and blocked by unfinished dependencies. Run
+`node .claude/skills/next-wp/scripts/batch.mjs status`: while a batch waits to land, landing it is the
+only work; start no new deliverable. Then run
 `python3 .claude/okf/okf.py status | tail -1`: every item it names as ready to retire is
 finished but still open, so retire it (step 7) before starting new work. A parked item comes
 back only when the owner or a new decision resolves its blocker.
@@ -114,13 +116,15 @@ Each implementer gets its own worktree on its own branch:
 6. Self-review against the acceptance criteria and the item's `mcp:` disposition (in-item: the tool, the documented row, the skill reference and the contract bump ship in this item; follow-up or excluded: the named item or contract entry exists). Do not mark anything done.
 7. Report: branch + SHA, files, the test files you ran and their result, each criterion pass/fail, every
    test-weakening warning you saw and what you did, and what you could not verify.
-8. Budget **150 tool calls**; count tool calls, not replies. At the cap: commit WIP, write
+8. Budget **150 tool calls**; a hook counts them and reminds you at 120 and 150. At the cap: commit WIP, write
    `.local/handoff/<DG-NN>-<n>.md` (git-ignored) (done, left, files, next step, unverified), report
-   `needs-continuation`. A fresh agent continues from the handoff.
+   `needs-continuation`. A fresh agent continues from the handoff. Never wait in a loop for a test
+   slot or another agent: after 5 minutes commit, report what still has to run, and end.
 
 Every call re-sends the agent's whole context, so cost grows with call count, not with file
 size. Past batches ran 600–900 calls per agent and peaked near 900k tokens of context
-(`/repo-cleanup tokens`, 2026-10-10). If an agent reports at the cap, split the deliverable.
+(`/repo-cleanup tokens`, 2026-10-10); in the run of 2027-01-01 the 68 agents past the budget cost 62%
+of all agent spending. If an agent reports at the cap, split the deliverable.
 
 ### 5. Review every branch (read-only reviewer, up to 3 fix rounds)
 
@@ -162,7 +166,9 @@ Read the verdict yourself; a reviewer's `PASS` is a claim too, so spot-check its
     fix touches one, and check that the implementer's own test files pass. Then merge;
   - **substantive fix** — behaviour, a new code path, a changed contract or test logic: a fresh
     reviewer again, as above.
-- **FIX after round 3** → **park**: remove the worktree, keep the branch `wp/DG-NN-x` for
+- **FOLLOW-UPS** → one list in the run log for the owner. They become no deliverable, no new item and
+  no fix round in this run unless the owner picks them.
+- **FIX after round 3** → **park**, with no fourth round under another name: remove the worktree, keep the branch `wp/DG-NN-x` for
   reference, set the item to `blocked` (bump `timestamp`), and append a dated blocker to its
   `log.md`: branch and SHA, the findings still open, and what decision or work would unblock it.
   Copy the blocker into the run log. Parking one deliverable parks its item; other branches of
@@ -171,7 +177,10 @@ Read the verdict yourself; a reviewer's `PASS` is a claim too, so spot-check its
 ### 6. Merge passing branches as one batch
 
 Nobody gates a branch on its own: one combined check covers the batch (owner decision 2026-12-22).
-Create `wp/batch-<YYYY-MM-DD>-<n>` from main in its own worktree and run `pnpm install` there.
+`node .claude/skills/next-wp/scripts/batch.mjs open <YYYY-MM-DD>-<n>` creates `wp/batch-…` from main in
+its own worktree and refuses while another batch has not landed; then run `pnpm install` there. Never
+base a batch on another batch. Before a branch joins, its new DB cases have run once (by the lead, in
+one targeted run), so the combined check is not the first time they meet a database.
 
 1. **Collect, one commit per item** (owner decision 2026-10-25: branch-level steps, test-only,
    formatting and bookkeeping commits made main unreadable, 311 commits in two days). For each
@@ -186,7 +195,9 @@ software now does>`, a short body listing the changes, and the reviewer verdict.
 2. **Run the combined check once**, in the batch worktree: `pnpm gate`, then the DB suites and walk
    steps the branches named (`.claude/CLAUDE.md`, "Checks"). Write the times into the run log.
    Red → find the item that caused it and send it back as a fix round, or drop its commit from the
-   batch; then rerun only what failed.
+   batch; then rerun only what failed. A fix that takes longer than about an hour leaves the batch:
+   drop its commit, land the rest, and let it join the next batch. No full walk or other proof run
+   starts while a batch waits to land.
 3. **Land**: in the main checkout, `git merge --ff-only wp/batch-…`, unpiped, and confirm `HEAD`.
    If main moved, rebase the batch branch on it, run `pnpm gate` again and retry. If uncommitted
    owner files overlap, stop and report; never force, never stash the owner's files.
@@ -265,6 +276,24 @@ Run `python3 .claude/okf/okf.py status | tail -1` again: it must say `none`, or 
 names why each listed item stays open. Report: merged (commit), parked (why), retired, still in
 review, blocked (dependency or owner gate, named), total gate time. Lead with what is
 unverified. Offer the next batch.
+
+## Running with several sessions
+
+One supervisor session and at most **two** lead sessions. This section replaces pasted briefs; a brief
+names only the items and who leads them.
+
+- **Supervisor**: opens and lands batches, runs the combined check and the nightly proof, assigns
+  items. It reads the risky parts of a reviewed diff (permissions, migrations, contracts, deletions),
+  not every line again. **Lead**: drives one item through steps 1–5, sends READY, and is closed when
+  that item has landed; the next item gets a fresh session, because a session idle for more than an
+  hour pays for its whole context again.
+- **While a batch cannot land**, nobody starts new work: leads finish open fix rounds, then stop. Idle
+  is cheaper than a pile nobody can land.
+- **Only the owner can unblock it** (a refused command, a permission, a product decision): first hand
+  out everything that can go on, then ask in a question window within 10 minutes. A line of prose in
+  a status message is not a question. A lead tells the supervisor, who asks; a question never waits
+  for the next report.
+- **A refused command** is reported with its exact text. Nobody works around a guard.
 
 ## Guardrails
 

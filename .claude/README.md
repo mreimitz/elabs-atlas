@@ -22,7 +22,8 @@ This folder contains repository instructions for Claude Code. `CLAUDE.md` is the
 | `commands/next-wp.md`                | `/next-wp` — pointer to the roadmap runner skill                       |
 | `commands/repo-cleanup.md`           | `/repo-cleanup` — pointer to the audit skill                           |
 | `hooks/guard-repo-scope.mjs`         | Blocks writes outside this repository (worktrees of it are allowed)    |
-| `hooks/guard-secrets.mjs`            | Blocks staging secrets, `.managed/`, `.local/evidence/` and trash      |
+| `hooks/guard-secrets.mjs`            | Blocks staging secrets, `.managed/`, `.local/` and trash, by file      |
+| `hooks/agent-call-budget.mjs`        | Counts a subagent's tool calls; asks for a handover at 150             |
 | `hooks/format-edited.mjs`            | Prettier on edited files whose committed version was already formatted |
 | `hooks/validate-claude-edit.mjs`     | Re-validates this package after an edit under `.claude/`               |
 | `hooks/planning-okf.mjs`             | Applies the planning bundle's OKF checks to edits under `planning/`    |

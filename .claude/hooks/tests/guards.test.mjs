@@ -1,9 +1,9 @@
 // Tests for guard-secrets.mjs, format-edited.mjs and validate-claude-edit.mjs.
 // Tooling test, NOT part of `pnpm check`. Run with `pnpm hooks:test`.
 //
-// Payloads live in this file rather than on a command line on purpose: the
-// secrets guard scans Bash command text, so a shell one-liner that merely quotes a
-// blocked shape is itself blocked.
+// Payloads live in this file rather than on a command line on purpose: where the
+// secrets guard cannot read a command's file list, it judges the command text, so a
+// shell one-liner that merely quotes a blocked shape can itself be blocked.
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
@@ -53,6 +53,7 @@ describe("guard-secrets", () => {
   it("allows templates, ordinary staging and non-git commands", () => {
     for (const command of [
       "git add .env.example",
+      "node .local/helper.mjs && git add src/spec/parse.ts",
       "git add -A",
       "git add src/spec/parse.ts docs/managed-server.md",
       "git commit -m 'feat: keyboard help'",

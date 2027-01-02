@@ -1,6 +1,6 @@
 ---
 description: Advance the Atlas roadmap — pick the next DG items, implement them in parallel worktree subagents, validate, and retire finished items
-argument-hint: "[DG-NN ...] [release=all|internal-v1|v2] [maxAgents=6]"
+argument-hint: "[DG-NN ...] [release=all|internal-v1|v2] [maxAgents=4]"
 ---
 
 Target: **$ARGUMENTS** (empty means: every open item, chosen by readiness and delivery order).

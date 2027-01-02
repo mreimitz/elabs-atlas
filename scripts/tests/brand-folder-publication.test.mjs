@@ -21,7 +21,8 @@ import {
 
 const SOURCE = idOf("alice-projects"),
   PUBLIC = idOf("public-team"),
-  PACKAGE = randomUUID();
+  PACKAGE = randomUUID(),
+  OTHER = randomUUID();
 const DOC = "---\ntitle: A\n---\n# A\n",
   OFF = "---\ntitle: A\nbrand: off\n---\n# A\n",
   OFF_COLOURED =
@@ -204,6 +205,48 @@ test("preview: an asset drawn with a folder's design system is left out unless t
   }).preview();
   assert.deepEqual(brandCodes(allowed), []);
   assert.deepEqual(going(allowed), ["Follows", "Own"]);
+});
+
+test("preview: assets that name a folder system's design are left out, each with the rule; the designs are read once", async () => {
+  const names = (design) => ({ text: OWN.replace("ws/other", design) });
+  const world = (settings) =>
+    previewWorld(
+      {
+        Team: names("team"),
+        "Team too": names("team"),
+        Sibling: names("sibling"),
+        Official: names("official"),
+        Unknown: names("nothing"),
+      },
+      {
+        settings,
+        packages: {
+          [PACKAGE]: { folderId: idOf("team"), title: "Team look" },
+          [OTHER]: { folderId: idOf("sibling"), title: "Sibling look" },
+        },
+        designs: [
+          { kind: "document-design", name: "team", packageId: PACKAGE },
+          { kind: "document-design", name: "sibling", packageId: OTHER },
+          { kind: "document-design", name: "official" },
+        ],
+      },
+    );
+  const w = world({}),
+    refused = await w.preview();
+  assert.deepEqual(brandCodes(refused), [
+    ["Sibling", "folder-design-system-public"],
+    ["Team too", "folder-design-system-public"],
+    ["Team", "folder-design-system-public"],
+  ]);
+  assert.deepEqual(going(refused), ["Official", "Unknown"]);
+  for (const read of ["designPublications", "packageMemberships"])
+    assert.equal(
+      w.calls.filter((name) => name === `designRecords.${read}`).length,
+      1,
+      read,
+    );
+  const allowed = await world({ folderSystemsPublic: true }).preview();
+  assert.deepEqual(brandCodes(allowed), []);
 });
 
 test("preview: a design system is named only to a person who may read it", async () => {

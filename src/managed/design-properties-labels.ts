@@ -41,6 +41,8 @@ export const DESIGN_PROPERTIES_LABELS = {
       `Change or remove each of them in the ${noun}'s source, then switch again.`,
     unchanged: "Nothing was changed.",
     refused: "Not saved. The saved version is still off brand.",
+    /** The saved version's brand line says neither on nor off. */
+    refusedWrongLine: "Not saved. The saved version’s brand line is wrong.",
     refusedAdvice:
       "Change or remove each colour in the source; it then saves on brand by itself. To keep them, turn the switch on.",
     cannotChange:

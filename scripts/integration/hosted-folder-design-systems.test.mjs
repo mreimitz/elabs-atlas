@@ -2324,6 +2324,298 @@ test("DG-611 folder design systems on PostgreSQL", async (t) => {
     },
   );
 
+  // DG-610: an asset that names a folder's design system by its own choice, on every way into
+  // Public. "kopra" is the system in Brand, which the Author and the Owner read and Erin does not
+  // yet. Red without `chosenSystem` in brand-public.mjs: nothing of it is refused.
+  const ownChoice = (title, options = { template: "kopra" }) =>
+    d.storyText(title, options);
+  const intoPublic = async (documentId) => ({
+    actor: w.author.actor,
+    input: {
+      targetFolderId: publicAssets,
+      submittedDocumentId: documentId,
+      submittedRevisionId: (await w.record(documentId)).headRevisionId,
+      expectedPublicationId: null,
+      summary: "Share it.",
+    },
+    requestId: randomUUID(),
+  });
+  // Erin reads the proposal, then approves it.
+  const approvedByErin = async (proposal) => {
+    const read = await w.review.proposal({
+      actor: d.erin.actor,
+      proposalId: proposal.id,
+    });
+    return w.review.approve({
+      actor: d.erin.actor,
+      proposalId: proposal.id,
+      input: {
+        expectedPublicationId: null,
+        submittedRevisionId: proposal.submittedRevisionId,
+        comment: "Approved.",
+      },
+      ifMatch: read.etag,
+      idempotencyKey: randomUUID(),
+      requestId: randomUUID(),
+    });
+  };
+
+  await t.test(
+    "DG-610: a story that names a folder's design system goes to Public only while the workspace allows it; one that names a design of the Design area always goes",
+    async (t) => {
+      t.after(() => allowSystems(false));
+      await allowSystems(false);
+      const story = await w.presentation(
+        w.author,
+        w.brand.id,
+        "Names it into Public",
+        ownChoice("Names it into Public"),
+      );
+      const own = await systemRefused(
+        w.review.submit(await intoPublic(story.id)),
+      );
+      assert.equal(own.brandRefusal.designSystem.id, system.documentId);
+      assert.equal(own.brandRefusal.documentId, story.id);
+
+      // Allowed when it was proposed, switched off before it was approved.
+      await allowSystems(true);
+      const proposal = await w.review.submit(await intoPublic(story.id));
+      await allowSystems(false);
+      const error = await systemRefused(approvedByErin(proposal));
+      assert.equal(error.brandRefusal.documentId, story.id);
+      assert.equal(error.brandRefusal.designSystem, null);
+      assert.equal((await w.record(story.id)).publicationId, null);
+      // On again: the same proposal is approved.
+      await allowSystems(true);
+      await approvedByErin(proposal);
+      await allowSystems(false);
+
+      const official = await w.presentation(
+        w.author,
+        w.brand.id,
+        "Names the workspace's own",
+        ownChoice("Names the workspace's own", {}),
+      );
+      await approvedByErin(
+        await w.review.submit(await intoPublic(official.id)),
+      );
+    },
+  );
+
+  await t.test(
+    "DG-610: a save in Public that names a folder's design system stays a draft until the workspace allows it",
+    async (t) => {
+      t.after(() => allowSystems(false));
+      await allowSystems(false);
+      const place = await folderUnder(publicAssets, "Saved in Public");
+      const story = await w.presentation(
+        w.owner,
+        place.id,
+        "Saved in Public",
+        ownChoice("Saved in Public", {}),
+      );
+      // The route's save: an owner's save in Public is published at once.
+      const save = async (yaml) => {
+        const now = await w.record(story.id);
+        const answer = await call(
+          w.port,
+          `/api/v1/documents/${story.id}/revisions`,
+          {
+            method: "POST",
+            headers: w.headers(w.owner, {
+              "Content-Type": "application/json",
+              "If-Match": aggregateEtag({
+                tenantId,
+                kind: "document",
+                id: story.id,
+                version: now.version,
+              }),
+            }),
+            body: JSON.stringify({
+              expectedRevisionId: now.headRevisionId,
+              yaml,
+              schemaVersion: "1",
+              summary: "Save",
+              reviewBasePublicationId: now.publicationId,
+            }),
+          },
+        );
+        assert.equal(answer.status, 201, answer.body);
+        const after = await w.record(story.id);
+        assert.equal(after.headRevisionId, answer.json.id);
+        return after;
+      };
+      const before = await save(ownChoice("Saved in Public, two", {}));
+      assert.ok(
+        before.publicationId,
+        "the workspace's own design is published",
+      );
+      const named = await save(ownChoice("Saved in Public, three"));
+      assert.equal(named.publicationId, before.publicationId);
+      await allowSystems(true);
+      const allowed = await save(ownChoice("Saved in Public, four"));
+      assert.notEqual(allowed.publicationId, before.publicationId);
+    },
+  );
+
+  await t.test(
+    "DG-610: a folder publication leaves out a story that names a folder's design system, and its approval asks again",
+    async (t) => {
+      t.after(() => allowSystems(false));
+      await allowSystems(false);
+      const place = await folderUnder(publicAssets, "Folder publications");
+      const personal = (
+        await d.folders.ensurePersonalArea({
+          actor: w.author.actor,
+          requestId: randomUUID(),
+        })
+      ).value.id;
+      const source = (
+        await d.folders.create({
+          actor: w.author.actor,
+          input: {
+            parentId: personal,
+            name: "To publish",
+            accessMode: "inherited",
+            grants: [],
+          },
+          requestId: randomUUID(),
+        })
+      ).value;
+      const named = await w.presentation(
+        w.author,
+        source.id,
+        "Names a folder's system",
+        ownChoice("Names a folder's system"),
+      );
+      const official = await w.presentation(
+        w.author,
+        source.id,
+        "Names an official design",
+        ownChoice("Names an official design", {}),
+      );
+      const plan = async () => {
+        const answer = await w.post(
+          w.author,
+          `/api/v1/folders/${source.id}/publish-preview`,
+          { destinationFolderId: place.id },
+        );
+        assert.equal(answer.status, 200, answer.body);
+        return answer.json.blockers.filter(
+          (b) => b.code === "folder-design-system-public",
+        );
+      };
+      const blocked = await plan();
+      assert.deepEqual(
+        blocked.map((b) => b.documentId),
+        [named.id],
+      );
+      assert.equal(blocked[0].brandRefusal.designSystem.id, system.documentId);
+
+      await allowSystems(true);
+      assert.deepEqual(await plan(), []);
+      const created = await w.post(w.author, "/api/v1/folder-publications", {
+        sourceFolderId: source.id,
+        destinationFolderId: place.id,
+      });
+      assert.equal(created.status, 201, created.body);
+      const approve = () =>
+        call(w.port, `/api/v1/folder-publications/${created.json.id}/approve`, {
+          method: "POST",
+          headers: w.headers(w.owner, {
+            "Content-Type": "application/json",
+            "If-Match": created.headers.etag,
+            "Idempotency-Key": randomUUID(),
+          }),
+          body: JSON.stringify({ comment: "Approved." }),
+        });
+      // Switched off between the request and the approval: nothing of it is published.
+      await allowSystems(false);
+      const refused = await approve();
+      assert.equal(refused.status, 400, refused.body);
+      assert.equal(refused.json.rule, "folder-design-system-public");
+      for (const { id } of [named, official]) {
+        const now = await w.record(id);
+        assert.equal(now.publicationId ?? now.publishedAs ?? null, null);
+      }
+      await allowSystems(true);
+      const approved = await approve();
+      assert.equal(approved.status, 201, approved.body);
+    },
+  );
+
+  await t.test(
+    "DG-610: a published story that names a folder's design system moves into Public only while the workspace allows it, by itself and in a folder",
+    async (t) => {
+      t.after(() => allowSystems(false));
+      await allowSystems(false);
+      const place = await folderUnder(publicAssets, "Moved here"),
+        box = await folderUnder(w.brand.id, "Box that moves");
+      const publishedStory = async (title, folderId, options) => {
+        const made = await w.presentation(
+          w.author,
+          folderId,
+          title,
+          ownChoice(title, options),
+        );
+        d.published(
+          await w.approve(w.owner, await w.propose(w.author, made.id)),
+        );
+        return made.id;
+      };
+      const alone = await publishedStory("Moves alone", w.brand.id);
+      await publishedStory("Moves in its folder", box.id);
+      const moves = (kind, resourceId) => {
+        const move = { actor: w.owner.actor, kind, resourceId };
+        return {
+          preview: () =>
+            w.dependencies.moves.previewMove({
+              ...move,
+              input: { destinationFolderId: place.id },
+              requestId: randomUUID(),
+            }),
+          commit: (p) =>
+            w.dependencies.moves.commitMove({
+              ...move,
+              input: {
+                previewId: p.id,
+                destinationFolderId: p.destinationFolderId,
+                expectedDestinationEtag: p.destinationEtag,
+                acknowledgeExposure: true,
+              },
+              ifMatch: p.sourceEtag,
+              requestId: randomUUID(),
+            }),
+        };
+      };
+      for (const [kind, id] of [
+        ["document", alone],
+        ["folder", box.id],
+      ]) {
+        const { preview, commit } = moves(kind, id);
+        await allowSystems(false);
+        const error = await systemRefused(preview());
+        assert.equal(error.brandRefusal.designSystem.id, system.documentId);
+        // Previewed while it was allowed, committed after it was switched off.
+        await allowSystems(true);
+        const previewed = await preview();
+        await allowSystems(false);
+        await systemRefused(commit(previewed));
+        await allowSystems(true);
+        await commit(await preview());
+      }
+      await allowSystems(false);
+      const official = await publishedStory(
+        "Moves in an official design",
+        w.brand.id,
+        {},
+      );
+      const { preview, commit } = moves("document", official);
+      await commit(await preview());
+      assert.equal((await w.record(official)).folderId, place.id);
+    },
+  );
+
   await t.test(
     "DG-610: a folder's design system is not set on a Public folder until the workspace allows it; removing it always works",
     async (t) => {

@@ -13,7 +13,11 @@ import {
 } from "./brand-mode.mjs";
 import { redrawText } from "./brand-redraw.mjs";
 import { brandSettingsIn } from "./brand-settings-services.mjs";
-import { loadDesignEntries } from "./design-resolution.mjs";
+import {
+  followerIndex,
+  loadDesignEntries,
+  resolveSubject,
+} from "./design-resolution.mjs";
 import { evaluatePolicy } from "./policy.mjs";
 import { shownTitle } from "./shown-title.mjs";
 import { isUnfinishedFinding } from "./story-save-problems.mjs";
@@ -26,6 +30,8 @@ const DEFAULT_KIND = Object.freeze({
   doc: "document-design",
   diagram: "theme",
 });
+/** The reader for whom every design is there (`chosenSystem`). */
+const everyDesign = async () => true;
 /** The texts one statement of `requireMoveIntoPublic` reads. */
 const MOVE_TEXTS = 50;
 /** The refused assets `requireMoveIntoPublic` asks for one the mover may read. */
@@ -80,8 +86,8 @@ export function withoutText(refusal, documentId) {
  * `folderId`, else the refusal (`StoreError("invalid-input")` with `rule`, as every placement
  * refusal, 400) carrying `brandRefusal`:
  * `{ documentId, designSystem: { id, name } | null, setting, redraw, colourValues }`.
- * One check serves many texts of one transaction: it reads each folder, each package and the
- * settings once.
+ * One check serves many texts of one transaction: it reads each folder, each package, the
+ * settings and the workspace's designs once.
  *
  * - Only a target in the Public tree is checked (catalog-documents.mjs `catalogPlace`); sharing
  *   with people is never checked. Only the kinds with a brand mode (brand-mode.mjs
@@ -89,13 +95,15 @@ export function withoutText(refusal, documentId) {
  * - `off-brand-public`: the text says `brand: off` and `offBrandPublic` is off; or its brand line
  *   cannot be read (`facts.broken`), whatever the settings: nobody knows what it means, so it is
  *   never public, and no redraw is offered.
- * - `folder-design-system-public`: `folderSystemsPublic` is off and the text follows the nearest
- *   folder's design system (no design choice of its own) while the nearest setting of the target
- *   folder names a package whose document lies outside the Design area. Known gap: a text that
- *   names a member of a folder system by its own choice is not detected yet.
+ * - `folder-design-system-public`: `folderSystemsPublic` is off and the text is drawn with a design
+ *   package whose document lies outside the Design area. A text without a design choice of its own
+ *   follows the nearest setting of the target folder. One that names a design is drawn with what the
+ *   design resolver finds for that name (`chosenSystem`). An off-brand refusal names the followed
+ *   system only: what a name stands for is not looked up for it.
  * - `designSystem` names that package only to an `actor` who may read it; to anyone else the
  *   refusal stands and names none.
- * - `colourValues`: the literal colour values in the text (brand-mode.mjs `brandFacts`), and
+ * - `colourValues`: the literal colour values in the text (brand-mode.mjs `brandFacts`; none when
+ *   its brand line cannot be read, which is then the only reason), and
  *   `redraw` whether "Redraw with Corporate" could make the asset acceptable: only without any.
  *   A submission and an approval then answer `redraw` only when the redraw succeeds
  *   (`officialRedraw`, `requireBrand` in review-services.mjs); a folder publication and a move
@@ -114,8 +122,11 @@ export function publicBrandCheck(tx, c, actor, state) {
 function publicBrandRules(tx, c, actor, state) {
   const systems = new Map(),
     places = new Map(),
-    shown = new Map();
-  let settings = null;
+    shown = new Map(),
+    chosen = new Map(),
+    packages = new Map();
+  let settings = null,
+    designs = null;
   const once = async (memo, key, read) => {
     if (!memo.has(key)) memo.set(key, await read());
     return memo.get(key);
@@ -151,6 +162,43 @@ function publicBrandRules(tx, c, actor, state) {
       id: packageId,
       name: shownTitle(String(row.title ?? "")),
     };
+  }
+  /** The workspace's designs and the package each belongs to, read once. */
+  async function loadDesigns() {
+    const loaded = await loadDesignEntries(tx, c.settings.tenantId);
+    return {
+      loaded,
+      memberships: await tx.designRecords.packageMemberships([
+        ...loaded.current.keys(),
+      ]),
+    };
+  }
+  /**
+   * The design system outside the Design area that a text making `choice` (brand-mode.mjs
+   * `brandFacts`) is drawn with, or null: the package of the design, for a diagram of the theme,
+   * that the resolver draws the published text with now. A name, or a pinned version, that is not
+   * there stands for no design, so it has none. A package in the Trash counts: its designs stay
+   * live, and a text that names one is still drawn with it. Every design is looked at, readable
+   * to `actor` or not: this decides no right, and `refusal` names only a system the actor may read.
+   */
+  async function chosenSystem(choice) {
+    designs ??= await loadDesigns();
+    const { loaded, memberships } = designs,
+      index = await followerIndex(tx, loaded, {
+        readable: everyDesign,
+        subjects: [choice],
+      }),
+      drawn = await resolveSubject(choice, index, { view: "live" }),
+      { publicationId } =
+        (choice.kind === "diagram" ? drawn.theme : drawn.design) ?? {},
+      member = memberships.get(
+        index.byPublication.get(publicationId)?.documentId,
+      );
+    return member
+      ? once(packages, member.packageDocumentId, () =>
+          systemOf(member.packageDocumentId, { trashed: true }),
+        )
+      : null;
   }
   /** The facts of `actor`'s `action` on `resource`, or null when it is not there for them. */
   async function factsOf(action, resource) {
@@ -195,7 +243,9 @@ function publicBrandRules(tx, c, actor, state) {
         designSystem: named ? { ...system } : null,
         setting: RULE_SETTING[rule],
         redraw: !broken && colourValues.length === 0,
-        colourValues: [...colourValues],
+        // A line that says nothing is why, whatever colours stand in the text. The browser tells
+        // that case by `redraw` false without a colour (folder-publications.ts `brandLineWrong`).
+        colourValues: broken ? [] : [...colourValues],
         ...(broken ? { [BRAND_BROKEN]: broken } : {}),
       }),
     });
@@ -203,15 +253,16 @@ function publicBrandRules(tx, c, actor, state) {
   /** `follows`: the design system the text would follow, when the caller knows it already. */
   async function check({ documentId, facts, folderId, follows }) {
     if (facts === null || folderId == null) return null;
-    // What could refuse comes first: the text's own brand, then the folder system it follows. A
-    // text neither off-brand nor drawn with a folder system is never refused, so it reads no
-    // folder area: an older schema without area slots (before migration 019) submits as before.
+    // What could refuse comes first: the text's own brand, then the folder system it follows, then
+    // the design it names. A text with none of them is never refused, so it reads no folder
+    // area: an older schema without area slots (before migration 019) submits as before.
     const system = !facts.follows
       ? null
       : follows !== undefined
         ? follows
         : await once(systems, folderId, () => folderSystemOf(folderId));
-    if (!facts.off && !facts.broken && system === null) return null;
+    if (!facts.off && !facts.broken && system === null && !facts.choice)
+      return null;
     const place = await once(places, folderId, () =>
       catalogPlace(tx, c, state, folderId),
     );
@@ -221,9 +272,15 @@ function publicBrandRules(tx, c, actor, state) {
     const allowed = await brandSettings();
     if (facts.off && !allowed.offBrandPublic)
       return refusal(OFF_BRAND_PUBLIC_RULE, documentId, system, facts);
-    if (system !== null && !allowed.folderSystemsPublic)
-      return refusal(FOLDER_SYSTEM_PUBLIC_RULE, documentId, system, facts);
-    return null;
+    if (allowed.folderSystemsPublic) return null;
+    const drawnWith = facts.choice
+      ? await once(chosen, JSON.stringify(facts.choice), () =>
+          chosenSystem(facts.choice),
+        )
+      : system;
+    return drawnWith === null
+      ? null
+      : refusal(FOLDER_SYSTEM_PUBLIC_RULE, documentId, drawnWith, facts);
   }
   return { check, systemOf, mayRead, settings: brandSettings };
 }

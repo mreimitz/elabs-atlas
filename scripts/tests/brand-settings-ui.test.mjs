@@ -238,6 +238,11 @@ test("loading, then two labelled switches, both off, and nothing to save", async
         [L.folderSystems, L.folderSystemsHint],
       ],
     );
+    // The setting is about assets: a design system itself goes into no Public folder.
+    assert.match(
+      L.folderSystemsHint,
+      /^Assets drawn with .* stays outside Public\.$/,
+    );
     assert.equal(saveButton(host).disabled, true);
   } finally {
     unmount();

@@ -45,7 +45,7 @@ export const BRAND_SETTINGS_LABELS = {
     "Stories, documents and diagrams switched to off brand can be published to Public.",
   folderSystems: "Allow folder design systems in Public",
   folderSystemsHint:
-    "Assets drawn with a folder’s design system can be published to Public.",
+    "Assets drawn with a folder’s design system can be published to Public. The design system itself stays outside Public.",
   save: "Save",
   saving: "Saving…",
   saved: "Saved.",

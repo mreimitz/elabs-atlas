@@ -876,9 +876,11 @@ export function blockerText(blocker: FolderPublicationBlocker): string {
         ? `The rows that ${name ?? "a file in this folder"} shows cannot go to Public yet.`
         : `The rows in ${name ?? "a table in this folder"} do not go to Public with a folder.`;
     case "off-brand-public":
+      if (brandLineWrong(blocker))
+        return `${BRAND_LINE_WRONG} ${document} is on brand. It stays out of Public.`;
       return `${document} is off brand, and this workspace keeps off-brand files out of Public.`;
     case "folder-design-system-public":
-      return `${document} would use ${publicFolderSystem(blocker)}, which this workspace keeps out of Public.`;
+      return `${document} would use ${folderSystem(blocker)}, which this workspace keeps out of Public.`;
     case "reference-cycle":
       return `${document} refers to itself, or to a document that refers back to it.`;
     case "stale-reference":
@@ -938,7 +940,9 @@ export function blockerFix(blocker: FolderPublicationBlocker): string {
         ? "Leave it out; the rest of this folder can go without it."
         : "Open it and publish it on its own. If Atlas refuses, leave it out; the rest of this folder can go without it.";
     case "off-brand-public":
-      return offBrandFix(blocker.brandRefusal?.colourValues ?? []);
+      return brandLineWrong(blocker)
+        ? "Open it and, in its source, remove or correct the line that starts with “brand”."
+        : offBrandFix(blocker.brandRefusal?.colourValues ?? []);
     case "folder-design-system-public":
       return "Open it and choose one of the workspace's official designs.";
     case "reference-cycle":
@@ -956,10 +960,21 @@ export function blockerFix(blocker: FolderPublicationBlocker): string {
   }
 }
 
-/** The design system of the file's destination in Public, named when the caller may read it. */
-const publicFolderSystem = (blocker: FolderPublicationBlocker) => {
+/**
+ * DG-610: the file's brand line says neither on nor off, so nobody knows that it is off brand. The
+ * server then offers no redraw and names no colour; it names the colours that stop a redraw.
+ */
+const brandLineWrong = ({ brandRefusal }: FolderPublicationBlocker) =>
+  brandRefusal?.redraw === false && brandRefusal.colourValues.length === 0;
+const BRAND_LINE_WRONG =
+  "The brand line is wrong, so Atlas cannot tell whether";
+
+/** The folder system the file would be drawn with, named when the caller may read it. */
+const folderSystem = (blocker: FolderPublicationBlocker) => {
   const name = inSentence(blocker.brandRefusal?.designSystem?.name ?? "", 80);
-  return `the design system ${name ? `${quoted(name)} ` : ""}of its Public folder`;
+  return name
+    ? `${quoted(name)}, a folder's design system`
+    : "a folder's design system";
 };
 
 /** A file cannot be switched back while colour values stand in it, so they go first; three are named. */
@@ -1053,6 +1068,11 @@ export function fileProblem(blocker: FolderPublicationBlocker): {
             why: `Its rows do not go to Public with a folder. ${blockerFix(blocker)}`,
           };
     case "off-brand-public":
+      if (brandLineWrong(blocker))
+        return {
+          label: "Brand line is wrong",
+          why: `${BRAND_LINE_WRONG} it is on brand. ${blockerFix(blocker)}`,
+        };
       return {
         label: "Off brand",
         why: `This workspace keeps off-brand files out of Public. ${blockerFix(blocker)}`,
@@ -1060,7 +1080,7 @@ export function fileProblem(blocker: FolderPublicationBlocker): {
     case "folder-design-system-public":
       return {
         label: "Folder design system",
-        why: `It would use ${publicFolderSystem(blocker)}, which this workspace keeps out of Public. ${blockerFix(blocker)}`,
+        why: `It would use ${folderSystem(blocker)}, which this workspace keeps out of Public. ${blockerFix(blocker)}`,
       };
     case "reference-cycle":
       return {

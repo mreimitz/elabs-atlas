@@ -208,6 +208,34 @@ test("after the server's refusal the advice never takes it off brand again unask
   assert.equal(part().querySelector('[data-slot="brand-colours"]'), null);
 });
 
+test("a switch turned on is not told to turn on by an earlier save's refusal", async () => {
+  await open("diagram", coloured(DIAGRAM));
+  await press();
+  assert.equal(text(), coloured(OFF));
+  // The save that was running when it was pressed is refused only now.
+  await save({ kind: "failed", message: REFUSAL });
+  assert.equal(toggle().getAttribute("aria-checked"), "true");
+  assert.equal(said(), "");
+  await save({ kind: "saving" });
+  assert.equal(said(), "Saving…");
+  await save({ kind: "saved" });
+  assert.equal(said(), "Saved.");
+});
+
+test("a refusal over a saved text whose brand line is wrong does not call that text off brand", async () => {
+  await open(
+    "diagram",
+    coloured(DIAGRAM.replace('"1"\n', '"1"\nbrand: nope\n')),
+  );
+  await write(coloured(DIAGRAM));
+  await save({ kind: "failed", message: REFUSAL });
+  assert.match(
+    said(),
+    /Not saved\. The saved version’s brand line is wrong\. Change or remove/,
+  );
+  assert.doesNotMatch(said(), /still off brand/);
+});
+
 test("a later unrelated failure does not speak under the switch", async () => {
   await open("diagram", DIAGRAM);
   await press();
@@ -408,6 +436,21 @@ test("a diagram refused for a fill colour: the save status names the fill colour
   assert.match(status.message, /^Use a theme fill name .*, not a colour\./);
   assert.match(status.message, /It saves again once that is fixed\.$/);
   assert.deepEqual(status.problems, problems);
+});
+
+test("on a phone a person who may edit is sent to a wider screen at once, in Edit or not", async () => {
+  for (const editing of [true, false]) {
+    await open("diagram", OFF, { width: 390, editing });
+    assert.equal(count("Change this on a wider screen."), 1, words());
+    assert.doesNotMatch(words(), /Switch to Edit/);
+    shut();
+  }
+  await open("diagram", OFF, { width: 390, readOnly: true, editing: false });
+  assert.doesNotMatch(words(), /wider screen|Switch to Edit/);
+  assert.match(words(), /Only the diagram’s editors can change this\./);
+  shut();
+  await open("diagram", OFF, { editing: false });
+  assert.match(words(), /Switch to Edit to change this\./);
 });
 
 for (const [who, options] of [

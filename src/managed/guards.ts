@@ -552,7 +552,7 @@ const BRAND_RULE_SETTINGS = {
 /** `components.schemas.BrandRefusal`: why a brand rule keeps a file out of Public (DG-610). */
 export interface BrandRefusal {
   documentId: string;
-  /** The folder's design system; `null` when there is none, or the caller may not read it. */
+  /** The folder system the asset would be drawn with; `null` when there is none, or the caller may not read it. */
   designSystem: { id: string; name: string } | null;
   setting: (typeof BRAND_RULE_SETTINGS)[keyof typeof BRAND_RULE_SETTINGS][number];
   redraw: boolean;

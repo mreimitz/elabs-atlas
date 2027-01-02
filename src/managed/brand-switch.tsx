@@ -443,6 +443,7 @@ export function BrandSwitch({
   kind,
   folderId,
   canWrite,
+  mayEdit,
   reason,
   onChange,
 }: {
@@ -451,6 +452,8 @@ export function BrandSwitch({
   kind: BrandKind;
   folderId: string;
   canWrite: boolean;
+  /** The person may edit this asset, in Edit or not: on a phone only a wider screen helps them. */
+  mayEdit: boolean;
   /** Why it cannot change here: who may, or what to switch to. */
   reason: string | null;
   onChange: (next: string) => void;
@@ -507,9 +510,13 @@ export function BrandSwitch({
   const [stuck, setStuck] = useState<string | null>(null);
   // The server refused a save that still held colours: they are listed from the text, which
   // still has them; without any there, the refusal's own sentence stands alone.
-  const refused = status?.kind === "failed" && isColoursLeft(status.message);
+  const coloursLeft =
+    status?.kind === "failed" && isColoursLeft(status.message);
+  // That refusal is only ever of a text on brand. Switched on since, the text held here is not the
+  // one refused, and the next save takes it: nothing is said of the earlier one.
+  const refused = coloursLeft && brand.state === "on";
   // A refused story whose line was taken out reads on brand, so it is counted here.
-  const uncounted = refused && kind === "story" && brand.state === "on";
+  const uncounted = refused && kind === "story";
   const left = useMemo(
     () => (uncounted ? storyColours(text) : colours),
     [uncounted, text, colours],
@@ -518,6 +525,12 @@ export function BrandSwitch({
 
   const canChange = canWrite && !phone;
   const listed = refused && left.length > 0;
+  const savedState =
+    listed && savedText !== null ? brandStateOf(savedText, kind) : null;
+  const notSaved =
+    savedState === "invalid" || savedState === "unreadable"
+      ? L.refusedWrongLine
+      : L.refused;
   const held = canChange && asked && stopped;
   const toggle = (off: boolean) => {
     const change = brandChange(text, kind, off);
@@ -542,15 +555,15 @@ export function BrandSwitch({
             : null
       }
       canChange={canChange}
-      reason={phone && canWrite ? L.widerScreen : reason}
+      reason={phone && mayEdit ? L.widerScreen : reason}
       status={
         held
           ? L.unchanged
           : listed
             ? canChange
-              ? `${L.refused} ${L.refusedAdvice}`
-              : L.refused
-            : refused || sent
+              ? `${notSaved} ${L.refusedAdvice}`
+              : notSaved
+            : refused || (sent && !coloursLeft)
               ? brandSaveWords(status)
               : null
       }

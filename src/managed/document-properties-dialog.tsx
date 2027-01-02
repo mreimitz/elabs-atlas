@@ -284,6 +284,7 @@ export function DocumentPropertiesDialog({
             kind={brandKindOf(shown.kind)!}
             folderId={shown.folderId}
             canWrite={canFill}
+            mayEdit={!readOnly}
             reason={
               canFill
                 ? null

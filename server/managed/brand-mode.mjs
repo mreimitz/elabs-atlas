@@ -44,7 +44,11 @@ import {
   isColourLiteral,
   readBrand,
 } from "../../src/spec/brand-rules.mjs";
-import { followsFolder } from "../../src/spec/theme-resolution.mjs";
+import {
+  CHOICE_KEY,
+  followsFolder,
+  ownChoice,
+} from "../../src/spec/theme-resolution.mjs";
 
 /** The front-matter key of the brand mode. */
 export const BRAND_KEY = "brand";
@@ -234,10 +238,34 @@ function listed(colours) {
   return { values: [...found.values()], more: false };
 }
 
+/** The front-matter keys that pin the version of the design a text names. */
+const CHOICE_PINS = Object.freeze([
+  "template-version",
+  "design-version",
+  "package-version",
+]);
+/**
+ * The design a text names itself (`own`, its front matter), as the design resolver takes it: the
+ * stored kind and only the keys that decide the design, `{ kind, data }`. Null when it names none.
+ */
+function choiceOf(kind, own) {
+  if (ownChoice(RESOLVER_KIND[kind], own) === null) return null;
+  const keys = [CHOICE_KEY[RESOLVER_KIND[kind]], ...CHOICE_PINS];
+  return Object.freeze({
+    kind,
+    data: Object.freeze(
+      Object.fromEntries(
+        keys.filter((key) => Object.hasOwn(own, key)).map((k) => [k, own[k]]),
+      ),
+    ),
+  });
+}
+
 /**
  * What the Public check reads of a text of `kind`: whether it is `off` brand, how its brand line
  * is `broken` (`"invalid"`, `"unreadable"` or false), whether it `follows` the nearest folder's design
- * system (it names no design of its own), and its `colourValues`: the distinct colours that count
+ * system (it names no design of its own), the `choice` it makes when it does (`choiceOf`, else
+ * null), and its `colourValues`: the distinct colours that count
  * (compared without case) in order of appearance, at most `MAX_COLOUR_VALUES`, each as written (a
  * function with its arguments) up to `MAX_COLOUR_VALUE_LENGTH`. Null for a kind without a brand
  * mode.
@@ -251,6 +279,7 @@ export function brandFacts(kind, text) {
     off: state === "off",
     broken: state === "off" || state === "on" ? false : state,
     follows: followsFolder(RESOLVER_KIND[kind], own),
+    choice: choiceOf(kind, own),
     colourValues: Object.freeze(listed(coloursIn(kind, text, data)).values),
   });
 }

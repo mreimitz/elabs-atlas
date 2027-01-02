@@ -6,6 +6,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { runnerImport } from "vite";
+import { BRAND_BROKEN } from "../../server/managed/store-errors.mjs";
+import { brandAnswer } from "../../server/managed/http.mjs";
 import { managedValidator, uuid } from "./helpers/managed-ui-fixtures.mjs";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
@@ -184,27 +186,75 @@ test("off brand: the texts say what to do and name at most three colours", () =>
   );
 });
 
+test("a wrong brand line: no text says off brand, and each says to correct the line", () => {
+  const entry = blocker(
+    "off-brand-public",
+    refusal("offBrandPublic", { designSystem: null, redraw: false }),
+  );
+  const why =
+    "The brand line is wrong, so Atlas cannot tell whether it is on brand.";
+  const fix =
+    "Open it and, in its source, remove or correct the line that starts with “brand”.";
+  assert.equal(
+    fp.blockerText(entry),
+    "The brand line is wrong, so Atlas cannot tell whether “Payments” is on brand. It stays out of Public.",
+  );
+  assert.equal(fp.blockerFix(entry), fix);
+  assert.deepEqual(fp.fileProblem(entry), {
+    label: "Brand line is wrong",
+    why: `${why} ${fix}`,
+  });
+  assert.equal(fp.fixInFile(entry), true);
+});
+
+test("one refused file with a wrong brand line: the sentence follows the server's own", () => {
+  const rule = "off-brand-public";
+  const said = (value) => {
+    const body = {
+      error: "This workspace does not allow off-brand assets in Public.",
+      ...brandAnswer(rule, value),
+    };
+    return managedErrorMessage(
+      new ManagedApiError(400, "invalid-request", body.error, uuid(), [], rule),
+    );
+  };
+  const broken = (state) =>
+    said({
+      ...refusal("offBrandPublic", { redraw: false }),
+      [BRAND_BROKEN]: state,
+    });
+  for (const [state, todo] of [
+    ["invalid", /remove the line that starts with “brand”, or correct it/],
+    ["unreadable", /fix the errors, then try again/],
+  ]) {
+    assert.match(broken(state), todo);
+    assert.match(broken(state), /cannot tell whether the file is on brand/);
+    assert.doesNotMatch(broken(state), /off[- ]brand/);
+  }
+  assert.equal(said(refusal("offBrandPublic")), MANAGED_RULE_MESSAGES[rule]);
+});
+
 test("folder design system: the texts name it only when the server does", () => {
   const code = "folder-design-system-public";
   const fix = "Open it and choose one of the workspace's official designs.";
   const cases = [
-    [refusal("folderSystemsPublic"), "the design system “Northwind” of"],
+    [refusal("folderSystemsPublic"), "“Northwind”, a folder's design system,"],
     [
       refusal("folderSystemsPublic", { designSystem: null }),
-      "the design system of",
+      "a folder's design system,",
     ],
-    [undefined, "the design system of"],
+    [undefined, "a folder's design system,"],
   ];
   for (const [brandRefusal, named] of cases) {
     const entry = blocker(code, brandRefusal);
     assert.equal(
       fp.blockerText(entry),
-      `“Payments” would use ${named} its Public folder, which this workspace keeps out of Public.`,
+      `“Payments” would use ${named} which this workspace keeps out of Public.`,
     );
     assert.equal(fp.blockerFix(entry), fix);
     assert.deepEqual(fp.fileProblem(entry), {
       label: "Folder design system",
-      why: `It would use ${named} its Public folder, which this workspace keeps out of Public. ${fix}`,
+      why: `It would use ${named} which this workspace keeps out of Public. ${fix}`,
     });
   }
 });
@@ -381,7 +431,7 @@ test("a name with nothing to see in it is left out, not quoted empty", () => {
     });
     assert.equal(
       text,
-      "A document in this folder would use the design system of its Public folder, which this workspace keeps out of Public.",
+      "A document in this folder would use a folder's design system, which this workspace keeps out of Public.",
     );
   }
   // The joiners inside a name stay: some scripts and emoji need them.

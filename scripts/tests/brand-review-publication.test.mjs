@@ -41,12 +41,14 @@ import {
   answers,
   brandWorld,
   bytes,
+  designReads,
   idOf,
   outcome,
 } from "./brand-public-fixtures.mjs";
 
 const PUBLIC = idOf("public-team"),
-  PERSONAL = idOf("alice-projects");
+  PERSONAL = idOf("alice-projects"),
+  TEAM_LOOK = randomUUID();
 const ON = "---\ntitle: A\n---\n# A\n",
   OFF = "---\ntitle: A\nbrand: off\n---\n# A\n",
   OFF_COLOURED = "brand: off\nnodes:\n  - id: a\n    fill: '#ff0000'\n";
@@ -71,6 +73,12 @@ const state = () => ({
 const officialRecords = (facts, { defaults = {} }) => ({
   packageProposal: async () => null,
   packagePublications: async () => [],
+  packageMemberships: async () =>
+    new Map(
+      Object.values(facts().documents)
+        .filter((d) => d.packageId)
+        .map((d) => [d.id, { packageDocumentId: d.packageId, kind: d.kind }]),
+    ),
   designPublications: async () =>
     Object.values(facts().documents)
       .filter((d) => d.kind === "document-design")
@@ -309,6 +317,39 @@ test("a save in Public published at once: an on-brand head, or the setting on, i
     const { error } = await outcome(w.publish);
     assertWent(w, error, "publications.nextNumber");
   }
+});
+
+test("a save in Public published at once: a head that names a design of a folder's system is refused unless the setting allows it", async () => {
+  const team = { [TEAM_LOOK]: { folderId: idOf("team"), title: "Team look" } },
+    designs = [
+      { kind: "document-design", name: "teamlook", packageId: TEAM_LOOK },
+    ],
+    text = "---\ntitle: A\ndesign: teamlook\n---\n# A\n",
+    world = (settings) =>
+      headWorld(text, {
+        settings,
+        packages: team,
+        members: {
+          designRecords: {
+            packageProposal: async () => null,
+            ...designReads(designs),
+          },
+        },
+      });
+  const w = world({}),
+    { error } = await outcome(w.publish);
+  assert.equal(error?.rule, "folder-design-system-public", error?.stack);
+  assert.deepEqual(
+    error.brandRefusal,
+    refusalOf(w.head.id, { setting: "folderSystemsPublic" }),
+  );
+  assert.ok(!w.calls.includes("publications.nextNumber"));
+  const allowed = world({ folderSystemsPublic: true });
+  assertWent(
+    allowed,
+    (await outcome(allowed.publish)).error,
+    "publications.nextNumber",
+  );
 });
 
 test("a person who may not publish there is told so, never the brand rule", async () => {
@@ -727,6 +768,7 @@ function redrawWorld(
     kind = kindOf(text),
     members,
     proposed = {},
+    teamDesign = false,
   } = {},
 ) {
   let whole, proposal;
@@ -737,6 +779,11 @@ function redrawWorld(
     (rows) => {
       if (official !== null)
         defaults.document = publishedDesign(rows, official, design);
+      if (teamDesign)
+        publishedDesign(rows, "teamlook", {
+          folderId: idOf("team"),
+          packageId: TEAM_LOOK,
+        });
       whole = rows.document({
         ownerId: "alice",
         folderId: PERSONAL,
@@ -756,6 +803,9 @@ function redrawWorld(
     {
       who,
       settings,
+      packages: {
+        [TEAM_LOOK]: { folderId: idOf("team"), title: "Team look" },
+      },
       defaults,
       created: (row) => created.push(row),
       inserted: (row) => inserted.push(row),
@@ -904,6 +954,53 @@ test("the approval publishes the redrawn text; the author's version stays", asyn
     without,
     refused.error,
     refusalOf(without.whole.id, { redraw: true }),
+  );
+});
+
+test("a text that names a folder system's design is refused at the submission and at the approval, and its redraw is published in the official design", async () => {
+  const text =
+      "---\ntitle: A\ndesign: teamlook\ndesign-version: 1.0.0\npackage-version: 1.0.0\n---\n# A\n\nSome text.\n",
+    options = { teamDesign: true },
+    expected = (w) =>
+      refusalOf(w.whole.id, { setting: "folderSystemsPublic", redraw: true });
+  const w = redrawWorld(text, options),
+    refused = await w.submit();
+  assert.equal(
+    refused.error?.rule,
+    "folder-design-system-public",
+    refused.error?.stack,
+  );
+  assert.deepEqual(refused.error.brandRefusal, expected(w));
+  assert.equal(w.inserted.length, 0);
+  await w.submit(true);
+  assert.equal(w.inserted[0]?.redrawDesign, "plain");
+  // Allowed when it was proposed, switched off since.
+  const late = redrawWorld(text, {
+      ...options,
+      who: "dana",
+      redrawDesign: null,
+    }),
+    { error } = await late.approve();
+  assert.equal(error?.rule, "folder-design-system-public", error?.stack);
+  assert.deepEqual(error.brandRefusal, expected(late));
+  assert.equal(late.created.length, 0);
+  const redrawn = redrawWorld(text, {
+      ...options,
+      who: "dana",
+      redrawDesign: "plain",
+    }),
+    shown = (await redrawn.merge()).value.value.publishedTextDigest,
+    published = await redrawn.approve(shown);
+  assert.equal(
+    redrawn.created.length,
+    1,
+    `${published.error?.stack}\n${redrawn.calls.join(", ")}`,
+  );
+  assert.equal(
+    withoutHeadingIds(
+      Buffer.from(redrawn.created[0].revision.sourceBytes).toString("utf8"),
+    ),
+    "---\ntitle: A\ndesign: plain\n---\n# A\n\nSome text.\n",
   );
 });
 

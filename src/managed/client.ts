@@ -502,8 +502,29 @@ function coloursSentence(colours: BrandColours | null): string {
 export const isColoursLeft = (message: string): boolean =>
   message.startsWith(COLOURS_LEFT);
 
-/** DG-610: the two refusals of a save about the brand line. */
+/**
+ * DG-610: what `off-brand-public` says of a file whose brand line cannot be read: it is neither on
+ * nor off brand. Told apart by how the server's own sentence begins (http.mjs `BRAND_CASES`).
+ */
+const BRAND_LINE_CASES = [
+  [
+    "The brand line of an asset cannot be read",
+    "The brand line of a file is wrong, so Atlas cannot tell whether the file is on brand. It stays out of Public. Open the file’s source and remove the line that starts with “brand”, or correct it, then try again. Before you move a published file to Public, publish the corrected version.",
+  ],
+  [
+    "The text of an asset cannot be read",
+    "A file’s source has errors, so Atlas cannot tell whether the file is on brand. It stays out of Public. Open the file’s source and fix the errors, then try again. Before you move a published file to Public, publish the corrected version.",
+  ],
+] as const;
+
+/** DG-610: the two refusals of a save about the brand line, and the Public one it can cause. */
 function brandSentence(error: ManagedApiError): string | null {
+  if (error.rule === "off-brand-public")
+    return (
+      BRAND_LINE_CASES.find(([start]) =>
+        error.message.startsWith(start),
+      )?.[1] ?? null
+    );
   // The server's own sentence says how the line is written.
   if (error.rule === "brand-line-invalid") return serverSentence(error);
   return error.rule === "brand-colours-left"

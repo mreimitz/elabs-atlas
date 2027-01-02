@@ -29,6 +29,8 @@ const TEAM = idOf("team"),
   PUBLIC_PACKAGE = randomUUID();
 const ON = "---\ntitle: A\n---\n# A\n",
   OWN = "---\ntitle: A\ndesign: ws/other\n---\n# A\n",
+  NAMES_TEAM = OWN.replace("ws/other", "teamlook"),
+  NAMES_OFFICIAL = OWN.replace("ws/other", "official"),
   OFF_COLOURED =
     '---\ntitle: A\nbrand: off\n---\n<b style="color:#ff0000">A</b>\n';
 const DELETED = new Date(NOW - 60000).toISOString();
@@ -661,6 +663,63 @@ test("the design system followed after the move decides: the nearest inside what
     await inside.preview(inside.folder),
     "folder-design-system-public",
     drawnWith(inside.docs.A),
+  );
+});
+
+test("a published text that names a folder system's design is refused with the move, by itself and in a folder; the designs are read once", async () => {
+  const world = (fill, settings) =>
+    moveWorld(fill, {
+      settings,
+      designs: [
+        { kind: "document-design", name: "teamlook", packageId: PACKAGE },
+        { kind: "document-design", name: "official" },
+      ],
+    });
+  const one = ({ document }) => document("Own", { text: NAMES_TEAM });
+  for (const [fill, resource] of [
+    [one, (w) => w.document("Own")],
+    [
+      ({ document, inner, facts }) => {
+        facts.limits.maxClosureNodes = 1000;
+        // More than one batch of texts (brand-public.mjs `MOVE_TEXTS`).
+        for (let n = 0; n < 60; n++)
+          document(`A${n}`, { text: NAMES_OFFICIAL });
+        document("Own", { text: NAMES_TEAM, folderId: inner });
+      },
+      (w) => w.folder,
+    ],
+  ]) {
+    const w = world(fill);
+    for (const run of [w.preview, w.commit]) {
+      const before = w.calls.length;
+      assertRefused(
+        w,
+        await run(resource(w)),
+        "folder-design-system-public",
+        drawnWith(w.docs.Own),
+      );
+      for (const read of ["designPublications", "packageMemberships"])
+        assert.equal(
+          w.calls
+            .slice(before)
+            .filter((name) => name === `designRecords.${read}`).length,
+          1,
+          read,
+        );
+    }
+    assert.deepEqual(wrote(w), []);
+  }
+  const allowed = world(one, { folderSystemsPublic: true });
+  await assertMoves(allowed, allowed.folder);
+  const switched = world(one, { folderSystemsPublic: true }),
+    { value } = await switched.preview(switched.folder);
+  assert.ok(value);
+  switched.brand.folderSystemsPublic = false;
+  assertRefused(
+    switched,
+    await switched.commit(switched.folder, value),
+    "folder-design-system-public",
+    drawnWith(switched.docs.Own),
   );
 });
 

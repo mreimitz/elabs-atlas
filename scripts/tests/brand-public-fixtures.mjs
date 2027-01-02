@@ -5,11 +5,21 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { fixture, NOW } from "./managed-policy-fixtures.mjs";
+import { sampleDesign } from "./helpers/presentation-brand.mjs";
 import { failure } from "../../server/managed/http.mjs";
 import { toolError } from "../../server/managed/mcp/errors.mjs";
 import { writeError } from "../../server/managed/routes/domain.mjs";
 import { publicError } from "../../server/managed/routes/transport.mjs";
 import { storeError } from "../../server/managed/store-errors.mjs";
+import { CORPORATE_THEME } from "../../src/themes/corporate/corporate-theme.mjs";
+import { PLAIN_DOCUMENT_DESIGN } from "../../src/themes/corporate/document-designs.mjs";
+
+/** A valid manifest of each design kind (an invalid one is no design), and its name's key. */
+const DESIGN_MANIFESTS = {
+  theme: ["theme", CORPORATE_THEME],
+  "story-template": ["template", await sampleDesign()],
+  "document-design": ["design", PLAIN_DOCUMENT_DESIGN],
+};
 
 export const TENANT = randomUUID();
 const base0 = fixture();
@@ -93,10 +103,69 @@ const storeCall = (tx) => async (fn) => {
 };
 
 /**
+ * The design reads over `designs`, the published designs in their order: `{ kind, name }` with,
+ * where it matters, the `documentId` (several versions of one design share it, the last is
+ * current), the `version` and `manifest`, and the design package (`packageId`) it belongs to.
+ */
+export function designReads(designs) {
+  const rows = designs.map((d) => ({
+      version: "1.0.0",
+      documentId: randomUUID(),
+      ...d,
+      publicationId: randomUUID(),
+      revisionId: randomUUID(),
+    })),
+    textOf = (d) => {
+      const [key, manifest] = DESIGN_MANIFESTS[d.kind];
+      return JSON.stringify({
+        ...manifest,
+        [key]: d.name,
+        version: d.version,
+        ...d.manifest,
+      });
+    };
+  return {
+    designPublications: async () =>
+      rows.map((d, n) => ({
+        publicationId: d.publicationId,
+        number: n + 1,
+        documentId: d.documentId,
+        kind: d.kind,
+        revisionId: d.revisionId,
+        createdAt: new Date(NOW + n).toISOString(),
+        current: rows.findLast((x) => x.documentId === d.documentId) === d,
+      })),
+    revisionTexts: async (ids) =>
+      new Map(
+        rows
+          .filter((d) => ids.includes(d.revisionId))
+          .map((d) => [d.revisionId, textOf(d)]),
+      ),
+    approvedRecords: async () => new Map(),
+    defaults: async () => ({
+      theme: null,
+      "story-template": null,
+      "document-design": null,
+    }),
+    packagePublications: async () => [],
+    packageMemberships: async (ids) =>
+      new Map(
+        rows
+          .filter((d) => d.packageId && ids.includes(d.documentId))
+          .map((d) => [
+            d.documentId,
+            { packageDocumentId: d.packageId, kind: d.kind, name: d.name },
+          ]),
+      ),
+  };
+}
+
+/**
  * The services' `config`, the actor `who`, the transaction double `tx` over `members` and the
  * `calls` it took. `settings` are the workspace's brand settings (mutable: the check reads them
  * each time). `systems` maps a folder id to the design package whose system is nearest to it,
- * `packages` a package id to `{ folderId, title }`.
+ * `packages` a package id to `{ folderId, title }`, and `designs` are the published designs
+ * (`designReads`).
  */
 export function brandWorld({
   who = "dana",
@@ -105,6 +174,7 @@ export function brandWorld({
   settings = {},
   systems = {},
   packages = {},
+  designs = [],
 } = {}) {
   const base = renamed(fixture()),
     facts = structuredClone(base.facts);
@@ -170,6 +240,7 @@ export function brandWorld({
       },
       designRecords: {
         packageProposal: async () => null,
+        ...designReads(designs),
         ...members.designRecords,
       },
       idempotency: {

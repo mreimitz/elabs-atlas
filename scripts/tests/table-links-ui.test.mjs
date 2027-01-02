@@ -10,6 +10,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { runnerImport } from "vite";
+import { createTableGraph } from "../../server/managed/table-links.mjs";
+import { TABLE_LIMIT_DEFAULTS } from "../../server/managed/table-rows.mjs";
 import { installDom } from "./helpers/story-studio-dom.mjs";
 
 installDom();
@@ -454,6 +456,158 @@ test("the sample says nothing of a column the published table does not show, and
     const own = await given("t-pts");
     assert.equal(own("count", undefined, "fresh", "New"), "0");
   }
+});
+
+// Revert note: drop the `problem` lines of `addUpValue` and each broken sum is the sum of the
+// other rows; keep broken cells out of `sampleOf`'s columns and a published all-broken one is null.
+test("the sample shows a broken cell as the saved Add up column does", async () => {
+  const uuid = (n) => `${String(n).repeat(8)}-1111-4111-8111-111111111111`;
+  const [TOP, PTS, ONE] = [1, 2, 3].map(uuid);
+  const tables = {
+    [TOP]: [{ key: "name", label: "Name", type: "text" }],
+    [PTS]: [
+      { key: "sup", label: "Supplier", type: "link", table: `ws/${TOP}` },
+      { key: "pay", label: "Pay", type: "number" },
+      { key: "days", label: "Days", type: "number" },
+      { key: "st", label: "State", type: "text" },
+      { key: "rate", label: "Rate", type: "formula", formula: "{pay}/{days}" },
+    ],
+  };
+  const row = (n, pay, days, st) => ({
+    id: uuid(n),
+    version: 1,
+    cells: { sup: [{ id: ONE }], pay, days, st },
+  });
+  // In the other table's order; the second cannot be worked out.
+  const stored = [
+    row(4, 10, 2, "Open"),
+    row(5, 10, 0, "Done"),
+    row(6, 12, 3, "Open"),
+  ];
+  const graph = createTableGraph({
+    tx: {
+      query: async (sql) => ({
+        rows: sql.includes("FROM table_links l")
+          ? stored.map(({ id, cells }) => ({ to: ONE, id, cells }))
+          : [],
+      }),
+    },
+    today: 0,
+    limits: TABLE_LIMIT_DEFAULTS,
+    icuReady: async () => false,
+    open: async (documentId) => ({
+      documentId,
+      storeId: documentId,
+      title: "Points",
+      table: { title: "Points", columns: tables[documentId] },
+    }),
+  });
+  const rows = await graph.answered(
+    { node: await nodeOf(PTS), keys: ["rate"] },
+    stored,
+  );
+  function nodeOf(documentId) {
+    return graph.top({
+      documentId,
+      storeId: documentId,
+      table: { title: "Points", columns: tables[documentId] },
+    });
+  }
+  // The rows API answers a link cell too; the names in it are not asked here.
+  const answered = stored.map((one, i) => ({
+    ...one,
+    cells: { ...rows[i], sup: one.cells.sup },
+  }));
+  assert.equal(answered[1].cells.rate.error, "#DIV/0!");
+  const saved = async (draft) => {
+    const total = {
+      key: "total",
+      label: "Total",
+      table: `ws/${PTS}`,
+      ...draft,
+    };
+    const node = graph.top({
+      documentId: TOP,
+      storeId: TOP,
+      table: { title: "Suppliers", columns: [...tables[TOP], total] },
+    });
+    const [cells] = await graph.answered({ node, keys: ["total"] }, [
+      { id: ONE, cells: {} },
+    ]);
+    const value = cells.total;
+    return value === undefined
+      ? null
+      : (links.cellProblem(value)?.error ??
+          value.toLocaleString("en", { maximumFractionDigits: 2 }));
+  };
+  const source = {
+    ...POINTS,
+    table: { id: PTS, title: "Points" },
+    publishedTableId: "t-pub",
+    count: 3,
+    rows: stored.map(({ id }) => ({ id, name: id })),
+  };
+  const copiedAt = "2027-01-01T00:00:00.000Z";
+  const found = async (tableId, page, kind = {}) => {
+    const read = async (path) => ({
+      nextCursor: null,
+      rows: page,
+      ...(path.includes("ids=") ? {} : kind),
+    });
+    return card.readSourceRows(source, tableId, ONE, { transport: { read } });
+  };
+  const reads = [
+    await found(PTS, answered),
+    await found("t-pub", answered),
+    await found("t-pub", answered, { copiedAt }),
+  ];
+  const where = (value) => ({ key: "st", value });
+  for (const [draft, shown] of [
+    [{ agg: "sum", column: "rate" }, "#DIV/0!"],
+    [{ agg: "average", column: "rate" }, "#DIV/0!"],
+    [{ agg: "largest", column: "rate" }, "#DIV/0!"],
+    [{ agg: "smallest", column: "rate" }, "#DIV/0!"],
+    // Every counted cell is broken.
+    [{ agg: "sum", column: "rate", where: where("Done") }, "#DIV/0!"],
+    // Left out by the condition, or in another column: nothing changes.
+    [{ agg: "sum", column: "rate", where: where("Open") }, "9"],
+  ]) {
+    const add = { type: "rollup", link: "sup", where: null, ...draft };
+    assert.equal(await saved(add), shown, `saved ${JSON.stringify(draft)}`);
+    for (const read of reads)
+      assert.equal(
+        card.sampleOf(add, read),
+        shown,
+        `sample ${JSON.stringify(draft)}`,
+      );
+  }
+
+  // Plain columns and counts are worked out by the database: only the sample is asked here.
+  const pay = { type: "rollup", agg: "sum", column: "pay", where: null };
+  for (const read of reads) assert.equal(card.sampleOf(pay, read), "32");
+  const count = { type: "rollup", agg: "count", where: null };
+  for (const read of reads) assert.equal(card.sampleOf(count, read), "3");
+
+  // The first in the other table's order; one with no code to read gives no sample.
+  const broken = (error) => ({ cells: { days: { error, message: "Gone" } } });
+  const value = (...cells) =>
+    card.addUpValue({ type: "rollup", agg: "sum", column: "days" }, cells);
+  const number = { cells: { days: 3 } };
+  assert.equal(value(number, broken("#REF!"), broken("#NUM!")), "#REF!");
+  assert.equal(value(broken("#NUM!"), broken("#REF!")), "#NUM!");
+  assert.equal(value(number, broken("closed")), null);
+
+  // A published table whose only values in a column are broken ones.
+  const only = [answered[1]];
+  const lone = await found("t-pub", only, { copiedAt });
+  const add = { type: "rollup", agg: "sum", column: "rate", where: null };
+  assert.equal(card.sampleOf(add, lone), "#DIV/0!");
+  assert.equal(
+    card.sampleOf({ ...add, where: { key: "rate", value: "2" } }, lone),
+    null,
+  );
+  const shut = await found("t-pub", only, { copiedAt, leftOut: ["rate"] });
+  assert.equal(card.sampleOf(add, shut), null);
 });
 
 // Revert note: without `read.rowId === rowId` in `useSourceRows` the first row's figure stands

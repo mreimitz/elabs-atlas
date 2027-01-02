@@ -9,6 +9,8 @@
  *  P4  Chris reads the rows; no answer holds the unused row or a column that was not shown
  *  P5  Chris cannot change a row: no field, no added row
  *  P6  Bea's own entry is the same table: her change shows for Chris
+ *  P6b a column of Bea's Suppliers adding up the published Orders opens filled, with the saved
+ *      figure as its preview; the column is taken out again
  *  P7  naming another private row asks once; Cancel changes nothing, Show adds it to Public
  *  P8  a private row deleted leaves Public at once
  *  P9  taking it back names what happens; Chris finds nothing, Bea's rows are hers again
@@ -279,6 +281,75 @@ export async function tablesPublishWalk(
         .toBe(true);
       await go(chris, shown);
       await expect(await cell(chris, "A2", "Days")).toHaveText("11", slow);
+    },
+  );
+  await verify(
+    "P6b an Add up column naming the published table opens filled, its preview the saved figure",
+    async () => {
+      const path = `/api/v1/documents/${suppliers.id}`;
+      const save = async (text) => {
+        const now = await api(bea, "GET", path);
+        const saved = await api(
+          bea,
+          "POST",
+          `${path}/revisions`,
+          {
+            expectedRevisionId: now.body.headRevisionId,
+            yaml: text,
+            schemaVersion: "1",
+            summary: "An Add up column.",
+          },
+          { "If-Match": now.etag },
+        );
+        expect(`${saved.status} ${saved.body?.code ?? ""}`).toMatch(/^20[01] /);
+      };
+      const head = (await get(bea, path)).headRevisionId;
+      const before = (await get(bea, `${path}/revisions/${head}`)).yaml;
+      await save(
+        before.replace(
+          "views:",
+          `  - { key: ordered, label: Ordered days, type: rollup, table: ws/${shown}, link: sup, column: days, agg: sum }\nviews:`,
+        ),
+      );
+      try {
+        await go(bea, suppliers.id);
+        // North is the first row, and order A1 (its days changed at P2) its only one.
+        const saved = await cell(bea, "North", "Ordered days");
+        await expect(saved).toHaveText("7", slow);
+        const figure = (await saved.innerText()).trim();
+        const column = bea
+          .locator("thead th[data-column]")
+          .filter({ hasText: /^\s*Ordered days/ })
+          .first();
+        await column.scrollIntoViewIfNeeded();
+        await column.hover();
+        await column.getByRole("button").last().click();
+        await bea
+          .getByRole("menuitem", { name: "Edit column" })
+          .first()
+          .click();
+        const card = bea.locator('[data-slot="table-column-card"]');
+        await expect(card.getByRole("textbox").first()).toHaveValue(
+          "Ordered days",
+        );
+        const addUp = card.locator('[data-slot="table-column-add-up"]');
+        await expect(addUp).toContainText(
+          `of its rows in ${ordersName},`,
+          slow,
+        );
+        await expect(
+          addUp.getByRole("combobox", { name: "How to add up" }),
+        ).toHaveText("add up");
+        await expect(
+          addUp.getByRole("combobox", { name: "Column to add up" }),
+        ).toHaveText("Days");
+        await expect(addUp).toContainText(`First row: North, ${figure}`, slow);
+        await shot(bea, "tables-publish-4b-add-up");
+        await bea.keyboard.press("Escape");
+        await expect(card).toBeHidden(slow);
+      } finally {
+        await save(before);
+      }
     },
   );
   await verify(

@@ -39,7 +39,12 @@ import {
   type LinkedTables,
   type NameSuggestion,
 } from "./table-linked-tables";
-import { cellProblem, linkedTableId, linkEntries } from "./table-links";
+import {
+  cellProblem,
+  linkedTableId,
+  linkEntries,
+  problemText,
+} from "./table-links";
 import {
   PickerOption,
   PickerStatus,
@@ -454,9 +459,13 @@ export function addUpValue(
     (row) => !where || cellText(row.cells[where.key]) === where.value,
   );
   if (draft.agg === "count") return taken.length.toLocaleString("en");
-  const held = taken
-    .map((row) => row.cells[draft.column ?? ""])
-    .filter((value) => typeof value === "number" || typeof value === "string");
+  const added = taken.map((row) => row.cells[draft.column ?? ""]);
+  // DG-593: the saved column shows the first broken cell it would add up, never a sum of the rest.
+  const problem = added.map(cellProblem).find((one) => one !== null);
+  if (problem) return problemText(problem) || null;
+  const held = added.filter(
+    (value) => typeof value === "number" || typeof value === "string",
+  );
   const numbers = held.filter((v): v is number => typeof v === "number");
   if (draft.agg === "sum" || draft.agg === "average") {
     if (numbers.length === 0) return null;
@@ -478,6 +487,8 @@ export interface SourceRows {
   readonly rows: readonly TableRow[];
   /** The columns seen to have a value, of a published table; null: the source's own columns. */
   readonly held: ReadonlySet<string> | null;
+  /** The columns of it seen with a cell that could not be worked out. */
+  readonly broken?: ReadonlySet<string>;
 }
 
 /**
@@ -485,13 +496,15 @@ export interface SourceRows {
  * the source's draft: one the published table does not show gives nothing, never a count of 0.
  */
 export function sampleOf(draft: ColumnDraft, read: SourceRows): string | null {
-  const { held } = read;
-  const keys = [
-    draft.where?.key,
-    draft.agg === "count" ? undefined : draft.column,
-  ];
-  if (held && keys.some((key) => key !== undefined && !held.has(key)))
-    return null;
+  const { held, broken } = read;
+  const where = draft.where?.key;
+  const column = draft.agg === "count" ? undefined : draft.column;
+  if (held) {
+    if (where !== undefined && !held.has(where)) return null;
+    // Broken cells alone still show: the saved column does.
+    if (column !== undefined && !held.has(column) && !broken?.has(column))
+      return null;
+  }
   return addUpValue(draft, read.rows);
 }
 
@@ -514,11 +527,12 @@ export async function readSourceRows(
   const from = (rows: readonly TableRow[]): SourceRows => {
     if (!seen) return { rows, held: null };
     const held = new Set<string>();
+    const broken = new Set<string>();
     for (const row of [...seen, ...rows])
       for (const [key, value] of Object.entries(row.cells))
-        if (value != null && !cellProblem(value) && !unread.includes(key))
-          held.add(key);
-    return { rows, held };
+        if (value != null && !unread.includes(key))
+          (cellProblem(value) ? broken : held).add(key);
+    return { rows, held, broken };
   };
   if (tableId !== source.table.id) {
     const page = await fetchRowsPage(tableId, {

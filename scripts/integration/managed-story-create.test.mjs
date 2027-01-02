@@ -1551,11 +1551,16 @@ The first slide.
   );
 
   // DG-SLOW: at most 1,000 findings are kept. What refuses a save or a publication still does.
+  // Each callout's exit is a warning: it never leaves. A missing `::diagram` would not do: the
+  // save's own link check calls it an error, where the compiler only warns.
   const pastTheList = (text) => {
-    const missing = `::diagram{ref=ws/${randomUUID()}}`;
+    const idle = Array.from(
+      { length: 1200 },
+      (_, i) => `:::callout{#b-${i} exit=disappear}\nx\n:::`,
+    );
     return text.replace(
       "The s-open slide.",
-      `The s-open slide.\n\n${Array(1200).fill(missing).join("\n")}`,
+      `The s-open slide.\n\n${idle.join("\n\n")}`,
     );
   };
 
@@ -1605,7 +1610,8 @@ The first slide.
       assert.equal(made.status, 201, made.body);
       const id = made.json.id;
       created.push(id);
-      const submitted = await post(owner, "/api/v1/proposals", {
+      // Only who wrote the revision may submit it.
+      const submitted = await post(editor, "/api/v1/proposals", {
         targetDocumentId: id,
         submittedDocumentId: id,
         submittedRevisionId: await headOf(id),

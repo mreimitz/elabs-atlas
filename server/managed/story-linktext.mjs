@@ -6,7 +6,7 @@
 
 /**
  * `text` with each `[label](target)` after `opener` (`[` a link, `![` an image) as its label:
- * `opener([^\]]*)\]\([^)]*\)` replaced by `$1`, reading every character once (DG-SLOW).
+ * `opener([^\]]*)\]\([^)]*\)` replaced by `$1`, reading every character once (DG-693).
  */
 export function linkText(text, opener) {
   let out = "";

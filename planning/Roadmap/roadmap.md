@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2027-01-01T18:34:55Z"
+timestamp: "2027-01-02T11:07:04Z"
 status: "active"
 ---
 
@@ -694,6 +694,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-68-shell-polish-title](completed/DG-68-shell-polish-title/item.md) — Shell polish: one title on screen, title block at reading size with description, examples carry descriptions · `done`
 * [DG-682-default-design-inside-design-area](completed/DG-682-default-design-inside-design-area/item.md) — Default design stays inside the Design area · `done`
 * [DG-69-catalog-update-new-entries](completed/DG-69-catalog-update-new-entries/item.md) — catalog_update creates entries that have no icon (and new vendors) — the MCP can extend the catalog, not only fill it · `done`
+* [DG-693-large-and-faulty-stories](completed/DG-693-large-and-faulty-stories/item.md) — Large and faulty stories save quickly · `done`
 * [DG-70-live-view-url](completed/DG-70-live-view-url/item.md) — Live view URL: a chrome-less, read-only `#v/<path>` that redraws as the MCP session writes — returned by every writing tool · `done`
 * [DG-71-platform-decisions-contracts](completed/DG-71-platform-decisions-contracts/item.md) — Managed platform decisions, permission matrix, and API contracts · `done`
 * [DG-72-entra-identity](completed/DG-72-entra-identity/item.md) — organization Entra sign-in, employee eligibility, and session lifecycle · `done`

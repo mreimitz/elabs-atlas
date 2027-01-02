@@ -1,5 +1,5 @@
 /**
- * DG-SLOW: a contrived story must not hold the server, which compiles a saved story while nobody
+ * DG-693: a contrived story must not hold the server, which compiles a saved story while nobody
  * else is answered.
  *
  * - A finding's line and column are looked up, not counted from the start of the text each time.

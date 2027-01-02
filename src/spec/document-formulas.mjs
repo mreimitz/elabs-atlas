@@ -95,7 +95,7 @@ function codeMask(text) {
 /** Marks the code spans of one line (a backtick run closes at a run of the same length). */
 function codeSpans(line, offset, mask) {
   // Where the last run of each length starts: a run with none after it closes nowhere, and
-  // looking for its close would read to the end of the line (DG-SLOW).
+  // looking for its close would read to the end of the line (DG-693).
   const lastRun = new Map();
   for (const found of line.matchAll(/`+/g))
     lastRun.set(found[0].length, found.index);
@@ -160,7 +160,7 @@ function readAttributes(inside) {
     '"': /[^"\\]*(?:\\.[^"\\]*)*/y,
     "'": /[^'\\]*(?:\\.[^'\\]*)*/y,
   };
-  // DG-SLOW: a quoted value that never closes is read once. Every quote of its kind up to where
+  // DG-693: a quoted value that never closes is read once. Every quote of its kind up to where
   // that reading stopped stays open too.
   const open = { '"': 0, "'": 0 };
   const match = (pattern, from) => {
@@ -205,7 +205,7 @@ function readAttributes(inside) {
 
 /**
  * For each `[` of `text`, where its `]` stands on the same line (escapes and inner brackets
- * counted), or 0 when the line has none. One pass for all of them (DG-SLOW).
+ * counted), or 0 when the line has none. One pass for all of them (DG-693).
  */
 function closingBrackets(text) {
   const closes = new Uint32Array(text.length);
@@ -238,7 +238,7 @@ export function findDirectives(markdown) {
     const mask = codeMask(text);
     const open = /:(value|calc)\[/g;
     let closes = null;
-    // The next `}` and line break after a label, each looked for once (DG-SLOW).
+    // The next `}` and line break after a label, each looked for once (DG-693).
     let brace = 0;
     let eol = 0;
     const next = (found, char, from) => {

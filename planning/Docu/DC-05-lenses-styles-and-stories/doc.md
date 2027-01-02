@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Lenses, styles and stories"
 description: "Interaction, flow particles, story engine, style system and the technical and visual lens switch."
 tags: ["documentation", "DC-05"]
-timestamp: "2027-01-01T11:31:40Z"
+timestamp: "2027-01-02T11:07:03Z"
 status: "current"
 ---
 
@@ -1634,6 +1634,23 @@ Completed 2027-01-01. Roadmap item: [DG-652](/Roadmap/completed/DG-652-design-im
 - `server/managed/design-import-slide-layouts.mjs` — picks one PowerPoint layout for each Atlas layout and writes them into the story design
 - `scripts/tests/design-import-slide-layouts.test.mjs`, `scripts/integration/hosted-folder-design-systems.test.mjs` — unit and database cases
 - `scripts/tests/managed-e2e-browser.mjs` — browser step `designImportWalk`
+
+### DG-693 — Large and faulty stories save quickly
+
+Completed 2027-01-02. Roadmap item: [DG-693](/Roadmap/completed/DG-693-large-and-faulty-stories/item.md).
+
+**Shipped:** Large or faulty stories save in time proportional to their length. Very deep nesting is reported with its line, at most 1,000 findings are listed with a line that counts the rest, and slides that embed each other in a circle are found in one reading.
+
+**Planned vs delivered:** Delivered as planned.
+
+**Known gaps:** A stored story with circular embeds can still be published as it is, and the MCP check of a text does not report the circle.
+
+**Where the code lives:**
+
+- `server/managed/story-compile.mjs`, `server/managed/story-source.mjs`, `server/managed/story-html.mjs`, `server/managed/story-links.mjs`, `server/managed/story-linktext.mjs` — compiler, nesting limit, cleaner and link readers
+- `server/managed/source-selection.mjs` — the listed findings a save stores
+- `src/spec/document-formulas.mjs`, `src/spec/markdown-search-fields.ts` — formula and search-text readers
+- `scripts/tests/story-compile-slow.test.mjs`, `scripts/tests/story-compile-limits.test.mjs`, `scripts/tests/story-slow-scans.test.mjs`, `scripts/tests/story-slow-patterns.test.mjs`, `scripts/tests/story-tags-slow.test.mjs` — unit cases
 
 ### DG-86 — Canvas entry, lens control and navigation
 

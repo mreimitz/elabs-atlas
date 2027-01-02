@@ -559,6 +559,7 @@
 * [Shell polish: one title on screen, title block at reading size with description, examples carry descriptions](DG-68-shell-polish-title/) - Browse shell polish: one title on screen, title block at reading size with description, examples carry descriptions.
 * [Default design stays inside the Design area](DG-682-default-design-inside-design-area/) - Browse default design stays inside the design area.
 * [catalog_update creates entries that have no icon (and new vendors) — the MCP can extend the catalog, not only fill it](DG-69-catalog-update-new-entries/) - Browse catalog_update creates entries that have no icon (and new vendors) — the mcp can extend the catalog, not only fill it.
+* [Large and faulty stories save quickly](DG-693-large-and-faulty-stories/) - Browse large and faulty stories save quickly.
 * [Live view URL: a chrome-less, read-only `#v/<path>` that redraws as the MCP session writes — returned by every writing tool](DG-70-live-view-url/) - Browse live view url: a chrome-less, read-only `#v/<path>` that redraws as the mcp session writes — returned by every writing tool.
 * [Managed platform decisions, permission matrix, and API contracts](DG-71-platform-decisions-contracts/) - Browse managed platform decisions, permission matrix, and api contracts.
 * [organization Entra sign-in, employee eligibility, and session lifecycle](DG-72-entra-identity/) - Browse organization entra sign-in, employee eligibility, and session lifecycle.

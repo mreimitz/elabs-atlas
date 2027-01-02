@@ -38,14 +38,14 @@ const TEXT_ATTRIBUTES = new Set([
 const FRONT_MATTER =
   /^\uFEFF?---[ \t]*\r?\n(?:[\s\S]*?\r?\n)?(?:---|\.\.\.)[ \t]*(?:\r?\n|$)/;
 const FENCE = /^ {0,3}(`{3,}|~{3,})/;
-// DG-SLOW: the patterns below look behind or ahead so that a long run of blanks is read once.
+// DG-693: the patterns below look behind or ahead so that a long run of blanks is read once.
 const ATX = /^ {0,3}(#{1,6})(?:[ \t]+(?![ \t])(.*))?$/;
 const CLOSING_HASHES = /(?<![ \t])[ \t]+#+$/;
 const HEADING_ID_AT_END = /(?<![ \t])[ \t]*\{#([^{}\r\n]*)\}[ \t]*$/;
 const ID_TOKEN = /\{#[^{}\r\n]*\}/g;
 const DIRECTIVE =
   /^ {0,3}:{2,}(?:[A-Za-z][\w-]*)?(?:\[([^\]\r\n]*)\])?(?:\{([^}\r\n]*)\})?[ \t]*$/;
-// DG-SLOW: the value is optional, so a word without one is taken whole and read once. No later
+// DG-693: the value is optional, so a word without one is taken whole and read once. No later
 // letter of it could have one.
 const ATTRIBUTE =
   /([A-Za-z][\w-]*)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'}]+)))?/g;
@@ -67,7 +67,7 @@ function finder(text: string, stop: RegExp) {
 
 /**
  * Each picture (`![text](…)`), or each link (`[text](…)`, `[text][…]`), as its text between two
- * spaces. DG-SLOW: a pattern read on from every opener to the end of a line that never closed.
+ * spaces. DG-693: a pattern read on from every opener to the end of a line that never closed.
  */
 function unlink(text: string, opener: "![" | "["): string {
   const labelEnd = finder(text, /[\]\r\n]/g);
@@ -112,7 +112,7 @@ export function markdownInlineText(line: string): string {
   return (
     // A picture keeps its alternative text, a link its text.
     unlink(unlink(line, "!["), "[")
-      // An autolink keeps its address; any other HTML tag goes. DG-SLOW: each pattern also
+      // An autolink keeps its address; any other HTML tag goes. DG-693: each pattern also
       // takes what never closes, and leaves it: no `<` inside it could close either, and reading
       // on from each of them cost the square of the line.
       .replace(/<((?:https?|mailto):[^>\s]*)(>?)/gi, (all, address, closed) =>

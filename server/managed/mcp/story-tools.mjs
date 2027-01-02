@@ -313,7 +313,7 @@ function writeArguments(args) {
 
 /** At most STORY_DIAGNOSTICS diagnostics, with the count of all of them, unlisted ones too. */
 const listed = (diagnostics) => {
-  // DG-SLOW: the finding that says the compiler left some out is among those shown.
+  // DG-693: the finding that says the compiler left some out is among those shown.
   const more = diagnostics.find(
     (d) => !d.code && MORE_FINDINGS.test(d.message),
   );

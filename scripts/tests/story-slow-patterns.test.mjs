@@ -1,5 +1,5 @@
 /**
- * DG-SLOW: a long run of blanks or letters in one line of a story must not hold the server.
+ * DG-693: a long run of blanks or letters in one line of a story must not hold the server.
  *
  * The line patterns of the parser, the slide editor and the search fields each once let such a
  * run be split in two ways, and a line that does not match tried every split: the square of the

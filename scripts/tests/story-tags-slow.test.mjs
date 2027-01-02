@@ -1,5 +1,5 @@
 /**
- * DG-SLOW: a story full of tags that never close must not hold the server.
+ * DG-693: a story full of tags that never close must not hold the server.
  *
  * - The cleaner and the compiler no longer read the rest of the text again for each such tag.
  * - Both read exactly the tags they read before: the references are the code of ac0b3b5b9.

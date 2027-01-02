@@ -1156,7 +1156,7 @@ test("a story with no readable template reports L-001, and the diagnostics list 
     bounded.diagnosticCount,
   );
   assert.equal(bounded.diagnostics.length, STORY_DIAGNOSTICS);
-  // DG-SLOW: past the 1,000 a compile lists, the rest is counted too and a listed finding says so.
+  // DG-693: past the 1,000 a compile lists, the rest is counted too and a listed finding says so.
   const past = await run(tools, "story", {
     verb: "validate",
     text: `${VALID}\n\n${'<font color="#f00">a</font>\n'.repeat(1200)}`,

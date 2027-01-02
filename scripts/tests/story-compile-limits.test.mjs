@@ -1,5 +1,5 @@
 /**
- * DG-SLOW: a story must not overflow the compiler or bury it in findings.
+ * DG-693: a story must not overflow the compiler or bury it in findings.
  *
  * - Containers nested too deep are an ordinary finding with their line.
  * - At most 1,000 findings are listed, in text order, and one says there are more.

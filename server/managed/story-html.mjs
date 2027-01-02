@@ -79,7 +79,7 @@ export function tagStartsOf(markdown) {
  * `(at) => end` for `source`: the end of the code span, or of the backtick run that never closes,
  * that starts at `at`.
  *
- * DG-SLOW: a run that never closes is answered without searching the rest of the text, or a text
+ * DG-693: a run that never closes is answered without searching the rest of the text, or a text
  * of many such runs is read again for each. A run of `n` backticks closes only where a later run
  * holds at least `n`, so one pass over the text keeps, for each `n`, where the last such run
  * starts. That is a fact of this text alone: it holds at every position, and for no other text.
@@ -111,7 +111,7 @@ function lastRunStarts(source) {
  * `(at) => match | null` for `source`: what `TAG` matches at `at`. Only `TAG` reads a tag; this
  * leaves out the tries that must fail.
  *
- * DG-SLOW: a tag that never closes was read to the end of the text, and so again was each later
+ * DG-693: a tag that never closes was read to the end of the text, and so again was each later
  * `<a` that the first had passed over as an attribute. What may follow a tag's name or a whole
  * attribute depends on that position alone, and the attributes from there can be taken in one way
  * only (`x=y/>` has a second reading, which never decides whether the tag closes). So when a tag
@@ -298,7 +298,7 @@ export function sanitizeHtml(
   const problems = [];
   const elements = [];
   const open = [];
-  // Where each name stands in `open`: a close tag finds its own without a search (DG-SLOW).
+  // Where each name stands in `open`: a close tag finds its own without a search (DG-693).
   const positions = new Map();
   const openIndex = [];
   let html = "";

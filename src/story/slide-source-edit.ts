@@ -606,7 +606,7 @@ export function setLayout(
   const diagnostics = compilePresentation(result.text, contract, undefined, {
     purpose: "save",
     defaultTemplate: true,
-    // DG-SLOW: every orphan of the slide is needed, so the list is not limited.
+    // DG-693: every orphan of the slide is needed, so the list is not limited.
     everyFinding: true,
   }).diagnostics.filter((d) => d.code === "L-003" && d.slide === slideId);
   const orphans = diagnostics

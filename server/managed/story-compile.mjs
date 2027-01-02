@@ -93,7 +93,7 @@ import {
 
 /**
  * `(offset) => { row, column }` for `source`: the row (from 0) and the column (from 1) of an
- * offset of 0 or more; one past the end counts on in the last row. DG-SLOW: the line starts are
+ * offset of 0 or more; one past the end counts on in the last row. DG-693: the line starts are
  * found once, at the first lookup, and each lookup is a binary search; counting from the start of
  * the text for every finding took time in the square of the number of findings.
  */
@@ -200,7 +200,7 @@ const HEAD_CHAR = /[\w/-]/;
  * piece by piece and answers for everything read so far, as one reading of it from left to right
  * would: a tag runs from `<` and its name to the first `>` outside quotes.
  *
- * DG-SLOW: every character is read once, whatever never closes, so a wrapper joined chunk by
+ * DG-693: every character is read once, whatever never closes, so a wrapper joined chunk by
  * chunk is not read again at each chunk. A `<` still waiting for its `>` is outside quotes,
  * inside a `"…"` or inside a `'…'`; of those waiting alike the earliest stands for all, since
  * they end at the same `>`. A tag that ends later and starts earlier takes the tags counted
@@ -3000,7 +3000,7 @@ const subjectOf = ({ code, severity, slide, region, element, range }) => {
 };
 
 /**
- * DG-SLOW: at most `MAX_FINDINGS` findings in text order, then one that says there are more.
+ * DG-693: at most `MAX_FINDINGS` findings in text order, then one that says there are more.
  * The limit is on what is listed, never on what is decided: a refusal of a save, an approval or a
  * publication asks whether a finding of a code and severity exists, so the first of each is
  * listed wherever it stands, then the first of each unfinished area; the rest of the places go

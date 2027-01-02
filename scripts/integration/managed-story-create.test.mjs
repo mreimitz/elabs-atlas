@@ -1550,7 +1550,7 @@ The first slide.
     },
   );
 
-  // DG-SLOW: at most 1,000 findings are kept. What refuses a save or a publication still does.
+  // DG-693: at most 1,000 findings are kept. What refuses a save or a publication still does.
   // Each callout's exit is a warning: it never leaves. A missing `::diagram` would not do: the
   // save's own link check calls it an error, where the compiler only warns.
   const pastTheList = (text) => {

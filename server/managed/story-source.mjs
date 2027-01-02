@@ -70,7 +70,7 @@ const UNNAMED_DIRECTIVES = new Set([
 ]);
 
 /**
- * How deep containers nest (DG-SLOW). Every reader of the tree may walk it by calling itself,
+ * How deep containers nest (DG-693). Every reader of the tree may walk it by calling itself,
  * which a text nested thousands deep overflows. The deepest sample nests 6.
  */
 export const MAX_CONTAINER_DEPTH = 64;
@@ -79,7 +79,7 @@ const HIDING = new Set(["internal", "guidance"]);
 
 const SEPARATOR = /^---(?:[ \t]*(\{.*\}))?[ \t]*$/;
 const FENCE = /^ {0,3}(`{3,}|~{3,})/;
-// DG-SLOW: no pattern here lets one run of spaces be split in two ways, which cost its square.
+// DG-693: no pattern here lets one run of spaces be split in two ways, which cost its square.
 const CONTAINER = /^ {0,3}:::([A-Za-z][A-Za-z0-9-]*)(?:[ \t]*(\{.*\}))?[ \t]*$/;
 const LEAF = /^ {0,3}::([A-Za-z][A-Za-z0-9-]*)(?:[ \t]*(\{.*\}))?[ \t]*$/;
 const CLOSE = /^ {0,3}:::[ \t]*$/;

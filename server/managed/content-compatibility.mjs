@@ -629,7 +629,7 @@ function inspectPresentation(
     const located = offsets ? { range: offsets } : {};
     (fromSections.has(d) ? sectionIssues : issues).push({
       stage: d.stage,
-      // DG-SLOW: the finding that says there are more has no code.
+      // DG-693: the finding that says there are more has no code.
       ...(d.code ? { code: d.code } : {}),
       severity: SEVERITY[d.severity] ?? "error",
       path: "",

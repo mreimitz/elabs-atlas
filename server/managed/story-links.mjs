@@ -24,7 +24,7 @@ import { PRESENTATION_ID } from "./story-source.mjs";
  * not an empty `(#)`. Each as `matchAll` of `(?<!!)\[[^\]\n]*\]\(#([^\s)]+)\)` gives it: `index`
  * and the target at `[1]`. Code spans are blanked by the caller.
  *
- * DG-SLOW: every character is read once. The pattern itself read to the end of the text from
+ * DG-693: every character is read once. The pattern itself read to the end of the text from
  * each `[` that no link follows.
  */
 export function sceneLinkMatches(text) {

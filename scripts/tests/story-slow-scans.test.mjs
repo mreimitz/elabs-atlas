@@ -1,5 +1,5 @@
 /**
- * DG-SLOW: unmatched brackets, braces, close tags and wrappers must not hold the server.
+ * DG-693: unmatched brackets, braces, close tags and wrappers must not hold the server.
  *
  * - Value labels, scene links, link text, code spans, close tags and joined wrappers are read
  *   once, whatever never closes.

@@ -124,7 +124,7 @@ export function inspectionDiagnostics(inspection) {
 const isMoreFindings = (finding) =>
   !finding.code && MORE_FINDINGS.test(finding.message);
 /**
- * DG-SLOW: a story's findings as a save stores them, the one that says there are more included:
+ * DG-693: a story's findings as a save stores them, the one that says there are more included:
  * at most `MAX_FINDINGS`, which is what the contract lets a revision hold. The compiler's list
  * may be one longer, and the section and reference findings come after it. What the save decides
  * is decided before this. Kept first are the first of each code, severity and stage, then every
@@ -161,7 +161,7 @@ export function storedFindings(found) {
  * A diagnostic as a revision stores and shows it: the fixed scoped sentence, except an unfinished
  * slide's, which names only the slide of the text a reader of the revision reads anyway and is
  * what the story's author, an approver and an MCP client act on (owner ruling 2026-11-09). So
- * does DG-SLOW's "there are more findings", which is the compiler's own sentence and a number.
+ * does DG-693's "there are more findings", which is the compiler's own sentence and a number.
  */
 function storedDiagnostic(issue) {
   const scoped = mapScopedDiagnostic(issue);

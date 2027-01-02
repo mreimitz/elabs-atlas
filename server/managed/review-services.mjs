@@ -1701,8 +1701,11 @@ export function createReviewServices(config) {
       comment: input.comment,
       audit: commandAudit(actor, "proposal.decide", requestId),
     });
-    // DG-588: declined or taken back, the copies made for it go.
-    await tablePublishing()?.drop(tx, proposalId);
+    // DG-588: declined or taken back, the copies made for it go. DG-593: sent back, its charts' stay,
+    // as the author may still look at what was sent.
+    await tablePublishing()?.drop(tx, proposalId, {
+      keepCharts: input.decision === "request-changes",
+    });
     tx.outbox.enqueue({
       type: "document.changed",
       resourceId: p.targetDocumentId ?? p.submittedDocumentId,

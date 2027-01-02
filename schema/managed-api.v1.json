@@ -2640,7 +2640,7 @@
         "x-status": "implemented",
         "x-authorization-action": "history.read",
         "x-work-item": "DG-593",
-        "description": "Since contract 1.169.0 (DG-593). The rows one version of a chart is drawn from, where the chart reads them from a table (data.table, docs/chart-format.md). Exactly one of revisionId (decided history.read and the authoring rule, as for getRevision, but a chart with a part this person may not read is refused, which getRevision still answers) and publicationId (decided publication.read) names the version; both or neither is 400 invalid-request. 404 not-found for a version this person may not read, which a published revision asked for by revisionId is to a reader of Public alone. The table is the one the stored text of that version names, never one the request names, and it is read by this person's own rights, as listTableRows reads it. status rows: every row the chart's view keeps, in its order, with the cells of the chart's own columns alone; the chart's formulas are not worked out here. status published: this person may not open the table, and the chart's version in Public holds its own rows (documentId and publicationId name it). status unavailable: there is no such version. A table that does not exist, is in the Trash or is closed to this person is answered in the same way, without a name, a count or a reason. 400 for a chart that holds its own rows; 403 hidden-source when the view filters or sorts by a column this person may not see; 422 too-large-to-draw past 5,000 rows or about two seconds, never a part of the rows; 503 service-unavailable when the table changed twice while it was read (send the same request again). All rows are of one state of the table itself; a value read through a link may be newer. Accepts a browser session or one personal API key.",
+        "description": "Since contract 1.169.0 (DG-593). The rows one version of a chart is drawn from, where the chart reads them from a table (data.table, docs/chart-format.md). Exactly one of revisionId, publicationId and proposalId says what is read: revisionId (decided history.read and the authoring rule, as for getRevision, but a chart with a part this person may not read is refused, which getRevision still answers) and publicationId (decided publication.read) name a version, proposalId a request to publish; none or several are 400 invalid-request. 404 not-found for a version this person may not read, which a published revision asked for by revisionId is to a reader of Public alone. Of a revision the table is the one its stored text names, never one the request names, and it is read by this person's own rights, as listTableRows reads it. Of a publication the rows are the fixed copy it holds and nothing else: the table is not read, for nobody, and without a copy the answer is unavailable. Such an answer has asOf, the day its values are from, and no rowsVersion. proposalId: the fixed copy the request took for this chart, decided proposal.read before anything is looked up. Its reviewer reads it while the request is submitted, also when the table is closed to them; its author also after changes were requested, with the rows only while they may open the table, else unavailable with asOf alone. An author who has the right to approve the request reads as its reviewer while it is submitted. Whoever would get the rows gets them only while the copy may still be published, asked at every read before a row is read: when a table behind it is in the Trash or gone, or changed in a way that matters, and when that cannot be said in time, the answer is unavailable with asOf and one sentence in cannotPublish, the same for every reason. A publication is never asked that. Every other person, state and id is the same 404 not-found; a request without exactly one copy for this chart is unavailable. Only this answer has notes and newerRows, and with its rows cannotPublish for the reviewer alone. status rows: every row the chart's view keeps, in its order, with the cells of the chart's own columns alone; the chart's formulas are not worked out here. status published: this person may not open the table, and the chart's version in Public holds its own rows or a fixed copy of them (documentId and publicationId name it; read it by that publicationId). status unavailable: there is no such version. A table that does not exist, is in the Trash or is closed to this person is answered in the same way, without a name, a count or a reason. 400 for a chart that holds its own rows; 403 hidden-source when the view filters or sorts by a column this person may not see; 422 too-large-to-draw past 5,000 rows or about two seconds, never a part of the rows; 503 service-unavailable when the table changed twice while it was read (send the same request again). All rows are of one state of the table itself; a value read through a link may be newer. Accepts a browser session or one personal API key.",
         "parameters": [
           {
             "name": "documentId",
@@ -2659,6 +2659,16 @@
             "in": "query",
             "required": false,
             "schema": { "type": "string", "format": "uuid", "maxLength": 36 }
+          },
+          {
+            "name": "proposalId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "maxLength": 36
+            }
           }
         ],
         "responses": {
@@ -37547,6 +37557,212 @@
           },
           {
             "type": "object",
+            "description": "The rows fixed with a publication or a request, as plain values. hiddenColumns, closedLinks, leftOut, leavesForReaders and linkedColumns are empty.",
+            "properties": {
+              "status": {
+                "type": "string",
+                "const": "rows"
+              },
+              "table": {
+                "type": "object",
+                "properties": {
+                  "columns": {
+                    "type": "array",
+                    "maxItems": 50,
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "key": {
+                          "type": "string",
+                          "pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$"
+                        },
+                        "label": {
+                          "type": "string"
+                        },
+                        "type": {
+                          "type": "string"
+                        }
+                      },
+                      "required": ["key", "label", "type"],
+                      "additionalProperties": false
+                    },
+                    "description": "The table's columns the chart uses, by the table's own definition. A column the chart names and the table does not have is absent."
+                  },
+                  "views": {
+                    "type": "array",
+                    "maxItems": 1,
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "name": {
+                          "type": "string"
+                        }
+                      },
+                      "required": ["id", "name"],
+                      "additionalProperties": false
+                    },
+                    "description": "The view the chart names, its id also as its name; empty when it names none."
+                  }
+                },
+                "required": ["columns", "views"],
+                "additionalProperties": false
+              },
+              "rows": {
+                "type": "array",
+                "maxItems": 5000,
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "cells": {
+                      "type": "object",
+                      "maxProperties": 50,
+                      "propertyNames": {
+                        "pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$"
+                      },
+                      "additionalProperties": {}
+                    }
+                  },
+                  "required": ["cells"],
+                  "additionalProperties": false
+                },
+                "description": "In the order the rows had when they were taken. An empty cell is absent, also one that held something the copy cannot keep. A cell a chart cannot use is {error}."
+              },
+              "people": {
+                "type": "object",
+                "maxProperties": 40000,
+                "propertyNames": {
+                  "format": "uuid",
+                  "maxLength": 36
+                },
+                "additionalProperties": {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                "description": "By subject id, the display name of each person these cells name. An id without a name is absent."
+              },
+              "linkedColumns": {
+                "type": "object",
+                "maxProperties": 50,
+                "propertyNames": {
+                  "pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$"
+                },
+                "additionalProperties": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["type"],
+                  "additionalProperties": false
+                },
+                "description": "What each link, lookup and rollup column holds."
+              },
+              "personOrigins": {
+                "type": "object",
+                "maxProperties": 50,
+                "propertyNames": {
+                  "pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$"
+                },
+                "additionalProperties": {
+                  "type": "string",
+                  "enum": ["none", "person", "derived"]
+                },
+                "description": "Of every column answered, what of a person's id it can show: none, the whole id (shown by name through people), or something worked out from one (never answered)."
+              },
+              "hiddenColumns": {
+                "type": "array",
+                "maxItems": 50,
+                "items": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$"
+                },
+                "description": "Columns worked out from a table this person may not open; each cell is the error hidden-source."
+              },
+              "closedLinks": {
+                "type": "array",
+                "maxItems": 50,
+                "items": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$"
+                },
+                "description": "Link columns into a table this person may not open; their cells hold only text someone typed."
+              },
+              "leftOut": {
+                "type": "array",
+                "maxItems": 50,
+                "items": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$"
+                },
+                "description": "Columns gone from this published table for everyone: its author left them out."
+              },
+              "leavesForReaders": {
+                "type": "array",
+                "maxItems": 50,
+                "items": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$"
+                },
+                "description": "Columns this person gets and readers of the published table will not. Empty for a table whose author has not decided that yet, which says nothing about its readers."
+              },
+              "asOf": {
+                "type": "string",
+                "format": "date-time",
+                "description": "When the values were taken from the table."
+              },
+              "notes": {
+                "type": "array",
+                "maxItems": 1000,
+                "items": {
+                  "type": "string",
+                  "maxLength": 2000
+                },
+                "description": "Only with proposalId: which columns were left empty and why. The table is named only to who may open it."
+              },
+              "newerRows": {
+                "type": "boolean",
+                "description": "Only with proposalId: whether the tables hold something newer than these rows. Never how much."
+              },
+              "cannotPublish": {
+                "oneOf": [
+                  {
+                    "type": "array",
+                    "maxItems": 1000,
+                    "items": {
+                      "type": "string",
+                      "maxLength": 2000
+                    },
+                    "description": "Why.",
+                    "minItems": 1
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Only for the reviewer of a request: why the approval would refuse this chart on exactly these rows, or null. It covers the chart checks; whether a table behind the copy changed is asked before these rows are answered. The approval asks both again. It names no column, value or table."
+              }
+            },
+            "required": [
+              "status",
+              "table",
+              "rows",
+              "people",
+              "linkedColumns",
+              "personOrigins",
+              "hiddenColumns",
+              "closedLinks",
+              "leftOut",
+              "leavesForReaders",
+              "asOf"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
             "properties": {
               "status": { "type": "string", "const": "published" },
               "documentId": { "type": "string", "format": "uuid" },
@@ -37558,9 +37774,22 @@
           {
             "type": "object",
             "properties": {
-              "status": { "type": "string", "const": "unavailable" }
+              "status": { "type": "string", "const": "unavailable" },
+              "asOf": {
+                "type": "string",
+                "format": "date-time",
+                "description": "Only with proposalId: when the rows of the request were taken. Alone for its author who may not open the table."
+              },
+              "cannotPublish": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 1000,
+                "items": { "type": "string", "maxLength": 2000 },
+                "description": "Only with asOf, for who would read the rows of the request: a table behind it changed since it was sent, or that could not be said in time. One sentence for every reason; it names no column, value or table."
+              }
             },
             "required": ["status"],
+            "dependentRequired": { "cannotPublish": ["asOf"] },
             "additionalProperties": false
           }
         ]

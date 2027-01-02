@@ -3156,6 +3156,7 @@ test("DG-593 chart rows: mounted, a read under the version's right, one of three
       ["documentId", "path", true],
       ["revisionId", "query", false],
       ["publicationId", "query", false],
+      ["proposalId", "query", false],
     ],
   );
   for (const code of [400, 401, 403, 404, 422, 429, 500, 503])
@@ -3168,12 +3169,26 @@ test("DG-593 chart rows: mounted, a read under the version's right, one of three
   assert.equal($ref, "#/components/schemas/ChartRows");
   assert.deepEqual(
     schemas.ChartRows.oneOf.map((answer) => answer.properties.status.const),
-    ["rows", "published", "unavailable"],
+    ["rows", "rows", "published", "unavailable"],
   );
-  // The table is the stored chart's; what is closed, gone or missing is one answer.
-  assert.deepEqual(Object.keys(schemas.ChartRows.oneOf.at(-1).properties), [
+  // Live rows, then fixed ones: only the live ones have a change number.
+  const [live, fixed] = schemas.ChartRows.oneOf;
+  assert.ok(live.required.includes("rowsVersion"));
+  assert.ok(!("asOf" in live.properties));
+  assert.ok(fixed.required.includes("asOf"));
+  for (const key of ["rowsVersion", "changeSeq", "storeId"])
+    assert.ok(!(key in fixed.properties), key);
+  // The table is the stored chart's; what is closed, gone or missing is one answer. Only of a
+  // request is the day with it, and only with the day the sentence that closed its rows.
+  const closed = schemas.ChartRows.oneOf.at(-1);
+  assert.deepEqual(Object.keys(closed.properties), [
     "status",
+    "asOf",
+    "cannotPublish",
   ]);
+  assert.deepEqual(closed.required, ["status"]);
+  assert.deepEqual(closed.dependentRequired, { cannotPublish: ["asOf"] });
+  assert.equal(closed.additionalProperties, false);
   assert.ok(
     schemas.Error.properties.code.description.includes("too-large-to-draw"),
   );

@@ -346,3 +346,151 @@ test("a scene's words never hold an unfilled placeholder", () => {
   );
   assert.equal(words({ description: open, headline: open }), "Orders on time");
 });
+
+// ── DG-593: a version in Public that reads a table itself ───────────────────
+
+const PUBLISHED = {
+  status: "published",
+  documentId: "pub-doc",
+  publicationId: CHART_PUBLICATION,
+};
+const DAY = "2026-11-30T08:00:00.000Z";
+/** The rows published with a chart, as the route answers them. */
+const fixedRows = (regions) => {
+  const { rowsVersion: _rowsVersion, ...answer } = rowsAnswer(regions);
+  return { ...answer, asOf: DAY };
+};
+
+// Undo: draw the published text with the rows of the first answer, or not at all.
+test("a published version that reads a table is drawn from the rows published with it", async () => {
+  const client = chartClient(
+    (call) => (call === 1 ? PUBLISHED : fixedRows({ Westfold: 40 })),
+    TABLE_CHART,
+  );
+  const shown = await rows.loadShownChart(target(), { client });
+  assert.equal(shown.status, "chart");
+  assert.deepEqual(shown.chart.data.rows, [["Westfold", 40]]);
+  assert.deepEqual(shown.published, {
+    documentId: "pub-doc",
+    publicationId: CHART_PUBLICATION,
+  });
+  assert.equal(shown.answer.asOf, DAY);
+  assert.deepEqual(
+    client.calls.map(({ documentId, shown: version }) => [documentId, version]),
+    [
+      [CHART_DOC, { revisionId: CHART_REVISION }],
+      ["pub-doc", { publicationId: CHART_PUBLICATION }],
+    ],
+  );
+  assert.deepEqual(client.snapshots, [CHART_PUBLICATION]);
+});
+
+// Undo: follow every `published` answer.
+test("a second published answer is not followed", async () => {
+  const client = chartClient(PUBLISHED, TABLE_CHART);
+  const shown = await rows.loadShownChart(target(), { client });
+  assert.deepEqual(shown, { status: "unavailable" });
+  assert.equal(rows.chartRowsWords(shown), WORDS.unavailable);
+  assert.equal(client.calls.length, 2);
+  assert.equal(client.snapshots.length, 1);
+});
+
+test("the published rows keep their own state when they cannot be given", async () => {
+  for (const [second, check] of [
+    [
+      { status: "unavailable" },
+      (shown) => assert.deepEqual(shown, { status: "unavailable" }),
+    ],
+    [
+      refusal(422, "too-large-to-draw", "Over 5,000 rows.", "rows"),
+      (shown) => assert.equal(shown.problem, "too-many"),
+    ],
+  ]) {
+    const client = chartClient(
+      (call) => (call === 1 ? PUBLISHED : second),
+      TABLE_CHART,
+    );
+    check(await rows.loadShownChart(target(), { client }));
+    assert.equal(client.calls.length, 2);
+  }
+});
+
+// Undo: drop a field from `parseChartRows`, or `proposalId` from the client.
+test("the client names a request and reads what its answer adds", async () => {
+  const paths = [];
+  const more = {
+    notes: ["Lead in the table is left empty."],
+    newerRows: true,
+    cannotPublish: null,
+  };
+  const client = createManagedClient(async (path) => {
+    paths.push(path);
+    return new Response(JSON.stringify({ ...fixedRows(), ...more }), {
+      headers: { "content-type": "application/json" },
+    });
+  });
+  const answer = await client.readChartRows(CHART_DOC, {
+    proposalId: CHART_REVISION,
+  });
+  assert.deepEqual(paths, [
+    `/api/v1/charts/${CHART_DOC}/rows?proposalId=${CHART_REVISION}`,
+  ]);
+  const { asOf, notes, newerRows, cannotPublish } = answer;
+  assert.deepEqual(
+    { asOf, notes, newerRows, cannotPublish },
+    { asOf: DAY, ...more },
+  );
+  const refusedOn = parseChartRows({
+    ...fixedRows(),
+    ...more,
+    cannotPublish: ["There is nothing to draw."],
+  });
+  assert.deepEqual(refusedOn.cannotPublish, ["There is nothing to draw."]);
+  for (const key of ["notes", "newerRows", "cannotPublish"])
+    assert.ok(!(key in parseChartRows(fixedRows())), key);
+  assert.deepEqual(parseChartRows({ status: "unavailable", asOf: DAY }), {
+    status: "unavailable",
+    asOf: DAY,
+  });
+  for (const wrong of [{ newerRows: 7 }, { asOf: 4 }, { cannotPublish: 1 }])
+    assert.throws(() => parseChartRows({ ...fixedRows(), ...wrong }));
+});
+
+// Undo: take `cannotPublish` without `asOf`, or an empty list of sentences.
+test("closed rows say why only together with their day", () => {
+  const closed = {
+    status: "unavailable",
+    asOf: DAY,
+    cannotPublish: ["A table changed."],
+  };
+  assert.deepEqual(parseChartRows(closed), closed);
+  const { asOf: _asOf, ...dayless } = closed;
+  assert.throws(() => parseChartRows(dayless), undefined, "no day");
+  for (const wrong of [null, [], "text", [7]])
+    assert.throws(() => parseChartRows({ ...closed, cannotPublish: wrong }));
+  for (const more of [{ rows: [] }, { newerRows: true }, { code: "x" }])
+    assert.throws(() => parseChartRows({ ...closed, ...more }));
+});
+
+// Undo: take `rowsVersion` and `asOf` both as optional, or the three fields of
+// a request without `asOf`.
+test("rows are live or fixed: exactly one of their version and their day", () => {
+  const { asOf, ...neither } = fixedRows();
+  assert.equal(asOf, DAY);
+  const live = { ...neither, rowsVersion: "7" };
+  // The guard asks for the version of live rows and hands it to nobody.
+  const { rowsVersion: _version, ...rest } = live;
+  assert.deepEqual(parseChartRows(live), rest);
+  assert.equal(parseChartRows({ ...neither, asOf }).asOf, DAY);
+  assert.throws(() => parseChartRows({ ...live, asOf }), undefined, "both");
+  assert.throws(() => parseChartRows(neither), undefined, "neither");
+  for (const more of [
+    { notes: [] },
+    { newerRows: false },
+    { cannotPublish: null },
+  ]) {
+    const [key] = Object.keys(more);
+    assert.ok(key in parseChartRows({ ...neither, asOf, ...more }), key);
+    assert.throws(() => parseChartRows({ ...live, ...more }), undefined, key);
+  }
+});

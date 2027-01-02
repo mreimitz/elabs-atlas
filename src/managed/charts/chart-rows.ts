@@ -3,8 +3,9 @@
  * that draws such a chart: it asks the rows route about one saved version, and resolves the chart
  * with the answer (`resolveChart`). A chart with its own rows is never asked about.
  *
- * - The answer is about the table as it is NOW, also for an old version of the chart. So nothing
- *   here is kept: not in the part cache (`part-content.ts`), which treats a version as unchanging.
+ * - The answer of a saved version is about the table as it is NOW, also for an old one. A published
+ *   version answers the rows fixed with it, but a deleted row leaves those too. So nothing here is
+ *   kept: not in the part cache (`part-content.ts`), which treats a version as unchanging.
  * - The words for a table this person cannot read are the same whether it is closed, missing or in
  *   the Trash, and hold no name, count or reason. Nothing is written to the console.
  * - Every read is bounded (`withDeadline`), so it ends in words, never in a spinner that stays.
@@ -284,7 +285,10 @@ export async function loadChartRows(
   }
 }
 
-/** `loadChartRows`, with the version in Public read and drawn when that is the answer. */
+/**
+ * `loadChartRows`, with the version in Public read and drawn when that is the answer. Where that
+ * version reads a table, the rows published with it are read once, by that publication.
+ */
 export async function loadShownChart(
   target: ChartRowsTarget,
   options: ChartRowsOptions = {},
@@ -299,8 +303,18 @@ export async function loadShownChart(
       (bounded) => client.getPublicationSnapshot(publicationId, bounded),
       { signal, clock, timeoutMs },
     );
-    // It holds its own rows, or it is not drawn: never a second read of a table.
-    const { chart } = readChart(snapshot.root.yaml);
+    const text = snapshot.root.yaml;
+    if (readsTable(text)) {
+      const fixed = await loadChartRows(
+        { documentId, publicationId, text },
+        options,
+      );
+      if (fixed.status === "chart")
+        return { ...fixed, published: { documentId, publicationId } };
+      // One more read and no other: a second version in Public is not followed.
+      return fixed.status === "published" ? { status: "unavailable" } : fixed;
+    }
+    const { chart } = readChart(text);
     return chart
       ? {
           status: "chart",

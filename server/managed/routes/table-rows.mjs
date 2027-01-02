@@ -20,6 +20,7 @@ import {
 import { readJsonBody, requireJsonContentType } from "./body.mjs";
 import { bearerSecret, credentialKey } from "../mcp/transport.mjs";
 import { SLOT_RETRY_SECONDS } from "../mcp/rate-limit.mjs";
+import { blockingChartChecks } from "../chart-publish-checks.mjs";
 import { StoreError } from "../store-errors.mjs";
 import {
   TableRowsError,
@@ -68,11 +69,13 @@ import {
  *   cell can name, `{people: [{id, displayName, email}]}`, for those who may
  *   change rows; `q` is 2 to 100 characters after trimming, at most 20
  *   answer, and each search counts against the principal search limit.
- * - `GET /api/v1/charts/{documentId}/rows?revisionId=` or `?publicationId=`
- *   (DG-593), exactly one of them: the rows that version of a chart is drawn
- *   from, where it reads them from a table. Answers `{status: "rows", table,
+ * - `GET /api/v1/charts/{documentId}/rows?revisionId=`, `?publicationId=` or
+ *   `?proposalId=` (DG-593), exactly one of them: the rows that version of a
+ *   chart is drawn from, where it reads them from a table; of a publication and
+ *   of a request the fixed copy it holds. Answers `{status: "rows", table,
  *   rows, people, …}`, `{status: "published", documentId, publicationId}` or
- *   `{status: "unavailable"}` (table-row-services.mjs `chartRows`).
+ *   `{status: "unavailable", asOf?, cannotPublish?}` (table-row-services.mjs
+ *   `chartRows`).
  * - `POST /api/v1/tables/{tableId}/rows/erase` (DG-615, slice S5): `{rows:
  *   [{rowId}], dryRun?}`, 1 to 500 rows; erases them for good (with their
  *   changes, link entries and comments), under the same rights as the
@@ -550,10 +553,14 @@ export function offersQuery(target) {
   return query;
 }
 
-/** DG-593: the chart version asked for, exactly one of `revisionId` and `publicationId`. */
+/** DG-593: what to read: exactly one of `revisionId`, `publicationId` and `proposalId`. */
 export function chartRowsQuery(target) {
-  const query = parseQuery(target, { revisionId: rowId, publicationId: rowId });
-  if ((query.revisionId === undefined) === (query.publicationId === undefined))
+  const query = parseQuery(target, {
+    revisionId: rowId,
+    publicationId: rowId,
+    proposalId: rowId,
+  });
+  if (Object.values(query).filter((id) => id !== undefined).length !== 1)
     throw invalid();
   return query;
 }
@@ -1096,7 +1103,12 @@ export const tableRowRoutes = defineRoutes([
         body: await optionalOf(
           tableRows,
           "chartRows",
-        )({ actor, documentId, ...query }),
+        )({
+          actor,
+          documentId,
+          ...query,
+          publishChecks: blockingChartChecks,
+        }),
       }),
     ),
   },

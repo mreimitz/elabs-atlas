@@ -5940,12 +5940,26 @@ export type ChartRowsResponse =
       people: Record<string, string>;
       linkedColumns: Record<string, { type: string }>;
       personOrigins: Record<string, "none" | "person" | "derived">;
+      /** Only of rows fixed with a publication or a request: the day their values are from. */
+      asOf?: string;
+      /** Only of a request: what of these rows is left empty, in sentences. */
+      notes?: string[];
+      /** Only of a request: whether the table has rows newer than these. */
+      newerRows?: boolean;
+      /** Only for a request's reviewer: why the approval would refuse the chart, or null. */
+      cannotPublish?: string[] | null;
     } & Record<
       "hiddenColumns" | "closedLinks" | "leftOut" | "leavesForReaders",
       string[]
     >)
   | { status: "published"; documentId: string; publicationId: string }
-  | { status: "unavailable" };
+  | {
+      status: "unavailable";
+      /** Only of a request: when its rows were taken. */
+      asOf?: string;
+      /** Only with `asOf`: why the rows of a request are closed, also to its reviewer. */
+      cannotPublish?: string[];
+    };
 
 const ORIGINS = ["none", "person", "derived"] as const;
 
@@ -5955,8 +5969,21 @@ export function parseChartRows(
 ): ChartRowsResponse {
   const status = (value as { status?: unknown } | null)?.status;
   if (status === "unavailable") {
-    shape(value, where, ["status"]);
-    return { status };
+    const v = shape(value, where, ["status"], ["asOf", "cannotPublish"]);
+    if (v.asOf === undefined) {
+      if (v.cannotPublish !== undefined) fail(`${where}.cannotPublish`);
+      return { status };
+    }
+    const asOf = dateTime(v.asOf, `${where}.asOf`, 64);
+    if (v.cannotPublish === undefined) return { status, asOf };
+    const cannotPublish = array(
+      v.cannotPublish,
+      `${where}.cannotPublish`,
+      1000,
+      (item, at) => string(item, at),
+    );
+    if (!cannotPublish.length) fail(`${where}.cannotPublish`);
+    return { status, asOf, cannotPublish };
   }
   if (status === "published") {
     const v = shape(value, where, ["status", "documentId", "publicationId"]);
@@ -5984,8 +6011,14 @@ export function parseChartRows(
       "leftOut",
       "leavesForReaders",
     ],
-    ["rowsVersion"],
+    ["rowsVersion", "asOf", "notes", "newerRows", "cannotPublish"],
   );
+  // The schema's two forms: the live rows of a table, or a fixed copy of them.
+  if ((v.rowsVersion === undefined) === (v.asOf === undefined))
+    fail(`${where}.asOf`);
+  if (v.asOf === undefined)
+    for (const key of ["notes", "newerRows", "cannotPublish"])
+      if (v[key] !== undefined) fail(`${where}.${key}`);
   const table = shape(v.table, `${where}.table`, ["columns", "views"]);
   const map = <T>(
     input: unknown,
@@ -6052,6 +6085,19 @@ export function parseChartRows(
     closedLinks: keys("closedLinks"),
     leftOut: keys("leftOut"),
     leavesForReaders: keys("leavesForReaders"),
+    ...(v.asOf === undefined
+      ? {}
+      : { asOf: dateTime(v.asOf, `${where}.asOf`, 64) }),
+    ...(v.notes === undefined ? {} : { notes: keys("notes") }),
+    ...(v.newerRows === undefined
+      ? {}
+      : { newerRows: boolean(v.newerRows, `${where}.newerRows`) }),
+    ...(v.cannotPublish === undefined
+      ? {}
+      : {
+          cannotPublish:
+            v.cannotPublish === null ? null : keys("cannotPublish"),
+        }),
   };
 }
 

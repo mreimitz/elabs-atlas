@@ -149,6 +149,14 @@ check of [chart-checks.md](chart-checks.md)); the version published before stays
 **Who can read what.** People who can open this chart but not the table see no rows, but they can read the column names and values used in its settings.
 Atlas itself never writes a column name or value from the table into the chart's text unless the author picked it.
 
+**A published version is read from its fixed rows.** Its rows are the ones that went out with it, for everyone, also for
+people who can open the table: changes in the table since are not in it. The answer says the day the values are from. Without
+such a copy there are no rows to show, and the live table is never read instead. People who cannot open the table get the
+published version where they may read it. Who reviews a request reads the rows it holds, also without the table.
+
+**No picture and no download yet.** A chart that reads a table has no picture and no download yet; it is shown in Atlas
+itself.
+
 **In an export.** An export of a chart that reads a table carries no rows and says so: the Markdown export and the
 flattened read put one note where the table would stand, a story scene's authored fallback gets the same sentence, and
 the chart's download entries are off with their own sentence.

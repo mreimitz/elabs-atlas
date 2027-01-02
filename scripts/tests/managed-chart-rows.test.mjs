@@ -7,6 +7,7 @@
 // managed-table-formula.test.mjs and managed-table-publishing.test.mjs.
 import test from "node:test";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { createServer, request } from "node:http";
 import {
   failure,
@@ -16,6 +17,7 @@ import {
 import { publicError } from "../../server/managed/routes/transport.mjs";
 import { compileRoutes } from "../../server/managed/routes/table.mjs";
 import {
+  chartRowsQuery,
   tableRowRoutes,
   tableRowsAdapter,
 } from "../../server/managed/routes/table-rows.mjs";
@@ -23,6 +25,7 @@ import {
   CHART_ROWS_LIMITS,
   createTableRowServices,
 } from "../../server/managed/table-row-services.mjs";
+import { blockingChartChecks } from "../../server/managed/chart-publish-checks.mjs";
 import { evaluatePolicy } from "../../server/managed/policy.mjs";
 import { StoreError } from "../../server/managed/store-errors.mjs";
 import {
@@ -45,6 +48,8 @@ const STORE = id(21);
 const ANA = id(31);
 const BRUNO = id(32);
 const LINKED_ROW = id(41);
+const REQUEST = id(51);
+const COPY = id(61);
 const rowId = (n) => id(100000 + n);
 // A table's text is parsed once per revision id, so each world has its own.
 let made = 0;
@@ -114,11 +119,106 @@ const monthly = (count) =>
     revenue: n + 1,
   }));
 
+const DAY = "2026-11-30T08:00:00.000Z";
+const hashOf = (value) =>
+  createHash("sha256").update(JSON.stringify(value)).digest("hex");
+/** What the month of TABLE_TEXT works out, as a copy keeps it (`meaningOf` in table-publishing.mjs). */
+const MONTH_MEANS = hashOf([
+  JSON.stringify(["date", null, null, null, null, null, null, false]),
+  null,
+]);
+/** A fixed copy of the table's rows, of the publication or the request it is given. */
+const fixedCopy = (more = {}) => ({
+  storeId: COPY,
+  table: TABLE,
+  view: null,
+  chart: CHART,
+  publicationId: null,
+  proposalId: null,
+  title: "Secret suppliers",
+  columns: [
+    { key: "month", label: "Month", type: "date" },
+    { key: "revenue", label: "Revenue", type: "number" },
+  ],
+  rows: [
+    { month: "2026-01-01", revenue: 10 },
+    { month: "2026-02-01", revenue: 20 },
+  ],
+  notes: [],
+  seq: "4",
+  chartRevisionId: null,
+  ...more,
+});
+/** The rows a statement about fixed copies gets, or null for another statement. */
+function copyStatement(copies, state, sql, params) {
+  const shownColumns = (copy) => ({
+    documentId: copy.table,
+    title: copy.title,
+    columns: copy.columns,
+    asOf: DAY,
+    taken: {
+      chartRevisionId: copy.chartRevisionId,
+      seqs: { [STORE]: copy.seq },
+      behind: {},
+      erased: {},
+      published: {},
+      notes: copy.notes,
+      used: [{ documentId: TABLE, column: "month", meaning: MONTH_MEANS }],
+      readBack: false,
+    },
+  });
+  const found = (keep) =>
+    copies.filter(keep).map((copy) => ({
+      id: copy.storeId,
+      shown_columns: shownColumns(copy),
+      created_at: DAY,
+      source_document_id: copy.table,
+      source_view: copy.view,
+      taken: shownColumns(copy).taken,
+    }));
+  if (/FROM publications p JOIN table_stores s/.test(sql))
+    return found(
+      (copy) =>
+        copy.publicationId === params[0] &&
+        copy.table === params[1] &&
+        copy.view === params[3],
+    );
+  if (/^SELECT s\.source_document_id, s\.source_view/.test(sql))
+    return found(
+      (copy) => copy.proposalId === params[0] && copy.chart === params[1],
+    );
+  if (/^SELECT s\.id, s\.shown_columns/.test(sql))
+    return found(
+      (copy) =>
+        copy.proposalId === params[0] &&
+        copy.chart === params[1] &&
+        copy.table === params[2] &&
+        copy.view === params[4],
+    );
+  if (/^SELECT id, source_document_id, shown_columns/.test(sql))
+    return found((copy) => params[0].includes(copy.storeId));
+  if (/FROM table_stores s LEFT JOIN table_rows r/.test(sql)) {
+    const copy = copies.find(({ storeId }) => storeId === params[0]);
+    if (!copy) return [];
+    const rows = copy.rows
+      .filter((row) => !(row.private && /NOT r\.private_answer/.test(sql)))
+      .slice(0, params[2] ?? undefined)
+      .map(({ private: _private, ...cells }, n) => ({ id: rowId(n), cells }));
+    return rows.length ? rows : [{ id: null, cells: null }];
+  }
+  // `newerRows`: a table that is gone, and the change numbers now.
+  if (/^SELECT id, version, published_as/.test(sql)) return [];
+  if (/^SELECT id, change_seq::text AS seq/.test(sql))
+    return [{ id: STORE, seq: String(state.seq) }];
+  return null;
+}
+
 /**
  * The chart in the team folder (bob reads and writes there), the table it
  * reads beside it, and a table it links to that only restricted-owner opens.
  * With `sharedFacts` a transaction keeps the head it first read of the table
  * until its shared reads are dropped, as facts.mjs does over read-models.mjs.
+ * `copies` are the fixed copies there are (`fixedCopy`).
  */
 function world({
   chart = chartText(),
@@ -129,6 +229,7 @@ function world({
   onPage = () => {},
   afterPage = () => {},
   sharedFacts = false,
+  copies = [],
   ...seams
 } = {}) {
   const f = fixture();
@@ -204,6 +305,26 @@ function world({
           rows: found ? [{ source_bytes: Buffer.from(found) }] : [],
         };
       }
+      const fixed = copyStatement(copies, state, sql, params);
+      if (fixed) return { rows: fixed };
+      // `copiesStillGo`: the tables behind a copy, and their definitions now.
+      if (/^SELECT id, deleted_at IS NOT NULL AS in_trash/.test(sql))
+        return {
+          rows: params[0].flatMap((id) => {
+            const found = f.facts.documents[id];
+            return found ? [{ id, in_trash: Boolean(found.deletedAt) }] : [];
+          }),
+        };
+      if (/^WITH root AS \(SELECT COALESCE\(published_as, id\)/.test(sql))
+        return {
+          rows: [
+            {
+              document_id: TABLE,
+              revision_id: state.head,
+              revision_document_id: TABLE,
+            },
+          ],
+        };
       if (/SELECT id FROM table_stores/.test(sql))
         return { rows: [{ id: STORE }] };
       if (/^SELECT change_seq\b.* FROM table_stores/.test(sql))
@@ -293,6 +414,13 @@ function world({
     actor,
     tx,
     state,
+    statements,
+    facts: f.facts,
+    /** The copies of requests were taken for the chart's version as it was made. */
+    setCopyVersion: () => {
+      for (const copy of copies)
+        if (copy.proposalId) copy.chartRevisionId = chartRevision;
+    },
     chartRevision,
     pages: () =>
       statements.filter(({ sql }) => /FROM table_rows r/.test(sql)).length,
@@ -300,8 +428,12 @@ function world({
       tableRows.chartRows({
         actor: actor(who),
         documentId: CHART,
-        ...(given.publicationId ? {} : { revisionId: chartRevision }),
+        ...(given.publicationId || given.proposalId
+          ? {}
+          : { revisionId: chartRevision }),
         ...given,
+        // As the route hands them in.
+        publishChecks: blockingChartChecks,
       }),
   };
 }
@@ -745,4 +877,879 @@ test("the chart's view keeps the rows: a view that is gone answers none, a close
     through("dear").read(),
     refused("hidden-source", { key: "price" }),
   );
+});
+
+// ── DG-593: a published chart, and the chart of a request ───────────────────
+
+/** What takes the table from a person, or takes the table away. */
+const WITHOUT_TABLE = {
+  closed: (facts) => (facts.documents[TABLE].folderId = "restricted"),
+  trashed: (facts) => (facts.documents[TABLE].deletedAt = NOW - 1),
+  gone: (facts) => delete facts.documents[TABLE],
+};
+/** A world whose chart is published with `copies`; its live table holds other rows. */
+const publishedWorld = ({ facts: edit = () => {}, copies, ...more } = {}) =>
+  world({
+    copies: copies ?? [fixedCopy({ publicationId: CHART_PUB })],
+    facts: (facts, tools) => {
+      tools.publish(CHART_PUB, CHART, tools.chartRevision);
+      edit(facts, tools);
+    },
+    ...more,
+  });
+/** No statement asked the table itself: not its store, its definition or its rows. */
+const tableUntouched = (w, name) => {
+  assert.equal(w.pages(), 0, name);
+  for (const { sql, params } of w.statements) {
+    assert.doesNotMatch(sql, /SELECT id FROM table_stores/, name);
+    assert.ok(!params.includes(w.state.head), name);
+  }
+};
+const revenues = (answer) => answer.rows.map(({ cells }) => cells.revenue);
+/** Nothing in `answer` says how the copy was taken, which one it is or how much changed. */
+const tellsNoNumber = (answer) => {
+  const raw = JSON.stringify(answer);
+  for (const secret of [
+    ...["taken", "seqs", "seq", "behind", "erased", "readBack", "meaning"],
+    ...["rowsVersion", "chartRevisionId", "storeId", "Secret suppliers"],
+    ...[COPY, STORE, REQUEST, TABLE],
+  ])
+    assert.ok(!raw.includes(secret), secret);
+};
+
+// Undo: read the live table for a publication, for everyone or for who may open it.
+test("a published chart is answered from its fixed rows, for everyone alike", async () => {
+  const expected = {
+    status: "rows",
+    table: {
+      columns: [
+        { key: "month", label: "Month", type: "date" },
+        { key: "revenue", label: "Revenue", type: "number" },
+      ],
+      views: [],
+    },
+    rows: [
+      { cells: { month: "2026-01-01", revenue: 10 } },
+      { cells: { month: "2026-02-01", revenue: 20 } },
+    ],
+    people: {},
+    linkedColumns: {},
+    personOrigins: { month: "none", revenue: "none" },
+    hiddenColumns: [],
+    closedLinks: [],
+    leftOut: [],
+    leavesForReaders: [],
+    asOf: DAY,
+  };
+  const open = { open: () => {} };
+  for (const [name, edit] of Object.entries({ ...open, ...WITHOUT_TABLE }))
+    // bob opens the table, alice reads publications alone.
+    for (const who of ["bob", "alice"]) {
+      const w = publishedWorld({ facts: edit });
+      const answer = await w.read({ publicationId: CHART_PUB }, who);
+      assert.deepEqual(answer, expected, `${name}, ${who}`);
+      tableUntouched(w, `${name}, ${who}`);
+      tellsNoNumber(answer);
+    }
+  const { hiddenColumns: hidden, ...source } = expected;
+  const drawn = resolveChart(chartText(), { ...source, hidden });
+  assert.deepEqual(
+    drawn.chart.data.rows.map((row) => row[2]),
+    [10, 30],
+  );
+});
+
+// Undo: fall back to the live table where there is no copy.
+test("a publication without its copy has no rows, also for who may open the table", async () => {
+  for (const copies of [
+    [],
+    // Of another publication, another table or another view.
+    [fixedCopy({ publicationId: OTHER_PUB })],
+    [fixedCopy({ publicationId: CHART_PUB, table: OTHER })],
+    [fixedCopy({ publicationId: CHART_PUB, view: "all" })],
+    // Of a request that waits.
+    [fixedCopy({ proposalId: REQUEST })],
+  ]) {
+    const w = publishedWorld({ copies });
+    assert.deepEqual(await w.read({ publicationId: CHART_PUB }), {
+      status: "unavailable",
+    });
+    tableUntouched(w);
+  }
+});
+
+// Undo: look the copy up before the right on the publication is decided.
+test("the right on the publication is decided before its copy is looked up", async () => {
+  const w = publishedWorld({
+    facts: (facts) => (facts.documents[CHART].folderId = "restricted"),
+  });
+  const refusals = [];
+  for (const publicationId of [CHART_PUB, id(99)])
+    await assert.rejects(w.read({ publicationId }, "alice"), (error) => {
+      refusals.push([error.code, error.message, error.details]);
+      return error.code === "not-found";
+    });
+  assert.deepEqual(refusals[0], refusals[1]);
+  assert.deepEqual(w.statements, []);
+});
+
+test("each publication answers its own copy, an older one too", async () => {
+  const before = nextId();
+  const w = publishedWorld({
+    facts: (facts, { revision, publish, chartRevision }) => {
+      revision(before, CHART);
+      publish(OTHER_PUB, CHART, before);
+      publish(CHART_PUB, CHART, chartRevision);
+    },
+    texts: { [before]: chartText() },
+    copies: [
+      fixedCopy({ publicationId: CHART_PUB }),
+      fixedCopy({
+        storeId: id(62),
+        publicationId: OTHER_PUB,
+        rows: [{ month: "2025-01-01", revenue: 7 }],
+      }),
+    ],
+  });
+  assert.deepEqual(
+    revenues(await w.read({ publicationId: CHART_PUB })),
+    [10, 20],
+  );
+  assert.deepEqual(revenues(await w.read({ publicationId: OTHER_PUB })), [7]);
+});
+
+// Undo: leave out the copy in `chartWithoutTable`.
+test("without the table a saved version leads to the published one that has a copy", async () => {
+  for (const [name, edit] of Object.entries(WITHOUT_TABLE)) {
+    const w = publishedWorld({ facts: edit });
+    assert.deepEqual(
+      await w.read(),
+      { status: "published", documentId: CHART, publicationId: CHART_PUB },
+      name,
+    );
+    assert.equal(w.pages(), 0, name);
+    const none = publishedWorld({ facts: edit, copies: [] });
+    assert.deepEqual(await none.read(), { status: "unavailable" }, name);
+  }
+});
+
+test("a copy's cells are answered as the live ones, its people by their name now", async () => {
+  const w = publishedWorld({
+    chart: using(["lead", "text"], ["note", "text"], ["part", "text"]),
+    copies: [
+      fixedCopy({
+        publicationId: CHART_PUB,
+        columns: [
+          ...fixedCopy().columns,
+          { key: "lead", label: "Lead", type: "person" },
+          { key: "note", label: "Note", type: "text" },
+          { key: "part", type: "text" },
+          { key: "backup", label: "Backup", type: "person" },
+        ],
+        rows: [
+          {
+            month: "2026-01-01",
+            revenue: 10,
+            lead: ANA,
+            note: "x".repeat(200),
+            part: "North, South",
+            backup: BRUNO,
+          },
+          { month: "2026-02-01", note: "x".repeat(201) },
+        ],
+      }),
+    ],
+  });
+  const answer = await w.read({ publicationId: CHART_PUB });
+  assert.deepEqual(answer.rows, [
+    {
+      cells: {
+        month: "2026-01-01",
+        revenue: 10,
+        lead: ANA,
+        note: "x".repeat(200),
+        part: "North, South",
+      },
+    },
+    { cells: { month: "2026-02-01", note: { error: "too-long" } } },
+  ]);
+  assert.deepEqual(answer.people, { [ANA]: "Ana Lima" });
+  assert.equal(answer.personOrigins.lead, "person");
+  assert.equal(answer.personOrigins.part, "none");
+  assert.deepEqual(answer.table.columns.at(-1), {
+    key: "part",
+    label: "part",
+    type: "text",
+  });
+  // A column the chart does not use is in no part of the answer.
+  assert.doesNotMatch(JSON.stringify(answer), new RegExp(`${BRUNO}|ackup`));
+});
+
+test("the view of a copy is answered by its id", async () => {
+  const w = publishedWorld({
+    chart: chartText((value) => (value.data.table.view = "all")),
+    copies: [fixedCopy({ publicationId: CHART_PUB, view: "all" })],
+  });
+  const answer = await w.read({ publicationId: CHART_PUB });
+  assert.deepEqual(answer.table.views, [{ id: "all", name: "all" }]);
+  assert.equal(
+    resolveChart(
+      chartText((value) => (value.data.table.view = "all")),
+      answer,
+    ).state,
+    "ready",
+  );
+});
+
+// Undo: leave `NOT r.private_answer` out of `readCopyRows`.
+test("a private answer in a copy is never answered", async () => {
+  const rows = [
+    { month: "2026-01-01", revenue: 10 },
+    { month: "2026-02-01", revenue: 666, private: true },
+  ];
+  const w = publishedWorld({
+    copies: [fixedCopy({ publicationId: CHART_PUB, rows })],
+  });
+  const shown = await w.read({ publicationId: CHART_PUB });
+  assert.deepEqual(revenues(shown), [10]);
+  const review = await requestWorld({ copy: { rows } }).read(asked, "dana");
+  assert.deepEqual(revenues(review), [10]);
+});
+
+test("a copy has the live read's limits: 5,000 rows or none, and its time", async (t) => {
+  const { rows: max } = CHART_ROWS_LIMITS;
+  const holding = (count) =>
+    publishedWorld({
+      copies: [fixedCopy({ publicationId: CHART_PUB, rows: monthly(count) })],
+    });
+  const whole = await holding(max).read({ publicationId: CHART_PUB });
+  assert.equal(whole.rows.length, max);
+  const refusal = await get(t, holding(max + 1), `?publicationId=${CHART_PUB}`);
+  assert.deepEqual(
+    [refusal.status, refusal.json.code, refusal.json.reason, refusal.json.max],
+    [422, "too-large-to-draw", "rows", max],
+  );
+  assert.equal(refusal.json.rows, undefined);
+  const slow = holding(1);
+  slow.tx.bounded = async (ms) => {
+    assert.equal(ms, CHART_ROWS_LIMITS.timeMs);
+    return { finished: false };
+  };
+  await assert.rejects(
+    slow.read({ publicationId: CHART_PUB }),
+    refused("too-large-to-draw", { reason: "time" }),
+  );
+});
+
+/** A pie of a running total: without its first row a slice is negative. */
+const pie = chartText((value) => {
+  value.form = "pie";
+  value.data.table.columns[0].type = "text";
+  value.encoding = { x: "month", y: "run" };
+});
+const PIE_ROWS = [
+  { month: "North", revenue: 10 },
+  { month: "South", revenue: -5 },
+  { month: "West", revenue: 3 },
+];
+const PIE_COLUMNS = [
+  { key: "month", label: "Month", type: "text" },
+  { key: "revenue", label: "Revenue", type: "number" },
+];
+
+// Undo: run the publishing check on reading and answer `unavailable` when it refuses.
+test("no publishing check runs on reading: a copy that fails one is still answered", async () => {
+  for (const [name, rows] of [
+    ["without rows", []],
+    ["without values", [{ month: "North" }, { month: "South" }]],
+    ["a pie that lost its first row", PIE_ROWS.slice(1)],
+  ]) {
+    const w = publishedWorld({
+      chart: pie,
+      copies: [
+        fixedCopy({ publicationId: CHART_PUB, columns: PIE_COLUMNS, rows }),
+      ],
+    });
+    const answer = await w.read({ publicationId: CHART_PUB }, "alice");
+    assert.equal(answer.status, "rows", name);
+    assert.deepEqual(
+      answer.rows.map(({ cells }) => cells),
+      rows,
+      name,
+    );
+    assert.ok(!("cannotPublish" in answer), name);
+  }
+});
+
+/** The request of bob's chart, as the policy reads it. */
+function waiting(more = {}) {
+  return (facts, { chartRevision }) => {
+    Object.assign(facts.revisions[chartRevision], {
+      actorId: "bob",
+      reviewTargetId: CHART,
+    });
+    facts.proposals[REQUEST] = {
+      ...facts.proposals.kq,
+      id: REQUEST,
+      targetDocumentId: CHART,
+      submittedDocumentId: CHART,
+      submittedRevisionId: chartRevision,
+      authorId: "bob",
+      status: "submitted",
+      expectedPublicationId: null,
+      ...more,
+    };
+  };
+}
+/** A world with that request and its copy; `edit` changes the facts after. */
+function requestWorld({ edit = () => {}, copy = {}, request, ...more } = {}) {
+  const w = world({
+    copies: [fixedCopy({ proposalId: REQUEST, ...copy })],
+    facts: (facts, tools) => {
+      waiting(request)(facts, tools);
+      edit(facts, tools);
+    },
+    ...more,
+  });
+  w.setCopyVersion();
+  return w;
+}
+const asked = { proposalId: REQUEST };
+
+const SENTENCE =
+  "A table behind this request has changed since it was sent. Send it again.";
+/** The one answer, byte for byte, when a table behind the request changed. */
+const CLOSED = JSON.stringify({
+  status: "unavailable",
+  asOf: DAY,
+  cannotPublish: [SENTENCE],
+});
+const readsClosed = (answer, name) =>
+  assert.equal(JSON.stringify(answer), CLOSED, name);
+/** A table that is only closed to a person, and the two ways it is not there at all. */
+const { closed: CLOSED_TO_THEM, ...NOT_THERE } = WITHOUT_TABLE;
+
+// Undo: answer `newerRows`, `notes` or the rows only to who may open the table.
+test("a reviewer gets the rows the request holds, also of a table closed to them", async () => {
+  for (const [name, edit] of Object.entries({
+    open: () => {},
+    closed: CLOSED_TO_THEM,
+  })) {
+    const w = requestWorld({ edit });
+    const answer = await w.read(asked, "dana");
+    assert.deepEqual(revenues(answer), [10, 20], name);
+    assert.equal(answer.asOf, DAY, name);
+    assert.deepEqual(
+      [answer.notes, answer.newerRows, answer.cannotPublish],
+      [[], false, null],
+      name,
+    );
+    assert.equal(w.pages(), 0, name);
+    tellsNoNumber(answer);
+  }
+});
+
+// Undo: answer a request's rows without asking `copiesStillGo`.
+test("a table in the Trash or gone closes the rows for the reviewer", async () => {
+  for (const [name, edit] of Object.entries(NOT_THERE)) {
+    const w = requestWorld({ edit });
+    readsClosed(await w.read(asked, "dana"), name);
+    assert.equal(rowsAsked(w), 0, name);
+  }
+  // The same for a column that became internal, or works out something else.
+  for (const [name, from, to] of [
+    ["internal", "label: Month,", "label: Month, internal: true,"],
+    ["changed", "label: Month, type: date", "label: Month, type: text"],
+    ["gone", "  - { key: month, label: Month, type: date }\n", ""],
+  ]) {
+    assert.ok(TABLE_TEXT.includes(from), name);
+    const w = requestWorld({ text: TABLE_TEXT.replace(from, to) });
+    for (const who of ["dana", "bob"])
+      readsClosed(await w.read(asked, who), `${name}, ${who}`);
+  }
+});
+
+/** How often the rows of a copy were asked for. */
+const rowsAsked = (w) =>
+  w.statements.filter(({ sql }) =>
+    /FROM table_stores s LEFT JOIN table_rows r/.test(sql),
+  ).length;
+/** A seam for `copiesStillGo` that counts, and answers what `answer(storeId)` does. */
+function stillGo(answer) {
+  const asks = [];
+  return {
+    asks,
+    copiesStillGo: async (_tx, { storeIds }) => {
+      asks.push(storeIds);
+      return answer(...storeIds);
+    },
+  };
+}
+const CODES = [
+  "copy-missing",
+  "table-gone",
+  "table-in-trash",
+  "table-not-readable",
+  "column-internal",
+  "column-whole-table-value",
+  "column-gone",
+  "column-changed",
+  "source-left-public",
+];
+
+// Undo: close the rows for the known codes alone; or answer the code, the
+// table's columns or the rows with the sentence.
+test("every code closes the rows with one answer, for who would read them", async () => {
+  const seen = new Set();
+  for (const code of [...CODES, "a-code-nobody-knows-yet", "", 0, false])
+    for (const [who, status] of [
+      ["dana", "submitted"],
+      ["bob", "submitted"],
+      ["bob", "changes-requested"],
+    ]) {
+      const { asks, copiesStillGo } = stillGo(
+        (storeId) => new Map([[storeId, code]]),
+      );
+      const w = requestWorld({ request: { status }, copiesStillGo });
+      const answer = JSON.stringify(await w.read(asked, who));
+      assert.equal(answer, CLOSED, `${code}, ${who}, ${status}`);
+      assert.deepEqual(asks, [[COPY]]);
+      assert.equal(rowsAsked(w), 0);
+      if (code) assert.ok(!answer.includes(code), code);
+      for (const word of ["onth", "evenue", "2026-01", "10", "20", "Secret"])
+        assert.ok(!answer.replace(DAY, "").includes(word), word);
+      seen.add(answer);
+    }
+  assert.equal(seen.size, 1);
+});
+
+// Undo: take an answer without this copy as a yes.
+test("a copy that is missing in the answer closes the rows", async () => {
+  for (const found of [new Map(), new Map([[id(62), null]])])
+    readsClosed(await requestWorld(stillGo(() => found)).read(asked, "dana"));
+});
+
+// Undo: let the error through, ask the database again after it, keep it from
+// the server's log, or log its words.
+test("a question that fails closes the rows, and nothing is asked after it", async (t) => {
+  for (const [error, code] of [
+    [new TypeError("column month of Secret suppliers"), "unexpected"],
+    [new StoreError("store-unavailable"), "store-unavailable"],
+    [new StoreError("not-found"), "not-found"],
+  ]) {
+    let before;
+    const logged = [];
+    const w = requestWorld({
+      logger: (event) => logged.push(event),
+      copiesStillGo: async () => {
+        before = w.statements.length;
+        throw error;
+      },
+    });
+    const answer = await get(t, w, `?proposalId=${REQUEST}`, { who: "dana" });
+    assert.equal(answer.status, 200, answer.text);
+    assert.equal(answer.text.trim(), CLOSED);
+    assert.equal(w.statements.length, before);
+    assert.deepEqual(logged, [
+      {
+        event: "chart-rows-recheck-failed",
+        storeId: COPY,
+        code,
+        name: error.name,
+      },
+    ]);
+  }
+  // A no is an answer, not a failure: nothing is logged.
+  const quiet = [];
+  const no = requestWorld({
+    logger: (event) => quiet.push(event),
+    copiesStillGo: async () => new Map([[COPY, "column-internal"]]),
+  });
+  readsClosed(await no.read(asked, "dana"));
+  assert.deepEqual(quiet, []);
+  // A copy that cannot be looked up is no answer about it: that error stays.
+  const w = requestWorld();
+  w.tx.bounded = async () => {
+    throw new StoreError("store-unavailable");
+  };
+  await assert.rejects(w.read(asked, "dana"), refused("store-unavailable"));
+});
+
+// Undo: answer `too-large-to-draw` for it; or read the rows after a late yes.
+test("a question that is not finished in time closes the rows", async () => {
+  // The database stops it: `bounded` takes the statement back.
+  let before;
+  const late = new Error("statement timeout");
+  const w = requestWorld({
+    copiesStillGo: async () => {
+      before = w.statements.length;
+      throw late;
+    },
+  });
+  w.tx.bounded = async (ms, fn) => {
+    assert.equal(ms, CHART_ROWS_LIMITS.timeMs);
+    return fn(w.tx).then(
+      (value) => ({ finished: true, value }),
+      (error) => {
+        assert.equal(error, late);
+        return { finished: false };
+      },
+    );
+  };
+  readsClosed(await w.read(asked, "dana"));
+  assert.equal(w.statements.length, before);
+  // Many quick statements that take too long together: a yes that is too late.
+  for (const [ms, inTime] of [
+    [CHART_ROWS_LIMITS.timeMs - 1, true],
+    [CHART_ROWS_LIMITS.timeMs, false],
+  ]) {
+    let now = 5000;
+    const slow = requestWorld({
+      chartClock: () => now,
+      ...stillGo((storeId) => {
+        now += ms;
+        return new Map([[storeId, null]]);
+      }),
+    });
+    const answer = await slow.read(asked, "dana");
+    if (inTime) assert.deepEqual(revenues(answer), [10, 20]);
+    else readsClosed(answer);
+    assert.equal(rowsAsked(slow), inTime ? 1 : 0);
+  }
+  // Rows that take too long after a yes stay what they were.
+  const rowsLate = requestWorld();
+  rowsLate.tx.bounded = async (_ms, fn) => {
+    await fn(rowsLate.tx);
+    return { finished: false };
+  };
+  await assert.rejects(
+    rowsLate.read(asked, "dana"),
+    refused("too-large-to-draw", { reason: "time" }),
+  );
+});
+
+// Undo: ask before the author without the table is answered.
+test("an author without the table gets the day alone, and nothing is asked", async () => {
+  for (const status of ["submitted", "changes-requested"])
+    for (const [name, edit] of Object.entries(WITHOUT_TABLE))
+      for (const code of [null, ...CODES]) {
+        const { asks, copiesStillGo } = stillGo(
+          (storeId) => new Map([[storeId, code]]),
+        );
+        const w = requestWorld({ edit, request: { status }, copiesStillGo });
+        readsTheDayAlone(await w.read(asked, "bob"), `${status}, ${name}`);
+        assert.deepEqual(asks, []);
+      }
+});
+
+// Undo: hand the question to the copy of a publication as well.
+test("a publication is never asked whether its copy may still go", async () => {
+  for (const edit of [() => {}, ...Object.values(WITHOUT_TABLE)]) {
+    const { asks, copiesStillGo } = stillGo(
+      (storeId) => new Map([[storeId, "table-gone"]]),
+    );
+    const w = publishedWorld({ facts: edit, copiesStillGo });
+    for (const who of ["alice", "bob"])
+      assert.deepEqual(
+        revenues(await w.read({ publicationId: CHART_PUB }, who)),
+        [10, 20],
+      );
+    assert.deepEqual(asks, []);
+  }
+});
+
+// Undo: answer the change numbers, or the field to a reader of the publication.
+test("newer rows are a yes or no, for who reads the request alone", async () => {
+  const w = requestWorld();
+  w.state.seq = 90417;
+  for (const who of ["dana", "bob"]) {
+    const answer = await w.read(asked, who);
+    assert.equal(answer.newerRows, true, who);
+    assert.ok(!JSON.stringify(answer).includes("90417"), who);
+    tellsNoNumber(answer);
+  }
+  const shown = publishedWorld();
+  shown.state.seq = 90417;
+  const answer = await shown.read({ publicationId: CHART_PUB }, "bob");
+  for (const key of ["newerRows", "notes", "cannotPublish"])
+    assert.ok(!(key in answer), key);
+  assert.ok(!JSON.stringify(answer).includes("90417"));
+});
+
+// Undo: skip the decision in `requestReader`, or look the copy up before it.
+test("nobody else reads a request, and nothing is looked up for them", async () => {
+  const refusals = [];
+  const refuse = async (w, who, given = asked) => {
+    await assert.rejects(w.read(given, who), (error) => {
+      refusals.push([error.code, error.message, error.details]);
+      return true;
+    });
+    assert.deepEqual(w.statements, [], who);
+  };
+  for (const who of ["alice", "restricted-owner", "erin"])
+    await refuse(requestWorld(), who);
+  await refuse(requestWorld(), "dana", { proposalId: id(52) });
+  // Once it is decided nobody does; sent back, its author alone.
+  for (const status of ["approved", "rejected", "withdrawn", "superseded"])
+    for (const who of ["dana", "bob"])
+      await refuse(requestWorld({ request: { status } }), who);
+  const sentBack = { request: { status: "changes-requested" } };
+  await refuse(requestWorld(sentBack), "dana");
+  assert.deepEqual(
+    revenues(await requestWorld(sentBack).read(asked, "bob")),
+    [10, 20],
+  );
+  for (const refusal of refusals) assert.deepEqual(refusal, refusals[0]);
+  assert.equal(refusals[0][0], "not-found");
+});
+
+// Undo: decide the reviewer once, or by the author's rule.
+test("a reviewer who may review no longer gets nothing at the next read", async () => {
+  // carol reviews as the chart's owner; she keeps reading its folder.
+  const w = requestWorld();
+  assert.deepEqual(revenues(await w.read(asked, "carol")), [10, 20]);
+  w.facts.documents[CHART].ownerId = "bob";
+  const before = w.statements.length;
+  await assert.rejects(w.read(asked, "carol"), refused("not-found"));
+  assert.equal(w.statements.length, before);
+  assert.equal(w.facts.proposals[REQUEST].status, "submitted");
+});
+
+// Undo: leave out the table's right for the author, or tell closed, Trash and gone apart.
+test("the author gets the rows while they may open the table, else the day alone", async () => {
+  const answer = await requestWorld().read(asked, "bob");
+  assert.deepEqual(revenues(answer), [10, 20]);
+  assert.deepEqual([answer.notes, answer.newerRows], [[], false]);
+  for (const status of ["submitted", "changes-requested"])
+    for (const [name, edit] of Object.entries(WITHOUT_TABLE)) {
+      const w = requestWorld({ edit, request: { status } });
+      assert.equal(
+        JSON.stringify(await w.read(asked, "bob")),
+        JSON.stringify({ status: "unavailable", asOf: DAY }),
+        `${status}, ${name}`,
+      );
+    }
+});
+
+/** bob's request without the table `without` takes from him; `owner` owns the chart. */
+const ownedBy = (owner, without, status = "submitted", seams = {}) =>
+  requestWorld({
+    ...seams,
+    request: { status },
+    edit: (facts, tools) => {
+      facts.documents[CHART].ownerId = owner;
+      without(facts, tools);
+    },
+  });
+const readsAsReviewer = (answer, name) => {
+  assert.equal(answer.status, "rows", name);
+  assert.deepEqual(revenues(answer), [10, 20], name);
+  assert.equal(answer.cannotPublish, null, name);
+};
+const readsTheDayAlone = (answer, name) =>
+  assert.equal(
+    JSON.stringify(answer),
+    JSON.stringify({ status: "unavailable", asOf: DAY }),
+    name,
+  );
+
+// Undo: ask for the author before the reviewer in `requestReader`.
+test("an author who has the right to approve gets the rows of a table closed to them", async () => {
+  readsAsReviewer(await ownedBy("bob", CLOSED_TO_THEM).read(asked, "bob"));
+  for (const [name, without] of Object.entries(NOT_THERE))
+    readsClosed(await ownedBy("bob", without).read(asked, "bob"), name);
+});
+
+// Undo: ask nothing of an author without the table, or answer them the day alone.
+test("an author who has the right to approve is asked about as the reviewer is", async () => {
+  for (const code of [null, ...CODES]) {
+    const { asks, copiesStillGo } = stillGo(
+      (storeId) => new Map([[storeId, code]]),
+    );
+    const w = ownedBy("bob", CLOSED_TO_THEM, "submitted", { copiesStillGo });
+    const answer = await w.read(asked, "bob");
+    if (code === null) readsAsReviewer(answer);
+    else readsClosed(answer, code);
+    assert.deepEqual(asks, [[COPY]]);
+  }
+});
+
+// Undo: answer the author as the reviewer whatever `reviewer: true` says.
+test("an author without the right to approve gets the day alone without the table", async () => {
+  for (const [name, without] of Object.entries(WITHOUT_TABLE))
+    readsTheDayAlone(await ownedBy("carol", without).read(asked, "bob"), name);
+});
+
+// Undo: let the reviewer read a request that was sent back.
+test("sent back, an author who has the right to approve gets the day alone", async () => {
+  for (const [name, without] of Object.entries(WITHOUT_TABLE)) {
+    const w = ownedBy("bob", without, "changes-requested");
+    readsTheDayAlone(await w.read(asked, "bob"), name);
+  }
+});
+
+// Undo: the same as for the author without the right to approve.
+test("an author who loses the right to approve gets the day alone at the next read", async () => {
+  for (const [name, without] of Object.entries(WITHOUT_TABLE)) {
+    const w = ownedBy("bob", without);
+    const before = await w.read(asked, "bob");
+    if (name === "closed") readsAsReviewer(before, name);
+    else readsClosed(before, name);
+    w.facts.documents[CHART].ownerId = "carol";
+    readsTheDayAlone(await w.read(asked, "bob"), name);
+    assert.equal(w.facts.proposals[REQUEST].status, "submitted");
+  }
+});
+
+test("a request answers only the chart and the version its copy was taken for", async () => {
+  const other = nextId();
+  const w = requestWorld({
+    edit: (_facts, { document }) => document(PLACE, "chart", other),
+    texts: { [other]: chartText() },
+  });
+  for (const documentId of [PLACE, TABLE, id(98)])
+    assert.deepEqual(await w.read({ ...asked, documentId }, "dana"), {
+      status: "unavailable",
+    });
+  // The chart was saved again since: its rows go with the text they were taken for.
+  const later = nextId();
+  const saved = requestWorld({
+    edit: (facts, { revision }) => {
+      revision(later, CHART);
+      facts.documents[CHART].headRevisionId = later;
+    },
+    texts: { [later]: ownRows },
+  });
+  assert.deepEqual(revenues(await saved.read(asked, "dana")), [10, 20]);
+  // Kept with another version than its text says: no rows.
+  const broken = requestWorld({ chart: ownRows });
+  assert.deepEqual(await broken.read(asked, "dana"), { status: "unavailable" });
+});
+
+/** What the publishing check says of `chart` on these rows, by asking it. */
+const checked = (chart, columnsOfCopy, rows, title = "Secret suppliers") =>
+  blockingChartChecks(chart, {
+    table: { title, columns: columnsOfCopy, views: [] },
+    rows: rows.map((cells) => ({ cells })),
+    people: {},
+    personOrigins: {},
+    linkedColumns: {},
+    hidden: [],
+    closedLinks: [],
+    leftOut: [],
+    leavesForReaders: [],
+    internal: [],
+  });
+
+// Undo: leave the field out, hand the check no copy, or say that the reader may open the table.
+test("the reviewer alone reads why the approval would refuse the chart", async () => {
+  // A running total over empty cells is a total of 0: only a column itself is empty.
+  const plain = chartText((value) => {
+    value.form = "pie";
+    value.data.table.columns = [
+      { key: "month", type: "text" },
+      { key: "revenue", type: "number" },
+    ];
+    value.encoding = { x: "month", y: "revenue" };
+  });
+  for (const [name, rows, ids, chart = pie] of [
+    ["an empty copy", [], ["table-empty"]],
+    [
+      "no value in any row",
+      [{ month: "North" }, { month: "South" }],
+      ["table-empty"],
+      plain,
+    ],
+    ["a pie that lost its first row", PIE_ROWS.slice(1), ["pie-negative"]],
+    ["a good chart", PIE_ROWS, []],
+  ]) {
+    const checks = checked(chart, PIE_COLUMNS, rows);
+    assert.deepEqual(
+      checks.map((check) => check.id),
+      ids,
+      name,
+    );
+    const w = requestWorld({
+      chart,
+      copy: { columns: PIE_COLUMNS, rows },
+    });
+    const answer = await w.read(asked, "dana");
+    assert.equal(answer.status, "rows", name);
+    assert.equal(answer.rows.length, rows.length, name);
+    assert.deepEqual(
+      answer.cannotPublish,
+      ids.length ? checks.map(({ message }) => message) : null,
+      name,
+    );
+    assert.doesNotMatch(
+      JSON.stringify(answer.cannotPublish),
+      /Secret|North|South|West|Revenue/,
+      name,
+    );
+    assert.ok(!("cannotPublish" in (await w.read(asked, "bob"))), name);
+  }
+});
+
+// Undo: hand `fixedCopyNotes` the copy's own table for everyone.
+test("a note names the table only to who may open it now", async () => {
+  const copy = { notes: [{ code: "made-from-person", column: "revenue" }] };
+  const words =
+    "uses a person in a way that cannot be published yet, so it is left empty.";
+  for (const who of ["bob", "dana"]) {
+    const open = await requestWorld({ copy }).read(asked, who);
+    assert.deepEqual(open.notes, [`Revenue in Secret suppliers ${words}`], who);
+  }
+  const answer = await requestWorld({ copy, edit: CLOSED_TO_THEM }).read(
+    asked,
+    "dana",
+  );
+  assert.deepEqual(answer.notes, [`Revenue in the table ${words}`]);
+  assert.ok(!JSON.stringify(answer).includes("Secret suppliers"));
+  // In the Trash or gone there are no notes either: they name a column.
+  for (const [name, edit] of Object.entries(NOT_THERE))
+    readsClosed(await requestWorld({ copy, edit }).read(asked, "dana"), name);
+});
+
+// Undo: let the route or the service take two of them.
+test("exactly one of revision, publication and request is named", async (t) => {
+  const w = requestWorld();
+  const version = `revisionId=${w.chartRevision}`;
+  const request = `proposalId=${REQUEST}`;
+  for (const query of [
+    "",
+    `?${version}&${request}`,
+    `?publicationId=${CHART_PUB}&${request}`,
+    `?${version}&publicationId=${CHART_PUB}&${request}`,
+    `?${request}&${request}`,
+    "?proposalId=latest",
+    "?proposalId=",
+  ]) {
+    const { status, json } = await get(t, w, query, { who: "dana" });
+    assert.deepEqual([status, json.code], [400, "invalid-request"], query);
+    // The route refuses by itself, before the service is asked.
+    assert.throws(
+      () => chartRowsQuery(`/api/v1/charts/${CHART}/rows${query}`),
+      refused("invalid-request"),
+      query,
+    );
+  }
+  for (const given of [
+    { revisionId: null },
+    { revisionId: w.chartRevision, proposalId: REQUEST },
+    { publicationId: CHART_PUB, proposalId: REQUEST },
+  ])
+    await assert.rejects(
+      w.tableRows.chartRows({
+        actor: w.actor("dana"),
+        documentId: CHART,
+        ...given,
+      }),
+      refused("invalid-input", { reason: "version" }),
+    );
+  const answer = await get(t, w, `?${request}`, { who: "dana" });
+  assert.equal(answer.status, 200, answer.text);
+  assert.equal(answer.cache, "no-store");
+  assert.deepEqual(revenues(answer.json), [10, 20]);
+  const refusal = await get(t, w, `?${request}`, { who: "alice" });
+  assert.deepEqual([refusal.status, refusal.json.code], [404, "not-found"]);
 });

@@ -2189,11 +2189,15 @@ export interface ManagedClient {
   ): Promise<DocumentChangedSinceVisit>;
   /**
    * DG-593: `GET /api/v1/charts/{id}/rows` (`readChartRows`): the rows one saved version of a
-   * chart is drawn from, as this person may read them now.
+   * chart is drawn from, as this person may read them now; of a publication, or of a request to
+   * publish, the rows fixed with it.
    */
   readChartRows(
     documentId: string,
-    shown: { publicationId: string } | { revisionId: string },
+    shown:
+      | { publicationId: string }
+      | { revisionId: string }
+      | { proposalId: string },
     signal?: AbortSignal,
   ): Promise<ChartRowsResponse>;
   /** DG-145: the image objects `GET /publications/{id}/snapshot` links, with their publication addresses. */
@@ -4660,7 +4664,9 @@ export function createManagedClient(
         `${V1}/charts/${id(documentId)}/rows${query(
           "publicationId" in shown
             ? { publicationId: id(shown.publicationId) }
-            : { revisionId: id(shown.revisionId) },
+            : "proposalId" in shown
+              ? { proposalId: id(shown.proposalId) }
+              : { revisionId: id(shown.revisionId) },
         )}`,
         parseChartRows,
         signal,

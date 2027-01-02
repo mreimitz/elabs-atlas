@@ -1855,6 +1855,83 @@ test("DG-593: rows past the CSV byte limit are left out whole, and the answer sa
   assert.match(value.tableData.message, /none of them are in this answer/);
 });
 
+/** The rows published with a chart, as `chartRows` answers them. */
+const fixedRows = (rows) => {
+  const { rowsVersion: _rowsVersion, ...answer } = rowsAnswer(rows);
+  return { ...answer, asOf: "2026-11-30T08:00:00.000Z" };
+};
+/** A caller without the table: the published version, whose text reads a table, and `rows` for it. */
+async function publishedTableWorld(rows) {
+  const publishedId = ID(660);
+  const answers = [
+    { status: "published", documentId: publishedId, publicationId: ID(661) },
+    rows,
+  ];
+  let at = 0;
+  const world = await tableWorld(
+    () => answers[Math.min(at++, answers.length - 1)],
+  );
+  world.published.set(publishedId, {
+    document: { id: publishedId, kind: "chart", title: "Orders" },
+    publication: { id: ID(661), revisionId: ID(662) },
+    snapshot: { root: { yaml: TABLE_CHART } },
+  });
+  return { ...world, publishedId };
+}
+
+// Undo: resolve the published text with no rows, or ask for its revision instead.
+test("DG-593: a published version that reads a table is read from the rows published with it", async () => {
+  const given = fixedRows([["2026-01-01", "North", 5]]);
+  const { read, asked, publishedId } = await publishedTableWorld(given);
+  const { ok, value } = await read();
+  assert.equal(ok, true, JSON.stringify(value));
+  assert.deepEqual(value.csv.split("\r\n"), [
+    "Month,Region,Orders,Twice",
+    "2026-01-01,North,5,10",
+  ]);
+  assert.equal(value.tableData.status, "published");
+  assert.equal(value.tableData.asOf, given.asOf);
+  assert.match(value.tableData.message, /^Published version: /);
+  assert.equal(value.tableData.publicationId, ID(661));
+  assert.equal(value.tableData.text, TABLE_CHART);
+  assert.equal(asked.length, 2);
+  const { actor: _actor, ...second } = asked[1];
+  assert.deepEqual(second, {
+    documentId: publishedId,
+    publicationId: ID(661),
+  });
+  const again = await publishedTableWorld(given);
+  const csv = await again.read({ as: "csv" });
+  assert.equal(csv.value.csv, value.csv);
+  assert.equal("text" in csv.value || "text" in csv.value.tableData, false);
+});
+
+// Undo: follow every `published` answer.
+test("DG-593: a second published answer is not followed", async () => {
+  for (const second of [
+    { status: "published", documentId: ID(660), publicationId: ID(661) },
+    { status: "unavailable" },
+  ]) {
+    const { read, asked } = await publishedTableWorld(second);
+    const { value } = await read();
+    assert.deepEqual(value.tableData, {
+      status: "unavailable",
+      message: "The rows of this chart cannot be shown to you.",
+    });
+    assert.equal("csv" in value, false);
+    assert.equal(asked.length, 2);
+  }
+});
+
+test("DG-593: a published copy without rows is a table without rows, not a failure", async () => {
+  const { read } = await publishedTableWorld(fixedRows([]));
+  const { ok, value } = await read();
+  assert.equal(ok, true);
+  assert.equal(value.tableData.status, "published");
+  assert.equal(value.tableData.state, "empty");
+  assert.match(value.tableData.message, /^Published version: /);
+});
+
 // The refusal the row service lets through: a view that sorts or filters by a column this
 // person cannot see (`refuseHidden`). An unreadable table it answers as `unavailable` itself.
 test("DG-593: a view that reads a hidden column is refused in words that name none", async () => {
@@ -1878,6 +1955,11 @@ test("DG-593: a chart that reads a table is not drawn and cannot be written", as
   assert.match(
     drawn.value.diagnostics[0].message,
     /its picture cannot be drawn yet/,
+  );
+  // Why, and what still works.
+  assert.match(
+    drawn.value.diagnostics[0].message,
+    /reads its rows from a table.*shown in Atlas itself.*verb read/,
   );
   const write = { verb: "write", documentId: chart, etag: tag(revisionId) };
   const text = await call({

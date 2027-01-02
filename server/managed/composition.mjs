@@ -2479,6 +2479,7 @@ function composeWith({
         seams.createTableRowServices ?? createTableRowServices
       )({
         ...serviceConfig,
+        logger: (event) => logSafely(logger ?? (() => {}), event),
         cursorCodec: cursors.codec,
         // DG-585: the people search counts against the principal search's limit.
         principalSearchLimiter,

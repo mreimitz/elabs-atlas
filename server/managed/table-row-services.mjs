@@ -18,6 +18,17 @@ import {
   TABLE_REF_PATTERN,
 } from "../../src/spec/chart-schema.mjs";
 import { parseChart } from "../../src/spec/chart-source.mjs";
+import {
+  TABLE_COPY_CHANGED,
+  copyRefusalMessage,
+} from "./approval-copy-refusals.mjs";
+import {
+  cannotPublish,
+  chartCell,
+  copyAnswer,
+  idsIn,
+  readCopyRows,
+} from "./chart-copy-rows.mjs";
 import { loadTable } from "../../src/spec/table-source.mjs";
 import { lru } from "./lru.mjs";
 import { TABLE_CHANGES_DAYS } from "./table-changes-prune.mjs";
@@ -58,6 +69,7 @@ import { actorPart, authorsFor, withAnswers } from "./table-answer-author.mjs";
 import {
   PERSON_ID,
   createTablePublishing,
+  fixedCopyNotes,
   originsOf,
 } from "./table-publishing.mjs";
 import {
@@ -99,16 +111,18 @@ import {
 } from "./table-rows.mjs";
 import {
   draftsOf,
+  fixedCopyOf,
   leftOutInPublic,
   waitingRequestOf,
   publicationAnswers,
   publishedAsOf,
   shownIn,
   storeBehind,
+  waitingCopyOf,
 } from "./table-published.mjs";
 import { mayOwnDocuments } from "./owned-charts.mjs";
 import { publishedTitle } from "./projections.mjs";
-import { requireAuthoring } from "./source-selection.mjs";
+import { INFRASTRUCTURE, requireAuthoring } from "./source-selection.mjs";
 import { dropSharedReads } from "./repositories/read-models.mjs";
 
 /** DG-586: the most unmatched names `linkGaps` answers a column. */
@@ -362,6 +376,12 @@ export function createTableRowServices(config) {
   // each read (a write between two pages is provable), and its clock.
   const beforeChartPage = config.beforeChartPage ?? null;
   const chartClock = config.chartClock ?? Date.now;
+  const log = typeof config.logger === "function" ? config.logger : () => {};
+  // Test seam: whether the copy of a waiting request may still be published
+  // (every answer, a failure and a slow one are provable).
+  const copiesStillGo =
+    config.copiesStillGo ??
+    ((tx, asked) => publishing.copiesStillGo(tx, asked));
   // DG-585: the people search shares the per-credential limiter of the
   // principal search (composition); alone, it keeps its own.
   const searchLimit =
@@ -2249,18 +2269,29 @@ export function createTableRowServices(config) {
     c.decide(f, actor, state.now, action, resource);
     // `history.read` alone lets a reader of Public name the published revision.
     if (!publicationId) requireAuthoring(f, actor, state.now, documentId);
+    const text = await chartTextOf(
+      tx,
+      publication.revisionId,
+      publication.revisionDocumentId,
+    );
+    if (text === null) throw notFound();
+    return { d, text };
+  }
+
+  /** The stored text of one version of a document, or null. */
+  async function chartTextOf(tx, revisionId, documentId) {
     const { rows } = await tx.query(
       "SELECT source_bytes FROM revisions WHERE id=$1::uuid AND document_id=$2::uuid",
-      [publication.revisionId, publication.revisionDocumentId],
+      [revisionId, documentId],
     );
-    if (!rows.length) throw notFound();
-    return { d, text: UTF8.decode(rows[0].source_bytes) };
+    return rows.length ? UTF8.decode(rows[0].source_bytes) : null;
   }
 
   /**
    * What a chart answers whose table is closed to this person, gone or in the
    * Trash, the same for all three: the version in Public where this person may
-   * read it and it holds its own rows, else that there is none.
+   * read it and it holds its own rows or the fixed copy of them, else that
+   * there is none.
    */
   async function chartWithoutTable(tx, actor, state, d) {
     const quiet = async (fn) => {
@@ -2289,15 +2320,199 @@ export function createTableRowServices(config) {
       (await quiet(() =>
         chartVersion(tx, actor, state, { documentId, publicationId }),
       ));
-    return shown && tableReadBy(shown.text) === null
+    if (!shown) return UNAVAILABLE;
+    const reads = tableReadBy(shown.text);
+    return reads === null || (await publishedCopy(tx, publicationId, reads))
       ? { status: "published", documentId, publicationId }
-      : { status: "unavailable" };
+      : UNAVAILABLE;
+  }
+
+  /** The fixed copy a publication holds of what its chart reads, or null. */
+  const publishedCopy = async (tx, publicationId, { tableId, view }) =>
+    tableId
+      ? fixedCopyOf(tx, {
+          publicationId,
+          sourceDocumentId: tableId,
+          view,
+          tenantId,
+        })
+      : null;
+
+  /**
+   * The rows of the fixed copy `find()` answers, `{ copy, rows }`, or null when
+   * there is none, within the bounds of a live read. A copy can hold more rows
+   * than a chart draws (`PUBLISH_LIMITS.rowsPerSource`): those are refused as
+   * the live ones are.
+   *
+   * `mayGo(copy)`, for a request alone, is asked within the same time before
+   * any row is read. Only a yes in time opens them: after a no, a failure or no
+   * answer in time it is `{ copy, rows: null }`, and nothing more is asked of
+   * the database, whose transaction a failure may have ended.
+   */
+  async function copyRowsIn(tx, find, mayGo = null) {
+    const { rows: max, timeMs } = CHART_ROWS_LIMITS;
+    const end = chartClock() + timeMs;
+    let unsure = null;
+    let read;
+    try {
+      read = await tx.bounded(timeMs, async () => {
+        const copy = await find();
+        if (copy && mayGo) {
+          unsure = copy;
+          if (!(await mayGo(copy)) || chartClock() >= end) return null;
+          unsure = null;
+        }
+        const rows =
+          copy &&
+          (await readCopyRows(tx, {
+            storeId: copy.storeId,
+            tenantId,
+            max: max + 1,
+          }));
+        return rows ? { copy, rows } : null;
+      });
+    } catch (error) {
+      if (!unsure) throw error;
+      // The person is told that the table changed: only this line says that the
+      // question failed. Ids and a code, never the error's words: they can hold
+      // a value of the table.
+      log({
+        event: "chart-rows-recheck-failed",
+        storeId: unsure.storeId,
+        code: typeof error?.code === "string" ? error.code : "unexpected",
+        name: error instanceof Error ? error.name : "unknown",
+      });
+    }
+    if (unsure) return { copy: unsure, rows: null };
+    if (!read.finished) throw tooLargeToDraw("time");
+    if (read.value && read.value.rows.length > max)
+      throw tooLargeToDraw("rows", max);
+    return read.value;
+  }
+
+  const answerOfCopy = (tx, { copy, rows }, { keys }) =>
+    copyAnswer({ copy, rows, keys, peopleOf: (ids) => peopleOf(tx, ids) });
+
+  /**
+   * Who reads the request `proposalId`: "reviewer" while it waits, "author"
+   * also once it was sent back, decided as its charts are (`chartsOf` in
+   * review-services.mjs) and before anything is looked up. Every other person,
+   * state and id is the same `not-found`.
+   */
+  async function requestReader(tx, actor, state, proposalId) {
+    const resource = { kind: "proposal", id: proposalId };
+    const f = await c.load(tx, actor, state, "proposal.read", resource);
+    const may = (operation) => {
+      try {
+        c.decide(f, actor, state.now, "proposal.read", resource, operation);
+        return true;
+      } catch (error) {
+        if (!(error instanceof StoreError) || INFRASTRUCTURE.has(error.code))
+          throw error;
+        return false;
+      }
+    };
+    const p = f.proposals?.[proposalId];
+    if (p?.status === "submitted" && may({ reviewer: true })) return "reviewer";
+    if (
+      p?.authorId === actor.id &&
+      ["submitted", "changes-requested"].includes(p.status) &&
+      may()
+    )
+      return "author";
+    throw notFound();
+  }
+
+  /** Whether this person may open a table now: not closed to them, gone or in the Trash. */
+  async function opensTable(tx, actor, state, documentId) {
+    try {
+      return Boolean(await readable(tx, actor, state, documentId));
+    } catch (error) {
+      if (!closedTable(error)) throw error;
+      return false;
+    }
+  }
+
+  /**
+   * DG-593: the rows that go out with the chart `documentId` in the request
+   * `proposalId`: the fixed copy it took, never the table as it is now. The
+   * text is the version of the chart the copy was taken for. Its reviewer gets
+   * them also when the table is closed to them, and what the approval would
+   * refuse; its author only while they may open the table, else the day alone.
+   *
+   * Whoever would get rows gets them only while the copy may still be published
+   * (`copiesStillGo`): a column can have become internal, or a table gone to the
+   * Trash, since the request was sent. Else it is the day and one sentence, the
+   * same for every reason. The reason stays here. An author without the table
+   * is answered before that is asked, so the day alone tells them nothing of it.
+   */
+  async function requestRowsIn(
+    tx,
+    { actor, state, documentId, proposalId, publishChecks },
+  ) {
+    const reader = await requestReader(tx, actor, state, proposalId);
+    const { rows: taken } = await tx.query(
+      `SELECT s.source_document_id, s.source_view
+         FROM table_stores s JOIN documents d ON d.id=s.shown_in
+        WHERE s.proposal_id=$1::uuid AND s.shown_in=$2::uuid AND s.tenant_id=$3::uuid
+          AND s.source_document_id IS NOT NULL AND d.kind='chart' LIMIT 2`,
+      [proposalId, documentId, tenantId],
+    );
+    if (taken.length !== 1) return UNAVAILABLE;
+    const [{ source_document_id: tableId, source_view: view }] = taken;
+    const opens = await opensTable(tx, actor, state, tableId);
+    const waiting = () =>
+      waitingCopyOf(tx, {
+        proposalId,
+        chartId: documentId,
+        sourceDocumentId: tableId,
+        view,
+        tenantId,
+      });
+    if (reader === "author" && !opens) {
+      const copy = await waiting();
+      return copy ? { ...UNAVAILABLE, asOf: copy.asOf } : UNAVAILABLE;
+    }
+    const found = await copyRowsIn(tx, waiting, async ({ storeId }) => {
+      const codes = await copiesStillGo(tx, { storeIds: [storeId] });
+      // Only null is a yes: not a code unknown here, and not a missing answer.
+      return codes.get(storeId) === null;
+    });
+    if (!found) return UNAVAILABLE;
+    const { copy } = found;
+    if (!found.rows)
+      return {
+        ...UNAVAILABLE,
+        asOf: copy.asOf,
+        cannotPublish: [copyRefusalMessage(TABLE_COPY_CHANGED)],
+      };
+    const text = await chartTextOf(tx, copy.chartRevisionId, documentId);
+    const reads = text === null ? null : tableReadBy(text);
+    if (reads?.tableId !== tableId || reads.view !== view) return UNAVAILABLE;
+    const answer = await answerOfCopy(tx, found, reads);
+    // The sentences are made from the title, which only who may open the table reads.
+    const named = opens ? copy.table : { ...copy.table, title: "the table" };
+    return {
+      ...answer,
+      notes: fixedCopyNotes(named, copy.notes).map(({ message }) => message),
+      newerRows: await publishing.newerRows(tx, { storeId: copy.storeId }),
+      ...(reader === "reviewer"
+        ? {
+            cannotPublish: cannotPublish(publishChecks, text, {
+              ...found,
+              people: answer.people,
+            }),
+          }
+        : {}),
+    };
   }
 
   /**
    * DG-593: the rows of the table a chart reads, for one person, in the
-   * caller's transaction (`chartRows`). The table is the one the chart's
-   * stored text names, never one the request does, and it is read as `list`
+   * caller's transaction (`chartRows`). A publication is answered from the
+   * fixed copy it holds and from nothing else: its table is not opened, for
+   * nobody, and without a copy there are no rows. Of a saved version the table
+   * is the one its stored text names, never one the request does, read as `list`
    * reads it: every page through `readPage`, every value as the graph answers
    * it. Nothing is answered of a column the chart does not use.
    *
@@ -2322,6 +2537,12 @@ export function createTableRowServices(config) {
     const reads = tableReadBy(text);
     if (reads === null)
       throw new TableRowsError("invalid-input", { reason: "no-table" });
+    if (publicationId) {
+      const found = await copyRowsIn(tx, () =>
+        publishedCopy(tx, publicationId, reads),
+      );
+      return found ? answerOfCopy(tx, found, reads) : UNAVAILABLE;
+    }
     const end = chartClock() + CHART_ROWS_LIMITS.timeMs;
     for (let again = false; ; again = true) {
       let opened = null;
@@ -2739,29 +2960,47 @@ export function createTableRowServices(config) {
     chartRowsIn,
     /**
      * DG-593: the rows one version of a chart is drawn from, where it reads
-     * them from a table: `{ documentId, revisionId | publicationId }`, one of
-     * the two. Answers
+     * them from a table: `{ documentId, revisionId | publicationId |
+     * proposalId }`, one of the three; with `proposalId` also `publishChecks`
+     * (`blockingChartChecks`), what an approval would refuse. Answers
      * - `{ status: "rows", table: { columns, views }, rows: [{ cells }],
      *   people, linkedColumns, personOrigins, hiddenColumns, closedLinks,
      *   leftOut, leavesForReaders, rowsVersion }`, what `resolveChart`
-     *   (chart-table-rows.mjs) takes, of the chart's own columns alone;
+     *   (chart-table-rows.mjs) takes, of the chart's own columns alone. From
+     *   the fixed copy of a publication or a request without `rowsVersion` and
+     *   with `asOf`, the day its values are from; of a request also `notes`
+     *   and `newerRows`, and for its reviewer `cannotPublish`
+     *   (`requestRowsIn`);
      * - `{ status: "published", documentId, publicationId }` when this person
      *   may not open the table and the chart's version in Public holds its
-     *   own rows;
+     *   own rows or a fixed copy of them;
      * - `{ status: "unavailable" }` when there is no such version, in the same
-     *   way for a table that does not exist.
+     *   way for a table that does not exist, and when a publication or a
+     *   request has no copy. With `asOf` alone for the author of a request who
+     *   may not open the table; with `asOf` and one sentence in
+     *   `cannotPublish` for who would read the rows of a request, when a table
+     *   behind it changed or that could not be said in time.
      */
     async chartRows(input) {
       const documentId = requireUuid(input.documentId);
-      if ((input.revisionId == null) === (input.publicationId == null))
+      const [name, ...others] = [
+        "revisionId",
+        "publicationId",
+        "proposalId",
+      ].filter((key) => input[key] != null);
+      if (!name || others.length)
         throw new TableRowsError("invalid-input", { reason: "version" });
-      const version =
-        input.revisionId == null
-          ? { publicationId: requireUuid(input.publicationId) }
-          : { revisionId: requireUuid(input.revisionId) };
+      const asked = { documentId, [name]: requireUuid(input[name]) };
       return read(async (tx) => {
         const { actor, state } = await enter(tx, input.actor);
-        return chartRowsIn(tx, { actor, state, documentId, ...version });
+        return asked.proposalId
+          ? requestRowsIn(tx, {
+              actor,
+              state,
+              ...asked,
+              publishChecks: input.publishChecks,
+            })
+          : chartRowsIn(tx, { actor, state, ...asked });
       });
     },
 
@@ -3996,53 +4235,14 @@ export function tableReadBy(text) {
   };
 }
 
+/** A chart without rows for this person, whatever the reason. */
+const UNAVAILABLE = Object.freeze({ status: "unavailable" });
+
 const tooLargeToDraw = (reason, max) =>
   new TableRowsError("too-large-to-draw", {
     reason,
     ...(max === undefined ? {} : { max }),
   });
-
-/**
- * One answered cell as a chart reads it, undefined when it is empty. A chart
- * uses a whole cell or nothing of it, and no text over `CHART_LIMITS.cell`
- * characters, so a cell it cannot use is answered by its reason alone. A
- * value worked out from a person's id is never answered, and a link only by
- * its text, without the id of its row.
- */
-function chartCell(cell, origin) {
-  const entries = (Array.isArray(cell) ? cell : [cell]).filter(
-    (entry) => entry !== undefined && entry !== null && entry !== "",
-  );
-  if (!entries.length) return undefined;
-  if (entries.some((entry) => entry?.error === "hidden-source"))
-    return { error: "hidden-source" };
-  if (origin === "derived") return { error: "derived" };
-  if (!Array.isArray(cell) && typeof cell === "object")
-    return { error: cell.error ?? "not-usable" };
-  const texts = entries.map((entry) =>
-    typeof entry === "object" ? entry.text : entry,
-  );
-  if (texts.some((text) => text === undefined || text === null))
-    return { error: "not-usable" };
-  const length = texts.reduce(
-    (sum, text) =>
-      typeof text !== "string" || (origin === "person" && PERSON_ID.test(text))
-        ? sum
-        : sum + text.length,
-    0,
-  );
-  if (length > CHART_LIMITS.cell) return { error: "too-long" };
-  if (!Array.isArray(cell)) return cell;
-  return entries.map((entry) =>
-    typeof entry === "object" ? { text: entry.text } : entry,
-  );
-}
-
-/** The people's ids a cell of `chartCell` holds. */
-const idsIn = (cell) =>
-  (Array.isArray(cell) ? cell : [cell])
-    .map((entry) => entry?.text ?? entry)
-    .filter((entry) => typeof entry === "string" && PERSON_ID.test(entry));
 
 /** A table refused to this person (or unreadable): left out, never told apart. */
 function closedTable(error) {

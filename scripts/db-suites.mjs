@@ -262,6 +262,8 @@ export const DB_SUITES = [
   "scripts/integration/managed-table-fixed-copies.test.mjs",
   // DG-593: its own database; a published chart and the rows it was sent with.
   "scripts/integration/managed-published-chart-tables.test.mjs",
+  // DG-593: its own database; a published chart and a waiting one read from their fixed rows.
+  "scripts/integration/managed-chart-copy-reads.test.mjs",
   // DG-594: its own database; a row's changes and restore over HTTP.
   "scripts/integration/managed-table-history.test.mjs",
   // DG-589: its own database; what others change in a table and who is in

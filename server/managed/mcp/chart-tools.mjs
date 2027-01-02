@@ -351,7 +351,7 @@ const TABLE_WORDS = Object.freeze({
     "These rows cannot be drawn as this chart, so none are answered. The diagnostics say why.",
   csvTooLarge: `The rows are larger than ${CHART_LIMITS.bytes} bytes as CSV, so none of them are in this answer. A view that keeps fewer rows makes them fit.`,
   render:
-    "This chart reads a table, and its picture cannot be drawn yet. Read it (verb read) for its definition and rows.",
+    "This chart reads its rows from a table, and its picture cannot be drawn yet. It is shown in Atlas itself; read it (verb read) for its definition and rows.",
 });
 
 /** DG-593: whether this text is a chart that reads its rows from a table. */
@@ -510,6 +510,15 @@ export function chartTools({
    * `tableData` says in words whatever keeps rows out of the answer.
    */
   async function tableRead(actor, documentId, loaded) {
+    const read = await rowsRead(actor, documentId, {
+      text: loaded.text,
+      ...versionOf(loaded),
+    });
+    return read.published ? publishedRead(actor, read.published) : read;
+  }
+
+  /** `chartRows` of one version and its chart, or `{ published }` where that is the answer. */
+  async function rowsRead(actor, documentId, { text, ...version }) {
     const without = (status, message) => ({ tableData: { status, message } });
     if (typeof tableRows?.chartRows !== "function")
       return without("not-loaded", TABLE_WORDS.notLoaded);
@@ -518,7 +527,7 @@ export function chartTools({
       answer = await tableRows.chartRows({
         actor,
         documentId,
-        ...versionOf(loaded),
+        ...version,
       });
     } catch (error) {
       // Words, never a part of the rows.
@@ -529,11 +538,11 @@ export function chartTools({
         return without("too-large", tableRowsError(error).message);
       throw error;
     }
-    if (answer.status === "published") return publishedRead(actor, answer);
+    if (answer.status === "published") return { published: answer };
     if (answer.status !== "rows")
       return without("unavailable", TABLE_WORDS.unavailable);
     const { hiddenColumns, ...source } = answer;
-    const { chart, diagnostics, state } = resolveChart(loaded.text, {
+    const { chart, diagnostics, state } = resolveChart(text, {
       ...source,
       hidden: hiddenColumns,
     });
@@ -543,33 +552,46 @@ export function chartTools({
         status: "rows",
         state,
         ...(chart ? {} : { message: TABLE_WORDS.notDrawn }),
+        // The day a published version's rows are from.
+        ...(answer.asOf ? { asOf: answer.asOf } : {}),
         ...listed(diagnostics),
       },
     };
   }
 
-  /** DG-593: the published version `chartRows` names, with the rows it holds itself. */
+  /**
+   * DG-593: the published version `chartRows` names, with the rows it holds itself or, where it
+   * reads a table, those published with it: one more read, by that publication. Another
+   * `published` is never followed.
+   */
   async function publishedRead(actor, { documentId }) {
     const published =
       typeof proposals?.getPublishedDocument === "function"
         ? await proposals.getPublishedDocument({ actor, documentId })
         : null;
-    const text = published?.snapshot?.root?.yaml;
-    const { chart } = readChart(text ?? "");
-    if (!chart)
-      return {
-        tableData: {
-          status: "unavailable",
-          message: TABLE_WORDS.unavailable,
-        },
-      };
+    const text = published?.snapshot?.root?.yaml ?? "";
+    const publicationId = published?.publication?.id;
+    const read = readsTable(text)
+      ? await rowsRead(actor, documentId, { text, publicationId })
+      : { chart: readChart(text).chart };
+    if (!read.chart && (!read.tableData || read.tableData.status !== "rows"))
+      return read.tableData?.status === "too-large"
+        ? read
+        : {
+            tableData: {
+              status: "unavailable",
+              message: TABLE_WORDS.unavailable,
+            },
+          };
+    const { message, ...facts } = read.tableData ?? {};
     return {
-      chart,
+      chart: read.chart,
       tableData: {
+        ...facts,
         status: "published",
-        message: TABLE_WORDS.published,
+        message: [TABLE_WORDS.published, message].filter(Boolean).join(" "),
         documentId,
-        publicationId: published.publication.id,
+        publicationId,
         text,
       },
     };

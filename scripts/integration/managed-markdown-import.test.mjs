@@ -704,9 +704,9 @@ test("import a Markdown folder on PostgreSQL", async (t) => {
     assert.equal(row.actor_id, author.actor.id);
     assert.deepEqual(row.details, { revisionId: row.head });
   }
-  const settled = await counts();
+  const settledBrand = await counts();
   await run(author, { files: branded });
-  assert.deepEqual(await counts(), settled);
+  assert.deepEqual(await counts(), settledBrand);
   // On brand until now: this version is the switch. The other off-brand file only changes.
   await run(author, {
     files: {

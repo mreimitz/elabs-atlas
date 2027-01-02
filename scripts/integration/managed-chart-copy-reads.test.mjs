@@ -210,8 +210,11 @@ test("DG-593 a published chart and a waiting one are read from their fixed rows"
     });
     assert.ok([200, 204].includes(gone.status), gone.body);
   };
-  /** Purges a table in the Trash, as if it had been there for months. */
-  const purge = async (table) => {
+  /**
+   * The purge meets a table that has been in the Trash for months: it leaves the
+   * table there, because the chart's fixed copy outside it still shows its values.
+   */
+  const purgeKeeps = async (table) => {
     await db.query("BEGIN");
     try {
       await db.query("SET LOCAL session_replication_role = replica");
@@ -239,8 +242,10 @@ test("DG-593 a published chart and a waiting one are read from their fixed rows"
     const plan = await run({});
     const done = await run({ apply: true, expectPlan: plan.planDigest });
     assert.deepEqual(
-      done.entries.map((entry) => [entry.id, entry.result]),
-      [[table, "purged"]],
+      done.entries
+        .filter((entry) => entry.id === table)
+        .map((entry) => [entry.result, entry.reason]),
+      [["skipped", "copied:table_stores.source_store_id"]],
     );
   };
   const publicationOf = async (id) => (await w.record(id)).publicationId;
@@ -514,9 +519,9 @@ test("DG-593 a published chart and a waiting one are read from their fixed rows"
         "still theirs": null,
         closed: ({ folder }) => leaves(folder, author),
         "in the Trash": ({ table }) => throwAway(w.stranger, table),
-        purged: async ({ table }) => {
+        "kept by the purge": async ({ table }) => {
           await throwAway(w.stranger, table);
-          await purge(table);
+          await purgeKeeps(table);
         },
       };
       for (const [name, lose] of Object.entries(ways)) {
@@ -1112,7 +1117,7 @@ test("DG-593 a published chart and a waiting one are read from their fixed rows"
   // Case 73. Revert: find the copy through the documents that are not in the
   // Trash, or through the table's own store.
   await t.test(
-    "a table in the Trash, then gone for good, leaves the publication",
+    "a table in the Trash, and there when the purge comes, leaves the publication",
     async () => {
       const made = await published("Thrown away");
       const body = async () => {
@@ -1123,7 +1128,7 @@ test("DG-593 a published chart and a waiting one are read from their fixed rows"
       const before = await body();
       await throwAway(author, made.table);
       assert.equal(await body(), before);
-      await purge(made.table);
+      await purgeKeeps(made.table);
       assert.equal(await body(), before);
     },
   );

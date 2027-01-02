@@ -462,7 +462,7 @@ test("DG-594: a table in the Trash keeps its rows, hides them from links, and co
           yaml: JSON.stringify({
             chart: 1,
             title,
-            form: "bar",
+            form: "bars",
             data: {
               columns: [
                 { key: "k", label: "Name", type: "text" },
@@ -488,7 +488,7 @@ test("DG-594: a table in the Trash keeps its rows, hides them from links, and co
         JSON.stringify({
           chart: 1,
           title,
-          form: "bar",
+          form: "bars",
           data: {
             table: {
               ref: `ws/${from.id}`,
@@ -544,7 +544,7 @@ test("DG-594: a table in the Trash keeps its rows, hides them from links, and co
         JSON.stringify({
           chart: 1,
           title,
-          form: "bar",
+          form: "bars",
           data: {
             columns: [
               { key: "k", label: "Name", type: "text" },

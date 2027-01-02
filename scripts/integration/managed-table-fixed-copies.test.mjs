@@ -2851,6 +2851,203 @@ test("DG-593 the fixed copies of tables a published document shows", async (t) =
     },
   );
 
+  /**
+   * Sends the author's own table `id` to Public, a next version too, and approves it: its place
+   * there. `answers` is what it shows of other tables, where it reads any.
+   */
+  const tableToPublic = async (id, answers = {}) => {
+    const at = await w.record(id);
+    if (at.publishedAs) {
+      // A next version names the publication it was made from, as the app saves it.
+      const { rows } = await w.db.query(
+        "SELECT source_bytes AS bytes FROM revisions WHERE id=$1",
+        [at.headRevisionId],
+      );
+      await w.save(author, id, Buffer.from(rows[0].bytes).toString("utf8"));
+    }
+    const { headRevisionId } = await w.record(id);
+    const proposal = ok(
+      await send(author, "POST", "/api/v1/proposals", {
+        ...(at.publishedAs
+          ? { targetDocumentId: at.publishedAs }
+          : { targetFolderId: area.children["public-assets"].id }),
+        submittedDocumentId: id,
+        submittedRevisionId: headRevisionId,
+        expectedPublicationId: at.publishedAs
+          ? (await w.record(at.publishedAs)).publicationId
+          : null,
+        summary: "For everyone",
+        rows: "copy",
+        ...answers,
+      }),
+      201,
+    );
+    const res = await w.approve(erin, proposal);
+    assert.ok([200, 201].includes(res.status), res.body);
+    return (await w.record(id)).publishedAs;
+  };
+  /**
+   * Suppliers in Public, which belong to the author or (`theirs`) to somebody
+   * else, and four waiting charts that read their rate: one shows it, one picks
+   * its rows by it, one orders them by it, and one picks them by it through one
+   * more table. `said()` is what the approval says of each.
+   */
+  const readingRates = async (title, theirs) => {
+    const draft = await table(`${title} suppliers`);
+    const [north] = await add(draft, [
+      { name: "North", rate: 9 },
+      { name: "South", rate: 2 },
+    ]);
+    const shown = await tableToPublic(draft);
+    const ownedBy = (who) =>
+      fixture([
+        "UPDATE documents SET owner_id=$2 WHERE id=$1",
+        [shown, who.actor.id],
+      ]);
+    await ownedBy(theirs ? stranger : author);
+    const orders = await table(
+      `${title} orders`,
+      `${ordersText(`${title} orders`, shown)}  - { id: dear, name: Dear, kind: grid, filters: [{ key: rate, op: above, value: '5' }] }
+  - { id: sorted, name: Sorted, kind: grid, sort: { key: rate } }
+`,
+    );
+    await add(orders, [
+      { no: "A1", days: 1, sup: "North" },
+      { no: "A2", days: 2, sup: "South" },
+    ]);
+    const lines = await table(
+      `${title} lines`,
+      `${definition(`${title} lines`, "line", [
+        "key: no, label: Line, type: text",
+        `key: order, label: Order, type: link, table: ws/${orders}`,
+        "key: far, label: Far, type: lookup, via: order, column: rate",
+      ])}  - { id: dear, name: Dear, kind: grid, filters: [{ key: far, op: above, value: '5' }] }
+`,
+    );
+    await add(lines, [
+      { no: "L1", order: "A1" },
+      { no: "L2", order: "A2" },
+    ]);
+    const copies = {};
+    for (const [name, asked] of Object.entries({
+      shown: { sourceDocumentId: orders, columns: ["no", "rate"] },
+      filter: { sourceDocumentId: orders, view: "dear", columns: ["no"] },
+      sort: { sourceDocumentId: orders, view: "sorted", columns: ["no"] },
+      further: { sourceDocumentId: lines, view: "dear", columns: ["no"] },
+    })) {
+      const { taken } = await chartOf(`${title} ${name}`, [asked]);
+      assert.equal(taken[0].may, true, name);
+      copies[name] = taken[0].storeId;
+    }
+    // From here on the author sends the table again, as its owner.
+    await ownedBy(author);
+    const { publicationId } = await w.record(shown);
+    return {
+      ...{ draft, north, shown, publicationId, copies },
+      said: async () => {
+        const said = {};
+        for (const [name, storeId] of Object.entries(copies))
+          said[name] = await recheck(storeId);
+        return said;
+      },
+    };
+  };
+  const ofAll = (said) => ({
+    shown: said,
+    filter: said,
+    sort: said,
+    further: said,
+  });
+
+  // Revert for these three, each fails: in takeFixedCopy (table-publishing.mjs) delete the line
+  // `...picked,` in the call of publishedValues. Then only `shown` is as expected, and with
+  // somebody else's table also all that leaves Public. The unit cases are in
+  // table-fixed-source.test.mjs ("the published tables its view picks and orders rows by").
+  for (const theirs of [false, true])
+    await t.test(
+      `a chart waits for the published table its view reads, ${theirs ? "somebody else's" : "the author's own"}`,
+      async () => {
+        const one = await readingRates(theirs ? "Borrowed" : "Owned", theirs);
+        const { draft, north, shown, publicationId, copies, said } = one;
+        assert.deepEqual(await stored(copies.filter), [{ no: "A1" }]);
+        assert.deepEqual(await stored(copies.sort), [
+          { no: "A2" },
+          { no: "A1" },
+        ]);
+        assert.deepEqual(await stored(copies.further), [{ no: "L1" }]);
+        for (const [name, storeId] of Object.entries(copies)) {
+          const { published } = await keptWith(storeId);
+          assert.deepEqual(published, { [shown]: publicationId }, name);
+        }
+        assert.deepEqual(await said(), ofAll(null));
+        // Out of Public, and back where it was.
+        const { folderId } = await w.record(shown);
+        const moveTo = (id) =>
+          fixture([
+            "UPDATE documents SET folder_id=$2 WHERE id=$1",
+            [shown, id],
+          ]);
+        await moveTo(w.brand.id);
+        assert.deepEqual(await said(), ofAll("source-left-public"));
+        await moveTo(folderId);
+        assert.deepEqual(await said(), ofAll(null));
+        // Published again with another rate, and the same columns.
+        await change(draft, north, { rate: 3 });
+        assert.equal(await tableToPublic(draft), shown);
+        assert.notEqual((await w.record(shown)).publicationId, publicationId);
+        assert.deepEqual(await said(), ofAll("source-left-public"));
+      },
+    );
+
+  await t.test(
+    "a published table loses the column a chart's view reads, and its draft has it again",
+    async () => {
+      const { draft, shown, said } = await readingRates("Without rate", true);
+      const rate = /^ *- \{ key: rate, .*\n/m;
+      await revise(draft, (yaml) => {
+        assert.match(yaml, rate);
+        return yaml.replace(rate, "");
+      });
+      assert.equal(await tableToPublic(draft), shown);
+      // The column says so itself.
+      assert.deepEqual(await said(), ofAll("column-gone"));
+      // A removed column comes back only with the version that had it. The author restores it in
+      // their own table: that publishes nothing, so Public stays without the column.
+      const { publicationId } = await w.record(shown);
+      const { headers, json } = await send(
+        author,
+        "GET",
+        `/api/v1/documents/${draft}`,
+      );
+      const { rows } = await w.db.query(
+        "SELECT id FROM revisions WHERE document_id=$1 ORDER BY created_at LIMIT 1",
+        [draft],
+      );
+      ok(
+        await send(
+          author,
+          "POST",
+          `/api/v1/documents/${draft}/restore`,
+          {
+            revisionId: rows[0].id,
+            expectedRevisionId: json.headRevisionId,
+            summary: "With the rate again",
+          },
+          { "If-Match": headers.etag },
+        ),
+        201,
+      );
+      const { headRevisionId } = await w.record(draft);
+      const { rows: now } = await w.db.query(
+        "SELECT source_bytes AS bytes FROM revisions WHERE id=$1",
+        [headRevisionId],
+      );
+      assert.match(Buffer.from(now[0].bytes).toString("utf8"), rate);
+      assert.equal((await w.record(shown)).publicationId, publicationId);
+      assert.deepEqual(await said(), ofAll("source-left-public"));
+    },
+  );
+
   await t.test(
     "nothing is copied from a fixed copy whose own table was deleted for good",
     async () => {

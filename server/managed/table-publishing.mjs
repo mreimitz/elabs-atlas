@@ -2424,12 +2424,14 @@ export function createTablePublishing({
    * - nothing is approved here. Behind a live table the version of a table
    *   published in Public now counts as today (`publishedValues`), and
    *   `published` names those relied on, `{ documentId: publicationId }`,
-   *   empty for most copies. The caller keeps it with its request, on the
-   *   server alone. Its approval holds those documents (`keepPublished`) and
-   *   refuses the whole request unless each is in Public for everyone and
-   *   still has that very publication, as `stillOpen` does for
-   *   `whilePublished`. One that publishes without an approval does the same
-   *   in the transaction that publishes.
+   *   empty for most copies. With `chartRevisionId` that includes those only
+   *   the view's filter and order read, as a row that is there or not tells
+   *   something of them too; `taken` keeps the same ones. The caller keeps it
+   *   with its request, on the server alone. Its approval holds those
+   *   documents (`keepPublished`) and refuses the whole request unless each
+   *   is in Public for everyone and still has that very publication, as
+   *   `stillOpen` does for `whilePublished`. One that publishes without an
+   *   approval does the same in the transaction that publishes.
    *
    * For a chart `chartRevisionId` is the version of it that is sent. Then, and
    * only then, the copy keeps how it was taken (`takenOf` in
@@ -2514,13 +2516,18 @@ export function createTablePublishing({
         ...(await readFrom(graph, target, key)),
       ]);
     }
-    for (const key of viewKeys)
+    // What the view picks and orders the rows by is relied on as what is shown
+    // is. Its days say nothing of the values, so they never count.
+    const picked = [];
+    for (const key of viewKeys) {
       for (const id of (await readableColumn(tx, graph, target, key)).shows)
         reads.add(id);
-    const { relied, now } = await publishedValues(
-      tx,
-      [...from.values()].flat(),
-    );
+      picked.push(...(await readFrom(graph, target, key)));
+    }
+    const { relied, now } = await publishedValues(tx, [
+      ...[...from.values()].flat(),
+      ...picked,
+    ]);
     for (const [label, read] of from) from.set(label, now(read));
     const values = [...from.values()].flat();
     if (daysIn(values).length > 1)

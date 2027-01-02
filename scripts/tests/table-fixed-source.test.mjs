@@ -2632,6 +2632,235 @@ test("only the approval holds the tables behind a chart's copy, a page that read
   ]);
 });
 
+/** The draft a table in Public came from. */
+const DRAFT = "d0000000-0000-4000-8000-000000000000";
+/**
+ * A chart's copy of Jobs, where the published fixed copy `of` stands for that
+ * table, in Public when the copy was taken. Jobs have the view "picked", which
+ * keeps its rows by `pick`. Answers the copy and `later`, what its approval
+ * says once things are as `options` say.
+ */
+async function readingPublished(of, columns, pick, options = {}) {
+  const jobs = [
+    ...TABLES[JOBS].columns,
+    lookup("far", "firm", "hourn"),
+    lookup("farther", "firm", "rate"),
+  ];
+  const firms = [...TABLES[FIRMS].columns, lookup("hourn", "hour", "n")];
+  const defined = { ...DEFINED, [JOBS]: jobs, [FIRMS]: firms };
+  const made = service(
+    [],
+    {
+      table: {
+        ...TABLES[JOBS],
+        columns: jobs,
+        views: [
+          {
+            id: "picked",
+            label: "Picked",
+            type: "table",
+            ...(options.sorted
+              ? { sort: { key: pick } }
+              : { filters: [{ key: pick, op: "above", value: 1 }] }),
+          },
+        ],
+      },
+      ...options.jobs,
+    },
+    WRITES,
+    {
+      defined,
+      open: [of],
+      foreign: options.foreign,
+      others: {
+        [FIRMS]: { table: { ...TABLES[FIRMS], columns: firms } },
+        ...options.others,
+        [of]: {
+          table: { ...TABLES[of], columns: defined[of] },
+          ...COPY,
+          linkStoreId: storeIn[of],
+        },
+      },
+    },
+  );
+  const answer = await takeView(made, columns, pick && "picked");
+  const { shown } = made.written().stores[0];
+  // The stores of this database have no real ids; a copy's do.
+  const kept = {
+    ...shown.taken,
+    seqs: { [STORE]: "1" },
+    behind: {},
+    erased: { [STORE]: "0" },
+  };
+  assert.ok(takenOf({ taken: kept }));
+  const later = async ({ open = [], publication, now = {}, draft } = {}) => {
+    const { publishing, tx } = service(
+      [],
+      {},
+      {
+        "AS taken FROM table_stores": [
+          { id: STORE, source_document_id: JOBS, taken: kept },
+        ],
+        "AS in_trash FROM documents": Object.keys(TABLES).map((one) => ({
+          id: one,
+          in_trash: false,
+        })),
+        // A table in Public counts with the draft it came from.
+        ...(draft && {
+          "WITH root AS": (log) =>
+            [log.at(-1)[1][0]]
+              .flatMap((one) => (one === of ? [one, DRAFT] : [one]))
+              .map((one) => ({
+                document_id: one,
+                revision_id: id(8),
+                revision_document_id: one,
+              })),
+        }),
+      },
+      { defined: { ...defined, [DRAFT]: draft, ...now }, open, publication },
+    );
+    return (await publishing.recheckCopies(tx, { storeIds: [STORE] })).get(
+      STORE,
+    );
+  };
+  return { answer, shown, later };
+}
+
+// Revert: in `takeFixedCopy` (table-publishing.mjs) `...picked` is left out of `publishedValues`.
+// Somebody else's table that leaves Public is noticed without it as well, all else is not.
+test("a chart's copy knows the published tables its view picks and orders rows by", async () => {
+  const left = "source-left-public";
+  const said = {};
+  const expected = {};
+  for (const [of, pick] of [
+    [FIRMS, "rate"],
+    // A formula over that column, and a table further away.
+    [FIRMS, "more"],
+    [HOURS, "far"],
+  ])
+    for (const foreign of [[of], []])
+      for (const [how, columns, view, options] of [
+        ["shown", ["no", pick], null, {}],
+        ["filter", ["no"], pick, {}],
+        ["sort", ["no"], pick, { sorted: true }],
+      ]) {
+        const { later, shown, answer } = await readingPublished(
+          of,
+          columns,
+          view,
+          { foreign, ...options },
+        );
+        const name = `${how} ${pick}, ${foreign.length ? "somebody else's" : "own"}`;
+        said[name] = {
+          same: await later({ open: [of] }),
+          left: await later(),
+          again: await later({ open: [of], publication: AGAIN }),
+          kept: shown.taken.published,
+          told: answer.published,
+        };
+        const relied = { [of]: PUBLISHED };
+        expected[name] = { same: null, left, again: left };
+        Object.assign(expected[name], { kept: relied, told: relied });
+      }
+  assert.deepEqual(said, expected);
+});
+
+// The same revert. Published again without the column, the column itself says so, as long as no
+// draft still has it.
+test("a view's column that is gone from a published table is noticed, also where a draft has it", async () => {
+  const { later } = await readingPublished(FIRMS, ["no"], "rate", {
+    foreign: [FIRMS],
+  });
+  const { columns } = TABLES[FIRMS];
+  const again = {
+    open: [FIRMS],
+    publication: AGAIN,
+    now: { [FIRMS]: columns.filter(({ key }) => key !== "rate") },
+  };
+  assert.equal(await later(again), "column-gone");
+  assert.equal(await later({ ...again, draft: columns }), "source-left-public");
+});
+
+// Revert: `...picked` goes into the values whose days are compared (`from`) instead.
+test("the day of what a view picks its rows by is not the day of the copy", async () => {
+  // An older version than the one in Public now keeps its day where it is shown.
+  const old = {
+    [FIRMS]: { ...COPY, linkStoreId: "firms", publicationId: AGAIN },
+  };
+  const take = (columns, view, options) =>
+    chartCopy(columns, view, { open: [FIRMS, HOURS], ...options });
+  await assert.rejects(
+    take(["days", "rate"], null, { others: old }),
+    (error) => error.storyProblems?.[0].code === "different-days",
+  );
+  const live = await take(["days"], "worked", { others: old });
+  assert.ok(!Object.hasOwn(live.shown, "asOf"));
+  assert.deepEqual(live.shown.taken.published, {});
+  // Nor does a table relied on for its rows make values of an older day today's.
+  const hours = { ...COPY, linkStoreId: "hours", publicationId: AGAIN };
+  const dated = await take(["paid", "hours"], "worked", {
+    others: {
+      [FIRMS]: { ...old[FIRMS], publicationId: PUBLISHED },
+      [HOURS]: {
+        ...hours,
+        table: {
+          ...TABLES[HOURS],
+          columns: TABLES[HOURS].columns.map((column) =>
+            column.key === "jobrate" ? number("jobrate") : column,
+          ),
+        },
+      },
+    },
+  });
+  assert.equal(dated.shown.asOf, DAY);
+  assert.deepEqual(dated.shown.taken.published, { [FIRMS]: PUBLISHED });
+});
+
+// Revert: `viewKeys` given to `usedColumns` in `takeFixedCopy` as an empty list.
+test("a chart's copy keeps everything its view's columns are worked out from", async () => {
+  const columns = [
+    ...TABLES[JOBS].columns,
+    { ...total("sum", HOURS, "job", "n"), where: { key: "jobdays", is: 1 } },
+    formula("half", "{sum} / 2"),
+  ];
+  const made = service(
+    [],
+    {
+      table: {
+        title: "Jobs",
+        columns,
+        views: [
+          {
+            id: "half",
+            label: "Half",
+            type: "table",
+            filters: [{ key: "half", op: "above", value: 1 }],
+            sort: { key: "before" },
+          },
+        ],
+      },
+    },
+    WRITES,
+    { defined: { ...DEFINED, [JOBS]: columns } },
+  );
+  await takeView(made, ["no"], "half");
+  const { used } = made.written().stores[0].shown.taken;
+  const names = used.map(
+    ({ documentId, column }) => `${TABLES[documentId].title}.${column}`,
+  );
+  for (const name of [
+    "Jobs.half",
+    "Jobs.sum",
+    "Hours.n",
+    "Hours.job",
+    "Hours.jobdays",
+    "Jobs.before",
+    "Jobs.after",
+    "Jobs.days",
+  ])
+    assert.ok(names.includes(name), `${name} of ${names}`);
+});
+
 test("newer rows are told of every table a chart's copy read, as yes or no", async () => {
   const OTHER = id(3);
   let asked, askedBehind;

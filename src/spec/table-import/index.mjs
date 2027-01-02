@@ -768,9 +768,7 @@ function besides(sheet, context) {
     left.add(
       "comment",
       `Comment on ${name}!${comment.ref}`,
-      table
-        ? "Comments are kept as notes on the rows."
-        : "It is on no row of a table.",
+      "Atlas does not bring in comments; they stay in your Excel file.",
       name,
       comment.ref,
     );
@@ -789,6 +787,12 @@ function besides(sheet, context) {
       types: chart.types,
       series: chart.series.slice(0, ANALYSIS_LIMITS.series),
     });
+    left.add(
+      "chart",
+      `Chart “${chart.title || chart.name || ""}” on ${name}`,
+      "Atlas does not bring in charts; it stays in your Excel file.",
+      name,
+    );
   }
   for (const pivot of sheet.pivotTables)
     left.add(
@@ -928,14 +932,14 @@ const OVER = [
   ["notes", "notes", "Only the first 1,000 notes are kept."],
   ["parts", "titles, notes and blocks", "Only the first 1,000 are shown."],
   ["summaries", "added-up blocks", "Only the first 100 are kept."],
-  ["comments", "comments", "Only the first 1,000 comments are kept."],
+  ["comments", "comments", "Only the first 1,000 comments are listed."],
   [
     "longComments",
     "long comments",
-    "A comment is shortened to 10,000 characters.",
+    "A comment is shortened to 10,000 characters in this list.",
   ],
-  ["charts", "charts", "Only the first 1,000 charts are kept."],
-  ["series", "chart series", "Only the first 50 series of a chart are kept."],
+  ["charts", "charts", "Only the first 1,000 charts are listed."],
+  ["series", "chart series", "Only the first 50 series of a chart are listed."],
 ];
 
 const failed = (error) => ({

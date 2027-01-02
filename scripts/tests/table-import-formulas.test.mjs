@@ -157,7 +157,11 @@ test("budget-2027.xlsx: what every formula becomes, word for word", () => {
         true,
         "Already in Projects: Price added up from Orders, for each project",
       ],
-      ["Summary!C2", true, "Not needed: a chart of Ordered shows the shares"],
+      [
+        "Summary!C2",
+        true,
+        "Not brought in: the share of each row in all Ordered",
+      ],
       [
         "Summary!B7",
         false,

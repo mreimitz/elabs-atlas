@@ -87,7 +87,7 @@ export function becomesText(plan: TableImportPlan, sheet: PlanSheet): string {
         : "Lists of choices";
     }
     case "chart":
-      return "A chart";
+      return "A chart, not brought in";
     case "text":
       return "Text";
     default:

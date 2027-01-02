@@ -865,7 +865,7 @@ function attempt(plan, off, forced) {
           return {
             spec: null,
             becomes: "chart",
-            words: `Not needed: a chart of ${share.label} shows the shares`,
+            words: `Not brought in: the share of each row in all ${share.label}`,
           };
         if (home.kind === "block" && !home.target)
           refuse("Atlas does not know which table this block describes.");

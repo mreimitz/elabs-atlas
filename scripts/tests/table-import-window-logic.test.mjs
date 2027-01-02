@@ -1424,7 +1424,7 @@ test("the plan is put into words", () => {
       "Two tables",
       "Added up in Projects",
       "Choices of Status",
-      "A chart",
+      "A chart, not brought in",
     ],
   );
   assert.equal(

@@ -214,19 +214,25 @@ test("what is not brought in", () => {
         "Projects",
         "A6",
         "Comment on Projects!A6",
-        "Comments are kept as notes on the rows",
+        "Atlas does not bring in comments; they stay in your Excel file",
       ],
       [
         "Orders",
         "H7",
         "Comment on Orders!H7",
-        "Comments are kept as notes on the rows",
+        "Atlas does not bring in comments; they stay in your Excel file",
       ],
       [
         "Suppliers",
         "E",
         "Column “Old code” in Suppliers, hidden in Excel",
         "Brought in, hidden in the view",
+      ],
+      [
+        "Chart",
+        null,
+        "Chart “Ordered by project” on Chart",
+        "Atlas does not bring in charts; it stays in your Excel file",
       ],
       [
         null,

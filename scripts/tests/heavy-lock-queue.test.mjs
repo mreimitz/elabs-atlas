@@ -215,8 +215,9 @@ test("a lock left by a dead holder is taken over, and the line behind it keeps i
       holdMs: 60_000,
       queued: false,
     });
+    // Up to 30 s: on a loaded machine a new process alone can need more than two seconds.
     for (let tries = 0; !fs.existsSync(path.join(dir, "order.log")); tries++) {
-      assert.ok(tries < 100, "the holder never took the lock");
+      assert.ok(tries < 1_500, "the holder never took the lock");
       await new Promise((resolve) => setTimeout(resolve, 20));
     }
     const a = await waiter(dir, lock, "A");

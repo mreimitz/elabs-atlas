@@ -1439,13 +1439,35 @@ test("hosted catalog routes: seed, read, administrator writes, validation from t
     origin: "shared",
     editable: false,
   });
-  assert.deepEqual(
-    await fileOf(dan, "?scope=mine", "parts", "azure"),
-    teamFile("Parts: azure"),
+  const assertTeamTitles = async (situation) => {
+    assert.deepEqual(
+      await fileOf(dan, "?scope=mine", "parts", "azure"),
+      teamFile("Parts: azure"),
+      situation,
+    );
+    // Whoever may read the draft gets the current title.
+    assert.deepEqual(
+      await fileOf(gail, "?scope=mine", "parts", "azure"),
+      teamFile("Renamed, not published either"),
+      situation,
+    );
+  };
+  // Only renamed: the head is still the published revision, which Dan may read.
+  await assertTeamTitles("only renamed");
+  const renamedDoc = await get(gail, `/api/v1/documents/${teamDoc.json.id}`);
+  assert.equal(renamedDoc.status, 200, renamedDoc.body);
+  const teamDraft = await send(
+    gail,
+    "POST",
+    `/api/v1/documents/${teamDoc.json.id}/revisions`,
+    {
+      expectedRevisionId: teamDoc.json.headRevisionId,
+      yaml: "# Atlas parts — azure\nteam-part:\n  name: Team part, draft\n  icon: lucide/box\n  kind: service\n  curated: true\n",
+      schemaVersion: "1",
+      summary: "Draft.",
+    },
+    { "If-Match": renamedDoc.headers.etag },
   );
-  // Whoever may read the draft gets the current title.
-  assert.deepEqual(
-    await fileOf(gail, "?scope=mine", "parts", "azure"),
-    teamFile("Renamed, not published either"),
-  );
+  assert.equal(teamDraft.status, 201, teamDraft.body);
+  await assertTeamTitles("renamed, with a newer draft");
 });

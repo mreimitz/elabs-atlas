@@ -1512,6 +1512,9 @@ export function createSourceSelection(config) {
           kind: "document",
           id: candidate.documentId,
         });
+        // `document.read` also allows a folder reader a head that is the published revision. A
+        // rename leaves that head in place, so only draft access gives the document's own title.
+        requireAuthoring(f, actor, state.now, candidate.documentId);
         d = f.documents[candidate.documentId];
         r = f.revisions[d.headRevisionId];
         title = d.title ?? null;

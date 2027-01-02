@@ -43,17 +43,19 @@ const PUBLISHED = "Published name";
 const DRAFT = "Draft name nobody published";
 
 /**
- * One catalog file in the team folder: published at `k1`, with a newer draft `k2` and a newer
- * title on the document. Alice reads the team folder (publications only), Bob contributes to it.
+ * One catalog file in the team folder: published at `k1`, with a newer title on the document and
+ * a newer draft `k2` (`head` "k1": only renamed, so its head is still the published revision).
+ * Alice reads the team folder (publications only), Bob contributes to it.
  */
 function world(
   displayMetadata = { status: "recorded", title: PUBLISHED },
   publicRows = [],
+  head = "k2",
 ) {
   const f = fixture();
   const { documents, revisions, publications } = f.facts;
   Object.assign(documents.catalog, {
-    headRevisionId: "k2",
+    headRevisionId: head,
     title: DRAFT,
     catalogSource: DESCRIPTOR,
   });
@@ -100,7 +102,7 @@ function world(
             documents: [
               {
                 documentId: "catalog",
-                headRevisionId: "k2",
+                headRevisionId: head,
                 publicationId: "kp",
                 descriptor: { ...DESCRIPTOR },
               },
@@ -203,6 +205,19 @@ test("one services instance gives a draft reader the current title and text and 
     );
 });
 
+test("a file that was only renamed keeps its published title for a person who reads only the publication", async () => {
+  const w = world(undefined, [], "k1");
+  for (const [who, title] of [
+    ["alice", PUBLISHED],
+    ["bob", DRAFT],
+  ])
+    assert.deepEqual(
+      await w.mine(who),
+      { files: [shared(title)], slugs: ["published-part"] },
+      who,
+    );
+});
+
 /** A registered Public file as the query answers it, for a slot nothing else fills. */
 const publicRow = (recorded) => ({
   role: "parts",
@@ -223,29 +238,25 @@ const publicFile = (title) => ({
   editable: false,
 });
 
-for (const [name, recorded, title] of [
-  [
-    "by the title recorded with its publication",
-    { status: "recorded", title: PUBLISHED },
-    PUBLISHED,
-  ],
-  [
-    "by the neutral title where the publication recorded none",
+/** The Public file as both views give it to Alice and to Bob, who reads drafts. */
+async function assertPublicTitle(recorded, title) {
+  const w = world(undefined, [publicRow(recorded)]);
+  for (const who of ["alice", "bob"]) {
+    // deepEqual also holds the answer to these keys: no `displayMetadata`.
+    assert.deepEqual(await w.publicFiles(who), [publicFile(title)], who);
+    const inMine = (await w.mine(who)).files.find((f) => f.vendor === "gcp");
+    assert.deepEqual(inMine, publicFile(title), who);
+  }
+}
+
+test("a Public file is named by the title recorded with its publication, in both views and for a draft reader too", () =>
+  assertPublicTitle({ status: "recorded", title: PUBLISHED }, PUBLISHED));
+
+test("a Public file whose publication recorded no title has the neutral one", () =>
+  assertPublicTitle(
     { status: "unavailable", title: null },
     "Published document",
-  ],
-  [
-    "by the neutral title where the publication has no display record",
-    null,
-    "Published document",
-  ],
-])
-  test(`a Public file is named ${name}, in both views and for a draft reader too`, async () => {
-    const w = world(undefined, [publicRow(recorded)]);
-    for (const who of ["alice", "bob"]) {
-      // deepEqual also holds the answer to these keys: no `displayMetadata`.
-      assert.deepEqual(await w.publicFiles(who), [publicFile(title)], who);
-      const inMine = (await w.mine(who)).files.find((f) => f.vendor === "gcp");
-      assert.deepEqual(inMine, publicFile(title), who);
-    }
-  });
+  ));
+
+test("a Public file whose publication has no display record has the neutral title", () =>
+  assertPublicTitle(null, "Published document"));

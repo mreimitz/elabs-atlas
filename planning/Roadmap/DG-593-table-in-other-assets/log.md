@@ -2,7 +2,7 @@
 
 ## 2027-01-02
 
-* **A catalog file is named by its published title (built, database proof open)**: in the person's own catalog view, whoever may read only the publication of a shared catalog file now gets the title recorded with it, as with the text; whoever may read the draft keeps the current one. The list of Public catalog files now gives everyone, draft readers too, the title recorded with the publication, so a rename shows only once it is published. A publication without a recorded title reads "Published document". Found while tables in Public were reviewed. The database cases are written and not run yet; the missing recorded title has no database case.
+* **A catalog file is named by its published title (built, database proof open)**: in the person's own catalog view, whoever may read only the publication of a shared catalog file now gets the title recorded with it, as with the text; whoever may read the draft keeps the current one. This also holds for a file that was only renamed: its newest version is still the published one, which a folder reader may read, but not its new name. The list of Public catalog files now gives everyone, draft readers too, the title recorded with the publication, so a rename shows only once it is published. A publication without a recorded title reads "Published document". Found while tables in Public were reviewed. The database cases are written and not run yet; the missing recorded title has no database case.
 
 ## 2027-01-01
 

@@ -47,11 +47,15 @@ import {
   type PublicationSource,
 } from "./use-pinned-references";
 
+const ChartFigureSheet = lazy(() => import("./figures/chart-figure-sheet"));
 const BoardPicture = lazy(() => import("../whiteboard/compare/board-picture"));
 
 export const REVISION_LABELS = {
   views: "Show",
   picture: "Diagram",
+  chart: "Chart",
+  chartLoading: "Loading the chart…",
+  chartNotDrawn: "This chart cannot be shown.",
   board: "Whiteboard",
   boardLoading: "Loading the whiteboard…",
   source: "YAML",
@@ -115,6 +119,8 @@ export function RevisionBody({
     );
   if (kind === "whiteboard")
     return <BoardBody title={title} revision={revision} />;
+  // DG-593: nor does a chart; without its rows it is a sentence and its exact text.
+  if (kind === "chart") return <ChartBody title={title} revision={revision} />;
   return kind === "doc" ? (
     <MarkdownBody
       key={approvalChartsKey(approvalCharts)}
@@ -339,6 +345,70 @@ function BoardBody({
           label={REVISION_LABELS.sourceLabel(title)}
           text={revision.yaml}
         />
+      </TabsContent>
+    </Tabs>
+  );
+}
+
+/** DG-593: a chart revision: the chart its own rows draw, and its text. */
+function ChartBody({
+  title,
+  revision,
+}: {
+  title: string;
+  revision: Pick<ManagedRevision, "yaml" | "diagnostics">;
+}) {
+  const [tab, setTab] = useState("picture");
+  const label = REVISION_LABELS.sourceLabel(title);
+  const sheet = (
+    <Suspense
+      fallback={
+        <StatePanel kind="loading" title={REVISION_LABELS.chartLoading} />
+      }
+    >
+      <ChartFigureSheet
+        text={revision.yaml}
+        paper={false}
+        walkthrough
+        invalid={(note) => (
+          <div className="flex min-w-0 flex-col gap-2">
+            <Text tone="muted" data-slot="revision-chart-not-drawn">
+              {note ?? REVISION_LABELS.chartNotDrawn}
+            </Text>
+            <div className="flex max-h-96 flex-col">
+              <SourceText label={label} text={revision.yaml} />
+            </div>
+          </div>
+        )}
+      />
+    </Suspense>
+  );
+  return (
+    <Tabs
+      value={tab}
+      onValueChange={setTab}
+      data-slot="revision-body"
+      data-preview="chart"
+      className="flex min-h-0 min-w-0 flex-1 flex-col"
+    >
+      <div className="flex items-center gap-2 px-4 pt-2">
+        <TabsList aria-label={REVISION_LABELS.views}>
+          <TabsTrigger value="picture">{REVISION_LABELS.chart}</TabsTrigger>
+          <TabsTrigger value="source">{REVISION_LABELS.source}</TabsTrigger>
+        </TabsList>
+      </div>
+      <ProblemList diagnostics={revision.diagnostics} />
+      <TabsContent
+        value="picture"
+        className="mt-2 min-h-0 flex-1 overflow-y-auto px-4 pb-4 data-[state=inactive]:hidden"
+      >
+        {sheet}
+      </TabsContent>
+      <TabsContent
+        value="source"
+        className="mt-2 min-h-0 flex-1 px-4 pb-4 data-[state=inactive]:hidden"
+      >
+        <SourceText label={label} text={revision.yaml} />
       </TabsContent>
     </Tabs>
   );

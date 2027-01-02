@@ -232,6 +232,8 @@ export function RevisionPreview({
     />
   ) : (
     <DiagramRevisionPreview
+      // DG-593: a chart is no diagram, also as an old version or in a link's preview.
+      kind={kind === "chart" ? kind : undefined}
       documentId={documentId}
       revision={revision}
       name={name}
@@ -599,7 +601,9 @@ function DiagramRevisionPreview({
   currentMark,
   tall,
   bare,
+  kind,
 }: {
+  kind?: DocumentKind;
   documentId: string;
   revision: ManagedRevision;
   name: string;
@@ -656,6 +660,7 @@ function DiagramRevisionPreview({
             <RevisionBody
               title={name}
               revision={revision}
+              kind={kind}
               components={components}
               catalog={catalog}
             />
@@ -709,6 +714,7 @@ function DiagramRevisionPreview({
             <RevisionBody
               title={`${name} ${when}`}
               revision={revision}
+              kind={kind}
               components={components}
               catalog={catalog}
             />

@@ -161,6 +161,9 @@ rows that give no chart or nothing to draw, and a blocking check on the copied r
 no column, value or table. It is never asked when a chart is read. The value search has limits: in a step's title and text
 only values of 3 or more characters are found, and headlines, mark texts and other free text are not searched.
 
+**A request for a chart.** The review page draws the chart from its own rows, as sent and as published. A chart that
+reads a table says there that its rows are not loaded and shows its text.
+
 ```yaml
 data:
   table:

@@ -438,8 +438,13 @@ function world({
   };
 }
 
-/** The raw answer of the route for `query`, as `who`. */
-async function get(t, w, query, { who = "bob", chart = CHART } = {}) {
+/** The raw answer of the route for `query`, as `who`; of another route with its `path`. */
+async function get(
+  t,
+  w,
+  query,
+  { who = "bob", chart = CHART, path = `/api/v1/charts/${chart}/rows` } = {},
+) {
   const match = compileRoutes([tableRowRoutes]);
   const dependencies = {
     tableRows: tableRowsAdapter({ tableRows: w.tableRows }),
@@ -468,7 +473,7 @@ async function get(t, w, query, { who = "bob", chart = CHART } = {}) {
       {
         host: "127.0.0.1",
         port: server.address().port,
-        path: `/api/v1/charts/${chart}/rows${query}`,
+        path: `${path}${query}`,
         headers: { cookie: "__Host-atlas_session=x" },
         agent: false,
       },
@@ -480,6 +485,10 @@ async function get(t, w, query, { who = "bob", chart = CHART } = {}) {
           resolve({
             status: res.statusCode,
             cache: res.headers["cache-control"],
+            head: [
+              `${res.statusCode} ${res.statusMessage}`,
+              ...res.rawHeaders,
+            ].join("\n"),
             text,
             json: JSON.parse(text),
           });
@@ -1752,4 +1761,357 @@ test("exactly one of revision, publication and request is named", async (t) => {
   assert.deepEqual(revenues(answer.json), [10, 20]);
   const refusal = await get(t, w, `?${request}`, { who: "alice" });
   assert.deepEqual([refusal.status, refusal.json.code], [404, "not-found"]);
+});
+
+// GET /api/v1/proposals/{proposalId}/chart-rows: the chart a request itself
+// submits, here the author's private copy of the chart in Public, whose id no
+// reviewer is told.
+const DRAFT = id(71);
+const SUBMITTED_PATH = `/api/v1/proposals/${REQUEST}/chart-rows`;
+/** A world with that request; `chart` is the submitted text, `kind` its document's. */
+function submittedWorld({
+  edit = () => {},
+  copy = {},
+  request: more = {},
+  chart = chartText(),
+  kind = "chart",
+  ...seams
+} = {}) {
+  const draft = nextId();
+  const w = world({
+    copies: copy
+      ? [
+          fixedCopy({
+            proposalId: REQUEST,
+            chart: DRAFT,
+            chartRevisionId: draft,
+            ...copy,
+          }),
+        ]
+      : [],
+    texts: { [draft]: chart },
+    facts: (facts, tools) => {
+      waiting({
+        submittedDocumentId: DRAFT,
+        submittedRevisionId: draft,
+        expectedPublicationId: CHART_PUB,
+        ...more,
+      })(facts, tools);
+      // The copy was made of the chart as it is published.
+      tools.publish(CHART_PUB, CHART, tools.chartRevision);
+      facts.revisions[tools.chartRevision].actorId = "carol";
+      const lineage = {
+        sourceDocumentId: CHART,
+        sourcePublicationId: CHART_PUB,
+        sourceRevisionId: tools.chartRevision,
+      };
+      tools.document(DRAFT, kind, draft, {
+        visibility: "private",
+        authorId: "bob",
+        ownerId: "bob",
+        lineage,
+      });
+      Object.assign(facts.revisions[draft], {
+        actorId: "bob",
+        lineage,
+        reviewBasePublicationId: CHART_PUB,
+      });
+      edit(facts, tools);
+    },
+    ...seams,
+  });
+  return {
+    ...w,
+    /** What the service answers `who` asking by the request alone. */
+    ask: (who, proposalId = REQUEST) =>
+      w.tableRows.requestChartRows({
+        actor: w.actor(who),
+        proposalId,
+        publishChecks: blockingChartChecks,
+      }),
+    /** The same rows by the submitted document, which the author knows. */
+    askByDocument: (who) =>
+      w.read({ proposalId: REQUEST, documentId: DRAFT }, who),
+  };
+}
+/** The whole response (status line, headers, body) without the submitted document's id. */
+function namesNoDraft({ head, text }, name) {
+  const whole = `${head}\n${text}`.toLowerCase();
+  for (const word of [DRAFT, DRAFT.replaceAll("-", "")])
+    assert.ok(!whole.includes(word), `${name}: ${whole}`);
+}
+/** The whole response without what differs between any two requests. */
+const sameBytes = ({ head, text, json }) =>
+  `${head}\n${text}`
+    .replaceAll(json.requestId, "<request>")
+    .replace(/\nDate\n[^\n]*/i, "");
+const submittedIs = (status) => ({ request: { status } });
+const approvesIt = (facts) => (facts.documents[CHART].ownerId = "bob");
+
+// Undo: hand `requestRowsIn` the target's id, or no `publishChecks`.
+test("asked by the request, a submitted chart answers as by its document", async () => {
+  for (const [name, who, options, check] of [
+    ["reviewer", "dana", {}, readsAsReviewer],
+    ["without the table", "dana", { edit: CLOSED_TO_THEM }, readsAsReviewer],
+    ["table gone", "dana", { edit: WITHOUT_TABLE.gone }, readsClosed],
+    [
+      "author",
+      "bob",
+      {},
+      (answer) => {
+        assert.deepEqual(revenues(answer), [10, 20]);
+        assert.ok(!("cannotPublish" in answer));
+      },
+    ],
+    ["author alone", "bob", { edit: CLOSED_TO_THEM }, readsTheDayAlone],
+    ["author who approves", "bob", { edit: approvesIt }, readsAsReviewer],
+    [
+      "author, sent back",
+      "bob",
+      submittedIs("changes-requested"),
+      (answer) => assert.deepEqual(revenues(answer), [10, 20]),
+    ],
+    [
+      "no copy",
+      "dana",
+      { copy: null },
+      (answer) => assert.deepEqual(answer, { status: "unavailable" }),
+    ],
+    [
+      "a copy of the target",
+      "dana",
+      { copy: { chart: CHART } },
+      (answer) => assert.deepEqual(answer, { status: "unavailable" }),
+    ],
+    [
+      "refused by the approval",
+      "dana",
+      { copy: { rows: [] } },
+      (answer) => assert.ok(answer.cannotPublish.length, "a sentence"),
+    ],
+  ]) {
+    const w = submittedWorld(options);
+    const answer = await w.ask(who);
+    check(answer, name);
+    assert.equal(
+      JSON.stringify(answer),
+      JSON.stringify(await w.askByDocument(who)),
+      name,
+    );
+    assert.equal(w.pages(), 0, name);
+  }
+});
+
+// Undo: look the submitted text up before `requestReader`; or decide there by
+// less than the right (the author's own too), the author or the state.
+test("nobody else reads it by the request, and nothing is looked up for them", async (t) => {
+  const said = new Set();
+  const refuse = async (w, who, proposalId = REQUEST) => {
+    const answer = await get(t, w, "", {
+      who,
+      path: `/api/v1/proposals/${proposalId}/chart-rows`,
+    });
+    assert.deepEqual([answer.status, answer.json.code], [404, "not-found"]);
+    assert.deepEqual(w.statements, [], who);
+    namesNoDraft(answer, who);
+    said.add(sameBytes(answer));
+  };
+  await refuse(submittedWorld(), "dana", id(52));
+  // A document in its place is not told either: 404 before the kind is.
+  for (const more of [{}, { kind: "doc" }, { chart: ownRows }])
+    for (const who of ["alice", "restricted-owner", "erin"])
+      await refuse(submittedWorld(more), who);
+  for (const status of ["approved", "rejected", "withdrawn"])
+    for (const who of ["dana", "bob"])
+      await refuse(submittedWorld(submittedIs(status)), who);
+  await refuse(submittedWorld(submittedIs("changes-requested")), "dana");
+  // The author, once the chart it goes to stands where they may not read. The request, its state
+  // and the private copy stay theirs.
+  for (const status of ["submitted", "changes-requested"]) {
+    const w = submittedWorld(submittedIs(status));
+    assert.deepEqual(revenues(await w.ask("bob")), [10, 20], status);
+    w.facts.documents[CHART].folderId = "restricted";
+    w.statements.length = 0;
+    await refuse(w, "bob");
+  }
+  // One answer, byte for byte, apart from the request's own number and the time.
+  assert.equal(said.size, 1, [...said].join("\n\n"));
+});
+
+// Undo: keep what the first read decided.
+test("a right lost between two reads by the request ends them", async () => {
+  const w = submittedWorld();
+  readsAsReviewer(await w.ask("carol"));
+  w.facts.documents[CHART].ownerId = "bob";
+  const before = w.statements.length;
+  await assert.rejects(w.ask("carol"), refused("not-found"));
+  assert.equal(w.statements.length, before);
+  // The author, without the table since.
+  const own = submittedWorld();
+  assert.deepEqual(revenues(await own.ask("bob")), [10, 20]);
+  CLOSED_TO_THEM(own.facts);
+  readsTheDayAlone(await own.ask("bob"));
+});
+
+// Undo: say the kind or the reason in the refusal, or answer `unavailable`.
+test("a request without a chart that reads a table is one refusal", async (t) => {
+  const said = new Set();
+  for (const [name, more] of Object.entries({
+    document: { kind: "doc", chart: "# Plan for the merger" },
+    // The kind decides, not what its text looks like.
+    "document with a chart's text": { kind: "doc" },
+    table: { kind: "table", chart: TABLE_TEXT },
+    "chart with its own rows": { chart: ownRows },
+  })) {
+    const w = submittedWorld(more);
+    for (const who of ["dana", "bob"]) {
+      const answer = await get(t, w, "", { who, path: SUBMITTED_PATH });
+      assert.deepEqual(
+        [answer.status, answer.json.code],
+        [400, "invalid-request"],
+        name,
+      );
+      assert.deepEqual(
+        Object.keys(answer.json).sort(),
+        ["code", "error", "requestId"],
+        name,
+      );
+      namesNoDraft(answer, name);
+      said.add(sameBytes(answer));
+      // Nor is more said inside the server, where a log could take it.
+      await assert.rejects(w.ask(who), (error) => {
+        assert.equal(error.code, "invalid-input", name);
+        assert.deepEqual(error.details, { reason: "no-table-chart" }, name);
+        return true;
+      });
+    }
+  }
+  assert.equal(said.size, 1, [...said].join("\n\n"));
+});
+
+// Undo: put the submitted document into any answer, a header or an error's details.
+test("no response to the request names the submitted document", async (t) => {
+  const tooMany = { rows: monthly(CHART_ROWS_LIMITS.rows + 1) };
+  const broken = Object.assign(new Error(`lost ${DRAFT}`), {
+    code: "XX000",
+    detail: DRAFT,
+    documentId: DRAFT,
+  });
+  const cases = [
+    ["reviewer", "dana", 200, {}],
+    ["without the table", "dana", 200, { edit: CLOSED_TO_THEM }],
+    ["table gone", "dana", 200, { edit: WITHOUT_TABLE.gone }],
+    ["author", "bob", 200, {}],
+    ["author alone", "bob", 200, { edit: CLOSED_TO_THEM }],
+    ["author who approves", "bob", 200, { edit: approvesIt }],
+    ["sent back", "bob", 200, submittedIs("changes-requested")],
+    ["sent back, reviewer", "dana", 404, submittedIs("changes-requested")],
+    ["approved", "dana", 404, submittedIs("approved")],
+    ["rejected", "dana", 404, submittedIs("rejected")],
+    ["withdrawn", "bob", 404, submittedIs("withdrawn")],
+    ["no right", "alice", 404, {}],
+    ["no copy", "dana", 200, { copy: null }],
+    ["refused by the approval", "dana", 200, { copy: { rows: [] } }],
+    ["a document", "dana", 400, { kind: "doc" }],
+    ["its own rows", "dana", 400, { chart: ownRows }],
+    ["too many rows", "dana", 422, { copy: tooMany }],
+    [
+      "too slow",
+      "dana",
+      422,
+      {},
+      (w) =>
+        (w.tx.bounded = async (_ms, fn) => {
+          await fn(w.tx);
+          return { finished: false };
+        }),
+    ],
+    [
+      "a broken database",
+      "dana",
+      503,
+      {},
+      (w) => (w.tx.query = async () => Promise.reject(broken)),
+    ],
+    [
+      "a question that fails",
+      "dana",
+      200,
+      { copiesStillGo: async () => Promise.reject(broken), logger: () => {} },
+    ],
+  ];
+  for (const [name, who, status, options, edit = () => {}] of cases) {
+    const w = submittedWorld(options);
+    edit(w);
+    const answer = await get(t, w, "", { who, path: SUBMITTED_PATH });
+    assert.equal(answer.status, status, `${name}: ${answer.text}`);
+    namesNoDraft(answer, name);
+    // The route hands in the approval's own checks.
+    if (name === "refused by the approval")
+      assert.deepEqual(answer.json.cannotPublish, [
+        "The table gives this chart nothing to draw, so it cannot be published.",
+      ]);
+    // The right lost since the first read.
+    if (who !== "dana" || status !== 200) continue;
+    w.facts.proposals[REQUEST].status = "changes-requested";
+    const after = await get(t, w, "", { who, path: SUBMITTED_PATH });
+    assert.equal(after.status, 404, name);
+    namesNoDraft(after, name);
+  }
+  // The search finds one wherever it stands.
+  const clean = { head: "200 OK", text: "{}" };
+  for (const found of [
+    { ...clean, text: JSON.stringify({ documentId: DRAFT.toUpperCase() }) },
+    { ...clean, head: `200 OK\nLocation\n/documents/${DRAFT}` },
+  ])
+    assert.throws(() => namesNoDraft(found), assert.AssertionError);
+});
+
+// Undo: read the query as the chart's route does, or take the limits away.
+test("the request is all that is asked, and the answer is never stored", async (t) => {
+  const w = submittedWorld();
+  for (const query of [
+    `?proposalId=${REQUEST}`,
+    `?revisionId=${w.chartRevision}`,
+    `?documentId=${DRAFT}`,
+    "?from=1",
+  ]) {
+    const { status, json } = await get(t, w, query, {
+      who: "dana",
+      path: SUBMITTED_PATH,
+    });
+    assert.deepEqual([status, json.code], [400, "invalid-request"], query);
+  }
+  assert.deepEqual(w.statements, []);
+  const malformed = await get(t, w, "", {
+    who: "dana",
+    path: "/api/v1/proposals/latest/chart-rows",
+  });
+  assert.equal(malformed.status, 400);
+  const answer = await get(t, w, "", { who: "dana", path: SUBMITTED_PATH });
+  assert.equal(answer.status, 200, answer.text);
+  assert.equal(answer.cache, "no-store");
+  readsAsReviewer(answer.json);
+  const tooMany = submittedWorld({
+    copy: { rows: monthly(CHART_ROWS_LIMITS.rows + 1) },
+  });
+  const refusal = await get(t, tooMany, "", {
+    who: "dana",
+    path: SUBMITTED_PATH,
+  });
+  const { code, reason, max } = refusal.json;
+  assert.deepEqual(
+    [refusal.status, code, reason, max],
+    [422, "too-large-to-draw", "rows", CHART_ROWS_LIMITS.rows],
+  );
+  // An adapter without the method is a service that is not there.
+  const without = {
+    ...w,
+    tableRows: { ...w.tableRows, requestChartRows: undefined },
+  };
+  const missing = await get(t, without, "", {
+    who: "dana",
+    path: SUBMITTED_PATH,
+  });
+  assert.equal(missing.status, 503);
 });

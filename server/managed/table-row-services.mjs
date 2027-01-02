@@ -2508,6 +2508,37 @@ export function createTableRowServices(config) {
   }
 
   /**
+   * DG-593: the rows of the chart the request `proposalId` itself submits
+   * (`requestChartRows`). Who reads it is decided before the submitted document
+   * or its kind is looked at. That document's id stays here: no answer, no
+   * refusal and no detail of one names it. A request that submits something
+   * else, or a chart that holds its own rows, is one refusal that says neither.
+   */
+  async function requestChartRowsIn(
+    tx,
+    { actor, state, proposalId, publishChecks },
+  ) {
+    await requestReader(tx, actor, state, proposalId);
+    const resource = { kind: "proposal", id: proposalId };
+    const f = await c.load(tx, actor, state, "proposal.read", resource);
+    const { submittedDocumentId: documentId, submittedRevisionId } =
+      f.proposals[proposalId];
+    const text =
+      f.documents[documentId]?.kind === "chart"
+        ? await chartTextOf(tx, submittedRevisionId, documentId)
+        : null;
+    if (text === null || tableReadBy(text) === null)
+      throw new TableRowsError("invalid-input", { reason: "no-table-chart" });
+    return requestRowsIn(tx, {
+      actor,
+      state,
+      documentId,
+      proposalId,
+      publishChecks,
+    });
+  }
+
+  /**
    * DG-593: the rows of the table a chart reads, for one person, in the
    * caller's transaction (`chartRows`). A publication is answered from the
    * fixed copy it holds and from nothing else: its table is not opened, for
@@ -3001,6 +3032,26 @@ export function createTableRowServices(config) {
               publishChecks: input.publishChecks,
             })
           : chartRowsIn(tx, { actor, state, ...asked });
+      });
+    },
+
+    /**
+     * DG-593: the rows of the chart a request itself submits, asked by the
+     * request alone: `{ proposalId, publishChecks }`. Answers as `chartRows`
+     * does for a request, never `published`, so never with the id of a
+     * document. A request that submits no chart reading a table is
+     * `invalid-input`.
+     */
+    async requestChartRows(input) {
+      const proposalId = requireUuid(input.proposalId);
+      return read(async (tx) => {
+        const { actor, state } = await enter(tx, input.actor);
+        return requestChartRowsIn(tx, {
+          actor,
+          state,
+          proposalId,
+          publishChecks: input.publishChecks,
+        });
       });
     },
 

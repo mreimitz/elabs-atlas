@@ -1567,7 +1567,7 @@ The limits are operator settings ([managed-server.md](managed-server.md#composit
 
 ### The rows of a chart that reads a table (DG-593, API contract 1.170.0)
 
-Status: built for the server; proven on PostgreSQL (`managed-chart-copy-reads`); the measurement at 5,000 rows is open. No screen or assistant calls it yet, and no such chart can be saved ([chart-format.md](chart-format.md)). No migration.
+Status: built for the server; proven on PostgreSQL (`managed-chart-copy-reads`); the measurement at 5,000 rows is open. The screens that draw such a chart call it; no assistant does yet, and no such chart can be saved ([chart-format.md](chart-format.md)). No migration.
 
 `GET /api/v1/charts/{documentId}/rows` (`readChartRows`) takes exactly one of `revisionId`, `publicationId` (a version of that chart) and, since API contract 1.174.0, `proposalId` (a request to publish that shows it); none or several are 400 `invalid-request`. A publication is read under `publication.read`. A revision is read under `history.read` and the authoring rule, as `getRevision` is, but a chart with a part this person may not read is refused here, while `getRevision` still answers its text. A reader of Public names the publication, also where both are the same text. A version this person may not read is 404 `not-found`. The table of a revision is the one its stored text names; a request cannot name one. The answer is never stored (`no-store`).
 
@@ -1595,6 +1595,14 @@ With `proposalId` the rows are the fixed copy the request took for this chart. W
 - **Not for a chart with its own rows**: 400 `invalid-request`.
 
 An export of such a chart carries no rows and says so: the Markdown export and the flattened read put one note where the table would stand, a story scene's authored fallback gets the same sentence, and the chart's download entries are off with their own sentence.
+
+**The chart a request itself submits: `GET /api/v1/proposals/{proposalId}/chart-rows`** (`readProposalChartRows`, since API contract `1.174.0`). A request can submit a chart directly, in place of a document that shows one. Its reviewer is never told which document was submitted, so the read takes the request alone and no query parameter (any is 400).
+
+- **Who reads it** is decided by the rules for `proposalId` above, before the submitted document or its kind is looked up. Everyone else, and every other state, gets the 404 of an unknown request.
+- **The answer** is the one `proposalId` above gives for that chart: the same copy, parts, limits, waiting time and closing. It is never `published`.
+- **The submitted document's ID is in no answer, refusal or header**, and the response schema (`ProposalChartRows`) has no place for one.
+- **One refusal** for a request that submits no chart and for a chart that holds its own rows: 400 `invalid-request`, without the kind, the title or an ID. Charts that a submitted document places are read by `/charts/{documentId}/rows`.
+- No MCP tool reads it yet; it is planned under DG-593.
 
 ### History and restore (DG-594, API contract 1.118.0, MCP 5.21.0)
 

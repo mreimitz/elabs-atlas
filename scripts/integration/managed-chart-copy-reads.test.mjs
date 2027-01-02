@@ -407,6 +407,103 @@ test("DG-593 a published chart and a waiting one are read from their fixed rows"
     },
   );
 
+  // A chart submitted by itself, read by the request alone. The author's own
+  // entry goes to a folder, so there is no target and its id is nobody else's
+  // business. Revert: answer `published` or the document with the rows
+  // (`requestChartRowsIn`), or look the document up before `requestReader`.
+  await t.test(
+    "the reviewer reads a submitted chart by its request, which never names the document",
+    async () => {
+      // Only a Public folder takes a document sent to a folder; its owner reviews.
+      const area = await folders.ensurePublicArea({
+        actor: erin.actor,
+        requestId: randomUUID(),
+      });
+      const made = await figures("Sent by itself", { id: personal });
+      const { headRevisionId } = await w.record(made.chart);
+      const proposal = ok(
+        await send(author, "POST", "/api/v1/proposals", {
+          targetFolderId: area.children["public-assets"].id,
+          submittedDocumentId: made.chart,
+          submittedRevisionId: headRevisionId,
+          expectedPublicationId: null,
+          summary: "For everyone",
+        }),
+        201,
+      );
+      await copies.takeFigures(author, proposal, made.chart, made.table);
+      const version = { proposalId: proposal.id };
+      const byRequest = (who, id = proposal.id) =>
+        send(who, "GET", `/api/v1/proposals/${id}/chart-rows`);
+      const said = [];
+      const hides = (res) => {
+        const whole = JSON.stringify([res.status, res.headers, res.body]);
+        assert.ok(!whole.toLowerCase().includes(made.chart), whole);
+        said.push(res.status);
+        return res;
+      };
+      const first = hides(await byRequest(erin));
+      assert.deepEqual(values(ok(first)), FIGURES);
+      assert.equal(first.json.cannotPublish, null);
+      for (const who of [erin, author])
+        assert.equal(
+          (await byRequest(who)).body,
+          (await ask(who, made.chart, version)).body,
+        );
+      const plain = ({ status, json: { requestId: _id, ...rest } }) => ({
+        status,
+        ...rest,
+      });
+      const none = hides(await byRequest(erin, randomUUID()));
+      assert.equal(none.status, 404);
+      assert.deepEqual(plain(hides(await byRequest(rita))), plain(none));
+
+      // Closed for a table that changed, then sent back: the author alone.
+      await throwAway(author, made.table);
+      assert.deepEqual(
+        ok(hides(await byRequest(erin))),
+        closedRows(first.json.asOf),
+      );
+      assert.deepEqual(ok(hides(await byRequest(author))), {
+        status: "unavailable",
+        asOf: first.json.asOf,
+      });
+      const path = `/api/v1/proposals/${proposal.id}`;
+      const { headers } = await send(erin, "GET", path);
+      ok(
+        await send(
+          erin,
+          "POST",
+          `${path}/decision`,
+          { decision: "request-changes", comment: "Please look again." },
+          { "If-Match": headers.etag },
+        ),
+      );
+      assert.deepEqual(plain(hides(await byRequest(erin))), plain(none));
+      assert.deepEqual(said, [200, 404, 404, 200, 200, 404]);
+
+      // A request that submits no chart is one refusal.
+      const { id: note } = ok(
+        await send(author, "POST", "/api/v1/documents", {
+          folderId: w.brand.id,
+          title: "A note",
+          kind: "doc",
+          yaml: "# A note\n",
+          schemaVersion: "1",
+          dependencySelections: [],
+        }),
+        201,
+      );
+      const other = await w.propose(author, note);
+      const refused = await byRequest(owner, other.id);
+      assert.deepEqual(
+        [refused.status, refused.json.code],
+        [400, "invalid-request"],
+      );
+      assert.ok(!refused.body.includes(note), refused.body);
+    },
+  );
+
   // Revert: drop the charts' copies too when a request is sent back (`decideIn`); give the author the rows without the table's right
   // (`requestRowsIn`), or answer closed, Trash and gone each in its own way.
   // The chart is the owner's, so its author may not approve the request.

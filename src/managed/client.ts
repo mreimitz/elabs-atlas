@@ -104,7 +104,9 @@ import {
   type SearchReferencePage,
   parsePublicationSnapshot,
   parseChartRows,
+  parseProposalChartRows,
   type ChartRowsResponse,
+  type ProposalChartRowsResponse,
   parseReview,
   parseProposalMerge,
   type ProposalMerge,
@@ -2200,6 +2202,15 @@ export interface ManagedClient {
       | { proposalId: string },
     signal?: AbortSignal,
   ): Promise<ChartRowsResponse>;
+  /**
+   * DG-593: `GET /api/v1/proposals/{id}/chart-rows` (`readProposalChartRows`): the rows that go
+   * out with a request which submits a chart itself. The review does not name that chart, and
+   * neither does the answer.
+   */
+  readProposalChartRows(
+    proposalId: string,
+    signal?: AbortSignal,
+  ): Promise<ProposalChartRowsResponse>;
   /** DG-145: the image objects `GET /publications/{id}/snapshot` links, with their publication addresses. */
   publicationImages(
     publicationId: string,
@@ -4669,6 +4680,12 @@ export function createManagedClient(
               : { revisionId: id(shown.revisionId) },
         )}`,
         parseChartRows,
+        signal,
+      ),
+    readProposalChartRows: async (proposalId, signal) =>
+      get(
+        `${V1}/proposals/${id(proposalId)}/chart-rows`,
+        parseProposalChartRows,
         signal,
       ),
     publicationImages: async (publicationId, signal) =>

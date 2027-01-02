@@ -5,7 +5,7 @@
  * (`chart-figure.tsx` imports it lazily). DG-558: with `walkthrough`, a chart with steps offers
  * them under the sheet; a slide does not ask for it, as its own steps are the slide's.
  */
-import { useMemo, type ReactNode } from "react";
+import { useContext, useMemo, type ReactNode } from "react";
 import {
   ChartSheet,
   loadChartCardSheet,
@@ -20,7 +20,7 @@ import {
   type Chart,
 } from "../../spec/chart-source.mjs";
 import { readsTable, type ChartVersion } from "../charts/chart-rows";
-import { TableChart } from "../charts/chart-rows-view";
+import { ResolvedChartContext, TableChart } from "../charts/chart-rows-view";
 
 export type LoadedChart = ReturnType<typeof loadChart>;
 
@@ -77,6 +77,7 @@ export default function ChartFigureSheet({
    */
   readonly target?: ChartVersion;
 }) {
+  const resolved = useContext(ResolvedChartContext);
   const chart = useMemo(() => chartOf(text), [text]);
   const table = useMemo(
     () => target !== undefined && readsTable(text),
@@ -86,6 +87,7 @@ export default function ChartFigureSheet({
   const draw = (drawn: Chart) => (
     <Drawing chart={drawn} paper={paper} hideHeading={hideHeading} />
   );
+  if (resolved) return <>{resolved(draw)}</>;
   if (table && target)
     return (
       <TableChart

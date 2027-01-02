@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Tables in documents, stories and charts"
 description: "Tables appear where Atlas content is: a list placed in a document, a table's view on a story slide fixed at publishing, every chart reading a table, its own rows moved there automatically, and a whiteboard card that opens a table."
 tags: ["roadmap", "DG-593"]
-timestamp: "2026-12-31T13:45:00Z"
+timestamp: "2027-01-02T06:20:00Z"
 status: "active"
 milestone: "R1-A"
 depends_on: ["DG-588"]
@@ -43,6 +43,7 @@ The reason to keep data in Atlas rather than Excel is that one change reaches ev
 - [x] A restored published copy shows no row that was deleted or erased in its source after the backup; a copy whose source no longer exists comes back only when the operator names it and confirms the preview (supervisor decision 2026-12-31)
 - [ ] A row deleted in a table leaves every published copy at once, also a copy that was made from another copy; open until the database cases have passed
 - [ ] MCP: the document, story and whiteboard tools accept the table directive and placement
+- [ ] MCP: an assistant that reviews a request which submits a chart itself reads the chart's rows by that request (`readProposalChartRows`, `GET /api/v1/proposals/{proposalId}/chart-rows`), in the chart tool or as an argument of it, with its row in docs/managed-mcp.md, the skill reference and the MCP contract number
 
 - [ ] Assistant parity (owner rule 2026-12-18: an agent can do over MCP everything a person can do in the UI): every row of "Assistant parity" works over MCP, documented in `docs/managed-mcp.md`, with the contract version raised; the served skill is updated as that section says; a fresh assistant session with only MCP and the served skill places a table's view in a document with a sum over it, and points a chart at the table, recorded in the item's log
 ## Assistant parity

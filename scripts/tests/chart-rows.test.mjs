@@ -456,6 +456,30 @@ test("the client names a request and reads what its answer adds", async () => {
     assert.throws(() => parseChartRows({ ...fixedRows(), ...wrong }));
 });
 
+// Undo: let `parseProposalChartRows` take a document's id or live rows.
+test("the client asks for a request's own chart by the request, and takes no document back", async () => {
+  const paths = [];
+  let body = { ...fixedRows(), cannotPublish: null };
+  const client = createManagedClient(async (path) => {
+    paths.push(path);
+    return new Response(JSON.stringify(body), {
+      headers: { "content-type": "application/json" },
+    });
+  });
+  const ask = () => client.readProposalChartRows(CHART_REVISION);
+  assert.equal((await ask()).cannotPublish, null);
+  assert.deepEqual(paths, [`/api/v1/proposals/${CHART_REVISION}/chart-rows`]);
+  body = { status: "unavailable", asOf: DAY };
+  assert.deepEqual(await ask(), body);
+  for (body of [
+    { status: "published", documentId: "d", publicationId: "p" },
+    { ...fixedRows(), documentId: CHART_DOC },
+    { status: "unavailable", documentId: CHART_DOC },
+    rowsAnswer(),
+  ])
+    await assert.rejects(ask(), JSON.stringify(body));
+});
+
 // Undo: take `cannotPublish` without `asOf`, or an empty list of sentences.
 test("closed rows say why only together with their day", () => {
   const closed = {

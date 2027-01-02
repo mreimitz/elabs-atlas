@@ -2697,6 +2697,49 @@
         }
       }
     },
+    "/api/v1/proposals/{proposalId}/chart-rows": {
+      "get": {
+        "operationId": "readProposalChartRows",
+        "summary": "readProposalChartRows",
+        "security": [{ "managedSession": [] }, { "personalApiKey": [] }],
+        "x-status": "implemented",
+        "x-authorization-action": "proposal.read",
+        "x-work-item": "DG-593",
+        "description": "Since contract 1.174.0 (DG-593). The rows of the chart a request to publish itself submits, where that chart reads them from a table (data.table, docs/chart-format.md). Asked by the request alone, because a reviewer is never told the submitted document: it is in no answer, refusal or header. Who may ask is decided first, by proposal.read as readChartRows with proposalId decides it, before the submitted document or its kind is looked up: the reviewer while the request is submitted, its author also after changes were requested. Every other person, state and id is the same 404 not-found as an unknown request. The rows are the fixed copy the request took for the chart, with the same parts, limits and closing as readChartRows with proposalId: asOf always, notes and newerRows, cannotPublish for the reviewer alone; unavailable with asOf alone for an author who may not open the table, and with one sentence in cannotPublish when a table behind the copy changed. Never published and never the live table. A request without exactly one copy for its chart is unavailable. A request that submits no chart, or a chart that holds its own rows, is 400 invalid-request with the same bytes for both; neither the kind nor the title is said. A chart that a submitted document places is read by readChartRows. Takes no query parameter; any is 400. 422 too-large-to-draw past 5,000 rows or about two seconds; 503 service-unavailable when the database cannot be reached. Accepts a browser session or one personal API key. No MCP tool yet (planned under DG-593).",
+        "parameters": [
+          {
+            "name": "proposalId",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid", "maxLength": 36 }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The rows fixed with the request, or that there are none to show.",
+            "headers": {
+              "Cache-Control": {
+                "schema": { "type": "string", "const": "no-store" }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ProposalChartRows" }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/Error400" },
+          "401": { "$ref": "#/components/responses/Error401" },
+          "403": { "$ref": "#/components/responses/Error403" },
+          "404": { "$ref": "#/components/responses/Error404" },
+          "409": { "$ref": "#/components/responses/Error409" },
+          "422": { "$ref": "#/components/responses/Error422" },
+          "429": { "$ref": "#/components/responses/Error429" },
+          "500": { "$ref": "#/components/responses/Error500" },
+          "503": { "$ref": "#/components/responses/Error503" }
+        }
+      }
+    },
     "/api/v1/proposals/{proposalId}/table": {
       "get": {
         "operationId": "readProposalTable",
@@ -37402,6 +37445,13 @@
           "required": ["key", "op"],
           "additionalProperties": false
         }
+      },
+      "ProposalChartRows": {
+        "description": "DG-593: the rows fixed with a request for the chart it submits: the fixed rows or the unavailable answer of ChartRows. No answer holds the ID of a document or a publication.",
+        "oneOf": [
+          { "$ref": "#/components/schemas/ChartRows/oneOf/1" },
+          { "$ref": "#/components/schemas/ChartRows/oneOf/3" }
+        ]
       },
       "ChartRows": {
         "description": "DG-593: what one version of a chart that reads a table is drawn from, for this person.",
@@ -78717,6 +78767,12 @@
         }
       ],
       "planned": [
+        {
+          "family": "proposal-chart-rows",
+          "workItem": "DG-593",
+          "operations": ["readProposalChartRows"],
+          "note": "The rows of the chart a request itself submits. The chart tool reads the rows of a chart whose document is known; an assistant that reviews such a request gets this read with a later part of DG-593."
+        },
         {
           "family": "form-answers",
           "workItem": "DG-590",

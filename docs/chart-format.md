@@ -140,8 +140,8 @@ read its rows from there. `data` holds either `table`, or `columns` and `rows`; 
 `table` with one of them, is refused.
 
 **What exists today.** The format, its checks, the pure functions below and the server's read of the rows
-(`GET /api/v1/charts/{documentId}/rows`, [managed-platform-contract.md](managed-platform-contract.md)). Nothing
-stores or draws such a chart yet: reading its text without the table's rows gives no chart and the problem
+(`GET /api/v1/charts/{documentId}/rows`, [managed-platform-contract.md](managed-platform-contract.md)), and
+what the screen shows (**On screen**, below). Reading its text without the table's rows gives no chart and the problem
 `rows-not-loaded`, so a save is refused and no place draws it as an empty chart. A version whose text
 names a table is never published, whatever else the text holds (`reads-table`, answered like a blocking
 check of [chart-checks.md](chart-checks.md)); the version published before stays.
@@ -153,6 +153,21 @@ Atlas itself never writes a column name or value from the table into the chart's
 people who can open the table: changes in the table since are not in it. The answer says the day the values are from. Without
 such a copy there are no rows to show, and the live table is never read instead. People who cannot open the table get the
 published version where they may read it. Who reviews a request reads the rows it holds, also without the table.
+
+**A request for a chart.** The review page draws the chart from its own rows, as sent and as published. A chart that
+reads a table is drawn from the rows the request or the publication holds; where there are
+none to ask for it says that its rows are not loaded and shows its text. The page asks for the rows by the request alone
+(`GET /api/v1/proposals/{proposalId}/chart-rows`), because a reviewer is not told which document was submitted.
+
+**On screen.** On the review page, the place of a chart that a document's request publishes draws the chart from the rows
+that go out, with "Rows as of <date and time>." and, for a reviewer where the approval would take the chart, "Readers will see these rows.", a line when the table has newer rows, and
+the request's notes. It says "This chart cannot be published like this." with the server's reason where the approval would
+refuse it. A chart with no rows to show is a sentence, never an empty chart, and a failed read offers "Try again". The
+approval waits until every such chart has been read (two at a time), and a chart that is not drawn or would be refused
+counts as not shown. A chart already in Public keeps the sentence that its numbers are not shown. A request that was sent
+back draws no rows. A chart in Public says "Rows as of <date and time>." below
+the chart, in the reader's own format; thumbnails and live drafts do not. No request takes a fixed copy
+by itself yet, so until one does, the review page says that the rows of such a chart cannot be shown.
 
 **No picture and no download yet.** A chart that reads a table has no picture and no download yet; it is shown in Atlas
 itself.
@@ -168,9 +183,6 @@ setting that names a series or a value of `x`), a column readers would not get f
 rows that give no chart or nothing to draw, and a blocking check on the copied rows. Who may not open the table is told
 no column, value or table. It is never asked when a chart is read. The value search has limits: in a step's title and text
 only values of 3 or more characters are found, and headlines, mark texts and other free text are not searched.
-
-**A request for a chart.** The review page draws the chart from its own rows, as sent and as published. A chart that
-reads a table says there that its rows are not loaded and shows its text.
 
 ```yaml
 data:

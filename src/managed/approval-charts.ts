@@ -2,6 +2,9 @@
  * DG-557: the charts an approval would publish or show (`ApprovalCharts`), as the browser reads
  * them for the submitted text of a review and for a document of a folder publication: the strict
  * parser, how two parts of one answer go together, and what the text's place of a chart says.
+ * DG-593: a chart that takes its rows from a table and is published with the request shows the
+ * rows that go out, read per chart; the sentences are labels here, put together in
+ * `approval-chart-rows.ts` (`client.ts` imports this module, so it must not reach the store).
  * React free; `approval-charts-view.tsx` reads and draws.
  */
 import { documentBodyModel } from "./document-embeds";
@@ -222,6 +225,14 @@ export const APPROVAL_CHART_LABELS = {
   placeNotLoaded: "This chart is not loaded yet.",
   readsTable:
     "This chart takes its numbers from a table. They are not shown here.",
+  readersSee: "Readers will see these rows.",
+  newerRows: "The table has newer rows. They are not part of this request.",
+  cannotPublish: "This chart cannot be published like this.",
+  noRows: "This request holds no rows for this chart.",
+  /** Names the place of one chart whose rows are read. */
+  place: "Chart",
+  rowsUnavailable: "The rows of this chart cannot be shown.",
+  tableClosed: "You cannot open this table, so the rows are not shown.",
   /** True for every place without a chart, where the text cannot tell which state is whose. */
   noChart: "No chart is shown here.",
   failed: "The charts could not be loaded.",
@@ -285,8 +296,15 @@ export function placedChartIds(
   return [...ids].sort((a, b) => at(a) - at(b));
 }
 
-/** What the place of one chart shows: the chart's text, or one plain sentence. */
-export type ChartPlace = { yaml: string } | { sentence: string };
+/** A chart whose rows go out with the request: the chart they are kept under, and its text. */
+export interface RowsPlace {
+  documentId: string;
+  yaml: string;
+}
+
+/** What the place of one chart shows: the chart's text, its rows, or one plain sentence. */
+export type ChartPlace =
+  { yaml: string } | { sentence: string } | { rows: RowsPlace };
 
 /**
  * What each placed chart (`ids`, `placedChartIds`) shows. A chart the answer names is matched by
@@ -301,6 +319,8 @@ export function chartPlaces(
   ids: readonly string[],
   answer: ApprovalCharts,
   sameText = true,
+  /** The answer is of a request, whose own rows can be asked for. */
+  request = false,
 ): ReadonlyMap<string, ChartPlace> {
   const byId = new Map<string, ApprovalChart>();
   const neutral: ApprovalChartState[] = [];
@@ -325,11 +345,15 @@ export function chartPlaces(
   ids.forEach((id, index) => {
     const named = byId.get(id);
     if (named?.chart) {
+      const { documentId, yaml } = named.chart;
       places.set(
         id,
-        named.readsTable
-          ? { sentence: APPROVAL_CHART_LABELS.readsTable }
-          : { yaml: named.chart.yaml },
+        !named.readsTable
+          ? { yaml }
+          : // A chart already published takes no rows with this request.
+            request && named.state === "published-with-this"
+            ? { rows: { documentId, yaml } }
+            : { sentence: APPROVAL_CHART_LABELS.readsTable },
       );
       return;
     }

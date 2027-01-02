@@ -4,7 +4,7 @@
  * (`chart-rows.ts` is the loader). The caller draws the chart.
  */
 import { Button, cn } from "@elabs-ai/components-ui";
-import { useEffect, useState, type ReactNode } from "react";
+import { createContext, useEffect, useState, type ReactNode } from "react";
 import type { Chart } from "../../spec/chart-source.mjs";
 import {
   canRetry,
@@ -21,6 +21,15 @@ import {
   type ShownChart,
 } from "./chart-rows";
 import { onReturn } from "../on-return";
+import { formatWhen } from "../session";
+
+/**
+ * Set by a place that has read the rows itself (the review of a request): the chart's sheet
+ * inside it draws what this gives, and asks nothing.
+ */
+export const ResolvedChartContext = createContext<
+  ((draw: (chart: Chart) => ReactNode) => ReactNode) | null
+>(null);
 
 export function useChartRows(target: ChartRowsTarget) {
   const { documentId, revisionId, publicationId, text } = target;
@@ -197,6 +206,14 @@ export function TableChart({
         </p>
       ))}
       {children(shown.chart, shown)}
+      {gapLine && shown.facts?.asOf ? (
+        <p
+          data-slot="chart-rows-as-of"
+          className="m-0 text-sm text-muted-foreground"
+        >
+          {CHART_ROWS_LABELS.asOf(formatWhen(shown.facts.asOf))}
+        </p>
+      ) : null}
     </div>
   );
 }

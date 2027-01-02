@@ -4,9 +4,14 @@
  * chart's place, and the line above the text with what is missing. Mount the hook under
  * `approvalChartsKey(source)`: another proposal, revision or state of it starts anew, so a late
  * answer has nothing left to land on.
+ *
+ * DG-593: a chart published with a request that reads a table has its rows read here too, as many
+ * at once as the page's cards. Until all have answered the charts are still loading for the
+ * approval, and a chart that is not drawn, or that the approval would refuse, is not shown.
  */
 import {
   createContext,
+  useCallback,
   useContext,
   useEffect,
   useLayoutEffect,
@@ -17,6 +22,7 @@ import {
 } from "react";
 import { Button, Text, cn } from "@elabs-ai/components-ui";
 import type { MarkdownExtension } from "../documentation/documentation-markdown";
+import { readChart } from "../spec/chart-source.mjs";
 import {
   APPROVAL_CHART_LABELS as L,
   chartIdOf,
@@ -27,7 +33,18 @@ import {
   type ApprovalCharts,
   type ChartPlace,
   type ChartsReport,
+  type RowsPlace,
 } from "./approval-charts";
+import { rowsLines, rowsReadFailed, rowsShown } from "./approval-chart-rows";
+import {
+  CHART_ROWS_LABELS,
+  gapWords,
+  loadChartRows,
+  loadSubmittedRows,
+  readsTable,
+  type ChartRowsResult,
+} from "./charts/chart-rows";
+import { ResolvedChartContext } from "./charts/chart-rows-view";
 import { isManagedApiError } from "./client";
 import { ConvertedChartsProvider } from "./converted-charts";
 import type { EmbedEntry, EmbedRequest } from "./document-embeds";
@@ -35,6 +52,7 @@ import { InternalEmbed } from "./figures/internal-mark";
 import type { ReviewProposal } from "./guards";
 import { managedClient } from "./store";
 import { withDeadline } from "./timed-loader";
+import { CARD_CONCURRENCY, createLimiter } from "./use-managed-compiled";
 
 export interface ProposalChartSource {
   kind: "proposal";
@@ -106,8 +124,17 @@ type State =
       restarted: boolean;
     };
 
+/** The rows of one chart: `again` while the reader's retry is on its way. */
+export interface HeldRows {
+  result: ChartRowsResult | null;
+  again: boolean;
+}
+
 export interface ApprovalChartsView {
   state: State;
+  /** The rows of each place that shows them, by chart ID; absent while first loading. */
+  rows: ReadonlyMap<string, HeldRows>;
+  retryRows: (id: string) => void;
   /** What each placed chart shows, by chart ID. */
   places: ReadonlyMap<string, ChartPlace> | null;
   loadMore: () => void;
@@ -135,6 +162,131 @@ function readCharts(
           ),
     { signal },
   );
+}
+
+/** The row reads of all places: its own queue, so nothing without a deadline stands before it. */
+const rowReads = createLimiter(CARD_CONCURRENCY);
+
+/** `documentId` null: the chart the request itself submits, asked by the request alone. */
+type RowsTarget = Pick<RowsPlace, "yaml"> & { documentId: string | null };
+
+/** The rows of `targets` (a key and what to read), each read once and again only when asked. */
+function useRequestRows(
+  proposalId: string | null,
+  targets: readonly (readonly [string, RowsTarget])[],
+) {
+  const [held, setHeld] = useState<ReadonlyMap<string, HeldRows>>(new Map());
+  const reads = useRef(new Map<string, AbortController>());
+  const wanted = useRef(targets);
+  wanted.current = targets;
+  const read = useMemo(
+    () => (id: string, place: RowsTarget, asked: string) => {
+      const abort = new AbortController();
+      reads.current.set(id, abort);
+      const { documentId, yaml: text } = place;
+      const { signal } = abort;
+      const settle = (result: ChartRowsResult) => {
+        if (!signal.aborted)
+          setHeld((before) =>
+            new Map(before).set(id, { result, again: false }),
+          );
+      };
+      rowReads
+        .run(
+          () =>
+            documentId === null
+              ? loadSubmittedRows({ proposalId: asked, text }, { signal })
+              : loadChartRows(
+                  { documentId, proposalId: asked, text },
+                  { signal },
+                ),
+          signal,
+        )
+        // Whatever went wrong, the place offers to read again; only leaving ends a read silently.
+        .then(settle, () =>
+          settle({
+            status: "problem",
+            problem: "failed",
+            message: CHART_ROWS_LABELS.failed,
+          }),
+        );
+    },
+    [],
+  );
+  const ids = targets.map(([id]) => id).join(" ");
+  useEffect(() => {
+    if (!proposalId) return;
+    const here = new Set(ids.split(" "));
+    // Gone from the answer (it is read again from the start): so are its rows.
+    for (const [id, abort] of reads.current)
+      if (!here.has(id)) {
+        abort.abort();
+        reads.current.delete(id);
+        setHeld((before) => {
+          const next = new Map(before);
+          next.delete(id);
+          return next;
+        });
+      }
+    for (const [id, place] of wanted.current)
+      if (!reads.current.has(id)) read(id, place, proposalId);
+  }, [proposalId, ids, read]);
+  useEffect(() => {
+    const own = reads.current;
+    return () => {
+      for (const abort of own.values()) abort.abort();
+      own.clear();
+    };
+  }, []);
+  const retry = useCallback(
+    (id: string) => {
+      const place = wanted.current.find(([other]) => other === id)?.[1];
+      if (!place || !proposalId) return;
+      setHeld((before) =>
+        new Map(before).set(id, {
+          result: before.get(id)?.result ?? null,
+          again: true,
+        }),
+      );
+      read(id, place, proposalId);
+    },
+    [proposalId, read],
+  );
+  return { rows: held, retry };
+}
+
+/**
+ * Tells the approval what of the charts it has been shown, once `wanted`. Shown once the drawn
+ * text was on screen with everything read, and then stays shown; taken back on leaving while it
+ * still loads.
+ */
+function useShownReport(
+  wanted: boolean,
+  source: ApprovalChartSource | undefined,
+  status: State["status"],
+  reading: boolean,
+  digest: string | null,
+  notShown: number,
+) {
+  const latest = useRef(source);
+  latest.current = source;
+  const seen = useRef(false);
+  useEffect(() => {
+    const told = latest.current;
+    if (!wanted || told?.kind !== "proposal") return;
+    seen.current = status === "ready" && (reading || seen.current);
+    if (status === "ready") {
+      told.onShown(
+        seen.current
+          ? { status: "shown", digest, notShown }
+          : { status: "unseen", digest: null, notShown: 0 },
+      );
+      return;
+    }
+    told.onShown({ status, digest: null, notShown: 0 });
+    if (status !== "loading") return;
+    return () => told.onShown({ status: "left", digest: null, notShown: 0 });
+  }, [wanted, status, reading, digest, notShown]);
 }
 
 /**
@@ -221,41 +373,49 @@ export function useApprovalCharts(
     };
   }, [wanted, actions]);
 
-  // What the approval may send back (`shownAfter` decides). An answer is shown once the drawn
-  // text was on screen with it, and stays shown when the reader turns to the source.
   const answer = state.status === "ready" ? state.answer : null;
-  const digest = answer?.publishedChartsDigest ?? null;
-  const notShown = answer ? notLoaded(answer) : 0;
-  const { status } = state;
-  const seen = useRef(false);
-  useEffect(() => {
-    const told = latest.current;
-    if (!wanted || told?.kind !== "proposal") return;
-    seen.current = status === "ready" && (reading || seen.current);
-    if (status === "ready") {
-      told.onShown(
-        seen.current
-          ? { status: "shown", digest, notShown }
-          : { status: "unseen", digest: null, notShown: 0 },
-      );
-      return;
-    }
-    told.onShown({ status, digest: null, notShown: 0 });
-    if (status !== "loading") return;
-    return () => told.onShown({ status: "left", digest: null, notShown: 0 });
-  }, [wanted, status, reading, digest, notShown]);
-
   const sameText = source?.kind !== "proposal" || source.sameText;
+  const proposalId = source?.kind === "proposal" ? source.proposalId : null;
   const places = useMemo(
-    () => (answer ? chartPlaces(ids, answer, sameText) : null),
-    [ids, answer, sameText],
+    () =>
+      answer ? chartPlaces(ids, answer, sameText, proposalId !== null) : null,
+    [ids, answer, sameText, proposalId],
   );
+  const targets = useMemo(
+    () =>
+      [...(places ?? [])].flatMap(([id, place]) =>
+        "rows" in place ? [[id, place.rows] as const] : [],
+      ),
+    [places],
+  );
+  const { rows, retry: retryRows } = useRequestRows(proposalId, targets);
+
+  // What the approval may send back (`shownAfter` decides). An answer is shown once the drawn
+  // text was on screen with it, and stays shown when the reader turns to the source. DG-593: it
+  // is the answer with the rows of its charts.
+  const pending = targets.some(([id]) => {
+    const held = rows.get(id);
+    return !held?.result || held.again;
+  });
+  const digest = answer?.publishedChartsDigest ?? null;
+  const notShown = answer
+    ? notLoaded(answer) +
+      targets.filter(([id]) => {
+        const result = rows.get(id)?.result;
+        return result && !rowsShown(result);
+      }).length
+    : 0;
+  const status = state.status === "ready" && pending ? "loading" : state.status;
+  useShownReport(wanted, latest.current, status, reading, digest, notShown);
+
   return useMemo(
     () =>
       wanted
         ? {
             state,
             places,
+            rows,
+            retryRows,
             loadMore: () => {
               if (state.status === "ready" && state.more !== "loading")
                 actions.more(state.answer);
@@ -265,7 +425,7 @@ export function useApprovalCharts(
             },
           }
         : undefined,
-    [wanted, state, places, actions],
+    [wanted, state, places, rows, retryRows, actions],
   );
 }
 
@@ -293,29 +453,247 @@ function ApprovalChartPlace({
 }) {
   const view = useContext(PlacesContext);
   const place = view ? placeOf(view, request.ref) : null;
-  const yaml = place && "yaml" in place ? place.yaml : null;
+  const id = chartIdOf(request.ref);
+  const rows = place && "rows" in place ? place.rows : null;
+  const held = rows && id ? view?.rows.get(id) : undefined;
+  const result = held?.result ?? null;
+  const yaml =
+    place && "yaml" in place
+      ? place.yaml
+      : rows && result?.status === "chart"
+        ? rows.yaml
+        : null;
   const chart = useMemo(
     () => (yaml === null ? null : new Map([[request.ref, yaml]])),
     [request.ref, yaml],
   );
   if (!place) return children;
+  const framed = (shown: ReactNode) =>
+    rows ? <RowsFrame>{shown}</RowsFrame> : shown;
   // Drawn from the answer's text alone, like a converted chart: nothing is asked for it.
-  if (chart)
-    return (
+  if (chart) {
+    const drawn = (
       <ConvertedChartsProvider charts={chart}>
         {children}
       </ConvertedChartsProvider>
     );
-  const sentence = (
-    <Text
-      tone="muted"
-      data-slot="approval-chart-place"
-      className="rounded-md border border-border bg-muted px-3 py-2"
-    >
-      {"sentence" in place ? place.sentence : null}
-    </Text>
+    return framed(
+      result?.status === "chart" ? (
+        <DrawnRows result={result}>{drawn}</DrawnRows>
+      ) : (
+        drawn
+      ),
+    );
+  }
+  const sentence =
+    "sentence" in place ? (
+      <ChartSentence lines={[place.sentence]} />
+    ) : (
+      <RowsSentence
+        held={held}
+        onRetry={() => {
+          if (id) view?.retryRows(id);
+        }}
+      />
+    );
+  return framed(
+    entry.internal ? <InternalEmbed>{sentence}</InternalEmbed> : sentence,
   );
-  return entry.internal ? <InternalEmbed>{sentence}</InternalEmbed> : sentence;
+}
+
+/**
+ * Around one chart's rows, from loading to drawn. When "Try again" goes with the focus on it, the
+ * focus stays here, not at the top of the page.
+ */
+function RowsFrame({ children }: { children: ReactNode }) {
+  const group = useRef<HTMLDivElement>(null);
+  const held = useRef(false);
+  useLayoutEffect(() => {
+    const active = document.activeElement;
+    if (held.current && (!active || active === document.body))
+      group.current?.focus({ preventScroll: true });
+    held.current = group.current?.querySelector("button") === active;
+  });
+  return (
+    <div
+      ref={group}
+      role="group"
+      aria-label={L.place}
+      tabIndex={-1}
+      data-slot="approval-chart-rows"
+      className="focus-ring-inset min-w-0 rounded-sm"
+    >
+      {children}
+    </div>
+  );
+}
+
+/** A chart drawn from the rows that go out, with what they leave out and what readers will see. */
+function DrawnRows({
+  result,
+  children,
+}: {
+  result: Extract<ChartRowsResult, { status: "chart" }>;
+  children: ReactNode;
+}) {
+  const lines = [...gapLinesOf(result), ...rowsLines(result)];
+  return (
+    <ResolvedChartContext.Provider
+      value={(draw) => (
+        <div data-slot="chart-rows" className="flex min-w-0 flex-col gap-2">
+          {draw(result.chart)}
+          {lines.map((line, index) => (
+            <p
+              key={index}
+              data-slot="approval-chart-rows-line"
+              className="m-0 text-sm text-muted-foreground"
+            >
+              {line}
+            </p>
+          ))}
+        </div>
+      )}
+    >
+      {children}
+    </ResolvedChartContext.Provider>
+  );
+}
+
+/** In a chart's place: why none stands there, and the button to ask again. */
+function ChartSentence({
+  lines,
+  busy,
+  onRetry,
+}: {
+  lines: readonly string[];
+  busy?: boolean;
+  onRetry?: () => void;
+}) {
+  return (
+    <div
+      data-slot="approval-chart-place"
+      className="flex flex-col items-start gap-1 rounded-md border border-border bg-muted px-3 py-2"
+    >
+      <div role="status" className="flex flex-col gap-1">
+        {lines.map((line, index) => (
+          <Text key={index} tone="muted">
+            {line}
+          </Text>
+        ))}
+      </div>
+      {onRetry ? (
+        <Button
+          type="button"
+          size="sm"
+          variant="secondary"
+          aria-busy={busy || undefined}
+          onClick={() => {
+            if (!busy) onRetry();
+          }}
+        >
+          {L.retry}
+        </Button>
+      ) : null}
+    </div>
+  );
+}
+
+/** The sentence for rows that are on their way, did not come, or draw no chart. */
+function RowsSentence({
+  held,
+  onRetry,
+}: {
+  held: HeldRows | undefined;
+  onRetry: () => void;
+}) {
+  const result = held?.result ?? null;
+  const failed = result !== null && rowsReadFailed(result);
+  return (
+    <ChartSentence
+      lines={
+        held?.again || !result
+          ? [L.placeLoading]
+          : failed
+            ? [L.placeFailed]
+            : rowsLines(result)
+      }
+      busy={held?.again}
+      onRetry={failed ? onRetry : undefined}
+    />
+  );
+}
+
+/** The one chart of a chart's own request, among the rows read. */
+const OWN = "submitted";
+
+/**
+ * DG-593: a chart's own request, which waits for approval. The returned function puts what the
+ * reader is shown where `drawn`, the drawing of `text`, would stand; null outside such a request.
+ * A chart that reads a table has the rows of this request read; `drawn` is never given a chart
+ * without them.
+ */
+export function useOwnChartReview(
+  source: ApprovalChartSource | undefined,
+  text: string,
+  reading: boolean,
+  /** The drawing is on screen, its code loaded. */
+  onScreen: boolean,
+): ((drawn: ReactNode) => ReactNode) | null {
+  const asked = source?.kind === "proposal" ? source : undefined;
+  const table = useMemo(() => readsTable(text), [text]);
+  const unreadable = useMemo(
+    () => !table && !readChart(text).chart,
+    [table, text],
+  );
+  const reads = table && asked !== undefined;
+  const targets = useMemo(
+    () =>
+      reads
+        ? [[OWN, { documentId: null, yaml: text }] as const]
+        : ([] as const),
+    [reads, text],
+  );
+  const { rows, retry } = useRequestRows(asked?.proposalId ?? null, targets);
+  const held = rows.get(OWN);
+  const result = held?.result ?? null;
+  const pending = reads && (!result || Boolean(held?.again));
+  const shown = table ? result !== null && rowsShown(result) : !unreadable;
+  // A sentence in the chart's place needs none of the drawing's code.
+  const draws = !table || result?.status === "chart";
+  useShownReport(
+    asked !== undefined,
+    asked,
+    pending ? "loading" : "ready",
+    reading && (onScreen || !draws),
+    null,
+    shown ? 0 : 1,
+  );
+  if (!asked) return null;
+  // An unreadable text is the drawing's own sentence and the text.
+  return (drawn) => {
+    if (!table) return drawn;
+    return (
+      <RowsFrame>
+        {result?.status === "chart" ? (
+          <DrawnRows result={result}>{drawn}</DrawnRows>
+        ) : (
+          <RowsSentence held={held} onRetry={() => retry(OWN)} />
+        )}
+      </RowsFrame>
+    );
+  };
+}
+
+/** What the drawing leaves out or empty, as readers are told under the published chart. */
+function gapLinesOf(result: Extract<ChartRowsResult, { status: "chart" }>) {
+  const lines = gapWords(result.gaps);
+  if (result.omittedColumns.length)
+    lines.push(
+      lines.length
+        ? CHART_ROWS_LABELS.alsoLeftOut
+        : `${CHART_ROWS_LABELS.leftOut}.`,
+    );
+  return lines;
 }
 
 /** `extension` with each saved chart's place drawn from the approval's answer. */

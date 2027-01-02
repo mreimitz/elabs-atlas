@@ -169,6 +169,10 @@ export function ManagedPublicationPage({ id }: { id: string }) {
           catalog={snapshotCatalog(snapshot)}
           kind={kind}
           placedFrom={placedFrom}
+          chartVersion={{
+            documentId: publication.documentId,
+            publicationId: publication.id,
+          }}
         />
       </div>
     </div>

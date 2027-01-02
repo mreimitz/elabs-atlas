@@ -2,7 +2,14 @@
  * A revision or pinned snapshot drawn through the shared read-only picture (`LiveCanvas`) and
  * shown as its exact text: the review page's submitted and published snapshots (DG-76).
  */
-import { lazy, Suspense, useMemo, useState, type ReactNode } from "react";
+import {
+  lazy,
+  Suspense,
+  useEffect,
+  useMemo,
+  useState,
+  type ReactNode,
+} from "react";
 import {
   StatePanel,
   Tabs,
@@ -18,6 +25,7 @@ import { compileText } from "../state/compile-text";
 import type { ComponentFiles } from "../spec/compose/resolver";
 import type { CatalogLookup } from "../spec/dialect/catalog-refs";
 import type { AssetSource } from "./document-assets";
+import type { ChartVersion } from "./charts/chart-rows";
 import { assetImagesExtension } from "./document-asset-images-extension";
 import { maskPartHeads } from "./bundle-parts-extension";
 import { structureExtension } from "./document-embeds-extension";
@@ -32,6 +40,7 @@ import {
   ApprovalChartsProvider,
   ApprovalChartsStatus,
   useApprovalCharts,
+  useOwnChartReview,
   withApprovalCharts,
   type ApprovalChartSource,
 } from "./approval-charts-view";
@@ -81,6 +90,7 @@ export function RevisionBody({
   images,
   placedFrom,
   approvalCharts,
+  chartVersion,
 }: {
   title: string;
   revision: Pick<ManagedRevision, "yaml" | "diagnostics" | "convertedCharts">;
@@ -98,6 +108,8 @@ export function RevisionBody({
   placedFrom?: PublicationSource;
   /** DG-557: this text waits for approval: its placed charts as the approval would show them. */
   approvalCharts?: ApprovalChartSource;
+  /** DG-593: the publication a chart's text is, by which the rows of its table are read. */
+  chartVersion?: ChartVersion;
 }) {
   // DG-326: a design's file never reaches the diagram compiler either; it reads as its text.
   if (
@@ -120,7 +132,16 @@ export function RevisionBody({
   if (kind === "whiteboard")
     return <BoardBody title={title} revision={revision} />;
   // DG-593: nor does a chart; without its rows it is a sentence and its exact text.
-  if (kind === "chart") return <ChartBody title={title} revision={revision} />;
+  if (kind === "chart")
+    return (
+      <ChartBody
+        key={approvalChartsKey(approvalCharts)}
+        title={title}
+        revision={revision}
+        approvalCharts={approvalCharts}
+        chartVersion={chartVersion}
+      />
+    );
   return kind === "doc" ? (
     <MarkdownBody
       key={approvalChartsKey(approvalCharts)}
@@ -350,16 +371,41 @@ function BoardBody({
   );
 }
 
-/** DG-593: a chart revision: the chart its own rows draw, and its text. */
+/** Inside a `Suspense`: reports true once all beside it is mounted, false when it goes. */
+function OnScreen({ report }: { report: (mounted: boolean) => void }) {
+  useEffect(() => {
+    report(true);
+    return () => report(false);
+  }, [report]);
+  return null;
+}
+
+/**
+ * DG-593: a chart revision: the chart its own rows draw, and its text. In a chart's own request a
+ * chart that reads a table is drawn from the rows of that request, and with `chartVersion` from
+ * those of the publication.
+ */
 function ChartBody({
   title,
   revision,
+  approvalCharts,
+  chartVersion,
 }: {
   title: string;
   revision: Pick<ManagedRevision, "yaml" | "diagnostics">;
+  approvalCharts?: ApprovalChartSource;
+  chartVersion?: ChartVersion;
 }) {
   const [tab, setTab] = useState("picture");
   const label = REVISION_LABELS.sourceLabel(title);
+  // Above the tabs, so that turning to the source neither reads again nor takes the report back.
+  const [onScreen, setOnScreen] = useState(false);
+  const review = useOwnChartReview(
+    approvalCharts,
+    revision.yaml,
+    tab === "picture",
+    onScreen,
+  );
   const sheet = (
     <Suspense
       fallback={
@@ -370,6 +416,7 @@ function ChartBody({
         text={revision.yaml}
         paper={false}
         walkthrough
+        target={chartVersion}
         invalid={(note) => (
           <div className="flex min-w-0 flex-col gap-2">
             <Text tone="muted" data-slot="revision-chart-not-drawn">
@@ -381,15 +428,16 @@ function ChartBody({
           </div>
         )}
       />
+      <OnScreen report={setOnScreen} />
     </Suspense>
   );
   return (
     <Tabs
       value={tab}
       onValueChange={setTab}
+      className="flex min-h-0 min-w-0 flex-1 flex-col"
       data-slot="revision-body"
       data-preview="chart"
-      className="flex min-h-0 min-w-0 flex-1 flex-col"
     >
       <div className="flex items-center gap-2 px-4 pt-2">
         <TabsList aria-label={REVISION_LABELS.views}>
@@ -402,7 +450,7 @@ function ChartBody({
         value="picture"
         className="mt-2 min-h-0 flex-1 overflow-y-auto px-4 pb-4 data-[state=inactive]:hidden"
       >
-        {sheet}
+        {review ? review(sheet) : sheet}
       </TabsContent>
       <TabsContent
         value="source"

@@ -391,6 +391,14 @@ export function ReviewBody({
             kind={kind}
             images={baseImages}
             placedFrom={basePlacedFrom}
+            chartVersion={
+              basePublicationId && review.proposal.targetDocumentId
+                ? {
+                    documentId: review.proposal.targetDocumentId,
+                    publicationId: basePublicationId,
+                  }
+                : undefined
+            }
             components={baseFiles}
             catalog={snapshotCatalog(review.base)}
           />

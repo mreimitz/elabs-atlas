@@ -25,6 +25,7 @@ import {
   type TableRowsAnswer,
 } from "../../spec/chart-table-rows.mjs";
 import { isAbort, isManagedApiError, type ManagedClient } from "../client";
+import type { ChartRowsResponse } from "../guards";
 import { managedClient } from "../store";
 import {
   isLoaderTimeout,
@@ -35,6 +36,7 @@ import {
 export const CHART_ROWS_LABELS = {
   loading: "Loading the rows of this chart.",
   published: "Published version",
+  asOf: (when: string) => `Rows as of ${when}.`,
   unavailable: "The rows of this chart cannot be shown to you.",
   empty: "The table has no rows for this chart.",
   noneDrawn: "None of the table's rows can be placed in this chart.",
@@ -63,13 +65,30 @@ export interface ChartVersion {
 export interface ChartRowsTarget extends ChartVersion {
   /** The stored text of that version. */
   readonly text: string;
+  /** The rows that go out with this request, in place of the version's. */
+  readonly proposalId?: string;
 }
 
-export interface ChartRowsOptions {
+/** What the route says of rows fixed with a publication or a request; live rows carry none. */
+export interface RowsFacts {
+  /** The day the rows were taken. */
+  readonly asOf?: string;
+  /** Of a request: what of these rows is left empty, in sentences. */
+  readonly notes?: readonly string[];
+  /** Of a request: the table has rows newer than these. */
+  readonly newerRows?: boolean;
+  /** Of a request: why the approval would refuse the chart. */
+  readonly cannotPublish?: readonly string[] | null;
+}
+
+interface ReadOptions {
   readonly signal?: AbortSignal;
-  readonly client?: ChartRowsClient;
   readonly clock?: LoaderClock;
   readonly timeoutMs?: number;
+}
+
+export interface ChartRowsOptions extends ReadOptions {
+  readonly client?: ChartRowsClient;
 }
 
 export type ChartRowsProblem =
@@ -86,6 +105,7 @@ export type ChartRowsProblem =
   | "failed";
 
 interface Problem {
+  readonly facts?: RowsFacts;
   readonly status: "problem";
   readonly problem: ChartRowsProblem;
   readonly message: string;
@@ -100,6 +120,7 @@ interface Drawn {
   readonly omittedColumns: readonly string[];
   /** What the rows route answered; null for a chart with its own rows. */
   readonly answer: TableRowsAnswer | null;
+  readonly facts?: RowsFacts;
 }
 
 export type ChartRowsResult =
@@ -109,7 +130,7 @@ export type ChartRowsResult =
       readonly documentId: string;
       readonly publicationId: string;
     }
-  | { readonly status: "unavailable" }
+  | { readonly status: "unavailable"; readonly facts?: RowsFacts }
   | Problem;
 
 /** What a place shows: `published` is followed, and named on the chart it stands for. */
@@ -220,6 +241,13 @@ export function chartWithRows(
   };
 }
 
+/** `asOf` is on every answer about fixed rows and on no other. */
+function factsOf({ asOf, notes, newerRows, cannotPublish }: RowsFacts) {
+  return asOf === undefined
+    ? {}
+    : { facts: { asOf, notes, newerRows, cannotPublish } };
+}
+
 function failure(error: unknown): ChartRowsResult {
   if (isAbort(error)) throw error;
   if (isLoaderTimeout(error))
@@ -237,15 +265,12 @@ function failure(error: unknown): ChartRowsResult {
   return problem("failed", CHART_ROWS_LABELS.failed);
 }
 
-/**
- * The rows of one saved version of a chart, and the chart drawn from them. A text with its own
- * rows is answered from itself, without a request. Rejects only when `signal` aborts.
- */
-export async function loadChartRows(
-  target: ChartRowsTarget,
-  { signal, client = managedClient(), clock, timeoutMs }: ChartRowsOptions = {},
+/** The chart of `text` with what `read` answers; a text with its own rows is not read for. */
+async function drawnFrom(
+  text: string,
+  read: (signal: AbortSignal) => Promise<ChartRowsResponse>,
+  options: ReadOptions,
 ): Promise<ChartRowsResult> {
-  const { documentId, revisionId, publicationId, text } = target;
   if (!readsTable(text)) {
     const { chart, diagnostics } = readChart(text);
     return chart
@@ -260,29 +285,68 @@ export async function loadChartRows(
       : problem("chart", errorOf(diagnostics) ?? CHART_ROWS_LABELS.failed);
   }
   try {
-    const response = await withDeadline(
-      (bounded) =>
-        client.readChartRows(
-          documentId,
-          publicationId
-            ? { publicationId }
-            : { revisionId: revisionId as string },
-          bounded,
-        ),
-      { signal, clock, timeoutMs },
-    );
+    const response = await withDeadline(read, options);
     if (response.status === "published")
       return {
         status: "published",
         documentId: response.documentId,
         publicationId: response.publicationId,
       };
-    if (response.status === "unavailable") return { status: "unavailable" };
+    if (response.status === "unavailable")
+      return { status: "unavailable", ...factsOf(response) };
     const { status: _status, hiddenColumns, ...answer } = response;
-    return chartWithRows(text, { ...answer, hidden: hiddenColumns });
+    return {
+      ...chartWithRows(text, { ...answer, hidden: hiddenColumns }),
+      ...factsOf(response),
+    };
   } catch (error) {
     return failure(error);
   }
+}
+
+/**
+ * The rows of one saved version of a chart, and the chart drawn from them. A text with its own
+ * rows is answered from itself, without a request. Rejects only when `signal` aborts.
+ */
+export function loadChartRows(
+  target: ChartRowsTarget,
+  { client = managedClient(), ...options }: ChartRowsOptions = {},
+): Promise<ChartRowsResult> {
+  const { documentId, revisionId, publicationId, proposalId, text } = target;
+  return drawnFrom(
+    text,
+    (signal) =>
+      client.readChartRows(
+        documentId,
+        proposalId
+          ? { proposalId }
+          : publicationId
+            ? { publicationId }
+            : { revisionId: revisionId as string },
+        signal,
+      ),
+    options,
+  );
+}
+
+/**
+ * `loadChartRows` for the chart a request itself submits, asked by the request alone: a review
+ * does not name the submitted document.
+ */
+export function loadSubmittedRows(
+  { proposalId, text }: { readonly proposalId: string; readonly text: string },
+  {
+    client = managedClient(),
+    ...options
+  }: ReadOptions & {
+    readonly client?: Pick<ManagedClient, "readProposalChartRows">;
+  } = {},
+): Promise<ChartRowsResult> {
+  return drawnFrom(
+    text,
+    (signal) => client.readProposalChartRows(proposalId, signal),
+    options,
+  );
 }
 
 /**

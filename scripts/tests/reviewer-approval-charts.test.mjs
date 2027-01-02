@@ -13,6 +13,7 @@ import { fileURLToPath } from "node:url";
 import { installDom } from "./helpers/story-studio-dom.mjs";
 import { ssrTestServer } from "./helpers/vite-server.mjs";
 import { managedValidator, uuid } from "./helpers/managed-ui-fixtures.mjs";
+import { TABLE_CHART } from "./helpers/table-chart.mjs";
 import {
   OWNED_CHART_REFUSALS,
   ownedChartMessage,
@@ -1431,7 +1432,10 @@ test("the comparison speaks of readers only once a chart is drawn from the answe
     (_url, call) =>
       call === 1
         ? read.promise
-        : respond(200, answer([named(0, A, "x", { readsTable: true })])),
+        : respond(
+            200,
+            answer([named(0, A, "x", { readsTable: true, yaml: TABLE_CHART })]),
+          ),
     async (host, { asked }) => {
       await openTab(host, COMPARE_LABELS.visual);
       await until(() => asked.length === 1, "the read");
@@ -1441,9 +1445,15 @@ test("the comparison speaks of readers only once a chart is drawn from the answe
       await until(() => button(host, L.retry), "the failure");
       assert.equal(now(), PREVIEW_LABELS.markdown, "after a failure");
       await click(button(host, L.retry));
-      await until(() => places(host).includes(L.readsTable), "its sentence");
+      // The place of a chart that reads a table asks for its rows.
+      await until(
+        () => places(host).includes(L.rowsUnavailable),
+        "its sentence",
+      );
       assert.equal(now(), PREVIEW_LABELS.markdown, "rows not shown");
     },
+    undefined,
+    { readChartRows: async () => ({ status: "unavailable" }) },
   );
 });
 

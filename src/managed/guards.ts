@@ -6101,6 +6101,24 @@ export function parseChartRows(
   };
 }
 
+/** DG-593: `GET /proposals/{id}/chart-rows` (`readProposalChartRows`), the `ProposalChartRows` schema. */
+export type ProposalChartRowsResponse = Exclude<
+  ChartRowsResponse,
+  { status: "published" }
+>;
+
+/** Rows fixed with the request, or none: never live rows or the version in Public. */
+export function parseProposalChartRows(
+  value: unknown,
+  where = "ProposalChartRows",
+): ProposalChartRowsResponse {
+  const answer = parseChartRows(value, where);
+  if (answer.status === "published") fail(`${where}.status`);
+  if (answer.status === "rows" && answer.asOf === undefined)
+    fail(`${where}.asOf`);
+  return answer;
+}
+
 /** `PublicationSnapshot` (`getPublicationSnapshot`): one publication's pinned render snapshot. */
 export interface PublicationSnapshot {
   publication: Publication;

@@ -76,6 +76,10 @@ import {
  *   rows, people, …}`, `{status: "published", documentId, publicationId}` or
  *   `{status: "unavailable", asOf?, cannotPublish?}` (table-row-services.mjs
  *   `chartRows`).
+ * - `GET /api/v1/proposals/{proposalId}/chart-rows` (DG-593): the same for the
+ *   chart a request itself submits, asked by the request alone; no answer,
+ *   refusal or header names the submitted document. A request that submits no
+ *   chart reading a table is the 400 of a malformed request.
  * - `POST /api/v1/tables/{tableId}/rows/erase` (DG-615, slice S5): `{rows:
  *   [{rowId}], dryRun?}`, 1 to 500 rows; erases them for good (with their
  *   changes, link entries and comments), under the same rights as the
@@ -150,8 +154,8 @@ const ANSWER_METHODS = Object.freeze([
 // Optional in the adapter as the erase; without them their routes answer 503.
 const PUBLISH_METHODS = Object.freeze(["publishPlan", "publishRequest"]);
 // DG-593: the rows of a chart that reads a table. Optional in the adapter as
-// the erase; without it the route answers 503.
-const CHART_METHODS = Object.freeze(["chartRows"]);
+// the erase; without them their routes answer 503.
+const CHART_METHODS = Object.freeze(["chartRows", "requestChartRows"]);
 export const ROWS_BODY_BYTES = MAX_ROUTE_BODY_BYTES;
 export const QUERY_BODY_BYTES = 64 * 1024;
 const FILTER_QUERY_CHARS = 4096;
@@ -1109,6 +1113,22 @@ export const tableRowRoutes = defineRoutes([
           ...query,
           publishChecks: blockingChartChecks,
         }),
+      }),
+    ),
+  },
+  {
+    // DG-593: the same for the chart a request itself submits.
+    name: "proposal-chart-rows",
+    method: "GET",
+    path: "/api/v1/proposals/{proposalId}/chart-rows",
+    handler: rowsRoute(
+      { query: noQuery, names: "proposalId", holdMs: TABLE_ROWS_WAIT_MS },
+      async ({ actor, tableId: proposalId, tableRows }) => ({
+        status: 200,
+        body: await optionalOf(
+          tableRows,
+          "requestChartRows",
+        )({ actor, proposalId, publishChecks: blockingChartChecks }),
       }),
     ),
   },

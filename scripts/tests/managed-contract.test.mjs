@@ -357,7 +357,10 @@ const ADMIN_ANSWER_OPERATIONS = Object.freeze([
 ]);
 // DG-593: the rows a chart that reads a table is drawn from, read under the
 // rows API's credential rules.
-const CHART_ROW_OPERATIONS = Object.freeze(["readChartRows"]);
+const CHART_ROW_OPERATIONS = Object.freeze([
+  "readChartRows",
+  "readProposalChartRows",
+]);
 const PERSONAL_API_KEY_OPERATIONS = Object.freeze([
   ...CHART_ROW_OPERATIONS,
   "getStoryRenderImage",
@@ -2703,6 +2706,8 @@ const TABLE_ROW_ROUTES = {
 // DG-593: the rows of a chart that reads a table.
 const CHART_ROW_ROUTES = {
   "GET /api/v1/charts/{documentId}/rows": "chart-rows",
+  // Of the chart a request itself submits, asked by the request.
+  "GET /api/v1/proposals/{proposalId}/chart-rows": "proposal-chart-rows",
 };
 
 // DG-585: the people a person cell can name.
@@ -3192,6 +3197,48 @@ test("DG-593 chart rows: mounted, a read under the version's right, one of three
   assert.ok(
     schemas.Error.properties.code.description.includes("too-large-to-draw"),
   );
+});
+
+test("DG-593 the rows of a submitted chart: asked by the request alone, and no answer has a place for a document", () => {
+  const key = "GET /api/v1/proposals/{proposalId}/chart-rows";
+  const op = operations.find(
+    (item) => item.operationId === "readProposalChartRows",
+  );
+  assert.equal(`${op.method.toUpperCase()} ${op.path}`, key);
+  const sample = "0b8f6c1e-3a52-4d7e-9c41-5f2a7d9e1b30";
+  const route = managedRoute(op.path.replace(/\{[^}]+\}/g, sample), "GET");
+  assert.equal(route?.name, CHART_ROW_ROUTES[key]);
+  assert.equal(op["x-work-item"], "DG-593");
+  assert.equal(op["x-authorization-action"], "proposal.read");
+  assert.deepEqual(
+    op.parameters.map((p) => [p.name, p.in, p.required]),
+    [["proposalId", "path", true]],
+  );
+  for (const code of [400, 401, 403, 404, 422, 429, 500, 503])
+    assert.ok(op.responses[code], String(code));
+  assert.equal(
+    op.responses[200].headers["Cache-Control"].schema.const,
+    "no-store",
+  );
+  const { $ref } = op.responses[200].content["application/json"].schema;
+  assert.equal($ref, "#/components/schemas/ProposalChartRows");
+  // The fixed rows and the unavailable answer of `ChartRows`, and nothing else.
+  const answers = schemas.ProposalChartRows.oneOf.map((answer) => {
+    const [, index] = /^#\/components\/schemas\/ChartRows\/oneOf\/(\d)$/.exec(
+      answer.$ref,
+    );
+    return schemas.ChartRows.oneOf[index];
+  });
+  assert.deepEqual(
+    answers.map((answer) => answer.properties.status.const),
+    ["rows", "unavailable"],
+  );
+  for (const answer of answers) {
+    assert.equal(answer.additionalProperties, false);
+    assert.ok("asOf" in answer.properties);
+    for (const name of ["documentId", "publicationId", "rowsVersion"])
+      assert.ok(!(name in answer.properties), name);
+  }
 });
 
 test("DG-584 rows API: mounted, session or one API key, decided actions, the rows refusals", () => {

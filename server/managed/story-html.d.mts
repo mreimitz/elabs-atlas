@@ -19,6 +19,8 @@ export function sanitizeHtml(
     customColours?: boolean;
     /** DG-610: the parts of `source` a formula wrote, `[from, to)`, in text order. */
     generated?: readonly (readonly [number, number])[];
+    /** DG-610: the result also holds `rootText`. */
+    withRootText?: boolean;
   },
 ): {
   html: string;
@@ -32,6 +34,8 @@ export function sanitizeHtml(
     icon?: string;
     style?: StoryColourStyle;
   }[];
+  /** DG-610: the text holds words outside every element; only with `withRootText`. */
+  rootText?: boolean;
 };
 /** DG-610: the compiled slides that may draw custom colours; only the compiler adds one. */
 export function allowSlideColours(slide: object): void;

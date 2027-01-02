@@ -7,6 +7,15 @@ import { DIGEST_DESIGNS, DIGEST_STORIES } from "./story-render-digest.mjs";
 
 const styled = (value) => `<span style="${value}">word</span>`;
 
+/** Slide bodies that draw `#1f5f32` from an attribute right behind a word ending in `name=`. */
+export const ATTRIBUTE_BEHIND_A_WORD = [
+  'The attribute color=\n:::callout{color="#1f5f32"}\nWords\n:::',
+  'The attribute color=\n\n:::callout{color="#1f5f32"}\nWords\n:::',
+  '::stat{value="42" label=style= color="#1f5f32"}',
+  ':::callout{title=style= color="#1f5f32"}\nWords\n:::',
+  ':::callout{title=color= background-color="#1f5f32"}\nWords\n:::',
+];
+
 /** `[name, text]`: each text holds a `style` that neither cleaner may let through off brand. */
 export const STYLE_ATTACKS = [
   ["a CSS escape in the property", styled("\\63olor: #f00")],

@@ -23,10 +23,12 @@ import { waitingScreenDocument } from "./story-waiting.mjs";
 /** The most characters of each colour value a refusal lists. */
 export const MAX_COLOUR_VALUE_LENGTH = 120;
 
-// A value is looked at, not taken: another attribute may start inside what only looks like one (a
-// quote in prose or in code), and is found as well. Each look ends at the next quote of its kind.
+// A value is looked at, not taken, quoted or not: another attribute may start inside what only looks
+// like one (a quote in prose or in code, a word behind `color=` in prose), and is found as well.
+// Linear: each look ends at the next quote of its kind, an unquoted one at the next `=` or space, so
+// no two looks of a kind cover the same text; a run of spaces belongs to the one name before it.
 const BODY_COLOUR_ATTRIBUTE =
-  /\b(?:style|color|bgcolor)\s*=\s*(?:"(?=([^"]*)")|'(?=([^']*)')|([^\s"'=<>`]+))/gi;
+  /\b(?:style|color|bgcolor)\s*=\s*(?:"(?=([^"]*)")|'(?=([^']*)')|(?=([^\s"'=<>`]+)))/gi;
 
 // An HTML tag is read attribute by attribute (`tagAttributes`), never as one pattern, which would
 // need a step of the pattern's stack for each of a tag's attributes. An attribute cannot hold a

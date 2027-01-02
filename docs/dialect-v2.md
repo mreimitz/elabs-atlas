@@ -1203,6 +1203,26 @@ of its text may carry one `style` with `color`, `background-color` or both:
 <span style="color: #1f5f32; background-color: #f2faf4">Live</span>
 ```
 
+A box or an element, such as a callout or a card, takes the same two as attributes, each at most
+once, in any quoting of a directive's attribute:
+
+```markdown
+:::box{#b-a x=10 y=10 w=40 h=30 color="#1f5f32" background-color="#f5f0dc"}
+Words in the box.
+:::
+```
+
+- Each attribute is one of the colour forms above. Another value is dropped with an error (L-103),
+  and on brand both are refused (L-103). Text in the box is drawn in the box's text colour; an
+  element or a `style` inside with a colour of its own, and a part the design colours, such as a
+  link or a highlight, keep theirs. The element a box names with `primitive=` shows the box's ground.
+- Titles, subtitles, plain text outside a box or an element, embeds and slide headers take neither
+  attribute.
+- A blank line ends an HTML block, so `<div style="…">` followed by a blank line colours nothing. The
+  story gets a warning (L-103); give a box or an element the colours instead.
+
+For a `style`:
+
 - The value is one or two declarations, at most 200 characters, each a property in lower case, `:`
   and one of the colour forms above. Names, `var(…)`, `!important`, comments, escapes and every other
   property are refused.

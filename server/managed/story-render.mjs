@@ -653,7 +653,33 @@ const PART_ORDER = {
   step: ["icon", "title", "date", "body"],
 };
 
-function renderPrimitive(ctx, node) {
+/**
+ * DG-610: the colours the compiler read from a box's or an element's own attributes, as CSS. They
+ * are read again here, so only accepted colours are written, and only on a slide that may.
+ */
+function ownColours(ctx, colours) {
+  if (!ctx.customColours || !colours || typeof colours !== "object")
+    return null;
+  return storyColourStyle(storyStyleText(colours));
+}
+
+/**
+ * DG-610: how the element that a box names is drawn when the box has `colours` (`ownColours`): in
+ * the box's text colour, and without a ground of its own where the box has one, so that the box's
+ * ground shows once, over the whole box. `transparent` is written here only: no author's
+ * attribute and no stored node can give it.
+ */
+function leafStyle(colours) {
+  if (!colours) return "";
+  const text = colours.color ? storyStyleText({ color: colours.color }) : "";
+  const ground = colours["background-color"]
+    ? "background-color:transparent"
+    : "";
+  return [text, ground].filter(Boolean).join(";");
+}
+
+/** `style`, when given, stands for the node's own colours: the element a box names has none. */
+function renderPrimitive(ctx, node, style = null) {
   const name = String(node.name ?? "");
   if (!NAME.test(name)) return "";
   const def = ctx.manifest.primitives?.[name] ?? { attributes: {} };
@@ -706,7 +732,9 @@ function renderPrimitive(ctx, node) {
     seen.add(key);
     inner += parts.get(key);
   }
-  return `<div${attr("data-primitive", name)}${flags}${nodeAttributes(ctx, node)}>${inner}</div>`;
+  const colours = style === null ? ownColours(ctx, node.colours) : null;
+  const drawn = colours ? storyStyleText(colours) : style;
+  return `<div${attr("data-primitive", name)}${flags}${drawn ? attr("style", drawn) : ""}${nodeAttributes(ctx, node)}>${inner}</div>`;
 }
 
 const percent = (value) =>
@@ -714,11 +742,16 @@ const percent = (value) =>
 
 function renderBox(ctx, node) {
   const style = `left: ${percent(node.x)}%; top: ${percent(node.y)}%; width: ${percent(node.w)}%; height: ${percent(node.h)}%;${Number.isInteger(node.z) ? ` z-index: ${node.z};` : ""}`;
+  const colours = ownColours(ctx, node.colours);
   const leaf =
     node.primitive && typeof node.primitive === "object"
-      ? renderPrimitive(ctx, { type: "primitive", ...node.primitive })
+      ? renderPrimitive(
+          ctx,
+          { type: "primitive", ...node.primitive },
+          leafStyle(colours),
+        )
       : "";
-  return `<div data-box="true"${attr("style", style)}${nodeAttributes(ctx, node)}>${leaf}${renderNodes(ctx, node.children ?? [])}</div>`;
+  return `<div data-box="true"${attr("style", colours ? `${style} ${storyStyleText(colours)};` : style)}${nodeAttributes(ctx, node)}>${leaf}${renderNodes(ctx, node.children ?? [])}</div>`;
 }
 
 function renderEmbed(ctx, node) {

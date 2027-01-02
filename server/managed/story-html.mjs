@@ -264,7 +264,7 @@ function styleRefusal(name, styles, rawAttributes, made) {
 }
 
 /**
- * Sanitizes `source`: `{ html, text, problems, elements }`.
+ * Sanitizes `source`: `{ html, text, problems, elements }`, and `rootText` when asked for.
  * - `vocabulary` `{ pattern: RegExp, issued: Set<string> }` the template's class vocabulary.
  * - `markdown` true when `source` is Markdown that may hold inline HTML: code spans are kept
  *   as they are.
@@ -274,6 +274,7 @@ function styleRefusal(name, styles, rawAttributes, made) {
  * - `customColours` (DG-610) exactly true when the story's own text says `brand: off`; anything
  *   else is on brand. `generated` `[[from, to]]` the parts of `source` a formula wrote, in text
  *   order and apart from each other: a tag that touches one takes no style.
+ * - `withRootText` (DG-610) true: the result also says whether words stand outside every element.
  * `problems` `[{ code, message, at }]`, `at` an index into `source`; `text` the text outside
  * tags (for budgets and the colour scan); `elements` the kept elements in document order,
  * `{ tag, classes, parent, text, icon?, style? }`, `parent` an index into `elements` or -1,
@@ -288,6 +289,7 @@ export function sanitizeHtml(
     icon = null,
     customColours = false,
     generated = [],
+    withRootText = false,
   } = {},
 ) {
   const colours = customColours === true;
@@ -312,8 +314,12 @@ export function sanitizeHtml(
   const ownText = [];
   const holdsChild = [];
   const starts = [];
+  let rootText = false;
   const holdsText = (value) => {
-    if (!open.length) return;
+    if (!open.length) {
+      rootText ||= /\S/.test(value);
+      return;
+    }
     const index = openIndex.at(-1);
     ownText[index] = (ownText[index] ?? "") + value;
     if (/\S/.test(value)) elements[index].text = true;
@@ -535,5 +541,11 @@ export function sanitizeHtml(
         starts[index],
       );
   });
-  return { html, text, problems, elements };
+  return {
+    html,
+    text,
+    problems,
+    elements,
+    ...(withRootText ? { rootText } : {}),
+  };
 }

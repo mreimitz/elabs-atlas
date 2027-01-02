@@ -129,3 +129,34 @@ test("a copy of a compiled slide has no colours", () => {
   for (const slide of [{ ...deck.slide }, structuredClone(deck.slide)])
     assert.doesNotMatch(markupOf({ ...deck, slide }), COLOUR);
 });
+
+// DG-610 (S4): the colours of a box and of an element, on every path above.
+const OWN = 'color="#1f5f32" background-color="#f5f0dc"';
+const ownText = (brand) =>
+  storyText(
+    `:::box{#b-a x=10 y=10 w=40 h=30 animate=slide-up reveal=1 ${OWN}}\nBoxed\n:::\n\n:::callout{${OWN}}\nWords\n:::`,
+    brand,
+  );
+const OWN_COLOURS = /color:#1f5f32;background-color:#f5f0dc/g;
+
+test("the editor, the player, the print page and template compare draw a box's and an element's colours", async () => {
+  const draws = async (text) => ({
+    editor: ui
+      .editorDeck(text, { manifest, contract, defaulted: false })
+      .deck.map(markupOf),
+    compare: ui
+      .drawUnder(text, { manifest, contract })
+      .map(({ markup }) => markup),
+    "player and print": [
+      markupOf((await sources(text).slide(scene("s-a"))).slide),
+    ],
+  });
+  for (const [path, slides] of Object.entries(
+    await draws(ownText("brand: off")),
+  ))
+    assert.equal(slides.join("").match(OWN_COLOURS)?.length, 2, path);
+  for (const [path, slides] of Object.entries(await draws(ownText("")))) {
+    assert.match(slides.join(""), /Boxed/, path);
+    assert.doesNotMatch(slides.join(""), /1f5f32|f5f0dc/, path);
+  }
+});

@@ -75,6 +75,7 @@ import {
   resolveFormulas,
 } from "../../src/spec/document-formulas.mjs";
 import {
+  CUSTOM_COLOUR_FORMS,
   canonicalColour,
   parseCustomColour,
   readBrand,
@@ -462,6 +463,10 @@ function contrastRatio(a, b) {
 
 /** DG-610: text in or on a custom colour below this contrast gets a warning (WCAG AA). */
 const CUSTOM_COLOUR_CONTRAST = 4.5;
+/** DG-610: the attributes that give a box or an element its own colours, off brand only. */
+const COLOUR_ATTRIBUTES = ["color", "background-color"];
+/** DG-610: an opening tag, neither closed nor void, at the end of an HTML text. */
+const OPEN_TAG_AT_END = /^<(?!(?:br|img)\b)([a-z][a-z0-9]*)\b[^<]*>$/i;
 /** Whether an ink or ground in `checkContrast` is a custom colour, not a role's name. */
 const isCustom = (colour) => typeof colour === "object" && colour !== null;
 
@@ -1105,7 +1110,17 @@ export function compilePresentation(text, contract, resolver, options = {}) {
     const regions = [];
     for (const [name, nodes] of regionNodes) {
       const def = defs.get(name) ?? null;
-      const ctx = { region: name, def, parent: "@region" };
+      const ctx = {
+        region: name,
+        def,
+        parent: "@region",
+        // DG-610: what a box or an element stands on, for the contrast of custom colours.
+        paint: {
+          ink: surfaceRoles?.ink,
+          back: surfaceRoles?.background,
+          reported: new Set(),
+        },
+      };
       const children = compileNodes(nodes, ctx);
       regions.push({ name, nodes: children.nodes });
       if (def) checkRegion(def, name, nodes, children);
@@ -1229,6 +1244,14 @@ export function compilePresentation(text, contract, resolver, options = {}) {
               node === slide.title ? "key-phrase" : "highlight",
             ),
           });
+          checkContrast(
+            [],
+            { ...where, region: ctx.region, line: node.line },
+            {
+              paint: ctx.paint,
+              rootText: /\S/.test(text),
+            },
+          );
           texts.push(plainText(text));
           out.lines.push(plainText(text));
           if (node === slide.title) {
@@ -1319,6 +1342,7 @@ export function compilePresentation(text, contract, resolver, options = {}) {
         icon: iconProblem,
         customColours,
         generated,
+        withRootText: true,
       });
       for (const problem of result.problems)
         report(problem.code, "error", problem.message, at(problem.at));
@@ -1326,7 +1350,11 @@ export function compilePresentation(text, contract, resolver, options = {}) {
       for (const element of result.elements)
         for (const name of element.classes)
           if (name.startsWith("t-")) state.scales.add(name);
-      checkContrast(result.elements, at(0));
+      checkContrast(result.elements, at(0), {
+        paint: ctx.paint,
+        rootText: result.rootText,
+      });
+      if (html && customColours) checkColoursText(shown, result.elements, at);
       const rows = shown.split("\n");
       let listItems = 0;
       let fragments = 0;
@@ -1351,6 +1379,34 @@ export function compilePresentation(text, contract, resolver, options = {}) {
         lines: rows.map((r) => plainText(r)).filter(Boolean),
         listItems,
       };
+    }
+
+    /**
+     * DG-610: a styled tag at the end of an HTML text was closed there, by a blank line or by a
+     * directive on the next line, so what the author wrote below it takes none of the colours.
+     */
+    function checkColoursText(source, elements, at) {
+      const start = source.lastIndexOf("<");
+      const tag = OPEN_TAG_AT_END.exec(source.slice(start).trimEnd());
+      let index = elements.length - 1;
+      if (!tag || elements[index]?.tag !== tag[1].toLowerCase()) return;
+      // The tags straight around it, with nothing else in them, colour nothing either.
+      while (!elements[index].style && !elements[index].text) {
+        if (index === 0 || elements[index].parent !== index - 1) return;
+        index--;
+      }
+      const { tag: name, style, text } = elements[index];
+      if (!style || text) return;
+      report(
+        "L-103",
+        "warn",
+        `The style of <${name}> colours nothing: the element ends right after its opening tag. Give a box or an element the colours instead: :::box{… ${COLOUR_ATTRIBUTES.filter(
+          (key) => style[key],
+        )
+          .map((key) => `${key}="${style[key]}"`)
+          .join(" ")}}.`,
+        at(start),
+      );
     }
 
     /**
@@ -1399,9 +1455,19 @@ export function compilePresentation(text, contract, resolver, options = {}) {
     /**
      * `elements` with the ink and ground each is drawn in: role names, or (DG-610) a custom colour
      * `{ name, rgb }`, the colour as written out and as the three numbers seen on its ground.
+     * `paint` is what the text stands on, which counts where a box or an element around it has a
+     * custom colour; `rootText`: the text holds words outside every element.
      */
-    function checkContrast(elements, at) {
-      if (!surfaceRoles && !elements.some((element) => element.style)) return;
+    function checkContrast(elements, at, { paint, rootText = false } = {}) {
+      const painted = isCustom(paint?.ink) || isCustom(paint?.back);
+      if (painted && rootText)
+        checkCustomPair(paint.ink, paint.back, paint.reported, at);
+      if (
+        !surfaceRoles &&
+        !painted &&
+        !elements.some((element) => element.style)
+      )
+        return;
       const inks = [];
       const backs = [];
       const sizes = [];
@@ -1410,6 +1476,8 @@ export function compilePresentation(text, contract, resolver, options = {}) {
       // text sits: `deferred[index]` the failure to report for text too small or too light.
       const deferred = [];
       const reported = new Set();
+      const rootInk = painted ? paint.ink : surfaceRoles?.ink;
+      const rootBack = painted ? paint.back : surfaceRoles?.background;
       const rules = contract.contrast ?? {};
       const scale = contract.scale ?? {};
       const weightOf = contract.classes?.weight ?? {};
@@ -1422,8 +1490,8 @@ export function compilePresentation(text, contract, resolver, options = {}) {
       };
       elements.forEach((element, index) => {
         const root = element.parent === -1;
-        let ink = root ? surfaceRoles?.ink : inks[element.parent];
-        const behind = root ? surfaceRoles?.background : backs[element.parent];
+        let ink = root ? rootInk : inks[element.parent];
+        const behind = root ? rootBack : backs[element.parent];
         let back = behind;
         let size = root ? null : sizes[element.parent];
         let weight = root ? regular : weights[element.parent];
@@ -1474,7 +1542,8 @@ export function compilePresentation(text, contract, resolver, options = {}) {
         weights[index] = weight;
         if (isCustom(ink) || isCustom(back)) {
           deferred[index] = null;
-          if (element.text) checkCustomPair(ink, back, reported, at);
+          if (element.text)
+            checkCustomPair(ink, back, painted ? paint.reported : reported, at);
           return;
         }
         if (!surfaceRoles) return;
@@ -1564,17 +1633,61 @@ export function compilePresentation(text, contract, resolver, options = {}) {
       return { name, ...parseCustomColour(name) };
     }
 
-    /**
-     * The ground a custom background makes on `behind`. A fully transparent one shows `behind`;
-     * where it took a fill class's ground away (`replaced`), the pair is the author's own making,
-     * so `behind` comes back as a custom ground, under its own name.
-     */
+    /** The ground a custom background makes on `behind`; a fully transparent one shows `behind`. */
     function customGround(name, behind, replaced) {
       const colour = customColour(name);
-      if (colour.alpha !== 0)
-        return { name, rgb: laidOn(colour, rgbOf(behind)) };
+      return colour.alpha === 0
+        ? shownThrough(behind, replaced)
+        : { name, rgb: laidOn(colour, rgbOf(behind)) };
+    }
+
+    /**
+     * `behind` as the ground of what has none of its own. Where a fill's ground was taken away
+     * (`replaced`), the pair is the author's own making, so `behind` comes back as a custom
+     * ground, under its own name.
+     */
+    function shownThrough(behind, replaced) {
       if (!replaced || behind === undefined || isCustom(behind)) return behind;
       return { name: roleName(behind), rgb: rgbOf(behind) };
+    }
+
+    /**
+     * DG-610: what stands in a box or an element on `paint`: its tone's and its classes' roles,
+     * then its own colours, which win as they do when drawn. `onBox`: it is the element a box names
+     * and the box has these `colours`, so the ground is the box's, which `paint` holds already.
+     */
+    function paintOf(paint, { classes = [], tone, colours, onBox = false }) {
+      if (!customColours || !c) return paint;
+      let { ink, back } = paint;
+      const surface = contract.surfaces?.[tone];
+      for (const fill of [
+        c.fillClasses[`pr-fill-${tone}`] ?? surface,
+        ...classes.map((name) => c.fillClasses[name]),
+      ])
+        if (fill) {
+          back = fill.background;
+          ink = fill.ink ?? ink;
+        }
+      for (const name of classes) ink = c.inkClasses[name] ?? ink;
+      const ground = colours?.["background-color"];
+      const replaced = back !== paint.back;
+      if (ground)
+        back = onBox
+          ? shownThrough(paint.back, replaced)
+          : customGround(ground, paint.back, replaced);
+      if (colours?.color) ink = customColour(colours.color);
+      return ink === paint.ink && back === paint.back
+        ? paint
+        : { ink, back, reported: new Set() };
+    }
+
+    /** Measures the words an element takes from its attributes, where `paint` has a custom colour. */
+    function checkOwnWords(schema, attributes, paint, at) {
+      const words = Object.entries(attributes).some(
+        ([key, value]) =>
+          schema?.[key]?.type === "string" && /\S/.test(String(value)),
+      );
+      checkContrast([], at, { paint, rootText: words });
     }
 
     /** A role as a message names it, with its colour. */
@@ -1606,6 +1719,42 @@ export function compilePresentation(text, contract, resolver, options = {}) {
       if (reported.has(message)) return;
       reported.add(message);
       report("L-109", "warn", message, at);
+    }
+
+    /**
+     * DG-610: the colours a box or an element sets with `color=` and `background-color=`, each in
+     * canonical form, and `keys`, the attributes read here. One the design declares for the element
+     * (`schema`) keeps the design's meaning. On brand both are refused, as a colour in a style is.
+     */
+    function ownColours(node, schema, at) {
+      const what = `${node.form === "leaf" ? "::" : ":::"}${node.name}`;
+      const keys = new Set();
+      const colours = {};
+      for (const key of COLOUR_ATTRIBUTES) {
+        const attribute = node.attributes.find((a) => a.key === key);
+        if (!attribute || Object.hasOwn(schema ?? {}, key)) continue;
+        keys.add(key);
+        const { value } = attribute;
+        // Without the design, a word may be a value that the design declares.
+        if (!c && !colourLiteralIn(value)) continue;
+        const colour = customColours ? parseCustomColour(value) : null;
+        if (colour) {
+          colours[key] = canonicalColour(colour);
+          continue;
+        }
+        const all = [...value.slice(0, 82)];
+        const written =
+          all.slice(0, 40).join("") + (all.length > 40 ? "..." : "");
+        report(
+          "L-103",
+          "error",
+          customColours
+            ? `The ${key} of ${what} is removed: ${JSON.stringify(written)} is not an accepted colour. Write ${key}="#1f8f52"; a colour is ${CUSTOM_COLOUR_FORMS}.`
+            : `Literal colour ${written} in the ${key} of ${what}; use a u-ink-… or pr-fill-… class.`,
+          at,
+        );
+      }
+      return { keys, colours: Object.keys(colours).length ? colours : null };
     }
 
     function scanColour(value, at) {
@@ -1749,9 +1898,20 @@ export function compilePresentation(text, contract, resolver, options = {}) {
       const link = linkOf(node, at);
       if (classes.includes(FRAGMENT) && !build.reveal && !build.only)
         state.fragmentElements++;
+      const def = c?.primitives.get(node.name);
+      const own =
+        node.name === "box"
+          ? ownColours(node, boxLeaf(node)?.attributes, at)
+          : TRANSPARENT.has(node.name) ||
+              node.name === "incremental" ||
+              EMBEDS.has(node.name) ||
+              (c && !def)
+            ? { keys: new Set(), colours: null }
+            : ownColours(node, def?.attributes, at);
       for (const attribute of node.attributes)
         if (
           !elementKey(node, attribute.key) &&
+          !own.keys.has(attribute.key) &&
           attribute.key !== "ref" &&
           colourLiteralIn(attribute.value)
         )
@@ -1762,8 +1922,9 @@ export function compilePresentation(text, contract, resolver, options = {}) {
         ...(classes.length ? { classes } : {}),
         ...(Object.keys(build).length ? { build } : {}),
         ...(link ? { link } : {}),
+        ...(own.colours ? { colours: own.colours } : {}),
       };
-      if (node.name === "box") return compileBox(node, ctx, at, base);
+      if (node.name === "box") return compileBox(node, ctx, at, base, own.keys);
       if (TRANSPARENT.has(node.name) || node.name === "incremental") {
         const inner = compileNodes(node.children, ctx);
         if (node.name === "incremental") state.fragments += inner.listItems;
@@ -1774,7 +1935,6 @@ export function compilePresentation(text, contract, resolver, options = {}) {
         };
       }
       if (EMBEDS.has(node.name)) return compileEmbed(node, ctx, at, base);
-      const def = c?.primitives.get(node.name);
       if (c && !def) {
         report("L-006", "error", `Unknown primitive ${node.name}.`, at);
         const inner = compileNodes(node.children, {
@@ -1790,7 +1950,14 @@ export function compilePresentation(text, contract, resolver, options = {}) {
         });
         return { node: { type: "primitive", ...base, children: inner.nodes } };
       }
-      return compilePrimitive(def, node, ctx, at, base);
+      return compilePrimitive(def, node, ctx, at, base, own.keys);
+    }
+
+    /** The leaf primitive a box names with `primitive=`, or null. */
+    function boxLeaf(node) {
+      const name = node.attributes.find((a) => a.key === "primitive")?.value;
+      const def = name === undefined ? null : c?.primitives.get(name);
+      return def?.form === "leaf" ? def : null;
     }
 
     function typedAttributes(schema, attributes, at, what, skip = new Set()) {
@@ -1893,7 +2060,7 @@ export function compilePresentation(text, contract, resolver, options = {}) {
       }
     }
 
-    function compilePrimitive(def, node, ctx, at, base) {
+    function compilePrimitive(def, node, ctx, at, base, colourKeys) {
       const what = `${node.form === "leaf" ? "::" : ":::"}${node.name}`;
       if (def.form !== node.form)
         report(
@@ -1914,7 +2081,7 @@ export function compilePresentation(text, contract, resolver, options = {}) {
         node.attributes,
         at,
         what,
-        idKeysOf(node),
+        new Set([...idKeysOf(node), ...colourKeys]),
       );
       if (
         typeof attributes.tone === "string" &&
@@ -1922,7 +2089,13 @@ export function compilePresentation(text, contract, resolver, options = {}) {
       )
         state.tones.add(attributes.tone);
       if (def.perSlide !== undefined) state.stats++;
-      const inner = compileNodes(node.children, { ...ctx, parent: node.name });
+      const paint = paintOf(ctx.paint, { ...base, tone: attributes.tone });
+      checkOwnWords(def.attributes, attributes, paint, at);
+      const inner = compileNodes(node.children, {
+        ...ctx,
+        paint,
+        parent: node.name,
+      });
       checkChildren(def, inner, at, what);
       return {
         node: {
@@ -1977,7 +2150,7 @@ export function compilePresentation(text, contract, resolver, options = {}) {
       }
     }
 
-    function compileBox(node, ctx, at, base) {
+    function compileBox(node, ctx, at, base, colourKeys) {
       prefixed(node.id, "box", at);
       if (ctx.parent !== "@region")
         report("L-005", "error", "A :::box sits directly in a region.", at);
@@ -2042,10 +2215,19 @@ export function compilePresentation(text, contract, resolver, options = {}) {
         else geometry.z = Number(values.z);
       }
       let primitive = null;
-      const own = new Set(["x", "y", "w", "h", "z", "primitive"]);
+      const own = new Set([
+        "x",
+        "y",
+        "w",
+        "h",
+        "z",
+        "primitive",
+        ...colourKeys,
+      ]);
+      const paint = paintOf(ctx.paint, base);
       if (values.primitive !== undefined && c) {
-        const def = c.primitives.get(values.primitive);
-        if (!def || def.form !== "leaf")
+        const def = boxLeaf(node);
+        if (!def)
           report(
             "L-006",
             "error",
@@ -2067,6 +2249,16 @@ export function compilePresentation(text, contract, resolver, options = {}) {
             state.tones.add(attributes.tone);
           if (def.perSlide !== undefined) state.stats++;
           primitive = { name: def.id, attributes };
+          checkOwnWords(
+            def.attributes,
+            attributes,
+            paintOf(paint, {
+              tone: attributes.tone,
+              colours: base.colours,
+              onBox: true,
+            }),
+            at,
+          );
         }
       } else if (c)
         for (const attribute of node.attributes)
@@ -2077,7 +2269,11 @@ export function compilePresentation(text, contract, resolver, options = {}) {
               `:::box has no attribute ${attribute.key}.`,
               at,
             );
-      const inner = compileNodes(node.children, { ...ctx, parent: "box" });
+      const inner = compileNodes(node.children, {
+        ...ctx,
+        paint,
+        parent: "box",
+      });
       return {
         node: {
           type: "box",

@@ -13,6 +13,9 @@
  * drawn at rest in the editor and in the presentation in both themes; the switch back lists them;
  * a save that removes the `brand: off` line while they are there is refused; without them the
  * story goes back on brand.
+ *
+ * Off brand, a box of that story takes a text colour and a background from the Slide tab's Colours;
+ * one undo takes back the last one alone; the presentation draws both in both themes.
  */
 import { randomUUID } from "node:crypto";
 import { expect } from "@playwright/test";
@@ -54,6 +57,8 @@ const HIDDEN_COLOUR = { written: "#b4232a", drawn: "rgb(180, 35, 42)" };
 const SLIDE_WORDS = "A tinted sentence.";
 const HIDDEN_WORDS = "A held-back sentence.";
 const MOVED_WORDS = "A sentence that slides in.";
+const BOXED_WORDS = "A boxed sentence.";
+const BOX_LINE = ":::box{#b-walk x=10 y=20 w=60 h=30}";
 // A block that a step reveals with an entrance, in the shown slide. Its id is written out, so that
 // a save adds none.
 const MOVED_BLOCK = [
@@ -490,7 +495,10 @@ async function fillPart(
   );
 }
 
-/** A story of two slides, the second hidden; `first` and `second` are their sentences. */
+/**
+ * A story of three slides, the second hidden; `first` and `second` are their sentences, the third
+ * holds one box.
+ */
 const storyText = (title, first, second) =>
   [
     "---",
@@ -509,6 +517,13 @@ const storyText = (title, first, second) =>
     "# The held slide",
     "",
     second,
+    "",
+    "--- {#s-box layout=freeform}",
+    "# The boxed slide",
+    "",
+    BOX_LINE,
+    BOXED_WORDS,
+    ":::",
     "",
   ].join("\n");
 
@@ -612,6 +627,117 @@ async function storyPart(
     await expect(span).toHaveCSS("background-color", GROUND.drawn);
   };
 
+  /** Box `b-walk` selected in the slide editor, the panel on its Slide tab. */
+  const selectBox = async () => {
+    await edit();
+    await view("slides");
+    await admin
+      .locator(
+        '[data-slot="story-filmstrip-entry"][data-slide-id="s-box"] [data-slot="story-filmstrip-slide"]',
+      )
+      .click();
+    const frame = admin.locator('[data-box-frame="b-walk"]');
+    await expect(frame).toBeVisible({ timeout: 60000 });
+    const panel = admin.locator('[data-slot="story-panel"]');
+    await expect(panel).toBeAttached();
+    if ((await panel.getAttribute("data-state")) === "closed")
+      await admin.locator('[data-slot="story-panel-toggle"]').click();
+    await frame.click();
+    await expect(frame).toHaveAttribute("aria-pressed", "true");
+    await admin.locator('[data-story-panel-tab="slide"]').click();
+  };
+
+  /** The Slide tab's Colours, used on the box of the third slide. */
+  const boxColours = async (off) => {
+    const section = admin.locator('[data-slot="story-slide-tab-colours"]');
+    const field = (key) =>
+      section.locator(`[data-slot="story-element-${key}"]`);
+    const hex = (key) => field(key).locator("[data-colour-custom] input");
+    const set = async (key, colour) => {
+      const list = field(key).getByRole("combobox");
+      await list.focus();
+      await admin.keyboard.press("Enter");
+      await expect(admin.getByRole("listbox")).toBeVisible();
+      await admin.keyboard.press("End");
+      await expect(admin.getByRole("option").last()).toBeFocused();
+      await admin.keyboard.press("Enter");
+      await expect(admin.getByRole("listbox")).toHaveCount(0);
+      await expect(list).toBeFocused();
+      await hex(key).fill(colour);
+    };
+    const written = (attributes) =>
+      off.replace(BOX_LINE, BOX_LINE.replace("}", `${attributes}}`));
+    const inked = written(` color="${TEXT_COLOUR.written}"`);
+    const both = written(
+      ` color="${TEXT_COLOUR.written}" background-color="${GROUND.written}"`,
+    );
+    const saves = (text) => expect.poll(stored, { timeout: 30000 }).toBe(text);
+
+    await preferTheme(admin, LIGHT);
+    await selectBox();
+    await verify(`${who}: a box offers its two colours`, async () => {
+      for (const name of ["Text colour", "Background"])
+        await expect(
+          section.getByRole("combobox", { name, exact: true }),
+        ).toHaveText("From the design");
+    });
+    await set("color", TEXT_COLOUR.written);
+    await verify(`${who}: the text colour is one attribute`, () =>
+      saves(inked),
+    );
+    await set("background-color", GROUND.written);
+    await verify(`${who}: the background is one more`, () => saves(both));
+    await admin.locator('[data-slot="story-undo"]').click();
+    await verify(`${who}: one undo takes back the background`, async () => {
+      await saves(inked);
+      await expect(hex("background-color")).toHaveCount(0);
+      await expect(hex("color")).toHaveValue(TEXT_COLOUR.written);
+    });
+    await set("background-color", GROUND.written);
+    await verify(`${who}: the background is set again`, () => saves(both));
+
+    for (const scheme of [LIGHT, DARK]) {
+      // A theme preference applies on the next load.
+      await preferTheme(admin, scheme);
+      await selectBox();
+      await verify(`${who}: the fields hold both in ${scheme}`, async () => {
+        expect(await appliedTheme(admin)).toBe(scheme);
+        await expect(
+          section.getByRole("textbox", {
+            name: "Text colour, colour value",
+            exact: true,
+          }),
+        ).toHaveValue(TEXT_COLOUR.written);
+        await expect(
+          section.getByRole("textbox", {
+            name: "Background, colour value",
+            exact: true,
+          }),
+        ).toHaveValue(GROUND.written);
+      });
+      await shot(admin, `brand-story-box-control-${scheme}`);
+      await admin.goto(`${origin}/#story/${id}/s-box&present`, {
+        waitUntil: "domcontentloaded",
+      });
+      await admin.reload({ waitUntil: "domcontentloaded" });
+      await verify(
+        `${who}: the presentation draws the box's colours in ${scheme}`,
+        async () => {
+          const box = admin.locator(
+            '[data-slot="present-stage"] [data-box][data-id="b-walk"]',
+          );
+          await expect(box).toBeVisible({ timeout: 60000 });
+          await expect(box).toHaveCSS("background-color", GROUND.drawn);
+          await expect(box.getByText(BOXED_WORDS)).toHaveCSS(
+            "color",
+            TEXT_COLOUR.drawn,
+          );
+        },
+      );
+      await shot(admin, `brand-story-box-present-${scheme}`);
+    }
+  };
+
   try {
     await admin.setViewportSize(VIEWPORT);
     await edit();
@@ -625,6 +751,8 @@ async function storyPart(
     });
     await close();
     const off = await stored();
+    await boxColours(off);
+    await write(off);
     const coloured = tinted(off);
     await write(coloured);
 

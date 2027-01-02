@@ -27,6 +27,7 @@ import { parsePresentation } from "../../server/managed/story-source.mjs";
 import contract from "../../tests/fixtures/presentation-contract/corporate.mjs";
 import { sampleDesign } from "./helpers/presentation-brand.mjs";
 import {
+  ATTRIBUTE_BEHIND_A_WORD,
   STYLE_ATTACKS,
   STYLE_IN_CODE,
   storyText,
@@ -825,3 +826,65 @@ test("markup in a nested title of the front matter draws no colour and is not co
     requireColoursGone("story", story("off"), story("on")),
   );
 });
+
+// DG-610 (S4): a word that ends in `style=` or `color=` right before the real attribute.
+for (const body of ATTRIBUTE_BEHIND_A_WORD)
+  test(`an attribute behind a word that only looks like one is counted, and refuses the way back: ${JSON.stringify(body)}`, () => {
+    const off = storyText(body, "brand: off");
+    assert.ok(
+      compilePresentation(off, contract, null)
+        .tree.slides.map((slide) => renderSlide(slide, manifest))
+        .join("")
+        .includes("color:#1f5f32"),
+      `drawn: ${body}`,
+    );
+    assert.deepEqual(storyValues(off), ["#1f5f32"], body);
+    assert.deepEqual(storyValues(waitingStory(body)), ["#1f5f32"], body);
+    assert.throws(
+      () => requireColoursGone("story", off, storyText(body, "brand: on")),
+      (error) =>
+        error.rule === "brand-colours-left" &&
+        error.brandColours.values.join() === "#1f5f32",
+      body,
+    );
+  });
+
+// DG-610 (S4): `color=` and `background-color=` of a box and of an element, in every quoting.
+const ownColour = (attribute) => ({
+  box: `:::box{#b-a x=10 y=10 w=40 h=30 ${attribute}}\nWords\n:::`,
+  element: `:::callout{${attribute}}\nWords\n:::`,
+  "element in a box": `:::box{#b-a x=10 y=10 w=40 h=30}\n:::callout{${attribute}}\nWords\n:::\n:::`,
+  "element a box names": `:::box{#b-a x=10 y=10 w=40 h=30 primitive=stat value="42" label="Plants" ${attribute}}\n:::`,
+});
+for (const key of ["color", "background-color"])
+  test(`the ${key} of a box or an element is counted, and refuses the way back on brand`, () => {
+    for (const written of [
+      `${key}="#1f5f32"`,
+      `${key}='#1f5f32'`,
+      `${key}=#1f5f32`,
+    ])
+      for (const [what, body] of Object.entries(ownColour(written))) {
+        const off = storyText(body, "brand: off");
+        assert.ok(
+          compilePresentation(off, contract, null)
+            .tree.slides.map((slide) => renderSlide(slide, manifest))
+            .join("")
+            .includes(`${key}:#1f5f32`),
+          `${what}, drawn: ${written}`,
+        );
+        assert.deepEqual(storyValues(off), ["#1f5f32"], `${what}: ${written}`);
+        assert.deepEqual(storyValues(waitingStory(body)), ["#1f5f32"], what);
+        assert.throws(
+          () => requireColoursGone("story", off, storyText(body, "brand: on")),
+          (error) => {
+            assert.equal(error.rule, "brand-colours-left");
+            assert.deepEqual(
+              [...error.brandColours.values],
+              ["#1f5f32"],
+              `${what}: ${written}`,
+            );
+            return true;
+          },
+        );
+      }
+  });

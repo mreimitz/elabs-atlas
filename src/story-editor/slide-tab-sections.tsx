@@ -12,6 +12,8 @@
  *
  * DG-370: a selected embed, box or element of the design shows its Link (`ElementLinkSection`):
  * a scene of this story or a web address, one `linkElement` each.
+ *
+ * DG-610: off brand, a selected box or element also shows its Colours (`ElementColourSection`).
  */
 import { useCallback, useState } from "react";
 import { Alert, AlertDescription, Button } from "@elabs-ai/components-ui";
@@ -19,6 +21,7 @@ import { EMBED_LABELS, EmbedSettingsFields } from "./embed-bubble";
 import { readEmbed, setEmbedAttribute } from "./embed-source";
 import { GeometryFields } from "./geometry-fields";
 import { ElementLinkSection } from "./link-control";
+import { ElementColourSection } from "./element-colour-section";
 import { SLOT_LABELS, slotBudgetOnCanvas } from "./slot-layer";
 import { BUDGET_LABELS } from "./slot-budget";
 import { runFix } from "./fix-actions";
@@ -298,13 +301,22 @@ export function SlideTabSections({
           editable={editable}
         />
         {boxId ? (
-          <ElementLinkSection
-            source={source}
-            onSourceEdit={onSourceEdit}
-            slideId={slideId}
-            elementId={boxId}
-            editable={editable}
-          />
+          <>
+            <ElementLinkSection
+              source={source}
+              onSourceEdit={onSourceEdit}
+              slideId={slideId}
+              elementId={boxId}
+              editable={editable}
+            />
+            <ElementColourSection
+              source={source}
+              onSourceEdit={onSourceEdit}
+              slideId={slideId}
+              elementId={boxId}
+              editable={editable}
+            />
+          </>
         ) : null}
         <Diagnostics
           acting={acting}
@@ -337,6 +349,13 @@ export function SlideTabSections({
           {`Element ${blockId}`}
         </h3>
         <ElementLinkSection
+          source={source}
+          onSourceEdit={onSourceEdit}
+          slideId={slideId}
+          elementId={blockId}
+          editable={editable}
+        />
+        <ElementColourSection
           source={source}
           onSourceEdit={onSourceEdit}
           slideId={slideId}

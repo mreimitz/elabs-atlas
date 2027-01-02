@@ -1063,6 +1063,42 @@ export function linkElement(
 }
 
 // ---------------------------------------------------------------------------------------------
+// An element's own colours (DG-610): the slide editor's control, no operation of the table
+
+/** The two attributes of a box or element that hold its own colour, off brand only. */
+export type ElementColourKey = "color" | "background-color";
+
+/** The colours box or element `elementId` holds as written; null when there is no such one. */
+export function readElementColours(
+  text: string,
+  slideId: string,
+  elementId: string,
+): Record<ElementColourKey, string | null> | null {
+  const slide = slideOf(text, slideId);
+  if ("ok" in slide) return null;
+  const node = elementOn(slide, elementId, "element");
+  if ("ok" in node) return null;
+  const written = (key: ElementColourKey) =>
+    node.attributes.find((a) => a.key === key)?.value ?? null;
+  return {
+    color: written("color"),
+    "background-color": written("background-color"),
+  };
+}
+
+/** Writes one colour attribute of a box or element, quoted; null removes it. One splice. */
+export function setElementColour(
+  text: string,
+  slideId: string,
+  elementId: string,
+  key: ElementColourKey,
+  value: string | null,
+): { ok: true; text: string } | SlideElementOpRefusal {
+  const result = editAttributes(text, slideId, elementId, [[key, value, true]]);
+  return typeof result === "string" ? { ok: true, text: result } : result;
+}
+
+// ---------------------------------------------------------------------------------------------
 // The table the dispatch module registers
 
 export const SLIDE_ELEMENT_OPERATIONS: Readonly<

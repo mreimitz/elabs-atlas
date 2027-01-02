@@ -588,7 +588,13 @@ test("the brand line and the custom colours on PostgreSQL: create, save, restore
       const his = await save(copy, story(null), bob);
       assert.equal(his.status, 201, his.body);
       const proposal = await suggest(bob, shared, copy, first);
-      const hers = await save(shared, story("off", "#1f5f32"));
+      // Her colours are a box's and an element's own (S4), so each way of writing one counts.
+      const coloured = story("off").replace(
+        "Now live.",
+        ":::callout{color=\"#1f5f32\"}\nNow live.\n:::\n\n:::callout{background-color='#f5f0dc'}\nSoon.\n:::",
+      );
+      assert.notEqual(coloured, story("off"));
+      const hers = await save(shared, coloured);
       assert.equal(hers.status, 201, hers.body);
       assert.notEqual((await row(shared)).publication_id, first);
       const answer = await refused(
@@ -596,7 +602,7 @@ test("the brand line and the custom colours on PostgreSQL: create, save, restore
         "brand-colours-left",
       );
       assert.equal(Object.hasOwn(answer, "brandColours"), false);
-      assert.doesNotMatch(JSON.stringify(answer), /1f5f32/);
+      assert.doesNotMatch(JSON.stringify(answer), /1f5f32|f5f0dc/);
       assert.match(answer.error, /author removes the custom colours, or keeps/);
     },
   );

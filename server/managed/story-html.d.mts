@@ -36,5 +36,7 @@ export function sanitizeHtml(
 /** DG-610: the compiled slides that may draw custom colours; only the compiler adds one. */
 export function allowSlideColours(slide: object): void;
 export function slideAllowsColours(slide: unknown): boolean;
+/** DG-610: gives a copy of a compiled slide its source's permission, never more. */
+export function carrySlideColours<T extends object>(from: unknown, copy: T): T;
 /** DG-610: where the tags of cleaned Markdown start; a `<` in code or an attribute is none. */
 export function tagStartsOf(markdown: string): number[];

@@ -28,6 +28,7 @@ import {
   compilePresentation,
   type PresentationDiagnostic,
 } from "../../server/managed/story-compile.mjs";
+import { readBrand } from "../spec/brand-rules.mjs";
 import { parsePresentation } from "../../server/managed/story-source.mjs";
 import type { TemplateManifest } from "../../server/managed/story-template.mjs";
 import { locate, locateOffset } from "../story/slide-source-edit";
@@ -190,6 +191,12 @@ function slideOrder(source: string): Map<string, number> {
   return order;
 }
 
+/** Whether the story's front matter says `brand: off`, as the compiler reads it. */
+function isOffBrand(source: string): boolean {
+  const front = parsePresentation(source).frontMatter;
+  return readBrand(front === null ? {} : front.data).state === "off";
+}
+
 /** Every diagnostic of the story, merged from the save, the client compile and the measurements. */
 export function editorDiagnostics({
   source,
@@ -275,6 +282,12 @@ export function editorDiagnostics({
       USES_DEFAULT_DESIGN_CODE,
     );
 
+  // Off brand, "use the design's colours" is no advice. The waiting screen stays on brand.
+  if (isOffBrand(source))
+    for (const d of out)
+      if (d.code === "L-103" && !/waiting screen/i.test(d.message))
+        d.offBrand = true;
+
   const order = slideOrder(source);
   const rank = (d: EditorDiagnostic) =>
     d.slideId === undefined
@@ -343,6 +356,7 @@ export interface WordedProblem {
   message: string;
   region?: string;
   line?: number;
+  offBrand?: boolean;
 }
 
 /** A region as a sentence names it: its design name in quotes, the default region plainly. */
@@ -401,8 +415,10 @@ const SENTENCES: Record<string, (d: WordedProblem) => string> = {
   "L-101": () =>
     "Custom HTML on this slide uses something the design does not allow.",
   "L-102": () => "A style on this slide is not one the design offers.",
-  "L-103": () =>
-    "A colour is written directly here; use one of the design's colours.",
+  "L-103": (d) =>
+    d.offBrand
+      ? "This colour is not accepted here. A slide takes a text or background colour written in a style, as a hex or RGB value; titles and the story’s details take none."
+      : "A colour is written directly here; use one of the design's colours.",
   "L-104": () =>
     "A font or text size is written directly here; use the design's text sizes.",
   "L-105": () =>

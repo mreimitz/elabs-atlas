@@ -148,6 +148,42 @@ test("every code the compiler, story stage, resolver and measurement report has 
     }
 });
 
+test("off brand, a refused colour does not send the author to the design's colours", () => {
+  const story = (brand) =>
+    [
+      "---",
+      "kind: customer-pitch",
+      "template: corporate",
+      "title: Colours",
+      "customer: Sample",
+      ...brand,
+      "---",
+      "",
+      "--- {#s-a layout=title-content}",
+      "# Title",
+      "",
+      '<span style="color: red">word</span>',
+      "",
+    ].join("\n");
+  const sentences = (brand) =>
+    model
+      .editorDiagnostics({ source: story(brand), contract })
+      .filter((d) => d.code === "L-103")
+      .map((d) => model.problemSentence(d));
+  const off = sentences(["brand: off"]);
+  assert.ok(off.length, "a colour name is refused off brand too");
+  assert.deepEqual(
+    [...new Set(off)],
+    [
+      "This colour is not accepted here. A slide takes a text or background colour written in a style, as a hex or RGB value; titles and the story’s details take none.",
+    ],
+  );
+  assert.deepEqual(
+    [...new Set(sentences([]))],
+    ["A colour is written directly here; use one of the design's colours."],
+  );
+});
+
 test("a sentence never repeats the compiler's message, and a rare code gets the generic one", () => {
   const raw = "Zork :::box{#b-9} at line 12 is unparseable";
   for (const code of [...CODES, "yaml-syntax", "template-schema"]) {

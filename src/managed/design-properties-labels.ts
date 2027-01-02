@@ -18,6 +18,8 @@ export const DESIGN_PROPERTIES_LABELS = {
       `Allow colours outside ${system ?? "the design system"}`,
     darkMode:
       "Give a box a custom colour in its edit window, under Appearance, or in the source. It does not change in dark mode.",
+    storyColours:
+      'Give words on a slide a custom colour in the source: <span style="color: #b4232a">words</span>. It does not change in dark mode.',
     stateOff: (noun: string, system: string | null) =>
       `This ${noun} is off brand: colours outside ${system ?? "the design system"} are allowed.`,
     stateOn: (noun: string, system: string | null) =>

@@ -565,6 +565,10 @@ test("every caller of the two cleaners is known, with the mode it gives", () => 
   assert.deepEqual(using("rebuildHtml"), [html, renderer]);
   assert.deepEqual(using("allowSlideColours"), [compiler, html]);
   assert.deepEqual(using("slideAllowsColours"), [html, renderer]);
+  assert.deepEqual(using("carrySlideColours"), [
+    html,
+    "src/story-editor/slides-pane.tsx",
+  ]);
 
   const [story, ...others] = callsOf(read(compiler), "sanitizeHtml");
   assert.deepEqual(others, []);

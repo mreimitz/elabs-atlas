@@ -11,6 +11,7 @@ import { isMap, isScalar, parseDocument, Parser, type Pair } from "yaml";
 import { countedColours, readBrand } from "../spec/brand-rules.mjs";
 import { storyFrontMatter } from "../../server/managed/story-envelope.mjs";
 import { isColoursLeft } from "./client";
+import { storyColours } from "./story-colours";
 import { useChoiceSystems } from "./design-choice-panel";
 import { DESIGN_PROPERTIES_LABELS } from "./design-properties-labels";
 import type { SaveStatus } from "./editing/managed-editing";
@@ -48,17 +49,39 @@ function brandData(source: string, kind: BrandKind): unknown {
   }
 }
 
-/** The text's brand state, and the colours a diagram holds (a story or document counts none). */
-export function brandOfText(text: string, kind: BrandKind) {
+/** The data that holds the text's brand line. */
+function brandRead(text: string, kind: BrandKind): unknown {
   const part = brandPart(text, kind);
-  if (!part) return { brand: readBrand({}), colours: [] as string[] };
+  if (!part) return {};
   const data = brandData(part.source, kind);
   // Empty front matter is no line; an empty diagram is no diagram.
-  const read = data === null && kind !== "diagram" ? {} : data;
-  return {
-    brand: readBrand(read),
-    colours: kind === "diagram" ? countedColours(read) : [],
-  };
+  return data === null && kind !== "diagram" ? {} : data;
+}
+
+/** The text's brand state alone, without counting its colours. */
+export const brandStateOf = (text: string, kind: BrandKind) =>
+  readBrand(brandRead(text, kind)).state;
+
+/**
+ * The text's brand state, and the colours that keep it off brand: a diagram's fills, and what an
+ * off-brand story holds (counted only off brand or with a wrong line, as the server's rule asks
+ * there). A document takes none.
+ */
+export function brandOfText(text: string, kind: BrandKind) {
+  const read = brandRead(text, kind);
+  const brand = readBrand(read);
+  const colours: string[] =
+    kind === "diagram"
+      ? countedColours(read)
+      : kind === "story" && brand.state !== "on"
+        ? // A wrong line goes with the switch, so a colour written in it keeps nothing off brand.
+          storyColours(
+            brand.state === "invalid"
+              ? (setBrandLine(text, kind, false) ?? text)
+              : text,
+          )
+        : [];
+  return { brand, colours };
 }
 
 /** The list as the server's refusal cuts it: 20 values of at most 120 characters. */
@@ -306,10 +329,10 @@ export function BrandSwitchView({
   const L = DESIGN_PROPERTIES_LABELS.brand;
   const id = useId();
   const noun = kind === "doc" ? "document" : kind;
-  // A story or document takes no custom colour: its switch only leads back on brand. Its wrong
-  // line therefore shows as on, so that the one press takes the line out.
+  // A document takes no custom colour: its switch only leads back on brand. Its wrong line, and
+  // a story's, shows as on, so that the one press takes the line out.
   const off = state === "off" || (state === "invalid" && kind !== "diagram");
-  const done = kind !== "diagram" && state === "on";
+  const done = kind === "doc" && state === "on";
   const inert = done || state === "unreadable";
   // What to do, beside the switch; without one, the state is said instead.
   const hint =
@@ -319,9 +342,11 @@ export function BrandSwitchView({
         ? L.darkMode
         : state === "invalid"
           ? L.wrongLine(noun, system)
-          : done
-            ? L.stateOn(noun, system)
-            : L.backOnly(noun, system);
+          : kind === "story"
+            ? L.storyColours
+            : done
+              ? L.stateOn(noun, system)
+              : L.backOnly(noun, system);
   return (
     <section data-slot="brand-switch" className="flex min-w-0 flex-col gap-1.5">
       {canChange ? (
@@ -448,7 +473,7 @@ export function BrandSwitch({
     folderId,
     true,
   );
-  // A story or document shows the switch only once it has been off brand, or wrong, here.
+  // A document shows the switch only once it has been off brand, or wrong, here.
   const notOn = brand.state === "off" || brand.state === "invalid";
   const [shown, setShown] = useState(notOn);
   if (!shown && notOn) setShown(true);
@@ -467,23 +492,32 @@ export function BrandSwitch({
     else if (
       status?.kind === "saved" &&
       savedText !== null &&
-      brandOfText(savedText, kind).brand.state === sent.chose
+      brandStateOf(savedText, kind) === sent.chose
     )
       setSent({ ...sent, stored: true });
   }
   // A press that the colours stopped, for as long as colours keep it off brand.
   const [asked, setAsked] = useState(false);
-  const stopped = brand.state === "off" && colours.length > 0;
+  const stopped =
+    (brand.state === "off" ||
+      (brand.state === "invalid" && kind === "story")) &&
+    colours.length > 0;
   if (asked && !stopped) setAsked(false);
   // The text whose line could not be changed.
   const [stuck, setStuck] = useState<string | null>(null);
-  if (kind !== "diagram" && !shown) return null;
-
-  const canChange = canWrite && !phone;
   // The server refused a save that still held colours: they are listed from the text, which
   // still has them; without any there, the refusal's own sentence stands alone.
   const refused = status?.kind === "failed" && isColoursLeft(status.message);
-  const listed = refused && colours.length > 0;
+  // A refused story whose line was taken out reads on brand, so it is counted here.
+  const uncounted = refused && kind === "story" && brand.state === "on";
+  const left = useMemo(
+    () => (uncounted ? storyColours(text) : colours),
+    [uncounted, text, colours],
+  );
+  if (kind === "doc" && !shown) return null;
+
+  const canChange = canWrite && !phone;
+  const listed = refused && left.length > 0;
   const held = canChange && asked && stopped;
   const toggle = (off: boolean) => {
     const change = brandChange(text, kind, off);
@@ -502,7 +536,7 @@ export function BrandSwitch({
       problem={
         stuck === text
           ? L.cannotChange
-          : // A story or document is never told how to write `off`.
+          : // Only a diagram's message, which names `brand: off`, is shown.
             brand.state === "invalid" && kind === "diagram" && canChange
             ? (brand.message ?? null)
             : null
@@ -520,7 +554,7 @@ export function BrandSwitch({
               ? brandSaveWords(status)
               : null
       }
-      blocked={held || listed ? cut(colours) : null}
+      blocked={held || listed ? cut(left) : null}
       whatToDo={held}
       onToggle={toggle}
     />

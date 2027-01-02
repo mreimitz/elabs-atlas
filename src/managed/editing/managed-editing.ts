@@ -724,7 +724,9 @@ function failure(
       message:
         (labels === STORY_EDITING_LABELS ||
         labels === WHITEBOARD_EDITING_LABELS ||
-        (labels === DOCUMENT_EDITING_LABELS && error.problems.length)
+        // DG-610: a diagram's answer names its problems only where it can, such as a fill colour.
+        ((labels === DOCUMENT_EDITING_LABELS || labels === EDITING_LABELS) &&
+          error.problems.length)
           ? refusedStoryReason(error.message)
           : null) ?? labels.refused,
       ...(error.problems.length ? { problems: error.problems } : {}),

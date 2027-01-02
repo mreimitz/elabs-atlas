@@ -102,6 +102,8 @@ export interface EditorDiagnostic {
   element?: string;
   /** The repair it offers, when there is one. */
   fix?: EditorDiagnosticFix;
+  /** DG-610: a colour refused (L-103) on a slide of a story that says `brand: off`. */
+  offBrand?: boolean;
 }
 
 /**

@@ -110908,6 +110908,7 @@ async function brandSwitch(origin, people) {
     personalRootId,
     headOf,
     fileMenu,
+    openDocumentEditor,
     keepTheme,
     restoreTheme,
     preferTheme,

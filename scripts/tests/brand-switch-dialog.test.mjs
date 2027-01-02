@@ -3,6 +3,8 @@
  * who may and may not change it, and what stays after the saves around it. A fake client; the
  * save's status is set by hand, or, for a save already running, by the editing session itself.
  */
+import { fillColourProblems } from "../../server/managed/brand-mode.mjs";
+import { writeError } from "../../server/managed/routes/domain.mjs";
 import "../register-css-test-loader.mjs";
 import assert from "node:assert/strict";
 import { after, afterEach, test } from "node:test";
@@ -290,20 +292,58 @@ test("the choice's conflict is said after an earlier save was answered", async (
   assert.match(said(), /^Not saved: someone else saved this/);
 });
 
-for (const kind of ["story", "doc"]) {
-  test(`${kind}: on brand there is nothing; off brand the switch leads back`, async () => {
-    await open(kind, front(""));
-    assert.equal(part(), null);
-    await write(front("brand: off\n"));
-    assert.equal(toggle().getAttribute("aria-checked"), "true");
-    assert.equal(count("Switch this off"), 1);
-    await press();
-    assert.equal(text(), front(""));
-    assert.equal(toggle().getAttribute("aria-checked"), "false");
-    assert.equal(toggle().getAttribute("aria-disabled"), "true");
-    assert.equal(count("is on brand"), 1);
-  });
+test("doc: on brand there is nothing; off brand the switch leads back", async () => {
+  await open("doc", front(""));
+  assert.equal(part(), null);
+  await write(front("brand: off\n"));
+  assert.equal(toggle().getAttribute("aria-checked"), "true");
+  assert.equal(count("Switch this off"), 1);
+  await press();
+  assert.equal(text(), front(""));
+  assert.equal(toggle().getAttribute("aria-checked"), "false");
+  assert.equal(toggle().getAttribute("aria-disabled"), "true");
+  assert.equal(count("is on brand"), 1);
+});
 
+test("story: the switch goes off brand and back, and only its line changes", async () => {
+  await open("story", front(""));
+  assert.equal(toggle().getAttribute("aria-checked"), "false");
+  assert.equal(toggle().getAttribute("aria-disabled"), null);
+  assert.match(words(), /style="color: #b4232a"/);
+  await press();
+  assert.match(text(), /^brand: off$/m);
+  assert.equal(text().replace("brand: off\n", ""), front(""));
+  await press();
+  assert.equal(text(), front(""));
+});
+
+test("story: colours left stop the press and are listed, until they are gone", async () => {
+  const coloured = (line) =>
+    front(line).replace("Body", '<span style="color: #b4232a">Body</span>');
+  await open("story", coloured("brand: off\n"));
+  await press();
+  assert.equal(text(), coloured("brand: off\n"));
+  assert.match(words(), /Nothing was changed\./);
+  assert.match(words(), /#b4232a.*in the story's source, then switch again/);
+  await write(front("brand: off\n"));
+  assert.doesNotMatch(words(), /Nothing was changed|then switch again/);
+  await press();
+  assert.equal(text(), front(""));
+});
+
+test("story: after the server's refusal the colours are listed", async () => {
+  await open(
+    "story",
+    front("").replace("Body", '<span style="color: #b4232a">Body</span>'),
+  );
+  assert.equal(part().querySelector('[data-slot="brand-colours"]'), null);
+  await save({ kind: "failed", message: REFUSAL });
+  assert.match(words(), /Not saved\. The saved version is still off brand\./);
+  assert.match(words(), /To keep them, turn the switch on\./);
+  assert.match(words(), /#b4232a/);
+});
+
+for (const kind of ["story", "doc"]) {
   test(`${kind}: a wrong line only leads back on brand`, async () => {
     for (const line of ["brand: nope\n", "Brand: on\n"]) {
       await open(kind, front(line));
@@ -316,6 +356,59 @@ for (const kind of ["story", "doc"]) {
     }
   });
 }
+
+// The answer as the server makes it: its problems, its refusal's words, the body on the wire.
+test("a diagram refused for a fill colour: the save status names the fill colour", async () => {
+  const yaml = coloured(DIAGRAM);
+  const { message } = ui.refineFillIssue(
+    { code: "not-in-enum", message: "", severity: "error" },
+    "#b4232a",
+    "on",
+  );
+  const problems = fillColourProblems({
+    yamlText: yaml,
+    issues: [
+      {
+        stage: "dialect",
+        code: "not-in-enum",
+        severity: "error",
+        path: "nodes[0].fill",
+        message,
+        range: { start: { line: 3, col: 5 } },
+      },
+    ],
+  });
+  const refused = writeError({
+    name: "StoreError",
+    code: "invalid-content",
+    storyProblems: problems,
+  });
+  const body = ui.parseErrorBody({
+    error: refused.message,
+    code: refused.code,
+    requestId: uuid(3),
+    problems: refused.problems,
+  });
+  saves.length = 0;
+  await open("diagram", DIAGRAM);
+  await write(yaml);
+  await savesReach(1);
+  saves[0].reject(
+    new ui.ManagedApiError(
+      refused.status,
+      body.code,
+      body.error,
+      body.requestId,
+      body.problems,
+    ),
+  );
+  await wait(300);
+  const { status } = ui.managedEditing().store.get();
+  assert.equal(status.kind, "invalid");
+  assert.match(status.message, /^Use a theme fill name .*, not a colour\./);
+  assert.match(status.message, /It saves again once that is fixed\.$/);
+  assert.deepEqual(status.problems, problems);
+});
 
 for (const [who, options] of [
   ["a reader", { readOnly: true }],

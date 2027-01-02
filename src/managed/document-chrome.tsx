@@ -7,7 +7,7 @@
 import { templateParts } from "../spec/table-workbook.mjs";
 import {
   brandKindOf,
-  brandOfText,
+  brandStateOf,
   useDrawingSystemLabel,
 } from "./brand-switch";
 import { useChosenLabel } from "./design-choice-panel";
@@ -771,7 +771,7 @@ export function ManagedDocumentBadges({
       brandKind !== null &&
       // No parse on each keystroke of a text that cannot hold the line.
       /brand/i.test(heldText) &&
-      brandOfText(heldText, brandKind).brand.state === "off",
+      brandStateOf(heldText, brandKind) === "off",
     [heldText, brandKind],
   );
   const system = useDrawingSystemLabel(

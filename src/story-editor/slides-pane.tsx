@@ -74,6 +74,7 @@ import { slideElementIds } from "../comments/story-anchors";
 import { useComments } from "../comments/use-comments";
 import type { PointMenuHandle } from "../interaction/context-menu-entries";
 import type { TemplateManifest } from "../../server/managed/story-template.mjs";
+import { carrySlideColours } from "../../server/managed/story-html.mjs";
 import { slideIconRefs } from "../../server/managed/story-render.mjs";
 import { templatePreviewResolve } from "../managed/template-preview-model";
 import { baseLineIconText, storyIconText } from "../managed/story-icon-text";
@@ -159,7 +160,11 @@ export function editorDeck(
     if (slide.hidden !== true) return slide;
     hidden.add(index);
     // Shown in the editor; numbered as the presentation numbers it (not at all).
-    return { ...slide, hidden: false, uncounted: true };
+    return carrySlideColours(slide, {
+      ...slide,
+      hidden: false,
+      uncounted: true,
+    });
   });
   return {
     compilation,

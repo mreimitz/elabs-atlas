@@ -10,6 +10,12 @@ import { fileURLToPath } from "node:url";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { runnerImport } from "vite";
+import { brandFacts } from "../../server/managed/brand-mode.mjs";
+import {
+  STYLE_ATTACKS,
+  STYLE_IN_CODE,
+  storyText,
+} from "./helpers/story-colour-cases.mjs";
 import {
   documentBody,
   managedSession,
@@ -146,6 +152,67 @@ test("colours that are left stop the way back before anything is written", () =>
   const { held } = ui.brandChange(many, "diagram", false);
   assert.equal(held.values.length, 20);
   assert.equal(held.more, true);
+});
+
+test("a story's colours are counted as the server counts them", () => {
+  const span = (style) => `<span style="${style}">word</span>`;
+  const bodies = [
+    ...STYLE_ATTACKS,
+    ...STYLE_IN_CODE,
+    ["two colours", span("color: #f00; background-color: rgb(1, 2, 3)")],
+    ["the same in two cases", `${span("color: #ABC")} ${span("color: #abc")}`],
+    ["entities", '<span style="color: &#35;f00">word</span>'],
+    ["a colour name", '<font color="teal">word</font>'],
+    ["prose", "The old green was #1f5f32."],
+    [
+      "many",
+      Array.from({ length: 23 }, (_, i) => span(`color: #0000${10 + i}`)).join(
+        " ",
+      ),
+    ],
+  ];
+  const texts = [
+    ...bodies.map(([name, body]) => [name, storyText(body, "brand: off")]),
+    ["front matter", storyText("Body", 'brand: off\naccent: "#b4232a"')],
+    [
+      "waiting screen",
+      storyText(
+        "Body",
+        'brand: off\nwaitingScreen:\n  source: |\n    <span style="color: #123456">x</span>',
+      ),
+    ],
+    ["a wrong line", storyText(span("color: #f00"), "brand: nope")],
+    ["unreadable", "---\ntitle: [\n---\n\n--- {#s-a}\ncolor #b4232a\n"],
+  ];
+  let found = 0;
+  for (const [name, text] of texts) {
+    const server = brandFacts("story", text).colourValues;
+    const { colours } = ui.brandOfText(text, "story");
+    assert.deepEqual(colours.slice(0, 20), [...server], name);
+    found += server.length;
+    // What the way back says is what the server's refusal would say.
+    if (name === "many")
+      assert.equal(ui.brandChange(text, "story", false).held.more, true);
+  }
+  assert.ok(found > 40, `${found} colours`);
+});
+
+test("an on-brand story is not counted", () => {
+  const text = storyText('<span style="color: #f00">word</span>');
+  assert.deepEqual(ui.brandOfText(text, "story").colours, []);
+});
+
+test("a colour in a story's wrong brand line does not hold up the way back", () => {
+  const text = storyText("Plain words.", 'brand: "#ffffff"');
+  const change = ui.brandChange(text, "story", false);
+  assert.equal(change.next, storyText("Plain words."));
+  assert.deepEqual(brandFacts("story", change.next).colourValues, []);
+  // One in the body still does.
+  const body = storyText(
+    '<span style="color: #f00">word</span>',
+    'brand: "#ffffff"',
+  );
+  assert.deepEqual(ui.brandChange(body, "story", false).held.values, ["#f00"]);
 });
 
 const view = (props) =>

@@ -8,6 +8,11 @@
  * fills in the light and in the dark theme, and so does its published version. That diagram is
  * drawn with a published design system of the starter content, and the switch and the header chip
  * carry its name.
+ *
+ * Then a story: off brand, a text colour and a background written on a shown and a hidden slide,
+ * drawn at rest in the editor and in the presentation in both themes; the switch back lists them;
+ * a save that removes the `brand: off` line while they are there is refused; without them the
+ * story goes back on brand.
  */
 import { randomUUID } from "node:crypto";
 import { expect } from "@playwright/test";
@@ -43,12 +48,26 @@ const FILLS_YAML = [
 ].join("\n");
 const ALLOW = /^Allow colours outside /;
 const TYPED = { written: "#1f5f32", drawn: "rgb(31, 95, 50)" };
+const TEXT_COLOUR = { written: "#1f5f32", drawn: "rgb(31, 95, 50)" };
+const GROUND = { written: "#f5f0dc", drawn: "rgb(245, 240, 220)" };
+const HIDDEN_COLOUR = { written: "#b4232a", drawn: "rgb(180, 35, 42)" };
+const SLIDE_WORDS = "A tinted sentence.";
+const HIDDEN_WORDS = "A held-back sentence.";
+const MOVED_WORDS = "A sentence that slides in.";
+// A block that a step reveals with an entrance, in the shown slide. Its id is written out, so that
+// a save adds none.
+const MOVED_BLOCK = [
+  ":::callout{#p-moved tone=info reveal=1- animate=slide-up}",
+  MOVED_WORDS,
+  ":::",
+].join("\n");
 
 export async function brandSwitchWalk(origin, people, deps) {
   const theme = await deps.keepTheme(people.admin);
   try {
     await switchPart(origin, people, deps);
     await fillPart(origin, people, deps);
+    await storyPart(origin, people, deps);
   } finally {
     if (
       (await people.admin
@@ -469,4 +488,276 @@ async function fillPart(
   await verify(`${who}: the colour it had is written back`, () =>
     expect.poll(stored, { timeout: 30000 }).toBe(source),
   );
+}
+
+/** A story of two slides, the second hidden; `first` and `second` are their sentences. */
+const storyText = (title, first, second) =>
+  [
+    "---",
+    "kind: customer-pitch",
+    "template: corporate",
+    `title: ${JSON.stringify(title)}`,
+    'customer: "Example customer"',
+    "---",
+    "",
+    "--- {#s-first layout=title-content}",
+    "# The first slide",
+    "",
+    first,
+    "",
+    "--- {#s-held layout=title-content hidden=true}",
+    "# The held slide",
+    "",
+    second,
+    "",
+  ].join("\n");
+
+async function storyPart(
+  origin,
+  { admin, adminName },
+  {
+    api,
+    check,
+    verify,
+    shot,
+    personalRootId,
+    headOf,
+    fileMenu,
+    openDocumentEditor,
+    preferTheme,
+    appliedTheme,
+    VIEWPORT,
+    LIGHT,
+    DARK,
+  },
+) {
+  const who = `${adminName}: a story off brand`;
+  const title = `Brand story ${Date.now()}`;
+  const plain = storyText(
+    title,
+    `${SLIDE_WORDS}\n\n${MOVED_BLOCK}`,
+    HIDDEN_WORDS,
+  );
+  const coloredSpan = (words) =>
+    `<span style="color: ${TEXT_COLOUR.written}; background-color: ${GROUND.written}">${words}</span>`;
+  const tinted = (yaml) =>
+    yaml
+      .replace(SLIDE_WORDS, coloredSpan(SLIDE_WORDS))
+      .replace(MOVED_WORDS, coloredSpan(MOVED_WORDS))
+      .replace(
+        HIDDEN_WORDS,
+        `<span style="color: ${HIDDEN_COLOUR.written}">${HIDDEN_WORDS}</span>`,
+      );
+  const made = await api(admin, "POST", "/api/v1/stories", {
+    folderId: await personalRootId(admin),
+    title,
+    yaml: plain,
+  });
+  const id = made.body?.id ?? made.body?.document?.id;
+  check(
+    `Setup: ${who} has a story`,
+    made.status === 201 && Boolean(id),
+    `${made.status} ${made.body?.code ?? ""}`,
+  );
+  if (!id) return;
+  const path = `/api/v1/documents/${id}`;
+  const stored = async () => (await headOf(admin, id)).yaml;
+  const write = async (yaml) => {
+    const now = await api(admin, "GET", path);
+    const saved = await api(
+      admin,
+      "POST",
+      `${path}/revisions`,
+      {
+        expectedRevisionId: now.body.headRevisionId,
+        yaml,
+        schemaVersion: "1",
+        summary: "Brand switch walk",
+      },
+      { "If-Match": now.etag },
+    );
+    expect(saved.status, JSON.stringify(saved.body)).toBe(201);
+  };
+
+  const window_ = admin.locator('[data-slot="document-properties"]');
+  const toggle = window_.getByRole("switch", { name: ALLOW });
+  const status = window_.locator('[data-slot="brand-switch-status"]');
+  const saveStatus = admin.locator('[data-slot="managed-save-status"]');
+  const edit = async () => {
+    await admin.goto(`${origin}/#m/doc/${id}`, {
+      waitUntil: "domcontentloaded",
+    });
+    await admin.reload({ waitUntil: "domcontentloaded" });
+    await openDocumentEditor(admin);
+  };
+  const view = (name) =>
+    admin
+      .locator(`[data-slot="story-view-controls"] [data-story-view="${name}"]`)
+      .click();
+  const switchIt = async () => {
+    await fileMenu(admin, "Properties…");
+    await expect(window_).toBeVisible({ timeout: 30000 });
+    await toggle.click();
+  };
+  const close = async () => {
+    await admin.keyboard.press("Escape");
+    await expect(window_).toHaveCount(0);
+  };
+  const sentence = (scope, words) =>
+    scope.locator("span[style]", { hasText: words }).first();
+  const drawn = async (scope, words = SLIDE_WORDS) => {
+    const span = sentence(scope, words);
+    await expect(span).toBeVisible({ timeout: 60000 });
+    await expect(span).toHaveCSS("color", TEXT_COLOUR.drawn);
+    await expect(span).toHaveCSS("background-color", GROUND.drawn);
+  };
+
+  try {
+    await admin.setViewportSize(VIEWPORT);
+    await edit();
+    await switchIt();
+    await verify(`${who}: the switch adds only the brand line`, async () => {
+      await expect(toggle).toBeChecked();
+      await expect(status).toHaveText("Saved.", { timeout: 30000 });
+      const yaml = await stored();
+      expect(yaml).toMatch(OFF_LINE);
+      expect(yaml.replace("brand: off\n", "")).toBe(plain);
+    });
+    await close();
+    const off = await stored();
+    const coloured = tinted(off);
+    await write(coloured);
+
+    for (const scheme of [LIGHT, DARK]) {
+      // A theme preference applies on the next load.
+      await preferTheme(admin, scheme);
+      await edit();
+      await view("slides");
+      const stage = admin.locator('[data-slot="story-slide-stage"]');
+      await verify(`${who}: the slide draws both in ${scheme}`, async () => {
+        expect(await appliedTheme(admin)).toBe(scheme);
+        await drawn(stage);
+      });
+      await shot(admin, `brand-story-slide-${scheme}`);
+      await admin
+        .locator(
+          '[data-slot="story-filmstrip-entry"][data-slide-id="s-held"] [data-slot="story-filmstrip-slide"]',
+        )
+        .click();
+      await verify(
+        `${who}: the editor draws the hidden slide's colour in ${scheme}`,
+        () =>
+          expect(sentence(stage, HIDDEN_WORDS)).toHaveCSS(
+            "color",
+            HIDDEN_COLOUR.drawn,
+            { timeout: 30000 },
+          ),
+      );
+      await admin.goto(`${origin}/#story/${id}/s-first&present`, {
+        waitUntil: "domcontentloaded",
+      });
+      await admin.reload({ waitUntil: "domcontentloaded" });
+      await verify(`${who}: the presentation draws both in ${scheme}`, () =>
+        drawn(admin.locator('[data-slot="present-stage"]')),
+      );
+      await shot(admin, `brand-story-present-${scheme}`);
+      // Slide motion over a fixed colour. It cannot repaint this text: an entrance or an exit
+      // animates opacity and transform only, and the one motion rule that sets a colour
+      // (slide-motion.ts) takes a stepping story embed's target, never an author's text. Played
+      // here to the slide's last step, so that the entrance has run over the colour.
+      await admin.emulateMedia({ reducedMotion: "no-preference" });
+      const presenterView = admin.locator('[data-slot="presenter-view"]');
+      const present = admin.locator('[data-slot="present-stage"]');
+      const moved = present.locator('[data-id="p-moved"]');
+      await verify(
+        `${who}: the slide's colour keeps through its motion in ${scheme}`,
+        async () => {
+          await expect(presenterView).toHaveAttribute("data-beat", "0");
+          await expect(moved).toBeHidden();
+          await moved.evaluate((block) => {
+            block.addEventListener("animationend", (event) => {
+              block.setAttribute("data-walk-ended", event.animationName);
+            });
+          });
+          await admin.locator('[data-present-control="continue"]').click();
+          await expect(presenterView).toHaveAttribute("data-beat", "1");
+          await expect(moved).toHaveAttribute(
+            "data-walk-ended",
+            "sv-slide-up",
+            {
+              timeout: 30000,
+            },
+          );
+          await expect(moved).toHaveCSS("opacity", "1");
+          await drawn(present, MOVED_WORDS);
+          await drawn(present);
+        },
+      );
+      await shot(admin, `brand-story-present-moved-${scheme}`);
+      await admin.emulateMedia({ reducedMotion: null });
+    }
+
+    await edit();
+    await switchIt();
+    await verify(`${who}: the colours left are listed`, async () => {
+      await expect(status).toContainText(TEXT_COLOUR.written);
+      await expect(status).toContainText(GROUND.written);
+      await expect(status).toContainText(HIDDEN_COLOUR.written);
+      await expect(status).toContainText("Nothing was changed.");
+      await expect(toggle).toBeChecked();
+      expect(await stored()).toBe(coloured);
+    });
+    await shot(admin, "brand-story-colours-left");
+    await close();
+
+    // A refused save: the line deleted in Source while the colours are still there.
+    await view("source");
+    const line = admin
+      .locator('[data-slot="managed-document"] .monaco-editor .view-line')
+      .filter({ hasText: "brand: off" });
+    await expect(line).toBeVisible({ timeout: 30000 });
+    await line.click();
+    await admin.keyboard.press("End");
+    await admin.keyboard.press("Shift+Home");
+    await admin.keyboard.press("Backspace");
+    await verify(`${who}: the save is refused and says why`, async () => {
+      await expect(saveStatus).toContainText("Colours outside", {
+        timeout: 30000,
+      });
+      expect(await stored()).toBe(coloured);
+    });
+    await shot(admin, "brand-story-save-refused");
+    await admin.keyboard.press(
+      process.platform === "darwin" ? "Meta+z" : "Control+z",
+    );
+    await verify(`${who}: with the line back the refusal is gone`, () =>
+      // The bar shows no status while it saves and once it has; a status elsewhere reads saved.
+      expect(
+        admin.locator(
+          '[data-slot="managed-save-status"]:not([data-status="saved"])',
+        ),
+      ).toHaveCount(0, { timeout: 30000 }),
+    );
+
+    await write(off);
+    await edit();
+    await switchIt();
+    await verify(`${who}: without colours it goes back on brand`, async () => {
+      await expect(toggle).not.toBeChecked();
+      await expect(status).toHaveText("Saved.", { timeout: 30000 });
+      expect(await stored()).toBe(plain);
+    });
+    await close();
+    await verify(`${who}: the off brand chip is gone`, () =>
+      expect(admin.locator('[data-slot="off-brand-badge"]')).toHaveCount(0),
+    );
+  } finally {
+    await admin.emulateMedia({ reducedMotion: null });
+    await admin.goto(`${origin}/#home`, { waitUntil: "domcontentloaded" });
+    const current = await api(admin, "GET", path);
+    const removed = await api(admin, "DELETE", path, undefined, {
+      "If-Match": current.etag ?? "",
+    });
+    check(`${who}: the walk's story is removed`, removed.status < 300);
+  }
 }

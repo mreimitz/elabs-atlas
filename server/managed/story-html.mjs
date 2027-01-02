@@ -44,6 +44,15 @@ const colourSlides = new WeakSet();
 export const allowSlideColours = (slide) => void colourSlides.add(slide);
 export const slideAllowsColours = (slide) =>
   typeof slide === "object" && slide !== null && colourSlides.has(slide);
+/**
+ * DG-610: `copy`, which its caller made of the compiled slide `from`, may draw custom colours
+ * exactly when `from` may; it grants nothing of its own. The editor's deck uses it, to show a
+ * hidden slide.
+ */
+export const carrySlideColours = (from, copy) => {
+  if (slideAllowsColours(from)) colourSlides.add(copy);
+  return copy;
+};
 
 /**
  * DG-610: where the tags of cleaned Markdown start, by the sanitizer's own reading: a code span

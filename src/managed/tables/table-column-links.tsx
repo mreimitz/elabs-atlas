@@ -15,6 +15,7 @@ import {
 } from "@elabs-ai/components-ui";
 import { CornerDownRight } from "lucide-react";
 import { useEffect, useId, useMemo, useState, type KeyboardEvent } from "react";
+import { cellValue } from "../../spec/table-formula.mjs";
 import { isAbort } from "../client";
 import { listed, wasCut, type Listed } from "../list-cut";
 import { ListCutLine } from "../list-cut-line";
@@ -41,6 +42,7 @@ import {
 } from "./table-linked-tables";
 import {
   cellProblem,
+  isLinkList,
   linkedTableId,
   linkEntries,
   problemText,
@@ -449,22 +451,88 @@ const sourceOf = (
       link.publishedTableId === linkedTableId(draft.table),
   );
 
+/** The type of a column to add up; `sure` when it is that of the very table the rows are of. */
+export interface ColumnKind {
+  readonly type: string;
+  readonly sure: boolean;
+  /** Said by the published table's rows page, which says "text" of a broken lookup too. */
+  readonly ofPublished?: boolean;
+}
+
+/** A date as the rows answer it; a text typed into a date cell is none. */
+const isDay = (value: unknown): boolean =>
+  typeof cellValue({ type: "date" }, value) === "number";
+
+/** What a condition compares in a cell: each of its values, a link by its name. */
+const conditionWords = (cell: unknown): string[] =>
+  isLinkList(cell)
+    ? (cell as readonly { readonly text: string }[]).map(({ text }) => text)
+    : [cell].flat().map(cellText);
+
+/** The saved column compares these as typed, which the text a cell shows does not tell. */
+const TYPED = new Set(["check", "number", "date"]);
+
 /** What the draft adds up to over `rows`; null for nothing to say. */
 export function addUpValue(
   draft: ColumnDraft,
   rows: readonly TableRow[],
+  kinds?: ReadonlyMap<string, ColumnKind>,
 ): string | null {
   const where = draft.where;
+  if (where && TYPED.has(kinds?.get(where.key)?.type ?? "")) return null;
+  const kind = kinds?.get(draft.column ?? "");
+  // A cell with several values meets the condition when one of them does.
   const taken = rows.filter(
-    (row) => !where || cellText(row.cells[where.key]) === where.value,
+    (row) =>
+      !where || conditionWords(row.cells[where.key]).includes(where.value),
   );
   if (draft.agg === "count") return taken.length.toLocaleString("en");
-  const added = taken.map((row) => row.cells[draft.column ?? ""]);
+  const ends = draft.agg === "largest" || draft.agg === "smallest";
+  const fits =
+    !kind || kind.type === "number" || (ends && kind.type === "date");
+  // The items of every cell, as the saved column takes them.
+  const added = taken
+    .flatMap((row) => [row.cells[draft.column ?? ""]].flat())
+    .filter((value) => value !== undefined && value !== null && value !== "");
+  // DG-593: the saved column refuses such a column, whatever its cells hold. A published table
+  // may still have another type than its draft.
+  if (!fits) {
+    if (!kind.sure) return null;
+    // A broken lookup there reads as text, and the saved column shows its own code.
+    const unsaid =
+      kind.ofPublished &&
+      (added.length === 0 ||
+        added.some((value) => {
+          const problem = cellProblem(value);
+          return problem !== null && problem.error !== "#VALUE!";
+        }));
+    return unsaid ? null : "#VALUE!";
+  }
+  const counts = (value: unknown): value is number | string =>
+    kind?.type === "date"
+      ? typeof value === "string" && isDay(value)
+      : typeof value === "number";
+  // A number kept in a date cell: whether the saved column takes it as a day depends on how it is
+  // worked out, which the card does not know.
+  if (
+    kind?.type === "date" &&
+    added.some((value) => typeof value !== "string" && isDay(value))
+  )
+    return null;
+  // A value the draft's type does not answer: the published table may not have that type.
+  if (
+    kind &&
+    !kind.sure &&
+    added.some((value) => typeof value !== "object" && !counts(value))
+  )
+    return null;
   // DG-593: the saved column shows the first broken cell it would add up, never a sum of the rest.
   const problem = added.map(cellProblem).find((one) => one !== null);
   if (problem) return problemText(problem) || null;
+  // Of a column the card was not told of, every number and text is taken.
   const held = added.filter(
-    (value) => typeof value === "number" || typeof value === "string",
+    (value): value is number | string =>
+      counts(value) || (!kind && typeof value === "string"),
   );
   const numbers = held.filter((v): v is number => typeof v === "number");
   if (draft.agg === "sum" || draft.agg === "average") {
@@ -489,6 +557,8 @@ export interface SourceRows {
   readonly held: ReadonlySet<string> | null;
   /** The columns of it seen with a cell that could not be worked out. */
   readonly broken?: ReadonlySet<string>;
+  /** What is known of the type of each column there. */
+  readonly kinds?: ReadonlyMap<string, ColumnKind>;
 }
 
 /**
@@ -505,7 +575,7 @@ export function sampleOf(draft: ColumnDraft, read: SourceRows): string | null {
     if (column !== undefined && !held.has(column) && !broken?.has(column))
       return null;
   }
-  return addUpValue(draft, read.rows);
+  return addUpValue(draft, read.rows, read.kinds);
 }
 
 /**
@@ -524,15 +594,23 @@ export async function readSourceRows(
 ): Promise<SourceRows | null> {
   let seen: readonly TableRow[] | null = null;
   let unread: readonly (string | undefined)[] = [];
+  // The linking-columns answer gives the types of the source's table: for its published one
+  // they are the draft's.
+  const kinds = new Map<string, ColumnKind>(
+    source.columns.map(({ key, type }) => [
+      key,
+      { type, sure: tableId === source.table.id },
+    ]),
+  );
   const from = (rows: readonly TableRow[]): SourceRows => {
-    if (!seen) return { rows, held: null };
+    if (!seen) return { rows, held: null, kinds };
     const held = new Set<string>();
     const broken = new Set<string>();
     for (const row of [...seen, ...rows])
       for (const [key, value] of Object.entries(row.cells))
         if (value != null && !unread.includes(key))
           (cellProblem(value) ? broken : held).add(key);
-    return { rows, held, broken };
+    return { rows, held, broken, kinds };
   };
   if (tableId !== source.table.id) {
     const page = await fetchRowsPage(tableId, {
@@ -542,6 +620,9 @@ export async function readSourceRows(
       limit: ROWS_PAGE_MAX,
     });
     seen = page.rows;
+    // The published table's own word, which it has for lookups and "Add up" columns only.
+    for (const [key, { type }] of Object.entries(page.linkedColumns ?? {}))
+      kinds.set(key, { type, sure: true, ofPublished: true });
     unread = [page.closedLinks, page.hiddenColumns, page.leftOut].flat();
     if (page.copiedAt !== undefined) {
       if (page.nextCursor !== null || unread.includes(source.key)) return null;

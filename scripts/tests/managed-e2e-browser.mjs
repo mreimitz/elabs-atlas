@@ -37746,7 +37746,8 @@ async function publicationLinkWalk(
  * draft: the own chart as proposed, the library chart as published, never its draft. While the
  * confirmation is open the draft is published: the approval is refused with a sentence that
  * names no cause, the comment stays, the reload shows the new picture, and the second try
- * publishes. The publication's link draws what was seen last. Then a second version of the
+ * publishes. Who reads the document then gets the picture that was seen last; the publication's
+ * link keeps the version the document's text was saved with. Then a second version of the
  * document is proposed while the library chart has a newer draft again: the comparison's right
  * side draws the published picture, never the draft's, and the approval publishes. Adds a folder
  * at the top level.
@@ -37932,6 +37933,18 @@ parts:
     for (const line of absent)
       await expect(where.getByText(line)).toHaveCount(0);
   };
+  /** A placed chart is read only when it comes near the view, and the first one fills it. */
+  const drawsPlaced = async (where, [first, second], absent) => {
+    await draws(where, [first], []);
+    // The page may redraw while it scrolls, which replaces the element: look for it again.
+    await expect(() =>
+      where
+        .locator('[data-embed-directive="chart-asset"]')
+        .nth(1)
+        .scrollIntoViewIfNeeded({ timeout: 5000 }),
+    ).toPass({ timeout: 60000 });
+    await draws(where, [first, second], absent);
+  };
   await observe(
     `${who}: Submitted draft draws the own chart and the library chart as readers will see them`,
     async () => {
@@ -37991,7 +38004,7 @@ parts:
     publicationId = (await approved.json()).id;
   });
   await observe(
-    `${who}: the publication's link draws the same two charts`,
+    `${who}: the publication's link keeps the library chart the text was saved with`,
     async () => {
       expect(typeof publicationId).toBe("string");
       await admin.goto(`${origin}/#m/pub/${publicationId}`, {
@@ -38001,15 +38014,20 @@ parts:
       await expect(page).toHaveAttribute("data-problem", "none", {
         timeout: 60000,
       });
-      // A placed chart is read only when it comes near the view, and the first one fills it.
-      await draws(page, [ownLine], []);
-      await page
-        .locator('[data-embed-directive="chart-asset"]')
-        .nth(1)
-        .scrollIntoViewIfNeeded();
-      await draws(page, [ownLine, newLine], [oldLine]);
+      await drawsPlaced(page, [ownLine, oldLine], [newLine]);
     },
   );
+  await shot(admin, "reviewed-charts-link");
+  await observe(
+    `${who}: who reads the document gets the chart that was seen last`,
+    async () => {
+      await admin.goto(`${origin}/#m/doc/${reviewedId}`, {
+        waitUntil: "domcontentloaded",
+      });
+      await drawsPlaced(admin.locator("main"), [ownLine, newLine], [oldLine]);
+    },
+  );
+  await shot(admin, "reviewed-charts-reader");
   if (publicationId === null) return;
 
   try {

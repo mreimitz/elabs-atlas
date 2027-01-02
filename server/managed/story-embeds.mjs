@@ -1,5 +1,5 @@
 import { parsePresentation } from "./story-source.mjs";
-import { presentationReferences } from "./story-compile.mjs";
+import { presentationReferences, slideReferences } from "./story-compile.mjs";
 import { compileStory, storyLinkTarget } from "./story-envelope.mjs";
 import { SECTION_DEPTH_BUDGET } from "./story-diagnostics.mjs";
 
@@ -117,23 +117,21 @@ export function storyInlineReferenceText(text) {
   return projected.join("");
 }
 
-/** The slides of a story source in order, each with the `::slide` embeds it holds. */
+/**
+ * The slides of a story source in order, each with the `::slide` embeds it holds. An embed is
+ * given to the slide it stands on, which need not have an id or an id of its own.
+ */
 export function slideEmbedsOf(text) {
-  const slides = parsePresentation(text).slides.map((slide) => ({
-    id: slide.attributes?.id ?? null,
-    embeds: [],
-  }));
-  const byId = new Map(slides.map((slide) => [slide.id, slide]));
-  for (const reference of presentationReferences(text)) {
-    if (reference.directive !== "slide") continue;
-    const documentId = embedDocumentId(reference.ref);
-    if (!documentId) continue;
-    byId.get(reference.slide)?.embeds.push({
-      documentId,
-      n: reference.n ?? "1",
-    });
-  }
-  return slides;
+  const { slides } = parsePresentation(text);
+  return slides.map((slide) => {
+    const embeds = [];
+    for (const reference of slideReferences(slide)) {
+      if (reference.directive !== "slide") continue;
+      const documentId = embedDocumentId(reference.ref);
+      if (documentId) embeds.push({ documentId, n: reference.n ?? "1" });
+    }
+    return { id: slide.attributes?.id ?? null, embeds };
+  });
 }
 
 export async function loadStoryEmbeds({

@@ -25,7 +25,7 @@
  * the template-independent rules run. `resolver` is optional: `{ self, resolve(ref) }`, `self`
  * the reference of the presentation being checked (for L-302) and `resolve(ref)` returning
  * `{ kind, status: "published" | "draft" | "withdrawn", stories?: [{ name, steps }],
- * slides?: [{ id, embeds: [{ ref, slide }] }] }` or null. Without a resolver the references
+ * slides?: [{ id, embeds: [{ ref, n, slide }] }] }` or null. Without a resolver the references
  * stage does not run.
  *
  * `options.purpose` (DG-224; RS-18 template contract §8) says what the references stage checks
@@ -652,28 +652,30 @@ function stepsOf(value) {
 
 /** The references a source names, so a caller can load them before compiling. */
 export function presentationReferences(text) {
-  const { slides } = parsePresentation(text);
+  return parsePresentation(text).slides.flatMap(slideReferences);
+}
+
+/** The references one parsed slide names, as `presentationReferences` lists them. */
+export function slideReferences(slide) {
   const out = [];
-  for (const slide of slides) {
-    const visit = (nodes) => {
-      for (const node of nodes) {
-        if (node.type !== "directive") continue;
-        const ref = node.attributes.find((a) => a.key === "ref")?.value;
-        if (EMBEDS.has(node.name) && ref) {
-          const n = node.attributes.find((a) => a.key === "n")?.value;
-          out.push({
-            ref,
-            directive: node.name,
-            slide: slide.attributes.id,
-            line: node.line,
-            ...(node.name === "slide" && n !== undefined ? { n } : {}),
-          });
-        }
-        visit(node.children);
+  const visit = (nodes) => {
+    for (const node of nodes) {
+      if (node.type !== "directive") continue;
+      const ref = node.attributes.find((a) => a.key === "ref")?.value;
+      if (EMBEDS.has(node.name) && ref) {
+        const n = node.attributes.find((a) => a.key === "n")?.value;
+        out.push({
+          ref,
+          directive: node.name,
+          slide: slide.attributes.id,
+          line: node.line,
+          ...(node.name === "slide" && n !== undefined ? { n } : {}),
+        });
       }
-    };
-    for (const region of slide.regions) visit(region.nodes);
-  }
+      visit(node.children);
+    }
+  };
+  for (const region of slide.regions) visit(region.nodes);
   return out;
 }
 
@@ -2357,12 +2359,9 @@ export function compilePresentation(text, contract, resolver, options = {}) {
         references.push(reference);
         if (node.name === "slide") state.slideEmbeds.push(reference);
         if (node.name === "story" && attributes.mode === "stepping")
-          state.storyReferences = [...(state.storyReferences ?? []), reference];
+          (state.storyReferences ??= []).push(reference);
         if (node.name === "story" && attributes.mode === "expand")
-          state.expandReferences = [
-            ...(state.expandReferences ?? []),
-            reference,
-          ];
+          (state.expandReferences ??= []).push(reference);
       }
       const inner = compileNodes(node.children, { ...ctx, parent: node.name });
       // DG-464: a diagram fitted to its region drops its own ground, so it is drawn in the
@@ -2568,6 +2567,15 @@ export function compilePresentation(text, contract, resolver, options = {}) {
       if (!infoOf.has(ref)) infoOf.set(ref, lookup.resolve(ref) ?? null);
       return infoOf.get(ref);
     };
+    const circular = circularEmbeds({
+      slides: parsed.slides.map(({ attributes }, index) => ({
+        id: attributes.id,
+        embeds: slideStates[index].slideEmbeds,
+      })),
+      self: lookup?.self ?? null,
+      resolve,
+      slideOf,
+    });
     if (lookup)
       for (const reference of references) {
         const at = {
@@ -2610,7 +2618,7 @@ export function compilePresentation(text, contract, resolver, options = {}) {
               `${reference.ref} has no slide ${reference.attributes.n ?? 1}.`,
               at,
             );
-          else if (cyclic(reference, target)) {
+          else if (circular(reference)) {
             report(
               "L-302",
               "error",
@@ -2624,42 +2632,6 @@ export function compilePresentation(text, contract, resolver, options = {}) {
     function slideOf(info, n) {
       const index = Number(n ?? 1) - 1;
       return info?.slides?.[index] ?? null;
-    }
-
-    // A slide embed is circular when following embeds from its target reaches the embedding
-    // slide again; this presentation's own slides are followed through their compiled embeds.
-    function cyclic(reference, target) {
-      const self = lookup.self ?? null;
-      const start = `${self}#${reference.slide}`;
-      const seen = new Set();
-      const queue = [[reference.ref, target]];
-      while (queue.length) {
-        const [ref, slide] = queue.pop();
-        const key = `${ref}#${slide?.id}`;
-        if (seen.has(key)) continue;
-        seen.add(key);
-        for (const embed of slide?.embeds ?? []) {
-          if (self !== null && embed.ref === self) {
-            if (`${self}#${embed.slide}` === start) return true;
-            const own = treeSlides.find((s) => s.id === embed.slide);
-            const ownEmbeds = references
-              .filter((r) => r.directive === "slide" && r.slide === own?.id)
-              .map((r) => ({ ref: r.ref, n: r.attributes.n }));
-            for (const next of ownEmbeds) {
-              const info = resolve(next.ref);
-              const nextSlide = slideOf(info, next.n);
-              if (nextSlide) queue.push([next.ref, nextSlide]);
-            }
-            continue;
-          }
-          const info = resolve(embed.ref);
-          const next =
-            info?.slides?.find((s) => s.id === embed.slide) ??
-            slideOf(info, embed.n);
-          if (next) queue.push([embed.ref, next]);
-        }
-      }
-      return false;
     }
 
     parsed.slides.forEach((slide, index) => {
@@ -2905,6 +2877,113 @@ function fromStoryDiagnostic(found, slideIds) {
 
 const firstLine = (nodes) =>
   nodes.map((n) => n.line ?? n.lines?.[0]?.line).find((line) => line) ?? null;
+
+/**
+ * Which slide embeds are circular (L-302): `circular(reference)`. An embed is circular when the
+ * slide it names leads back to the slide it is on, and so exactly when the two are in one circle:
+ * one reading of the graph (Tarjan's strongly connected components, with its own stack) answers
+ * for all of them.
+ *
+ * A slide is known by its place in its presentation, never by its id: slides without an id, or
+ * of one id, stay apart, and an id of any length is not read. `slides` are the own slides, each
+ * `{ id, embeds }` with its slide embeds as authored. Only a resolver whose embeds carry no `n`
+ * has its slides looked up by id.
+ */
+function circularEmbeds({ slides, self, resolve, slideOf }) {
+  const ownNodes = new Map();
+  const slideNodes = new Map();
+  const firstOfId = new Map();
+
+  const nodeIn = (map, value) => {
+    let node = map.get(value);
+    if (!node) {
+      node = { value, own: map === ownNodes, ways: null, order: 0, low: 0 };
+      map.set(value, node);
+    }
+    return node;
+  };
+  const slideOfId = (list, id) => {
+    if (!firstOfId.has(list)) {
+      const first = new Map();
+      for (const slide of list)
+        if (!first.has(slide.id)) first.set(slide.id, slide);
+      firstOfId.set(list, first);
+    }
+    return firstOfId.get(list).get(id);
+  };
+  /** The node of the slide an embed names, null when there is none. */
+  const named = ({ ref, n, slide: id }) => {
+    const info = ref === self ? null : resolve(ref);
+    const own = ref === self || (info !== null && info === resolve(self));
+    const from = own ? { slides } : info;
+    const slide =
+      n === undefined && id !== undefined && from?.slides
+        ? slideOfId(from.slides, id)
+        : slideOf(from, n);
+    return slide ? nodeIn(own ? ownNodes : slideNodes, slide) : null;
+  };
+  const waysFrom = ({ own, value }) =>
+    (value.embeds ?? [])
+      .map((embed) =>
+        named(own ? { ref: embed.ref, n: embed.attributes.n } : embed),
+      )
+      .filter(Boolean);
+
+  /** Gives every node reached from `root` its `circle`, the nodes that lead to each other. */
+  let count = 0;
+  const open = [];
+  const findCircles = (root) => {
+    const trail = root.order ? [] : [root];
+    while (trail.length) {
+      const node = trail[trail.length - 1];
+      if (!node.order) {
+        node.order = node.low = ++count;
+        node.ways = waysFrom(node);
+        node.at = 0;
+        open.push(node);
+      }
+      if (node.at < node.ways.length) {
+        const next = node.ways[node.at++];
+        if (!next.order) trail.push(next);
+        else if (!next.circle) node.low = Math.min(node.low, next.order);
+        continue;
+      }
+      trail.pop();
+      const before = trail[trail.length - 1];
+      if (before) before.low = Math.min(before.low, node.low);
+      if (node.low !== node.order) continue;
+      let member;
+      do {
+        member = open.pop();
+        member.circle = node;
+      } while (member !== node);
+    }
+  };
+
+  let found = null;
+  /** Reads the graph once: from every own slide with a slide embed. */
+  const read = () => {
+    found = new Set();
+    for (const slide of slides) {
+      if (!slide.embeds.length) continue;
+      const from = nodeIn(ownNodes, slide);
+      findCircles(from);
+      for (const embed of slide.embeds)
+        if (
+          named({ ref: embed.ref, n: embed.attributes.n })?.circle ===
+          from.circle
+        )
+          found.add(embed);
+    }
+  };
+
+  return (reference) => {
+    // Without a reference to itself nothing can lead back to this presentation.
+    if (self === null) return false;
+    if (!found) read();
+    return found.has(reference);
+  };
+}
 
 const inTextOrder = (a, b) =>
   (a.range?.line ?? 0) - (b.range?.line ?? 0) ||

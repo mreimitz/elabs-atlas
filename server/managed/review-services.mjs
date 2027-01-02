@@ -2316,8 +2316,9 @@ export function createReviewServices(config) {
    * is missing or unreadable, has only a draft, or lacks the embedded
    * slide). Refused `dependency-unpublished`; the first draft target is
    * named (the approver may author it, so naming it reveals nothing), any
-   * other finding names nothing. L-302 already refused the save; L-303
-   * (withdrawn) never blocks.
+   * other finding names nothing. L-302 (a circle) refuses a save and is not
+   * asked here: a story stored before its circle was found is published as
+   * it is. L-303 (withdrawn) never blocks.
    *
    * DG-294: the same pass reads the story's linked-section sources as the
    * approver reads them (source-selection.mjs `storySections`), so the

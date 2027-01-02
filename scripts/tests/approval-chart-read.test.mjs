@@ -14,18 +14,21 @@ import {
   CHART_READ_LIMITS,
   chartLook,
   chartPage,
+  chartsAlong,
   pinnedCharts,
   placedCharts,
   publishedChartsDigest,
 } from "../../server/managed/approval-chart-read.mjs";
 import { createContentCompatibility } from "../../server/managed/content-compatibility.mjs";
 import { createContentServices } from "../../server/managed/content-services.mjs";
+import { createDocumentResolution } from "../../server/managed/document-resolution.mjs";
 import { REFERENCE_MESSAGES } from "../../server/managed/document-pins.mjs";
 import { factFailure } from "../../server/managed/facts.mjs";
 import { aggregateEtag } from "../../server/managed/preconditions.mjs";
 import { createReviewServices } from "../../server/managed/review-services.mjs";
 import { createServiceContext } from "../../server/managed/service-context.mjs";
 import { createSourceSelection } from "../../server/managed/source-selection.mjs";
+import { hashBytes } from "../../server/managed/repositories/common.mjs";
 import { StoreError } from "../../server/managed/store-errors.mjs";
 import { approvalError } from "../../server/managed/routes/domain.mjs";
 import { TENANT, answers, outcome } from "./brand-public-fixtures.mjs";
@@ -925,6 +928,844 @@ test("a chart that changes just before it is locked is seen", async () => {
   assert.equal(saved, true);
   assert.equal(error?.code, "conflict", error?.stack);
   assert.deepEqual(wrote(w), []);
+});
+
+// --- A linked chart: what the readers' live view draws ---------------------------------------
+
+/** `deps`, each pinned as the publication its document has now. */
+const asPublished = (facts, deps) =>
+  deps.map((pin) => ({
+    ...pin,
+    authority: {
+      type: "publication",
+      publicationId: facts.documents[pin.documentId].publicationId,
+      targetDocumentId: pin.documentId,
+    },
+  }));
+/**
+ * A `first` world whose proposed document shows a published library chart of Dana's in Public,
+ * pinned as that publication. `republish` publishes the chart as `text`. `drawn` is what
+ * `w.actor` is answered for that chart by the references read of a Public document with the same
+ * text and pins: the readers' own live view.
+ */
+function linking({ who = "dana", drafted = false, way = "first" } = {}) {
+  const w = world(way, { who, drafted }),
+    { facts, whole } = w,
+    inPublic = { ownerId: "dana", authorId: "dana", folderId: PUBLIC },
+    chart = w.document({ ...inPublic, kind: "chart" }),
+    save = (text) => {
+      chart.headRevisionId = w.revision(chart.id, text, [], {
+        contentHash: hashBytes(Buffer.from(text)),
+      });
+    },
+    republish = (text) => {
+      save(text);
+      return w.publish(chart);
+    };
+  const pinned = republish(INLINE),
+    text = `# Whole\n\n::chart-asset{ref=ws/${chart.id}}\n`,
+    shows = (d) => {
+      d.headRevisionId = w.revision(d.id, text, [[chart]]);
+      const r = facts.revisions[d.headRevisionId];
+      r.dependencies = asPublished(facts, r.dependencies);
+    };
+  shows(whole);
+  w.proposal.submittedRevisionId = whole.headRevisionId;
+  const page = w.document(inPublic);
+  shows(page);
+  w.publish(page);
+  const resolution = createDocumentResolution(w.config);
+  return {
+    ...w,
+    chart,
+    pinned,
+    save,
+    republish,
+    /** Whether `w.actor` may read publication `id`, as every read of its content asks. */
+    async opens(id) {
+      const context = createServiceContext(w.config),
+        resource = { kind: "publication", id },
+        { error } = await outcome(async () => {
+          const state = await context.authenticate(w.tx, w.actor),
+            read = [w.actor, state.now, "publication.read", resource];
+          context.decide(
+            await context.load(
+              w.tx,
+              w.actor,
+              state,
+              "publication.read",
+              resource,
+            ),
+            ...read,
+          );
+        });
+      if (error) assert.equal(error.code, "not-found", error.stack);
+      return !error;
+    },
+    async drawn() {
+      const { embeds } = await resolution.publicationReferences({
+        actor: w.actor,
+        publicationId: page.publicationId,
+      });
+      assert.equal(embeds.length, 1);
+      return embeds[0];
+    },
+  };
+}
+
+test("a linked chart published again after it was shown is a conflict before anything is written", async () => {
+  const w = linking();
+  const before = value(await w.read());
+  assert.equal(before.charts[0].yaml, INLINE);
+  w.republish(LATER);
+  const { error } = await w.run({
+    publishedChartsDigest: before.publishedChartsDigest,
+  });
+  assert.equal(error?.code, "conflict", error?.stack);
+  assert.deepEqual(wrote(w), []);
+  // Looked at again, it is another chart with another fingerprint, and that one goes on.
+  const again = value(await w.read());
+  assert.equal(again.charts[0].yaml, LATER);
+  assert.notEqual(again.publishedChartsDigest, before.publishedChartsDigest);
+  const { error: later } = await w.run({
+    publishedChartsDigest: again.publishedChartsDigest,
+  });
+  assert.notEqual(later?.code, "conflict", later?.stack);
+  assert.ok(wrote(w).length > 0, later?.stack);
+});
+
+test("a linked chart published again just before the comparison locks it is seen", async () => {
+  const w = linking();
+  const { publishedChartsDigest: digest } = value(await w.read());
+  let published = false;
+  w.hooks.locked = (ids) => {
+    // The comparison locks the charts alone, the approval's first lock the document too.
+    if (published || ids.includes(w.whole.id) || !ids.includes(w.chart.id))
+      return;
+    published = true;
+    w.republish(LATER);
+  };
+  const { error } = await w.run({ publishedChartsDigest: digest });
+  assert.equal(published, true);
+  assert.equal(error?.code, "conflict", error?.stack);
+  assert.deepEqual(wrote(w), []);
+});
+
+test("a linked chart published again before the review is shown as its readers will get it", async () => {
+  const w = linking();
+  const current = w.republish(LATER);
+  assert.notEqual(current, w.pinned);
+  const {
+    charts: [chart],
+  } = value(await w.read());
+  assert.equal(chart.state, "already-published");
+  assert.equal(chart.documentId, w.chart.id);
+  assert.equal(chart.revisionId, w.chart.headRevisionId);
+  assert.equal(
+    chart.contentHash,
+    w.facts.revisions[w.chart.headRevisionId].contentHash,
+  );
+  assert.equal(chart.yaml, LATER);
+});
+
+test("a linked chart nobody changed has the same fingerprint twice, and the approval goes on", async () => {
+  const w = linking();
+  const first = value(await w.read()),
+    second = value(await w.read());
+  assert.equal(first.charts[0].state, "already-published");
+  assert.match(first.publishedChartsDigest, /^[a-f0-9]{64}$/);
+  assert.equal(second.publishedChartsDigest, first.publishedChartsDigest);
+  const { error } = await w.run({
+    publishedChartsDigest: second.publishedChartsDigest,
+  });
+  assert.notEqual(error?.code, "conflict", error?.stack);
+  assert.ok(wrote(w).length > 0, error?.stack);
+});
+
+test("a linked chart is shown to the reviewer exactly as the readers' live view answers", async () => {
+  const shownAs = {
+    published: "already-published",
+    // Readers are told its status and drawn a placeholder: its text is refused to them.
+    withdrawn: "cannot-be-shown",
+    restricted: "cannot-be-shown",
+  };
+  for (const [name, edit, status, text] of [
+    ["published again", () => {}, "published", LATER],
+    [
+      "in the Trash",
+      (w) => (w.chart.deletedAt = new Date().toISOString()),
+      "withdrawn",
+      null,
+    ],
+    [
+      "no longer published",
+      (w) => (w.chart.publicationId = null),
+      "restricted",
+      null,
+    ],
+    [
+      "moved out of Public",
+      (w) => (w.chart.folderId = PERSONAL),
+      "restricted",
+      null,
+    ],
+  ]) {
+    const w = linking();
+    w.republish(LATER);
+    edit(w);
+    const drawn = await w.drawn(),
+      [chart] = value(await w.read()).charts;
+    assert.equal(drawn.status, status, name);
+    assert.equal(chart.state, shownAs[status], name);
+    // The references say what stands there; its content is a read of its own.
+    if (drawn.target)
+      assert.equal(
+        await w.opens(drawn.target.publicationId),
+        chart.state === "already-published",
+        name,
+      );
+    assert.equal(drawn.target == null, status === "restricted", name);
+    // What may not be shown names nothing: no ID, no title, no text.
+    if (text === null) {
+      assert.deepEqual(chart, bare("cannot-be-shown"), name);
+      continue;
+    }
+    assert.equal(chart.revisionId, drawn.target.revisionId, name);
+    assert.equal(chart.yaml, text, name);
+  }
+});
+
+test("a linked chart whose new publication the reviewer may not open does not stop the approval", async () => {
+  const w = linking();
+  w.republish(LATER);
+  w.chart.folderId = PERSONAL;
+  const answer = value(await w.read());
+  assert.deepEqual(answer.charts, [bare("cannot-be-shown")]);
+  const { error } = await w.run({
+    publishedChartsDigest: answer.publishedChartsDigest,
+  });
+  assert.notEqual(error?.code, "conflict", error?.stack);
+  assert.ok(wrote(w).length > 0, error?.stack);
+});
+
+test("a linked chart this approval publishes again, with a part that pins its draft, is shown as the new version", async () => {
+  const w = linking({ drafted: true }),
+    { facts, whole, part, chart } = w,
+    published = chart.headRevisionId;
+  w.save(LATER);
+  // The part is a draft in Public that shows the chart's newer draft: both go along.
+  part.headRevisionId = w.revision(
+    part.id,
+    `# Part\n\n![Chart](ws/${chart.id})\n`,
+    [[chart]],
+  );
+  whole.headRevisionId = w.revision(
+    whole.id,
+    `# Whole\n\n::chart-asset{ref=ws/${chart.id}}\n\n[Part](ws/${part.id})\n`,
+    [[chart, published], [part]],
+  );
+  const r = facts.revisions[whole.headRevisionId];
+  r.dependencies = [
+    ...asPublished(facts, r.dependencies.slice(0, 1)),
+    ...r.dependencies.slice(1),
+  ];
+  w.proposal.submittedRevisionId = whole.headRevisionId;
+  const answer = value(await w.read()),
+    { contentHash } = facts.revisions[chart.headRevisionId];
+  assert.equal(answer.total, 1);
+  assert.equal(answer.alongCharts, 0);
+  const [shown] = answer.charts;
+  assert.equal(shown.state, "published-with-this");
+  assert.equal(shown.documentId, chart.id);
+  assert.equal(shown.revisionId, chart.headRevisionId);
+  assert.equal(shown.yaml, LATER);
+  assert.equal(
+    answer.publishedChartsDigest,
+    publishedChartsDigest([
+      {
+        documentId: chart.id,
+        revisionId: chart.headRevisionId,
+        contentHash,
+        state: "published-with-this",
+      },
+    ]),
+  );
+  const { error } = await w.run({
+    publishedChartsDigest: answer.publishedChartsDigest,
+  });
+  assert.notEqual(error?.code, "conflict", error?.stack);
+  assert.ok(wrote(w).length > 0, error?.stack);
+});
+
+/**
+ * Alice's guide P0 is public as P. P's own chart C got its first revision from P0's chart C0, which
+ * has a newer text now, and P0 shows that one. The proposed document links P0 and, with `shows`,
+ * places C, pinned as published: approving it updates P along and gives C the text of C0. `save`
+ * saves C0, and P0 with it, once more. With `draft`, C is pinned as a draft, before or after the
+ * link to P0 (`last`); pins are read in the order of their references.
+ */
+function delivering({ who, shows = true, draft = false, last = false } = {}) {
+  const w = linking({ who, way: "again" }),
+    { facts, whole, part: guide, chart } = w,
+    page = facts.documents[guide.publishedAs],
+    { folderId, ownerId, authorId } = guide;
+  // No chart here was made by the conversion.
+  w.tx.chartConversions = { chart: async () => null };
+  Object.assign(chart, {
+    parentDocumentId: page.id,
+    ownerId: page.ownerId,
+    authorId: page.authorId,
+  });
+  const source = w.document({
+      kind: "chart",
+      parentDocumentId: guide.id,
+      publishedAs: chart.id,
+      folderId,
+      ownerId,
+      authorId,
+    }),
+    save = (text) => {
+      source.headRevisionId = w.revision(source.id, text, [], {
+        contentHash: hashBytes(Buffer.from(text)),
+      });
+      guide.headRevisionId = w.revision(
+        guide.id,
+        `# Part\n\n![Chart](ws/${source.id})\n`,
+        [[source]],
+        {
+          reviewTargetId: page.id,
+          reviewBasePublicationId: page.publicationId,
+        },
+      );
+    };
+  save(LATER);
+  // The link comes first: the place is where the text names C.
+  whole.headRevisionId = w.revision(
+    whole.id,
+    `# Whole\n\n[Part](ws/${guide.id})\n${shows ? `\n::chart-asset{ref=ws/${chart.id}}\n` : ""}`,
+    shows ? (last ? [[guide], [chart]] : [[chart], [guide]]) : [[guide]],
+  );
+  if (shows && !draft) {
+    const r = facts.revisions[whole.headRevisionId];
+    r.dependencies = [
+      ...asPublished(facts, r.dependencies.slice(0, 1)),
+      ...r.dependencies.slice(1),
+    ];
+  }
+  w.proposal.submittedRevisionId = whole.headRevisionId;
+  return { ...w, source, save };
+}
+/** The fingerprint of one chart `documentId` that is published as the head of `source`. */
+const digestOf = ({ facts }, documentId, source) =>
+  publishedChartsDigest([
+    {
+      documentId,
+      revisionId: source.headRevisionId,
+      contentHash: facts.revisions[source.headRevisionId].contentHash,
+      state: "published-with-this",
+    },
+  ]);
+
+test("a linked chart this approval publishes again from the chart of a copy is shown once, as the new version", async () => {
+  const w = delivering(),
+    { chart, source } = w,
+    answer = value(await w.read());
+  assert.deepEqual(
+    [answer.total, answer.charts.length, answer.alongCharts],
+    [1, 1, 0],
+  );
+  const [shown] = answer.charts;
+  assert.equal(shown.state, "published-with-this");
+  // The page finds its place by the ID the text names.
+  assert.equal(shown.documentId, chart.id);
+  assert.equal(shown.revisionId, source.headRevisionId);
+  assert.equal(shown.yaml, LATER);
+  assert.equal(
+    answer.publishedChartsDigest,
+    digestOf(w, chart.id, source),
+    "the fingerprint holds that one chart once",
+  );
+  // The chart of the copy changes after it was shown.
+  w.save(`${LATER}# Later still\n`);
+  const { error } = await w.run({
+    publishedChartsDigest: answer.publishedChartsDigest,
+  });
+  assert.equal(error?.code, "conflict", error?.stack);
+  assert.deepEqual(wrote(w), []);
+  const again = value(await w.read());
+  assert.equal(again.charts[0].yaml, `${LATER}# Later still\n`);
+  assert.equal(again.publishedChartsDigest, digestOf(w, chart.id, source));
+  assert.notEqual(again.publishedChartsDigest, answer.publishedChartsDigest);
+  const { error: later } = await w.run({
+    publishedChartsDigest: again.publishedChartsDigest,
+  });
+  assert.notEqual(later?.code, "conflict", later?.stack);
+  assert.ok(wrote(w).length > 0, later?.stack);
+});
+
+test("a chart published again from the chart of a copy, and not shown, is counted once", async () => {
+  const w = delivering({ shows: false }),
+    answer = value(await w.read());
+  assert.deepEqual([answer.total, answer.alongCharts], [0, 1]);
+  assert.equal(
+    answer.publishedChartsDigest,
+    digestOf(w, w.source.id, w.source),
+  );
+});
+
+// --- A linked chart pinned as a draft --------------------------------------------------------
+
+/** What `w` answers for the one chart its text names, which is published with it from `source`. */
+async function goesAs(w, { chart, source, text = LATER }) {
+  const answer = value(await w.read()),
+    [shown] = answer.charts;
+  assert.deepEqual([answer.total, answer.alongCharts], [1, 0]);
+  assert.equal(shown.state, "published-with-this");
+  assert.equal(shown.documentId, chart.id);
+  assert.equal(shown.revisionId, source.headRevisionId);
+  assert.equal(shown.yaml, text);
+  assert.equal(answer.publishedChartsDigest, digestOf(w, chart.id, source));
+  return answer;
+}
+
+test("a chart pinned as a draft that this approval publishes for the first time is shown as it goes", async () => {
+  // As the conversion of an old chart leaves it: C is there, linked, and not published yet.
+  const w = delivering({ draft: true, last: true });
+  w.chart.publicationId = null;
+  const before = await goesAs(w, w);
+  w.save(`${LATER}# Later still\n`);
+  const after = await goesAs(w, { ...w, text: `${LATER}# Later still\n` });
+  assert.notEqual(after.publishedChartsDigest, before.publishedChartsDigest);
+  const { error } = await w.run({
+    publishedChartsDigest: before.publishedChartsDigest,
+  });
+  assert.equal(error?.code, "conflict", error?.stack);
+  assert.deepEqual(wrote(w), []);
+});
+
+test("a chart pinned as a draft and published since is shown as the version the chart of a copy gives it", async () => {
+  for (const last of [true, false]) {
+    const w = delivering({ draft: true, last });
+    await goesAs(w, w);
+    w.save(`${LATER}# Later still\n`);
+    await goesAs(w, { ...w, text: `${LATER}# Later still\n` });
+  }
+});
+
+/**
+ * A document that links a draft of Dana's in Public and names that draft's own chart, pinned as a
+ * draft, after the link or (`last` false) before it. Neither was published yet.
+ */
+function beside({ last }) {
+  const w = world("first", { drafted: true, chart: { text: LATER } }),
+    { whole, part, own } = w;
+  whole.headRevisionId = w.revision(
+    whole.id,
+    `# Whole\n\n[Part](ws/${part.id})\n\n::chart-asset{ref=ws/${own.id}}\n`,
+    last ? [[part], [own]] : [[own], [part]],
+  );
+  w.proposal.submittedRevisionId = whole.headRevisionId;
+  return { ...w, chart: own, source: own };
+}
+
+test("a part's own chart that is pinned as a draft is shown as it goes with that part", async () => {
+  // The order of the pins says whether the approval is refused (`dependency-unpublished` where it
+  // reads the chart's first), never which version it would publish.
+  for (const last of [true, false]) {
+    const w = beside({ last });
+    await goesAs(w, w);
+  }
+});
+
+/**
+ * A `linking` world whose document pins the library chart as a draft, in the revision that is
+ * published, and then names a part of Dana's in Public that shows the chart's newer draft.
+ */
+function drafting() {
+  const w = linking({ drafted: true }),
+    { facts, whole, part, chart } = w,
+    pinned = chart.headRevisionId;
+  w.save(LATER);
+  const again = () => {
+    part.headRevisionId = w.revision(
+      part.id,
+      `# Part\n\n![Chart](ws/${chart.id})\n`,
+      [[chart]],
+    );
+    whole.headRevisionId = w.revision(
+      whole.id,
+      `# Whole\n\n::chart-asset{ref=ws/${chart.id}}\n\n[Part](ws/${part.id})\n`,
+      [[chart, pinned], [part]],
+    );
+    w.proposal.submittedRevisionId = whole.headRevisionId;
+  };
+  again();
+  assert.equal(
+    facts.publications[chart.publicationId].revisionId,
+    pinned,
+    "the draft pin is what is published now",
+  );
+  return { ...w, again };
+}
+
+test("a library chart pinned as a draft is shown as the version another part publishes, as its readers' live view draws it", async () => {
+  const w = drafting(),
+    { chart } = w,
+    before = await goesAs(w, { chart, source: chart });
+  w.save(`${LATER}# Later still\n`);
+  w.again();
+  const text = `${LATER}# Later still\n`,
+    after = await goesAs(w, { chart, source: chart, text });
+  assert.notEqual(after.publishedChartsDigest, before.publishedChartsDigest);
+  // Once that version is published, this is the content the live view names and reads.
+  w.publish(chart);
+  const drawn = await w.drawn(),
+    { revisionId } = w.facts.publications[drawn.target.publicationId];
+  assert.equal(drawn.status, "published");
+  assert.equal(await w.opens(drawn.target.publicationId), true);
+  assert.equal(revisionId, after.charts[0].revisionId);
+  assert.equal(w.facts.revisions[revisionId].yaml, after.charts[0].yaml);
+});
+
+test("a chart pinned as a draft that this approval does not publish is answered as before", async () => {
+  const state = async (edit) => {
+    const w = linking(),
+      r = w.facts.revisions[w.whole.headRevisionId];
+    for (const pin of r.dependencies) pin.authority = { type: "direct" };
+    edit(w);
+    const answer = value(await w.read());
+    assert.equal(answer.alongCharts, 0);
+    return [answer.charts, w];
+  };
+  // A chart of another Public document, which does not go along.
+  const inside = (w) =>
+    (w.chart.parentDocumentId = w.document({
+      ownerId: "dana",
+      authorId: "dana",
+      folderId: PUBLIC,
+    }).id);
+  // Published, also where a draft of another document's chart is on top of it.
+  for (const edit of [() => {}, (w) => (inside(w), w.save(LATER))]) {
+    const [[shown], w] = await state(edit);
+    assert.equal(shown.state, "already-published");
+    assert.equal(shown.documentId, w.chart.id);
+    assert.equal(
+      shown.revisionId,
+      w.facts.publications[w.chart.publicationId].revisionId,
+    );
+    assert.equal(shown.yaml, INLINE);
+  }
+  for (const edit of [
+    (w) => (inside(w), (w.chart.publicationId = null)),
+    (w) => (w.chart.deletedAt = new Date().toISOString()),
+  ])
+    assert.deepEqual((await state(edit))[0], [bare("not-published")]);
+});
+
+test("a chart of a copy that a text names itself is not published, though its text goes into another chart", async () => {
+  // `first`: the copy's chart becomes a new one; else the next revision of the one that is there.
+  for (const first of [true, false]) {
+    const w = delivering({ shows: false }),
+      { whole, source, part: guide } = w;
+    if (first) source.publishedAs = null;
+    whole.headRevisionId = w.revision(
+      whole.id,
+      `# Whole\n\n[Part](ws/${guide.id})\n\n::chart-asset{ref=ws/${source.id}}\n`,
+      [[guide], [source]],
+    );
+    w.proposal.submittedRevisionId = whole.headRevisionId;
+    assert.deepEqual(value(await w.read()).charts, [bare("not-published")]);
+  }
+});
+
+test("a chart of a draft copied along that a text names itself is not published, though the copy gets its text", async () => {
+  // The draft was never published: this approval makes its Public copy, with a new chart.
+  const w = world("first", { chart: { text: LATER } }),
+    { whole, part, own } = w;
+  assert.deepEqual([part.publishedAs, own.publishedAs], [null, null]);
+  // Not named, it is one chart along: its text goes to Public with the copy.
+  assert.equal(value(await w.read()).alongCharts, 1);
+  for (const last of [true, false]) {
+    whole.headRevisionId = w.revision(
+      whole.id,
+      `# Whole\n\n[Part](ws/${part.id})\n\n::chart-asset{ref=ws/${own.id}}\n`,
+      last ? [[part], [own]] : [[own], [part]],
+    );
+    w.proposal.submittedRevisionId = whole.headRevisionId;
+    assert.deepEqual(value(await w.read()).charts, [bare("not-published")]);
+  }
+});
+
+test("a chart published with this approval is not told to an author who may not read it, pinned as a draft too", async () => {
+  const [id, source] = [randomUUID(), randomUUID()],
+    see = async (from, next, readable) => {
+      const look = chartLook({ asApprover: true }),
+        reference = `ws/${id}`,
+        reader = {
+          row: async (asked) => ({ id: asked, kind: "chart" }),
+          publication: async () => true,
+          live: async () => assert.fail("A draft pin has no live view."),
+          revision: async (...given) => {
+            assert.deepEqual(given, [from, "new"]);
+            return readable;
+          },
+        };
+      look.chart({
+        chartId: from,
+        r: { id: "new", documentId: from, contentHash: "h2" },
+        ...(from === id ? {} : { copy: true, into: id }),
+      });
+      const places = await pinnedCharts(
+        {},
+        {
+          reader,
+          look,
+          text: reference,
+          pins: [
+            {
+              documentId: id,
+              reference,
+              revisionId: "old",
+              contentHash: "h1",
+              authority: { type: "direct" },
+            },
+          ],
+          plan: {
+            own: new Map(),
+            pins: new Map(next ? [[reference, next]] : []),
+          },
+          kind: "doc",
+        },
+      );
+      assert.deepEqual(await chartsAlong(places, { reader, look }), []);
+      return (
+        await chartPage(
+          {
+            revisions: {
+              get: async () => ({ sourceBytes: Buffer.from(LATER) }),
+            },
+          },
+          places,
+        )
+      ).charts;
+    },
+    current = {
+      documentId: id,
+      revisionId: "old",
+      contentHash: "h1",
+      authority: {
+        type: "publication",
+        publicationId: "p1",
+        targetDocumentId: id,
+      },
+    };
+  for (const from of [id, source])
+    for (const next of [null, current]) {
+      assert.deepEqual(await see(from, next, false), [bare("cannot-be-shown")]);
+      const [shown] = await see(from, next, true);
+      assert.deepEqual(
+        [shown.state, shown.documentId, shown.yaml],
+        ["published-with-this", id, LATER],
+      );
+    }
+});
+
+test("the author sees a chart published again from another chart only where they may read that one", async () => {
+  const [target, source] = [randomUUID(), randomUUID()],
+    r = { id: "new", documentId: source, contentHash: "h2" },
+    see = async (asApprover, readable) => {
+      const asked = [],
+        look = chartLook({ asApprover }),
+        reader = {
+          row: async (id) => ({ id, kind: "chart" }),
+          // The publication that is there now is open to them.
+          publication: async () => true,
+          live: async () => assert.fail("It is published with this approval."),
+          revision: async (...given) => {
+            asked.push(given);
+            return readable;
+          },
+        };
+      look.chart({ chartId: source, documentId: target, into: target, r });
+      const places = await pinnedCharts(
+        {},
+        {
+          reader,
+          look,
+          text: `ws/${target}`,
+          pins: [
+            {
+              documentId: target,
+              reference: `ws/${target}`,
+              revisionId: "old",
+              contentHash: "h1",
+              authority: {
+                type: "publication",
+                publicationId: "p1",
+                targetDocumentId: target,
+              },
+            },
+          ],
+          plan: { own: new Map(), pins: new Map() },
+          kind: "doc",
+        },
+      );
+      return {
+        place: places[0],
+        asked,
+        along: await chartsAlong(places, { reader, look }),
+      };
+    };
+  const hidden = await see(true, false);
+  assert.deepEqual(hidden.asked[0], [source, "new"]);
+  assert.deepEqual(hidden.place, {
+    documentId: target,
+    state: "cannot-be-shown",
+    revisionId: null,
+    contentHash: null,
+    publicationId: null,
+  });
+  assert.deepEqual(hidden.along, []);
+  const { charts } = await chartPage({}, [hidden.place]);
+  assert.deepEqual(charts, [bare("cannot-be-shown")]);
+  for (const [asApprover, readable] of [
+    [true, true],
+    [false, false],
+  ]) {
+    const { place, along } = await see(asApprover, readable);
+    assert.equal(place.state, "published-with-this");
+    assert.deepEqual([place.documentId, place.revisionId], [target, "new"]);
+    assert.deepEqual(along, []);
+  }
+});
+
+test("a whiteboard that places a chart of another document shows it once, as it is published now", async () => {
+  let placed;
+  const w = world("first", {
+      board: () => placing([(placed = randomUUID())]),
+    }),
+    page = w.document({ folderId: PUBLIC }),
+    guide = w.document({ publishedAs: page.id }),
+    inside = (d, over) =>
+      w.document({
+        kind: "chart",
+        parentDocumentId: d.id,
+        folderId: d.folderId,
+        ...over,
+      });
+  page.headRevisionId = w.revision(page.id, "# Page\n");
+  w.publish(page);
+  const chart = inside(page);
+  delete w.facts.documents[chart.id];
+  w.facts.documents[placed] = Object.assign(chart, { id: placed });
+  chart.headRevisionId = w.revision(chart.id, INLINE);
+  w.publish(chart);
+  const source = inside(guide, { publishedAs: chart.id });
+  source.headRevisionId = w.revision(source.id, LATER);
+  guide.headRevisionId = w.revision(guide.id, "# Page\n", [[source]]);
+  const answer = value(await w.read());
+  assert.deepEqual([answer.total, answer.alongCharts], [1, 0]);
+  const [shown] = answer.charts;
+  assert.equal(shown.state, "already-published");
+  assert.equal(shown.documentId, chart.id);
+  assert.equal(shown.yaml, INLINE);
+});
+
+test("only a linked chart of a kind whose references are followed is shown as it is now", async () => {
+  const [id, parent] = [randomUUID(), randomUUID()],
+    pin = {
+      documentId: id,
+      reference: `ws/${id}`,
+      revisionId: "pinned",
+      contentHash: "h1",
+      authority: {
+        type: "publication",
+        publicationId: "p1",
+        targetDocumentId: id,
+      },
+    },
+    shown = async (
+      kind,
+      { selfIds = [], parentDocumentId = null, documentId = id } = {},
+    ) => {
+      const [place] = await pinnedCharts(
+        {},
+        {
+          reader: {
+            // The chart's own row says whose it is, a suggested copy's does not.
+            row: async (asked) => ({
+              id: asked,
+              kind: "chart",
+              parentDocumentId: asked === id ? parentDocumentId : null,
+            }),
+            publication: async () => true,
+            revision: async () => true,
+            live: async () => ({
+              status: "published",
+              target: { revisionId: "current", publicationId: "p2" },
+              source: { revision: { contentHash: "h2" } },
+            }),
+          },
+          look: chartLook(),
+          text: `ws/${id}`,
+          pins: [{ ...pin, documentId }],
+          plan: { own: new Map(), pins: new Map() },
+          kind,
+          selfIds,
+        },
+      );
+      if (place.revisionId === "current") assert.equal(place.documentId, id);
+      return [place.revisionId, place.contentHash, place.publicationId];
+    };
+  for (const kind of ["doc", "story", "project", "product"])
+    assert.deepEqual(await shown(kind), ["current", "h2", "p2"], kind);
+  // A diagram is drawn with the exact revisions it was published with.
+  for (const kind of ["diagram", "component"])
+    assert.deepEqual(await shown(kind), ["pinned", "h1", "p1"], kind);
+  // A chart of the document itself goes with the document.
+  assert.deepEqual(
+    await shown("doc", { selfIds: [parent], parentDocumentId: parent }),
+    ["pinned", "h1", "p1"],
+  );
+  // Its published revision may be of the copy it was suggested from.
+  const documentId = randomUUID();
+  assert.deepEqual(await shown("doc", { documentId }), ["current", "h2", "p2"]);
+  assert.deepEqual(
+    await shown("doc", {
+      documentId,
+      selfIds: [parent],
+      parentDocumentId: parent,
+    }),
+    ["pinned", "h1", "p1"],
+  );
+  // One of any other document is linked.
+  assert.deepEqual(
+    await shown("doc", { selfIds: [randomUUID()], parentDocumentId: parent }),
+    ["current", "h2", "p2"],
+  );
+});
+
+test("a folder publication's document shows a linked chart as it is published now", async () => {
+  const w = world("head", { isChart: INLINE }),
+    { facts, part } = w;
+  w.publish(part);
+  const batch = laterBatch(w),
+    r = facts.revisions[batch.source.headRevisionId];
+  batch.pub.status = "submitted";
+  r.dependencies = asPublished(facts, r.dependencies);
+  const ask = async () =>
+    value(await batch.ask(w.actor, { documentId: batch.source.id })).charts;
+  const [before] = await ask();
+  assert.equal(before.state, "already-published");
+  assert.equal(before.yaml, INLINE);
+  w.savePart(LATER);
+  // A draft is no publication.
+  assert.deepEqual(await ask(), [before]);
+  w.publish(part);
+  const [after] = await ask();
+  assert.equal(after.state, "already-published");
+  assert.equal(after.revisionId, part.headRevisionId);
+  assert.equal(after.yaml, LATER);
 });
 
 // --- A folder publication -------------------------------------------------------------------

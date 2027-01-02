@@ -2050,6 +2050,60 @@ test("DG-574 on PostgreSQL: charts that belong to a document", async (t) => {
   );
 
   await t.test(
+    "DG-557: a linked chart published again after it was shown refuses the approval, and is then shown as its readers get it",
+    async () => {
+      const chart = await create(
+        bob,
+        team,
+        "Linked figure",
+        "chart",
+        chartText(244),
+      );
+      await publish(chart);
+      const memo = await create(
+        bob,
+        team,
+        "Linked memo",
+        "doc",
+        `# Memo\n\n${placed(chart)}\n`,
+      );
+      const proposal = await propose(bob, memo);
+      const before = await shownCharts(dana, proposal);
+      await onlyChart(before, "already-published", 244);
+
+      await save(bob, chart, chartText(245));
+      await publish(chart);
+      const stored = async () => [
+        await row(memo),
+        await row(chart),
+        (await review.proposal({ actor: dana.actor, proposalId: proposal.id }))
+          .value.status,
+        await authors(memo),
+        await authors(chart),
+      ];
+      const was = await stored();
+      await assert.rejects(approveShown(proposal, dana, before), (e) => {
+        assert.equal(e.code, "conflict", e.stack);
+        return true;
+      });
+      assert.deepEqual(await stored(), was);
+      assert.equal(was[0].publication_id, null);
+
+      const shown = await shownCharts(dana, proposal);
+      assert.notEqual(
+        shown.publishedChartsDigest,
+        before.publishedChartsDigest,
+      );
+      const seen = await onlyChart(shown, "already-published", 245);
+      assert.equal(seen.revisionId, was[1].published_revision_id);
+      await approveShown(proposal, dana, shown);
+      await isPublished(memo);
+      // The approval of the memo publishes no chart.
+      assert.deepEqual(await row(chart), was[1]);
+    },
+  );
+
+  await t.test(
     "DG-557: an approval of a board and a save of its chart at the same moment do not wait for each other",
     async () => {
       // The save locks its chart before the board: the chart's ID sorts first.

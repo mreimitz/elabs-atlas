@@ -68418,7 +68418,7 @@
                     "cannot-be-shown",
                     "not-loaded"
                   ],
-                  "description": "published-with-this: this approval publishes this revision of the chart. already-published: readers see this revision now and go on seeing it. not-published: readers will see no chart here; nothing else is said, and an ID that is no chart of the caller's reads the same. cannot-be-shown: the chart cannot go as it is, or the approval publishes it and the caller may not read it; nothing else is said. An approval that would publish a whiteboard with a broken chart of its own is refused (409 owned-chart-refused). not-loaded: past what one answer carries; ask again from next. It is never a reason to refuse."
+                  "description": "published-with-this: this approval publishes the chart with this text. already-published: this approval does not publish it, and readers see this revision now. A chart that a document, story, project or product pins as published and that is not its own is shown as it is published now, not as it is pinned; where this read finds that the approval publishes such a chart, pinned as published or as a draft, it is published-with-this with the text its readers get. not-published: readers will see no chart here; nothing else is said, and an ID that is no chart of the caller's reads the same. cannot-be-shown: the chart cannot go as it is, or the approval publishes it and the caller may not read it, or such a chart pinned as published is in the Trash, or its current publication is one the caller may not read; nothing else is said. An approval that would publish a whiteboard with a broken chart of its own is refused (409 owned-chart-refused). not-loaded: past what one answer carries; ask again from next. It is never a reason to refuse."
                 },
                 "readsTable": {
                   "type": "boolean",
@@ -68436,7 +68436,7 @@
                   "minLength": 1,
                   "format": "uuid",
                   "maxLength": 36,
-                  "description": "The revision that is published."
+                  "description": "The revision the text comes from. It can belong to another chart than documentId, for example to the one in the draft copy whose text this approval gives to the chart."
                 },
                 "contentHash": {
                   "type": "string",

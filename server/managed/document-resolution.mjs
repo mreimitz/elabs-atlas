@@ -1503,6 +1503,22 @@ export function createDocumentResolution(config) {
       );
     },
     /**
+     * DG-557: what the live view of a publication shows of the part each pin names, as `actor`
+     * reads it: `(pin) =>` the hit, or null where it shows none (`partStatus`, the same probes as
+     * the reads above). A hit may be `withdrawn` (in the Trash), which readers are drawn no content
+     * of, so a caller checks its `status`. In the caller's transaction, each part read once: ask
+     * anew after a lock.
+     */
+    liveParts(tx, actor, state) {
+      const lookup = probes(tx, actor, state)("publication-live");
+      return (pin) =>
+        lookup({
+          documentId: pin.authority?.targetDocumentId ?? pin.documentId,
+          pin,
+          directive: null,
+        });
+    },
+    /**
      * Save-time budgets: the saved text's includes resolved as the saver
      * (revision pinned view, through the pins this save just derived and
      * each part's own pins), in the save's own read transaction. A reference

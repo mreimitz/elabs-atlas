@@ -15,7 +15,8 @@ import {
   refusesApproval,
   storedPastBound,
 } from "./approval-charts.mjs";
-import { OWNED_KIND } from "./owned-charts.mjs";
+import { assetKind } from "./asset-kinds.mjs";
+import { OWNED_KIND, ownedBy } from "./owned-charts.mjs";
 import { placementIndex } from "./whiteboard-placement-index.mjs";
 
 /** What one answer carries at most; the next one goes on from there. */
@@ -39,12 +40,19 @@ const notYet = (documentId, r) => ({
  * - `touched`: the documents the approval would lock.
  * - `going`: each chart it would publish, by chart ID, and as which revision.
  *   A chart that becomes one of another document is noted as what it is now.
+ * - `delivered`: for a chart that is public already and gets its next revision
+ *   from a chart of another document (the copy or original its own document was
+ *   published from), by its ID: that other chart's, which `going` has.
+ * - `copied`: a chart in `going` whose text becomes a chart of another document.
+ *   It is not published itself.
  * - `current`: a chart whose publication stays. `refused`: why one is not
  *   published (approval-charts.mjs).
  * - `published`: each document it would publish along, as if it were.
  */
 export function chartLook({ asApprover = false } = {}) {
   const going = new Map(),
+    delivered = new Map(),
+    copied = new Set(),
     current = new Map(),
     refused = new Map(),
     published = new Map();
@@ -54,11 +62,32 @@ export function chartLook({ asApprover = false } = {}) {
     asApprover,
     touched: new Set(),
     going,
+    delivered,
     current,
     refused,
     published,
-    /** What an own chart's function answers: its publication, or null. */
-    chart({ chartId, documentId = chartId, r, reason = null, stays = null }) {
+    /**
+     * The revision the readers of chart `id` get from this approval, and as
+     * `from` the chart it is a revision of; null where it does not publish `id`.
+     */
+    becomes(id) {
+      const from = delivered.get(id) ?? (copied.has(id) ? null : id),
+        revision = going.get(from);
+      return revision ? { ...revision, from } : null;
+    },
+    /**
+     * What an own chart's function answers: its publication, or null. `copy`:
+     * `r` becomes a chart of another document, `into` where that one is there.
+     */
+    chart({
+      chartId,
+      documentId = chartId,
+      copy = false,
+      into = null,
+      r,
+      reason = null,
+      stays = null,
+    }) {
       if (reason !== null) {
         refused.set(chartId, reason);
         return null;
@@ -68,6 +97,8 @@ export function chartLook({ asApprover = false } = {}) {
         return stays;
       }
       note(r);
+      if (copy) copied.add(r.documentId);
+      if (into !== null) delivered.set(into, r.documentId);
       return notYet(documentId, r);
     },
     /** Document `documentId` would be published along, as revision `r`. */
@@ -113,7 +144,10 @@ async function seen(place, { reader, look }) {
       ? await reader.publication(place.publicationId)
       : place.state !== "published-with-this" ||
         !look.asApprover ||
-        (await reader.revision(place.documentId, place.revisionId));
+        (await reader.revision(
+          place.revisionOf ?? place.documentId,
+          place.revisionId,
+        ));
   return shown ? place : without(place.documentId, "cannot-be-shown");
 }
 
@@ -138,13 +172,35 @@ async function isBroken(tx, row, { reader, look }) {
  * whiteboard), in the order it first names them. `pins` are its revision's;
  * `plan` is what the approval makes of them (review-services.mjs
  * `draftPlan`), `taken` the pins it took from Public copies before, `left` the
- * charts of the document it comes from.
+ * charts of the document it comes from. `kind` is the kind of what is published
+ * and `selfIds` the documents that are it.
+ *
+ * A linked chart (no chart of `selfIds`) is shown as its readers will get it.
+ * They are not drawn the publication a pin names but the one current when they
+ * read: the one this approval makes where it publishes that chart, pinned as a
+ * publication or as a draft (`look.becomes`). The place keeps the ID the text
+ * names, and `revisionOf` says whose revision it is where that is another chart.
+ * Otherwise a publication pin is shown as `reader.live` answers, the readers'
+ * own rule. One that rule calls withdrawn, a chart in the Trash, is a
+ * placeholder to them and cannot be shown. A kind whose references are not
+ * followed is drawn as pinned.
  */
 export async function pinnedCharts(
   tx,
-  { reader, look, text, pins, plan, taken = null, left = new Set() },
+  {
+    reader,
+    look,
+    text,
+    pins,
+    plan,
+    kind = null,
+    selfIds = [],
+    taken = null,
+    left = new Set(),
+  },
 ) {
-  const places = new Map(),
+  const follows = assetKind(kind)?.references === "follow",
+    places = new Map(),
     named = text.toLowerCase();
   for (const pin of pins) {
     const id = pin.documentId;
@@ -155,12 +211,41 @@ export async function pinnedCharts(
       next = plan.pins.get(pin.reference) ?? taken?.get(pin.reference),
       public_ =
         next ??
-        (pin.authority?.type === "publication" && !left.has(id) ? pin : null);
-    let place;
+        (pin.authority?.type === "publication" && !left.has(id) ? pin : null),
+      // A published revision may be of the copy it was suggested from: the text
+      // names, and readers are drawn, the document it was published to.
+      linkedId = pin.authority?.targetDocumentId ?? id,
+      linked =
+        public_ && !next && linkedId !== id ? await reader.row(linkedId) : row;
+    const follow =
+        follows && !selfIds.some((selfId) => ownedBy(linked, selfId)),
+      // `next` without a publication is what this approval makes of the pin.
+      going =
+        follow && next?.authority.publicationId !== null
+          ? look.becomes((next ?? pin).authority?.targetDocumentId ?? id)
+          : null;
+    let place,
+      live = false;
     if (refusesApproval(look.refused.get(id)))
       place = without(id, "cannot-be-shown");
     else if (own) place = withThis(id, own.r.id, own.r.contentHash);
-    else if (public_)
+    else if (going)
+      place = {
+        ...withThis(linkedId, going.revisionId, going.contentHash),
+        ...(going.from === linkedId ? {} : { revisionOf: going.from }),
+      };
+    else if (public_ && !next && follow) {
+      const hit = await reader.live(pin);
+      live = hit?.status === "published";
+      place = live
+        ? already(
+            linkedId,
+            hit.target.revisionId,
+            hit.source.revision.contentHash,
+            hit.target.publicationId,
+          )
+        : without(linkedId, "cannot-be-shown");
+    } else if (public_)
       place =
         public_.authority.publicationId === null
           ? withThis(id, public_.revisionId, public_.contentHash)
@@ -174,8 +259,9 @@ export async function pinnedCharts(
       place = without(id, "cannot-be-shown");
     else place = without(id, "not-published");
     places.set(id, {
-      at: named.indexOf(`ws/${id}`),
-      place: await seen(place, { reader, look }),
+      at: named.indexOf(`ws/${place.documentId}`),
+      // What `live` calls published is what this reader may read.
+      place: live ? place : await seen(place, { reader, look }),
     });
   }
   const at = (n) => (n < 0 ? Infinity : n);
@@ -248,9 +334,15 @@ const publicAs = async (tx, id, pub) =>
  * The charts `look` would publish that `places` does not show: those of
  * documents published along. Who only wrote the proposal gets those they may
  * read (`seen`), so that their number tells nothing of a draft they may not.
+ * One shown as the chart it is delivered into (`revisionOf`) is not one more.
  */
 export async function chartsAlong(places, { reader, look }) {
-  const shown = new Set(places.map((place) => place.documentId)),
+  const shown = new Set(
+      places.flatMap(({ documentId, revisionOf = documentId }) => [
+        documentId,
+        revisionOf,
+      ]),
+    ),
     along = [];
   for (const [id, { revisionId, contentHash }] of look.going)
     if (

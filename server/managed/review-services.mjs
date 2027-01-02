@@ -110,6 +110,7 @@ import {
   retiredWhiteboardIds,
   whiteboardProblem,
 } from "./whiteboard-ids.mjs";
+import { createDocumentResolution } from "./document-resolution.mjs";
 import { releaseNote } from "./project-release.mjs";
 import {
   freeProjectSlug,
@@ -529,6 +530,14 @@ export function createReviewServices(config) {
   const storySources = () =>
     (selection ??=
       config.sources ?? createSourceSelection({ ...config, context: c }));
+  // DG-557: the readers' live view of a document's parts, for the charts an approval shows.
+  let resolution;
+  const partResolution = () =>
+    (resolution ??= createDocumentResolution({
+      ...config,
+      context: c,
+      sources: storySources(),
+    }));
   // DG-181: the content engine's `ws/` reference rewrite, loaded only by an
   // approval that switches references to Public copies.
   let engine;
@@ -3647,7 +3656,8 @@ export function createReviewServices(config) {
       if (look) {
         if ((chart.publishedAs ?? null) !== null && reason === null)
           return false;
-        if (look.chart({ chartId, r, reason }) === null) return false;
+        if (look.chart({ chartId, copy: true, r, reason }) === null)
+          return false;
       } else if (reason !== null) await broken?.(reason, chart, r.id);
       if (reason !== null || (chart.publishedAs ?? null) !== null) return false;
       const createdId = randomUUID();
@@ -3726,15 +3736,22 @@ export function createReviewServices(config) {
         });
       if (parent.deletedAt || parent.visibility !== "shared") return null;
       const looked = (answer) =>
-        run.look.chart({ chartId, documentId: parentId, r, ...answer });
+        run.look.chart({
+          chartId,
+          documentId: parentId,
+          copy: true,
+          r,
+          ...answer,
+        });
       if (run.look && (unpublishable !== null || !chart.publishedAs))
         return looked({ reason: unpublishable });
       if (unpublishable !== null) {
         await broken?.(unpublishable, chart, r.id);
         return null;
       }
-      const audit = commandAudit(actor, "publication.approve", run.requestId);
       if ((chart.publishedAs ?? null) === null) {
+        // Not before: a look has no request, and it gets past here for a linked chart.
+        const audit = commandAudit(actor, "publication.approve", run.requestId);
         const pub = await createOwned(tx, actor, state, run, {
           chart,
           r,
@@ -3770,6 +3787,7 @@ export function createReviewServices(config) {
       if (run.look)
         return looked({
           documentId: linked.id,
+          into: linked.id,
           reason,
           stays: use === "current" ? current : null,
         });
@@ -6422,8 +6440,12 @@ export function createReviewServices(config) {
       }
     });
   }
-  /** DG-557: who asks about a chart: its row, and what `actor` may read of it. */
+  /**
+   * DG-557: who asks about a chart: its row, what `actor` may read of it, and what the live view
+   * of a publication that pins it draws for them (`live`). Made anew for each look.
+   */
   const chartReader = (tx, actor, state) => ({
+    live: partResolution().liveParts(tx, actor, state),
     row: (id) => documentRow(tx, id),
     publication: (id) => readablePublication(tx, actor, state, id),
     async revision(id, revisionId) {
@@ -6479,6 +6501,8 @@ export function createReviewServices(config) {
         text,
         pins,
         plan,
+        kind: parts.kind,
+        selfIds: parts.selfIds,
         taken: parts.taken ?? null,
         left: new Set(
           merging || source === target
@@ -6669,6 +6693,8 @@ export function createReviewServices(config) {
         text,
         pins,
         plan,
+        kind,
+        selfIds,
         taken,
       });
     }
